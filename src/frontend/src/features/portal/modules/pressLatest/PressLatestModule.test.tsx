@@ -519,6 +519,36 @@ describe('Press latest: live', () => {
     expect(region()).toBeEmptyDOMElement()
   })
 
+  /** A real failure of the read after a reconnect: the recheck withholds the list. */
+  async function failedResync() {
+    render()
+    await ready()
+    const answer = get.getMockImplementation() as () => Promise<AxiosResponse>
+    get.mockImplementation(async () => { throw new Error('down') })
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+    await waitFor(() => expect(screen.queryByRole('heading')).not.toBeInTheDocument())
+    await act(async () => frames.tick())
+    return () => get.mockImplementation(answer)
+  }
+
+  it('comes back by itself after a failed resync: no publish, no remount', async () => {
+    const restore = await failedResync()
+    restore()
+    await waitFor(() => expect(headlines()).toEqual(names(1, 2, 3)), { timeout: 6000 })
+  }, 15_000)
+
+  it('does not forget shown rows while a FAILED resync withholds the list', async () => {
+    const restore = await failedResync()
+    // A duplicate is heard while the list is away; the list returns before the rest flushes.
+    act(() => connection.emit('ContentPublished', server[0]))
+    await act(async () => frames.tickOne())
+    restore()
+    await waitFor(() => expect(headlines()).toEqual(names(1, 2, 3)), { timeout: 6000 })
+    await act(async () => frames.tick())
+    expect(region()).toBeEmptyDOMElement()
+  }, 15_000)
+
   it('forgets a row lost in a stream gap, so its later restore is announced', async () => {
     render()
     await ready()

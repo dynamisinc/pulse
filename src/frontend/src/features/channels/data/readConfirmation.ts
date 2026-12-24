@@ -14,7 +14,7 @@
  * exposed until a server READ THAT STARTED AFTER THE BASELINE has SUCCEEDED ("confirmed").
  * Before that: the hook's loading state, or its error state if that read failed. Once confirmed
  * the rows stay on screen through background refetches, stream merges, load-more and bursts
- * (NFR-002: a mounted, confirmed hook never drops back to loading).
+ * (NFR-002: a mounted, confirmed hook never drops back to loading, except RECHECK, below).
  *
  * WHY "A READ", NOT "THE CACHE WAS WRITTEN". `dataUpdateCount` / `dataUpdatedAt` advance on ANY
  * `setQueryData`, and the stream merge (`streamMerge.ts` through `cacheWrite.ts` `applyToCache`)
@@ -64,6 +64,39 @@
  *
  * Confirmation is read through `useSyncExternalStore` on the ledger, so a settle re-renders the
  * hook even when the data is structurally identical.
+ *
+ * RECHECK (a stream gap under a MOUNTED hook). Frames sent while the hub was down are lost, so a
+ * confirmed cache may hold a story retracted during the gap. The hook calls `recheck()` on
+ * resync and starts a read. While that read is in flight the rows stay, as they did through the
+ * disconnected window itself (NFR-002: no drop to loading on every reconnect). The cache is
+ * withheld (`recheckWithheld`) when, before a full read begun after the latest recheck has
+ * succeeded, either of these holds:
+ *   - a full read begun after the first unverified recheck has FAILED;
+ *   - no verifying read has succeeded within `RECHECK_DEADLINE_MS` (a hung request: the client
+ *     sets no timeout).
+ * Both are the error state (`recheckFailed`), with the page's retry. It stays on through
+ * background reads, so a burst cannot flap the page between error and loading; only a read the
+ * reader starts (`retryRead`) shows loading, and for at most `RECHECK_DEADLINE_MS`, so a hung
+ * retry gives the retry button back. `retryRead` first CANCELS whatever is running (its request
+ * is aborted): React Query's `cancelRefetch` alone would JOIN a hung first load, which has no
+ * data. Recovery without the reader is `useRecheckRecovery`: it calls `replaceHungRead`, which
+ * cancels the running read only if that began before a deadline which is what withheld the page
+ * (not a failure), or has itself run for the deadline, so a fresh read is joined, never cancelled.
+ * It starts nothing in a hidden tab (the self-healing check below still can, once, at the
+ * deadline).
+ * RELEASE: a read begun after the latest recheck succeeds, OR any success newer than the last
+ * failure (so a read that started after the failure but before a second reconnect releases; the
+ * read that reconnect asked for withholds again if it fails). A read already running at the
+ * recheck can neither satisfy it nor, on its own, withhold. A second gap before the first recheck
+ * is verified keeps counting failures, and the deadline, from the FIRST one: a reconnect alone
+ * never un-withholds. A new baseline drops any recheck. Failures are remembered in the sticky
+ * `lastFailedTicket` (`failedTicket` is cleared by the next fetch start). The self-healing check
+ * below also runs while withheld, until a read after the recheck has failed.
+ * THE DEADLINE'S TRADE-OFF: on a server slower than it, or offline (the read is paused), or in a
+ * hidden tab (the read is deferred; the self-healing check may start one at the deadline), a
+ * reconnect takes the page to the error state and its retry at the deadline although nothing was
+ * retracted. Showing a possibly retracted story for ever, or a loading page with no end, is the
+ * worse failure.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -81,7 +114,12 @@ interface Ledger {
    * The latest fetch START seen (the `fetch` action), whether or not it has reached its `queryFn`
    * (an OFFLINE fetch is paused before calling it). Only for "is a read of mine running".
    */
-  started: { readonly ticket: number; readonly loadMore: boolean } | null
+  started: {
+    readonly ticket: number
+    readonly loadMore: boolean
+    /** Wall clock, only to tell how long a request has been running. */
+    readonly at: number
+  } | null
   /** The newest FULL read ticket that succeeded (0: none). */
   confirmedTicket: number
   /**
@@ -90,6 +128,8 @@ interface Ledger {
    * the query's own flag cannot tell this baseline's failure from an earlier one.
    */
   failedTicket: number
+  /** The newest FULL read ticket that ever failed (0: none). Never cleared (see RECHECK). */
+  lastFailedTicket: number
   readonly listeners: Set<() => void>
 }
 
@@ -102,7 +142,12 @@ function ledgerOf(query: object): Ledger {
   let ledger = ledgers.get(query)
   if (ledger === undefined) {
     ledger = {
-      current: null, started: null, confirmedTicket: 0, failedTicket: 0, listeners: new Set(),
+      current: null,
+      started: null,
+      confirmedTicket: 0,
+      failedTicket: 0,
+      lastFailedTicket: 0,
+      listeners: new Set(),
     }
     ledgers.set(query, ledger)
   }
@@ -135,6 +180,7 @@ function ensureListening(queryClient: QueryClient): void {
       ledger.started = {
         ticket: lastTicket,
         loadMore: event.action.meta?.fetchMore !== undefined,
+        at: Date.now(),
       }
       return
     }
@@ -147,6 +193,7 @@ function ensureListening(queryClient: QueryClient): void {
         && !(event.action.error instanceof CancelledError)
       ) {
         failing.failedTicket = running.ticket
+        failing.lastFailedTicket = Math.max(failing.lastFailedTicket, running.ticket)
         notifyAll(failing)
       }
       return
@@ -204,6 +251,15 @@ interface Baseline {
   readonly ticket: number
 }
 
+/** An outstanding (or since satisfied) recheck of one baseline. */
+interface Recheck {
+  readonly baseline: Baseline
+  /** The counter at the first still-unsatisfied recheck: a later failure withholds. */
+  readonly from: number
+  /** The counter at the latest recheck: only a read with a greater ticket satisfies it. */
+  readonly ticket: number
+}
+
 export interface ReadConfirmationOptions<TData = unknown> {
   readonly queryClient: QueryClient
   readonly queryKey: QueryKey
@@ -225,6 +281,9 @@ export interface ReadConfirmationOptions<TData = unknown> {
 
 const always = (): boolean => true
 
+/** How long an unverified recheck (or a reader's retry) may run before it is treated as hung. */
+export const RECHECK_DEADLINE_MS = 15_000
+
 export interface ReadConfirmation {
   /** A read that started after the baseline has succeeded: the cache may be shown. */
   readonly confirmed: boolean
@@ -234,6 +293,18 @@ export interface ReadConfirmation {
    * EARLIER failure (React Query keeps `status: 'error'` through the next read): report loading.
    */
   readonly failed: boolean
+  /** The server may be ahead of the cache (a stream gap): a read begun from now must verify it. */
+  readonly recheck: () => void
+  /** An unverified recheck's read FAILED or is overdue: do not expose the cache. */
+  readonly recheckWithheld: boolean
+  /** `recheckWithheld`, and no reader's retry is running: show the error state. */
+  readonly recheckFailed: boolean
+  /** The latest recheck's ticket once a read begun after it has succeeded; else 0. */
+  readonly recheckVerified: number
+  /** Runs a read the READER asked for, replacing any running one; loading while it runs. */
+  readonly retryRead: <T>(read: () => Promise<T>) => Promise<T>
+  /** An automatic retry: starts a read, replacing the running one only if it is hung. */
+  readonly replaceHungRead: () => void
 }
 
 /**
@@ -283,14 +354,94 @@ export function useReadConfirmation<TData = unknown>(
     }
   }, [baselineQuery])
   const snapshot = useSyncExternalStore(subscribe, () => {
-    if (baselineQuery === undefined) return '0:0'
+    if (baselineQuery === undefined) return '0:0:0'
     const ledger = ledgerOf(baselineQuery)
-    return `${ledger.confirmedTicket}:${ledger.failedTicket}`
+    return `${ledger.confirmedTicket}:${ledger.failedTicket}:${ledger.lastFailedTicket}`
   })
-  const [confirmedTicket = 0, failedTicket = 0] = snapshot.split(':').map(Number)
+  const [confirmedTicket = 0, failedTicket = 0, lastFailedTicket = 0] =
+    snapshot.split(':').map(Number)
   const confirmed = confirmedTicket > baseline.ticket
   // THIS baseline's own read failed (and none has started since).
   const failed = !confirmed && failedTicket > baseline.ticket
+
+  const [heldRecheck, setRecheck] = useState<Recheck | null>(null)
+  const recheck = useCallback(() => {
+    // Read NOW, not in the updater: React may run that after the caller's read took its ticket.
+    const ticket = lastTicket
+    const newest = baseline.query === undefined ? 0 : ledgerOf(baseline.query).confirmedTicket
+    setRecheck(previous => ({
+      baseline,
+      from: previous?.baseline === baseline && newest <= previous.ticket ? previous.from : ticket,
+      ticket,
+    }))
+  }, [baseline])
+  const pending = heldRecheck?.baseline === baseline ? heldRecheck : null
+  const unverified = pending !== null && confirmedTicket <= pending.ticket
+  const failedSince = unverified
+    && lastFailedTicket > pending.from
+    && lastFailedTicket > confirmedTicket
+
+  // The oldest recheck no read has answered (0: none). The deadline runs from it, so a further
+  // reconnect does not restart the clock.
+  let waitingSince = 0
+  if (unverified) waitingSince = confirmedTicket > pending.from ? pending.ticket : pending.from
+  const [overdueSince, setOverdueSince] = useState(0)
+  /**
+   * The counter when a deadline last WITHHELD the page: a read with a ticket up to it predates it.
+   * Not recorded when a failure had already withheld it, or it would cover a fresh backoff read.
+   */
+  const deadlineTicketRef = useRef(0)
+  const failedSinceRef = useRef(failedSince)
+  useEffect(() => {
+    failedSinceRef.current = failedSince
+  })
+  useEffect(() => {
+    if (waitingSince === 0) return undefined
+    const timer = setTimeout(() => {
+      if (!failedSinceRef.current) deadlineTicketRef.current = lastTicket
+      setOverdueSince(waitingSince)
+    }, RECHECK_DEADLINE_MS)
+    return () => clearTimeout(timer)
+  }, [waitingSince])
+  const overdue = waitingSince !== 0 && overdueSince === waitingSince
+
+  const [userRetry, setUserRetry] = useState(0)
+  const retrySeq = useRef(0)
+  const retryRead = useCallback(<T>(read: () => Promise<T>): Promise<T> => {
+    retrySeq.current += 1
+    const id = retrySeq.current
+    setUserRetry(id)
+    // Cancel is synchronous (the request is aborted), so `read` starts a new one.
+    void queryClient.cancelQueries({ queryKey, exact: true })
+    return read().finally(() => setUserRetry(current => (current === id ? 0 : current)))
+    // `keyId` stands for `queryKey`, as in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, keyId])
+  const replaceHungRead = useCallback(() => {
+    if (document.visibilityState === 'hidden') return
+    const query = findQuery(queryClient, queryKey)
+    if (query === undefined) return
+    const { started } = ledgerOf(query)
+    const hung = query.state.fetchStatus !== 'idle' && started !== null
+      && (started.ticket <= deadlineTicketRef.current
+        || Date.now() - started.at >= RECHECK_DEADLINE_MS)
+    if (hung) void queryClient.cancelQueries({ queryKey, exact: true })
+    void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false })
+    // `keyId` stands for `queryKey`, as in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, keyId])
+  useEffect(() => {
+    if (userRetry === 0) return undefined
+    const timer = setTimeout(() => setUserRetry(0), RECHECK_DEADLINE_MS)
+    return () => clearTimeout(timer)
+  }, [userRetry])
+
+  const recheckWithheld = failedSince || overdue
+  const recheckFailed = recheckWithheld && userRetry === 0
+  const recheckVerified = pending !== null && !unverified ? pending.ticket : 0
+  // While withheld, a read must beat the recheck, not just the baseline.
+  const rechecking = recheckWithheld && pending !== null
+  const needed = rechecking ? pending.ticket : baseline.ticket
 
   useEffect(() => {
     if (!enabled) return
@@ -302,7 +453,10 @@ export function useReadConfirmation<TData = unknown>(
       const query = findQuery(queryClient, queryKey)
       if (query === undefined) return
       const ledger = ledgerOf(query)
-      if (ledger.confirmedTicket > baseline.ticket) return
+      if (ledger.confirmedTicket > needed) return
+      // After a failed recheck the hooks' scheduler and the retry own the next read: healing on
+      // each stream merge would refetch once per frame.
+      if (rechecking && ledger.lastFailedTicket > needed) return
       const { state } = query
       if (!needsReadRef.current(state.data as TData | undefined)) return
       // THIS baseline's own failed read is the error state: not retried (no loop; the page's retry
@@ -314,15 +468,15 @@ export function useReadConfirmation<TData = unknown>(
       // this baseline began (a fetch action clears it, a stamp replaces it), and a baseline made
       // after an old failure (a key change back to a failed key) has a greater ticket than it.
       if (state.status === 'error' && state.fetchStatus === 'idle'
-        && ledger.failedTicket > baseline.ticket) return
+        && ledger.failedTicket > needed) return
       const running = state.fetchStatus !== 'idle' // fetching, or paused (offline)
       // A read of this baseline's own, running or paused: one that reached its `queryFn` and is
       // full, or one that has started but not reached it yet (a paused offline fetch).
       const own = ledger.current
       const ownRunning = own !== null
-        ? own.full && own.ticket > baseline.ticket
+        ? own.full && own.ticket > needed
         : ledger.started !== null && !ledger.started.loadMore
-          && ledger.started.ticket > baseline.ticket
+          && ledger.started.ticket > needed
       if (running && ownRunning) return
       // Another observer's "load more" is running: it is not ours to cancel, and its settle is an
       // action on this query, so the check runs again then (and starts our read if still needed).
@@ -337,7 +491,7 @@ export function useReadConfirmation<TData = unknown>(
     // first and a read started meanwhile is seen as running.
     const unsubscribe = queryClient.getQueryCache().subscribe(event => {
       if (event.type !== 'updated' || event.query !== findQuery(queryClient, queryKey)) return
-      if (scheduled || ledgerOf(event.query).confirmedTicket > baseline.ticket) return
+      if (scheduled || ledgerOf(event.query).confirmedTicket > needed) return
       scheduled = true
       queueMicrotask(() => {
         scheduled = false
@@ -352,7 +506,16 @@ export function useReadConfirmation<TData = unknown>(
     // render must not re-run this effect (it would start a read per render, so a failed read would
     // loop). `baseline.key` is `keyId`, so a real key change still re-runs it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseline, enabled, queryClient, keyId])
+  }, [baseline, needed, rechecking, enabled, queryClient, keyId])
 
-  return { confirmed, failed }
+  return {
+    confirmed,
+    failed,
+    recheck,
+    recheckWithheld,
+    recheckFailed,
+    recheckVerified,
+    retryRead,
+    replaceHungRead,
+  }
 }

@@ -19,7 +19,7 @@
  *    window (`createRefetchScheduler`: at most one refetch per ~2 s, never cancels a running
  *    read, none while the tab is hidden). A refetch replaces `data` in place, so the page keeps
  *    its zone (it is the key) and its scroll (the DOM is patched, not remounted). A reconnect
- *    after a gap resyncs.
+ *    after a gap asks for a recheck (below) and revalidates.
  *
  * FAIL CLOSED, the Critical retraction rule. A retracted product must never show from a cached
  * site response after the reader returns. Frames only reach MOUNTED hooks, so a retraction heard
@@ -30,6 +30,13 @@
  * AFTER this mount has succeeded. Once confirmed the data stays through background refetches and
  * stream bursts (a mounted, confirmed page never drops back to loading). Cost: a return to the
  * page always passes through loading for one read.
+ *
+ * A STREAM GAP under a mounted page is the one exception (RECHECK in `readConfirmation.ts`): a
+ * warning retracted while the hub was down sent no frame, so the confirmed cache may still hold
+ * it, while the alert bar has already cleared it. The site stays while the resync read runs; if
+ * that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld (`error` with
+ * retry, through background reads; `loading` during the reader's `retry`, which cancels a hung
+ * read) until a read succeeds.
  *
  * Isolation: the exercise id is read from the host-resolved exercise context only; the fetch
  * carries at most the zone slug. A frame received under another exercise is dropped by the shared
@@ -124,7 +131,12 @@ export function useWeatherSiteLive(
     onPublished: schedule,
     onRevised: schedule,
     onRetracted: schedule,
-    onResync: schedule,
+    onResync: () => {
+      // Retractions may have been missed: if the read below fails, or has not answered within
+      // `RECHECK_DEADLINE_MS`, the site is withheld.
+      confirmation.recheck()
+      schedule() // joins a running read, then reads again
+    },
   })
 
   // `ScenarioClockChanged` is applied to the shared server clock, which notifies its
@@ -153,9 +165,11 @@ export function useWeatherSiteLive(
     setRemembered(undefined)
   }, [staleRemembered, exerciseId])
 
+  const { retryRead } = confirmation
+  const { refetch } = query
   const retry = useCallback(() => {
-    void query.refetch()
-  }, [query])
+    void retryRead(() => refetch())
+  }, [retryRead, refetch])
 
   const site = query.data?.status === 'found' ? query.data.data : undefined
   const settledZone = site?.zone.slug
@@ -166,7 +180,11 @@ export function useWeatherSiteLive(
   if (staleRemembered) return { status: 'loading', site: undefined, retry }
   // The latest confirmed read said the zone is unknown (even a zone deleted mid-visit).
   if (notFound) return { status: 'not-found', site: undefined, retry }
-  if (confirmation.confirmed && site !== undefined) return { status: 'ready', site, retry }
-  if (confirmation.failed) return { status: 'error', site: undefined, retry }
+  if (confirmation.confirmed && site !== undefined && !confirmation.recheckWithheld) {
+    return { status: 'ready', site, retry }
+  }
+  if (confirmation.failed || confirmation.recheckFailed) {
+    return { status: 'error', site: undefined, retry }
+  }
   return { status: 'loading', site: undefined, retry }
 }

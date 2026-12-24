@@ -28,6 +28,10 @@
  *    (the story 08 read-confirmation recipe);
  *  - a weather retraction DROPS the cached summary (`resetQueries`), so the old headline is gone
  *    before the new answer arrives;
+ *  - after a hub gap (RECHECK in `readConfirmation.ts`) a retraction may have been missed, so the
+ *    cached summary stays only while the resync read runs: if it has not answered within
+ *    `RECHECK_DEADLINE_MS` it is `error` with no `summary`, and `useRecheckRecovery` replaces the
+ *    hung request (a poll or frame read would only join it);
  *  - a failed latest read (network, 5xx, a body that fails its guard), or a body whose `top` and
  *    `activeAlertCount` disagree, is `error` with no `summary`, even if an older body is cached.
  *    The next successful read recovers.
@@ -49,6 +53,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  useRecheckRecovery,
   type ChannelReadStatus,
   type RefetchScheduler,
   type UseChannelStreamOptions,
@@ -107,6 +112,7 @@ export function useWeatherSummary(
     refetchOnMount: 'always',
   })
   const confirmation = useReadConfirmation({ queryClient, queryKey, enabled: true })
+  useRecheckRecovery(confirmation)
 
   // ---- live ----------------------------------------------------------------------------------
   // Held in a ref and built in an effect, so StrictMode's setup/cleanup/setup never leaves a
@@ -166,17 +172,23 @@ export function useWeatherSummary(
     onPublished: schedule,
     onRevised: schedule,
     onRetracted: drop,
-    onResync: schedule,
+    onResync: () => {
+      // A retraction may have been missed: an unanswered read withholds the summary.
+      confirmation.recheck()
+      schedule() // joins a running read, then reads again
+    },
   })
 
   // ---- outcome -------------------------------------------------------------------------------
-  const { data, isError, isFetching, refetch } = query
+  const { data, isError, isFetching, refetch: rawRefetch } = query
+  const { retryRead, recheckFailed, recheckWithheld } = confirmation
+  const refetch = useCallback(() => retryRead(() => rawRefetch()), [retryRead, rawRefetch])
   let { error } = query
   let status: ChannelReadStatus = 'loading'
   let summary: WeatherSummaryDto | undefined
-  if (confirmation.failed || (confirmation.confirmed && isError)) {
+  if (confirmation.failed || recheckFailed || (confirmation.confirmed && isError)) {
     status = 'error'
-  } else if (confirmation.confirmed && data !== undefined) {
+  } else if (confirmation.confirmed && !recheckWithheld && data !== undefined) {
     // A bare 404 is data (unknown zone, disabled channel).
     if (data.status === 'not-found') {
       status = 'not-found'

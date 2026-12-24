@@ -39,7 +39,7 @@ const staffConfig: PortalConfigStaffDto = {
 }
 
 const staffResource: PortalResourceStaffDto = {
-  ...resource, sortOrder: 0, visible: false, version: 3,
+  ...resource, mediaAssetId: 'm-1', sortOrder: 0, visible: false, version: 3,
 }
 
 function without(value: object, key: string): Record<string, unknown> {
@@ -144,6 +144,12 @@ describe('portal guards', () => {
       expect(isPortalResourceStaffDto(without(staffResource, 'visible'))).toBe(false)
       expect(isPortalResourceStaffDto(without(staffResource, 'version'))).toBe(false)
       expect(isPortalResourceStaffDto({ ...staffResource, sortOrder: 1.5 })).toBe(false)
+    })
+
+    it('treat a staff resource mediaAssetId as optional (additive) but typed when present', () => {
+      expect(isPortalResourceStaffDto(without(staffResource, 'mediaAssetId'))).toBe(true)
+      expect(isPortalResourceStaffDto({ ...staffResource, mediaAssetId: null })).toBe(true)
+      expect(isPortalResourceStaffDto({ ...staffResource, mediaAssetId: 42 })).toBe(false)
     })
   })
 })

@@ -18,7 +18,9 @@
  *   `ready`        a confirmed read of that zone's site (`site`, `zoneSlug`)
  *   `unavailable`  nothing to ask, every zone answered 404, or the read failed: the page then
  *                  shows "status not confirmed" for a product it cannot place, never "in effect"
- *   `loading`      the confirming read is in flight
+ *   `loading`      the FIRST confirming read is in flight. Once this zone list has settled the
+ *                  status is never `loading` again (`unavailable` instead), so a later re-read
+ *                  cannot swap the product article for the page's pending shell
  *   `zoneSlug`     the zone the page may link to for "current alerts": the one in play or read,
  *                  never a zone that answered 404 (undefined then)
  *
@@ -26,9 +28,16 @@
  * read confirmation as the home (`useWeatherSiteLive`) and the item hook: the cache is NOT exposed
  * until a read that STARTED AFTER this mount has succeeded, so a cancel published while the reader
  * was away can not be hidden by a cached site response. Once confirmed the data stays through
- * background refetches.
+ * background refetches, with one exception: after a STREAM GAP (RECHECK in `readConfirmation.ts`)
+ * a cancel or retraction may have been missed, so the cached standing stays only while the resync
+ * read runs. If that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld
+ * (`unavailable`) until a read succeeds: the page never keeps saying "in effect" for a warning
+ * the alert bar has cleared. The page has no retry button for the status, so from that moment the
+ * hook retries by itself (`useRecheckRecovery`), backing off, and at once when a hidden tab
+ * becomes visible; a hung request is cancelled and replaced. No automatic retry is started while
+ * the tab is hidden (the read confirmation's self-heal may still start one read at the deadline).
  *
- * LIVE. A weather-channel frame (published, revised, retracted, resync) and a scenario-clock
+ * LIVE. A weather-channel frame (published, revised, retracted), a resync and a scenario-clock
  * change revalidate the read through the foundation's burst-safe window (`createRefetchScheduler`),
  * so a cancel or an upgrade published while the page is open flips the state banner with no reload.
  *
@@ -50,6 +59,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  useRecheckRecovery,
   type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
@@ -131,7 +141,12 @@ export function useWeatherProductStatus(
     onPublished: schedule,
     onRevised: schedule,
     onRetracted: schedule,
-    onResync: schedule,
+    onResync: () => {
+      // A cancel may have been missed: if the read below fails, or has not answered within
+      // `RECHECK_DEADLINE_MS`, the standing is withheld.
+      confirmation.recheck()
+      schedule() // joins a running read, then reads again
+    },
   })
 
   // A scenario-clock change (a jump) revalidates: a cancel that is "published" only after the
@@ -151,15 +166,32 @@ export function useWeatherProductStatus(
     }
   }, [enabled, schedule])
 
+  // Automatic recovery while withheld after a gap: the status has no retry button.
+  useRecheckRecovery(confirmation)
+  const { recheckWithheld } = confirmation
+
+  // The zone list whose status has settled once: after that, `loading` reads as `unavailable`.
+  const [settledId, setSettledId] = useState<string | null>(null)
+  // Nothing to ask (the article is withheld or gone): the next read is a first settle again.
+  if (!enabled && settledId !== null) setSettledId(null)
+  const settled = (
+    status: 'ready' | 'unavailable',
+    site: WeatherSiteDto | undefined,
+  ): UseWeatherProductStatusResult => {
+    if (settledId !== candidatesId) setSettledId(candidatesId)
+    return { status, site, zoneSlug }
+  }
+  const waiting = settledId === candidatesId ? 'unavailable' : 'loading'
+
   if (!enabled) return { status: 'unavailable', site: undefined, zoneSlug: undefined }
   // A bare 404 (the zone is gone) is DATA, believed only once confirmed: try the next zone.
   if (confirmation.confirmed && query.data?.status === 'not-found') {
     setSkip({ id: candidatesId, slugs: [...skipped, zoneSlug] })
-    return { status: 'loading', site: undefined, zoneSlug: undefined }
+    return { status: waiting, site: undefined, zoneSlug: undefined }
   }
-  if (confirmation.confirmed && query.data?.status === 'found') {
-    return { status: 'ready', site: query.data.data, zoneSlug }
+  if (confirmation.confirmed && !recheckWithheld && query.data?.status === 'found') {
+    return settled('ready', query.data.data)
   }
-  if (confirmation.failed) return { status: 'unavailable', site: undefined, zoneSlug }
-  return { status: 'loading', site: undefined, zoneSlug }
+  if (confirmation.failed || recheckWithheld) return settled('unavailable', undefined)
+  return { status: waiting, site: undefined, zoneSlug }
 }
