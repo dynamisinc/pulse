@@ -10,6 +10,15 @@
  * (the shell alert bar, the frame's dateline) and above the bottom-right corner
  * reserved for the shell's EXERCISE chip, so the board never slides under the
  * chip and never makes the screen scroll. World: participant. Pure + one hook.
+ *
+ * WHAT TRIGGERS A RE-FIT. The board itself does not re-render when an alert
+ * arrives (only its count does), and its parent is the skin scope's
+ * `display: contents` wrapper, which has no box to observe. So the hook watches:
+ *  - the nearest ancestor WITH a box (story 18's frame body, which shrinks as the
+ *    bar grows), the board's own box and `body`;
+ *  - the root element's `style`, where the alert bar publishes its height, so a
+ *    board that only moved (no size change anywhere) is measured again;
+ *  - a window resize, and each render of the board.
  */
 
 import { useCallback, useLayoutEffect, useState, type RefObject } from 'react'
@@ -34,11 +43,16 @@ export function computeBoardScale(width: number, height: number, top: number): n
   return Number.isFinite(scale) && scale > 0 ? scale : 1
 }
 
-/**
- * The live zoom for the element in `ref`. Re-measured after every render (the
- * alert set re-renders the board), on a window resize, and when the page or the
- * element's parent changes size (the alert bar growing).
- */
+/** The first ancestor that draws a box: `display: contents` wrappers have none. */
+function boxedAncestor(node: HTMLElement): HTMLElement | null {
+  let parent = node.parentElement
+  while (parent && window.getComputedStyle(parent).display === 'contents') {
+    parent = parent.parentElement
+  }
+  return parent
+}
+
+/** The live zoom for the element in `ref` (see WHAT TRIGGERS A RE-FIT). */
 export function useBoardScale(ref: RefObject<HTMLElement | null>): number {
   const [scale, setScale] = useState(1)
   const measure = useCallback(() => {
@@ -48,20 +62,25 @@ export function useBoardScale(ref: RefObject<HTMLElement | null>): number {
     setScale(computeBoardScale(window.innerWidth, window.innerHeight, top))
   }, [ref])
 
-  // No dependency list on purpose: what sits above the board changes with renders this
-  // hook cannot name (alerts, blocks dropping). `setScale` bails when the value is equal.
+  // No dependency list on purpose: any render of the board may move it. `setScale` bails
+  // when the value is equal.
   useLayoutEffect(() => {
     measure()
   })
   useLayoutEffect(() => {
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(document.body)
-    const parent = ref.current?.parentElement
-    if (parent) observer?.observe(parent)
+    const node = ref.current
+    const boxed = node && boxedAncestor(node)
+    for (const target of [document.body, node, boxed]) {
+      if (target) observer?.observe(target)
+    }
+    const rootStyle = new MutationObserver(measure)
+    rootStyle.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
     return () => {
       window.removeEventListener('resize', measure)
       observer?.disconnect()
+      rootStyle.disconnect()
     }
   }, [measure, ref])
 

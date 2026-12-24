@@ -39,6 +39,9 @@ the board: `boardScale.ts` gives the board the space from its own top edge down.
   alerts in effect or pending" (weather products).
 - **Contrast is 7:1** (`kioskTokens.ts`): colours are fixed; a brand accent is kept only if it
   reaches 7:1.
+- **Re-fit.** The board is measured again when its nearest boxed ancestor resizes or the alert bar
+  publishes a new height; a host need not give it a height.
+- Heading rules are scoped under `.board`, so a host's `h1`/`h2` rule does not resize them.
 - Nothing focusable, no links, no writes, no telemetry, no `z-index`.
 - The shell's kiosk variant opens no social arrival stream, so the Pulse blocks follow by
   re-reading every 30 s.

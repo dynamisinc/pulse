@@ -209,6 +209,64 @@ describe('the alert count is the alert bar\'s set (S-4)', () => {
   })
 })
 
+describe('re-fit when the alert bar changes height', () => {
+  const { innerWidth, innerHeight } = window
+  afterEach(() => {
+    Object.assign(window, { innerWidth, innerHeight })
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('zooms out when an alert arrives and back in when it clears', async () => {
+    // jsdom lays nothing out: the bar is 120 px per alert, and the board sits under it.
+    const resized = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      readonly callback: () => void
+      constructor(callback: () => void) {
+        this.callback = callback
+      }
+
+      observe(target: Element) {
+        resized.set(target, this.callback)
+      }
+      unobserve() {}
+      disconnect() {}
+    })
+    let shown = 0
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const testId = this.getAttribute('data-testid')
+      const bar = Number.parseFloat(
+        document.documentElement.style.getPropertyValue('--pulse-alert-height') || '0',
+      )
+      return {
+        top: testId === 'kiosk-portal-board' ? 170 + bar : 0,
+        height: testId === 'pulse-alert-bar' ? shown * 120 : 0,
+      } as DOMRect
+    })
+    Object.assign(window, { innerWidth: 1920, innerHeight: 1080 })
+    renderBoard()
+    await ready()
+    const zoom = () => Number(board().style.zoom)
+    expect(zoom()).toBe(1)
+    const barResized = () => {
+      const host = screen.getByTestId('pulse-alert-bar')
+      act(() => resized.get(host)?.())
+    }
+
+    emit('AlertsChanged', { alerts: [alert('a1', 'Evacuate zone B')] })
+    await screen.findByTestId('board-alert-count')
+    shown = 1
+    barResized()
+    await waitFor(() => expect(zoom()).toBeLessThan(1))
+
+    emit('AlertsChanged', { alerts: [] })
+    await waitFor(() => expect(screen.queryByTestId('board-alert-count')).toBeNull())
+    shown = 0
+    barResized()
+    await waitFor(() => expect(zoom()).toBe(1))
+  })
+})
+
 describe('live updates and retractions (AC2)', () => {
   it('revises a headline in place', async () => {
     renderBoard()

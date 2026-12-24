@@ -62,6 +62,10 @@ export function useUnlistedPostIds(getIds: () => readonly string[]): UnlistedPos
     let timer: ReturnType<typeof setInterval> | undefined
     let recent: ReturnType<typeof setTimeout> | undefined
     let deadline: ReturnType<typeof setTimeout> | undefined
+    // Checks are numbered, so a slow one that settles late cannot overrule a newer answer.
+    let checks = 0
+    let succeeded = 0
+    let failed = 0
 
     /** Restarts the two-period wait for a successful check (mounts with no stream only). */
     const expect = () => {
@@ -79,11 +83,16 @@ export function useUnlistedPostIds(getIds: () => readonly string[]): UnlistedPos
       const asked = getIds()
       // With a stream there is nothing to do; without one the read also brings new posts.
       if (stream && asked.length === 0) return
+      const turn = (checks += 1)
       exploreFeedStore.refresh({ fresh })
         .then(ids => {
           if (!live) return
-          expect()
-          setStale(false)
+          succeeded = Math.max(succeeded, turn)
+          // A read older than the latest failure says nothing about the server now.
+          if (turn > failed) {
+            expect()
+            setStale(false)
+          }
           const listed = new Set(ids)
           const missing = asked.filter(id => !listed.has(id))
           if (missing.length === 0) return
@@ -94,7 +103,9 @@ export function useUnlistedPostIds(getIds: () => readonly string[]): UnlistedPos
           })
         })
         .catch(() => {
-          if (live && !stream) setStale(true)
+          if (!live || stream || turn < succeeded) return
+          failed = Math.max(failed, turn)
+          setStale(true)
         })
     }
 

@@ -34,11 +34,13 @@
 }
 
 /* The portal channel focuses the heading on arrival; a wall display draws no ring. */
-.name:focus {
+.board .name:focus {
   outline: none;
 }
 
-.name {
+/* Heading rules are scoped under `.board`, so a host's `h1`/`h2` rule of the same
+   specificity can never win on load order (story 18's frame has one). */
+.board .name {
   margin: 0;
   overflow: hidden;
   font-family: var(--pulse-skin-font-masthead, system-ui, sans-serif);
@@ -100,8 +102,8 @@
   list-style: none;
 }
 
-.leadHeadline,
-.headline {
+.board .leadHeadline,
+.board .headline {
   display: -webkit-box;
   margin: 8px 0 0;
   overflow: hidden;
@@ -112,13 +114,13 @@
   overflow-wrap: anywhere;
 }
 
-.leadHeadline {
+.board .leadHeadline {
   -webkit-line-clamp: 3;
   line-clamp: 3;
   font-size: 62px;
 }
 
-.headline {
+.board .headline {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   margin-top: 0;
@@ -187,14 +189,14 @@
   flex: 1.3;
 }
 
-.label {
+.board .label {
   margin: 0;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-.press .headline {
+.board .press .headline {
   line-height: 1;
 }
 

@@ -3,7 +3,7 @@
  * telemetry, motion, legibility, the chip corner), plus the pure scale and colour maths.
  */
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { contrastRatio, onColor } from '@/features/channels'
 import { SHELL_Z } from '@/features/participant-shell/mountContract'
 import { readSrcFile } from '@/test/readSource'
@@ -61,10 +61,19 @@ describe('legible from the back of the room (1920x1080)', () => {
   })
 
   it('has every headline at 56 px or more', () => {
-    expect(px(rule('.name'), 'font-size')).toBeGreaterThanOrEqual(56)
-    expect(px(rule('.leadHeadline'), 'font-size')).toBeGreaterThanOrEqual(56)
-    expect(px(rule('.headline'), 'font-size')).toBeGreaterThanOrEqual(56)
+    expect(px(rule('.board .name'), 'font-size')).toBeGreaterThanOrEqual(56)
+    expect(px(rule('.board .leadHeadline'), 'font-size')).toBeGreaterThanOrEqual(56)
+    expect(px(rule('.board .headline'), 'font-size')).toBeGreaterThanOrEqual(56)
     expect(CSS).toMatch(/headline'\]\)\s*\{\s*font-size:\s*56px/)
+  })
+
+  it('scopes every heading rule under .board, above a host\'s h1/h2 rule', () => {
+    const heading = /\.(name|leadHeadline|headline|label)(?![\w-])/
+    const selectors = [...CSS.matchAll(/([^{}]+)\{/g)]
+      .flatMap(match => (match[1] ?? '').split(',').map(selector => selector.trim()))
+      .filter(selector => heading.test(selector))
+    expect(selectors.length).toBeGreaterThanOrEqual(7)
+    for (const selector of selectors) expect(selector).toMatch(/^\.board /)
   })
 
   it('never clamps the weather headline (verbatim, D4-010)', () => {
@@ -169,6 +178,45 @@ describe('useBoardScale', () => {
   const { innerWidth, innerHeight } = window
   afterEach(() => {
     Object.assign(window, { innerWidth, innerHeight })
+    vi.unstubAllGlobals()
+  })
+
+  it('observes the nearest boxed ancestor, past display: contents, and re-fits', () => {
+    const watched = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      readonly callback: () => void
+      constructor(callback: () => void) {
+        this.callback = callback
+      }
+
+      observe(target: Element) {
+        watched.set(target, this.callback)
+      }
+      disconnect() {}
+    })
+    Object.assign(window, { innerWidth: 1920, innerHeight: 1080 })
+    const boxed = document.createElement('div')
+    const wrapper = document.createElement('div')
+    const inner = document.createElement('div')
+    const node = document.createElement('main')
+    wrapper.style.display = 'contents'
+    inner.style.display = 'contents'
+    boxed.append(wrapper)
+    wrapper.append(inner)
+    inner.append(node)
+    document.body.append(boxed)
+    let top = 170
+    node.getBoundingClientRect = () => ({ top }) as DOMRect
+    const ref = { current: node }
+    const { result, unmount } = renderHook(() => useBoardScale(ref))
+    expect(result.current).toBe(1)
+    expect([...watched.keys()]).toEqual(expect.arrayContaining([boxed, node]))
+    expect(watched.has(wrapper) || watched.has(inner)).toBe(false)
+    top = 320
+    act(() => watched.get(boxed)?.())
+    expect(result.current).toBe(computeBoardScale(1920, 1080, 320))
+    unmount()
+    boxed.remove()
   })
 
   it('measures from the element\'s top and follows a resize', async () => {

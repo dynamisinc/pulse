@@ -229,6 +229,37 @@ describe('useUnlistedPostIds: stale (story 19, CR-001)', () => {
     expect(view.result.current.stale).toBe(true)
   })
 
+  /** The first read hangs; `settle` ends it later. The next check starts a new one. */
+  const hangFirst = () => {
+    const settle = { resolve: (_: Post[]) => {}, reject: (_: Error) => {} }
+    fakes.resolveFeed.mockImplementationOnce(() => new Promise<Post[]>((resolve, reject) => {
+      Object.assign(settle, { resolve, reject })
+    }))
+    return settle
+  }
+
+  it('with no stream: ignores a failure older than the latest success', async () => {
+    fakes.mount.variant = 'kiosk'
+    const slow = hangFirst()
+    const view = mount()
+    await tick(60_000)
+    expect(reads()).toBe(2)
+    expect(view.result.current.stale).toBe(false)
+    await act(async () => slow.reject(new Error('late')))
+    expect(view.result.current.stale).toBe(false)
+  })
+
+  it('with no stream: a success older than the latest failure does not clear it', async () => {
+    fakes.mount.variant = 'kiosk'
+    const slow = hangFirst()
+    failing()
+    const view = mount()
+    await tick(60_000)
+    expect(view.result.current.stale).toBe(true)
+    await act(async () => slow.resolve(listing('a')))
+    expect(view.result.current.stale).toBe(true)
+  })
+
   it('with a stream: never stale, even while the hub is down and reads fail', async () => {
     failing()
     const view = mount()
