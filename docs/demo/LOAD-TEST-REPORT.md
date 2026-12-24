@@ -155,7 +155,7 @@ a 120-posts-a-minute burst in each. The limits were written before the run, in
 | SQL CPU % avg / max | none set | 8 / 14 | 9 / 12 |
 | HTTP 5xx | 0 | 0 | 0 |
 
-**The slow spell.** From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took more than 3. It came 28
+**The slow spell** ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took more than 3. It came 28
 minutes after everyone was in, well after the burst. Nothing failed and nobody was disconnected. The cause is not proven:
 
 - It was not #1013 again. The pool held 50 open connections, no new ones were opened, and at most 3 thread pool items were
