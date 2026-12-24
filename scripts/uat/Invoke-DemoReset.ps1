@@ -801,7 +801,7 @@ function Test-CustomerPersonasKept {
         if ($differences) { return [pscustomobject]@{ Ok = $false; Detail = "this run changed the customer's set-up: $($differences -join '; '). Put it back in the console BEFORE you run the reset again: the next run compares with what it finds then. The values before are in $SnapshotPath" } }
         return [pscustomobject]@{ Ok = $true; Detail = "all $($Before.Count) unchanged, with their accounts" }
     }
-    catch { return [pscustomobject]@{ Ok = $false; Detail = "could not compare them: $($_.Exception.Message) Check them in the console against $SnapshotPath BEFORE you run the reset again" } }
+    catch { return [pscustomobject]@{ Ok = $false; Detail = "could not compare them: $($_.Exception.Message.TrimEnd(".")). Check them in the console against $SnapshotPath BEFORE you run the reset again" } }
     finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
 }
 

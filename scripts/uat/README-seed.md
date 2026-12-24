@@ -81,7 +81,8 @@ step 6 gets `-SkipNews`.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
   seeds, the roster and the ops routes never set it. The reset does not change them: it stops at 1c if one has a
   handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not sign in, so before the first reset
-  of another exercise compare its check 16 list with the handles in `docs/demo/pack/pack.json`), and it compares each one, and the accounts
+  of another exercise compare its check 16 list with the handles in `docs/demo/pack/pack.json`, and
+  with the retired `FulcoEM` and `Newsline7`), and it compares each one, and the accounts
   bound to it, before and after, and stops if anything differs. The values before are saved in
   `scripts/uat/logs/personas-before-<timestamp>.json` (git-ignored). A **seeded** persona that staff edited is not
   covered: the seed puts the pack's values back. **`createdByStaff` cannot tell a
