@@ -14,9 +14,9 @@
  * complete message verbatim (WX-011), the scenario time it was issued (COR-053
  * — never wall-clock), and "Details →" to its source item when it has one.
  *
- * Ownership: the shell owns the CONTENT (alert data + severity vocabulary);
- * the mounted channel owns the ROUTE and its frame (back header) — see
- * `features/social/layout/routes/AlertsRoute.tsx`.
+ * Ownership: the shell owns the content AND the `/alerts` route, so it works with
+ * any set of channels enabled; its page frame (Back) is
+ * `participant-shell/channelRouter/AlertsPage.tsx`.
  *
  * World: participant. No COBRA, no MUI — plain React + inline style,
  * FontAwesome icons only (via `SeverityChip`).
@@ -107,14 +107,16 @@ const TOUCH_TARGET_CLASS = 'pulse-alerts-history-hit'
 const TOUCH_TARGET_STYLES = touchTargetCss(`.${TOUCH_TARGET_CLASS}`)
 
 export function AlertsHistory() {
-  const { alerts, isLoading, isError, hasMore, isLoadingMore, loadMore } = useAlertsHistory()
+  const {
+    alerts, isLoading, isError, hasMore, isLoadingMore, loadMore, retry, isReading, errorCount,
+  } = useAlertsHistory()
   const { timeZone } = useExerciseContext()
   const { format } = useScenarioTime(timeZone)
 
   return (
     <section
       aria-labelledby="pulse-alerts-history-heading"
-      aria-busy={isLoading || isLoadingMore}
+      aria-busy={isLoading || isLoadingMore || isReading}
       style={sectionStyle}
       data-testid="pulse-alerts-history"
     >
@@ -122,14 +124,36 @@ export function AlertsHistory() {
       <h1 id="pulse-alerts-history-heading" style={headingStyle}>
         Alerts
       </h1>
-      {isLoading ? (
+      {/* An empty list still being read is not "none issued": the bar may be showing one. */}
+      {isLoading || (!isError && isReading && alerts.length === 0) ? (
         <p style={emptyStyle} data-testid="pulse-alerts-history-loading">
           Loading alerts…
         </p>
       ) : isError ? (
-        <p style={emptyStyle} data-testid="pulse-alerts-history-error">
-          Alerts can’t be shown right now.
-        </p>
+        <>
+          {/* Keyed by the failure count: a new failure is a new alert, announced again. */}
+          <p
+            key={errorCount}
+            style={emptyStyle}
+            role="alert"
+            data-testid="pulse-alerts-history-error"
+          >
+            Alerts can’t be shown right now.
+          </p>
+          <button
+            type="button"
+            // aria-disabled, not disabled: focus stays on the button while it reads.
+            onClick={() => {
+              if (!isReading) retry()
+            }}
+            aria-disabled={isReading ? true : undefined}
+            className={TOUCH_TARGET_CLASS}
+            style={loadMoreStyle}
+            data-testid="pulse-alerts-history-retry"
+          >
+            {isReading ? 'Trying again…' : 'Try again'}
+          </button>
+        </>
       ) : alerts.length === 0 ? (
         <p style={emptyStyle} data-testid="pulse-alerts-history-empty">
           No alerts have been issued.

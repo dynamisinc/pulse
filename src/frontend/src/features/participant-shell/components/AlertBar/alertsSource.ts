@@ -141,12 +141,12 @@ export function alertsHistoryQueryKey(exerciseId: string) {
   return ['participant-shell', 'alert-bar', 'alerts-history', exerciseId] as const
 }
 
-/** `GET /alerts`: the active set, guarded. */
-export async function fetchAlerts(): Promise<readonly Alert[]> {
-  const response = await api.get<unknown>(
-    '/alerts',
-    USE_MOCK_ALERTS ? { adapter: alertsMockAdapter } : undefined,
-  )
+/** `GET /alerts`: the active set, guarded. `signal` lets a cancelled query abort the request. */
+export async function fetchAlerts(signal?: AbortSignal): Promise<readonly Alert[]> {
+  const response = await api.get<unknown>('/alerts', {
+    ...(signal === undefined ? {} : { signal }),
+    ...(USE_MOCK_ALERTS ? { adapter: alertsMockAdapter } : {}),
+  })
   if (!isAlertsBody(response.data)) {
     throw new Error('fetchAlerts: the response has a missing or invalid alerts array')
   }

@@ -3,10 +3,9 @@
  * ---------------------------------------------------------------------------
  * The participant path of the alerts "Details" view (PRT-012).
  *
- * The SHELL owns this constant because the shell's alert bar is what links to
- * it; the mounted channel owns the route itself (it owns the participant
- * router — `features/social/layout/SocialRoutes.tsx` registers it and reserves
- * the `alerts` segment so it can never be read as a profile handle).
+ * The SHELL owns this path and its route (`channelRouter/resolveChannelPath.ts`
+ * resolves it before any channel). Social still reserves the `alerts` segment so
+ * it can never be read as a profile handle.
  */
 
 import { isHostRelativePath } from '@/features/channels/contract/guards'

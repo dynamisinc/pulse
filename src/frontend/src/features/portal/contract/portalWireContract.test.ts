@@ -4,7 +4,7 @@ import { CHANNEL_IDS, WIRE_SHAPE_KEYS } from '@/features/channels/contract'
 import channelsWire from '@/features/channels/contract/wireContract.json'
 import wire from './portalWireContract.json'
 import { isForbiddenKey } from './forbiddenKeys'
-import { PORTAL_TELEMETRY_SHAPES } from './telemetry'
+import { PORTAL_LINK_CLICK_TARGETS, PORTAL_TELEMETRY_SHAPES } from './telemetry'
 import { PORTAL_WIRE_SHAPE_KEYS } from './types'
 import {
   PORTAL_DEFAULT_LAYOUT_KEY,
@@ -106,6 +106,10 @@ describe('portal wire contract (PC-1 / PC-3 / PC-6)', () => {
   describe('telemetry vocabulary (PC-6, FU-2)', () => {
     it('declares exactly the golden shapes, in PC-6 order', () => {
       expect(PORTAL_TELEMETRY_SHAPES).toEqual(wire.telemetry)
+    })
+
+    it('declares exactly the golden non-module link targets', () => {
+      expect(PORTAL_LINK_CLICK_TARGETS).toEqual(wire.telemetryLinkTargets)
     })
 
     it.each(wire.telemetry.map(t => t.eventType))('%s is registered (by F02, FC-6b)', eventType => {
