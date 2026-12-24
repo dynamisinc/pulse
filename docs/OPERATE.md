@@ -363,7 +363,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   side, so the host does **not** refuse to start: it removes that framework middleware, honors only the trust list
   above, and logs a critical warning naming the key. (An earlier version refused to start; that took UAT down with a
   503 on 2026-10-17.)
-- `X-Forwarded-Host` is never honored: the request host selects the exercise, so it must not be client-settable.
+- `X-Forwarded-Host` is never honored. The exercise comes from the site a request names (`X-Pulse-Site`, #322), or from
+  `Host` when it names none. Both are the client's choice; the session check, not the address, keeps exercises apart.
 - **Check it worked:** after a deploy, two people on different networks should each get their own staff-login
   limit (10 failed attempts per minute). If one person's failures lock out the other, the networks are not
   configured.
