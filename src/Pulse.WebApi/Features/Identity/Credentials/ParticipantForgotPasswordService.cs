@@ -143,7 +143,7 @@ public sealed partial class ParticipantForgotPasswordService
             return 0;
         }
 
-        if (!_urls.TryGetBase(out var baseUrl))
+        if (!_urls.TryGetParticipantBase(exerciseId, out var baseUrl))
         {
             return 0;
         }
