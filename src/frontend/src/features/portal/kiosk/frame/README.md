@@ -23,10 +23,28 @@ notice and the EXERCISE chip: the alert bar is hidden, because it could no longe
 Shell overlays (pause, EndEx, break-fiction) show over the display as for anyone. Once the sign-in
 has ended the pause and EndEx pages are hidden with the bar, since they can no longer be trusted to
 be current. A break-fiction (real-world) message stays: the realtime connection may still be open,
-so it could be live, and a stale one left up is cleared by a reload.
+so it could be live, and a stale one left up is cleared by a reload. Note that a stale one looks
+live (its WALL CLOCK keeps ticking) and covers the sign-in notice until someone reloads.
 
 In kiosk the emergency band lists the other active alerts instead of "+N more". Every 5 minutes the
 screen's active queries are read again (config changes, a module whose first read failed).
+
+**Alert bar size.** Type is `1.4584vw` (28 px at 1920, 18.7 px at 1280, 56 px at 3840). While the
+bar is taller than 55% of the screen it steps down: `1.25vw`, `1.05vw`, then `0.9vw`. At `0.9vw` it
+stops: alerts come first (PRT-010), so every alert stays listed and the board shrinks into what is
+left. Nothing is truncated; only a list taller than the whole screen at `0.9vw` would run off it.
+
+Measured in Chromium with the story 19 board and alerts of about 200 characters (board body text as
+it paints, 28 px times the board's scale):
+
+| Screen | 0 | 1 | 2 | 3 | 4 alerts |
+|---|---|---|---|---|---|
+| 1280x720 | 18.7 px | 16.4 px | 13.6 px | 10.9 px | 8.1 px (bar 328 px) |
+| 1920x1080 | 28 px | 26.5 px | 22.5 px | 18.5 px | 14.5 px (bar 480 px) |
+| 3840x2160 | 56 px | 53.5 px | 45.6 px | 37.7 px | 29.8 px (bar 933 px) |
+
+So the board stays readable (about 12 px or more) with 2 long alerts at 720p and 4 at 1080p. Four
+alerts at 720p are under 55% of the screen, so the bar does not step down for them.
 
 **For facilitators:** a view-only sign-in's refresh window is 12 h and slides forward at every
 refresh, so a screen left running does not time out by itself. To end it, rotate or revoke the

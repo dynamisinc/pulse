@@ -267,8 +267,16 @@ describe('non-interactive, read-only, silent', () => {
     const sheet = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n')
     expect(sheet).toContain('html, body { overflow: hidden; }')
     expect(sheet).toMatch(
-      /pulse-alert-bar"\] span[^{]*\{ font-size: max\(28px, 1\.4584vw\) !important/,
+      /pulse-alert-bar"\] span[^{]*\{\s*font-size: var\(--kiosk-alert-type, 1\.4584vw\) !important/,
     )
+  })
+
+  it('fits the alert bar to the screen', async () => {
+    state.alerts = ALERTS
+    mount('/portal?display=1')
+    await page()
+    expect(screen.getByTestId('pulse-alert-bar').style.getPropertyValue('--kiosk-alert-type'))
+      .toBe('1.4584vw')
   })
 
   it('gives the alert bar its controls back when the frame leaves', async () => {

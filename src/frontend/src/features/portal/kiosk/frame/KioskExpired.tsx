@@ -6,6 +6,9 @@
  * display's address is remembered, so signing in comes back to it. It marks itself as a shell
  * layer so a (now hidden) overlay's focus trap leaves its focus alone.
  *
+ * A break-fiction message is the one thing still shown over it, and keeps the focus: the heading
+ * takes it only once the message has cleared.
+ *
  * World: participant (display).
  */
 import { useEffect, useRef } from 'react'
@@ -16,10 +19,34 @@ import styles from './kiosk.module.css'
 
 export const KIOSK_RETURN_PATH = '/portal?display=1'
 
+const BREAK_FICTION = '[data-testid="pulse-overlay-break-fiction"]'
+const SHELL_ROOT = '[data-testid="pulse-shell-root"]'
+
 export function KioskExpired() {
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    headingRef.current?.focus()
+    const heading = headingRef.current
+    if (heading === null) return undefined
+    const broadcast = () => document.querySelector(BREAK_FICTION)
+    let covered = document.activeElement?.closest(BREAK_FICTION) != null
+    if (!covered) heading.focus()
+
+    // The trap restores focus to wherever it was before the message, which may be the page body
+    // or a wrapper of the content that has gone.
+    const observer = new MutationObserver(() => {
+      if (broadcast()) {
+        covered = true
+      } else if (covered) {
+        covered = false
+        // Unless the trap already put it back on the notice's own link.
+        if (!heading.parentElement?.contains(document.activeElement)) heading.focus()
+      }
+    })
+    observer.observe(heading.closest(SHELL_ROOT) ?? document.body, {
+      subtree: true,
+      childList: true,
+    })
+    return () => observer.disconnect()
   }, [])
 
   return (

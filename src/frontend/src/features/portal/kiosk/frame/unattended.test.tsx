@@ -55,7 +55,7 @@ const originalAdapter = api.defaults.adapter
 let timeouts: number[] = []
 let release: () => void = () => {}
 
-const overlay = (state: 'none' | 'pause' | 'broadcast') =>
+const overlay = (state: 'none' | 'pause' | 'endex' | 'broadcast') =>
   vi.mocked(useOverlayState).mockReturnValue(
     { state, register: 'in-fiction', message: 'Real world.' } as ReturnType<typeof useOverlayState>,
   )
@@ -285,8 +285,8 @@ describe('keep-alive', () => {
     expect(sessionCalls()).toBe(2)
   })
 
-  it('once over, a pause overlay left up is gone and the notice keeps focus', async () => {
-    overlay('pause')
+  it.each(['pause', 'endex'] as const)('once over, a %s overlay left up is gone', async state => {
+    overlay(state)
     mount(undefined, <OverlayLayer />)
     await advance(0)
     const layer = document.querySelector('[data-shell-layer="overlay"]') as Element
@@ -414,6 +414,68 @@ describe('the shared realtime connection', () => {
     await advance(5_000)
     window.dispatchEvent(new Event('online'))
     expect(hub.start).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('break-fiction and the signed-out notice', () => {
+  const notice = () =>
+    screen.getByRole('heading', { name: 'This screen needs to be signed in again' })
+  let redraw: () => void = () => {}
+  function Layer() {
+    const [, setTurn] = useState(0)
+    redraw = () => setTurn(turn => turn + 1)
+    return <OverlayLayer />
+  }
+  const show = async (state: 'none' | 'broadcast') => {
+    overlay(state)
+    await act(async () => {
+      redraw()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  }
+  const message = () => screen.getByTestId('pulse-overlay-break-fiction')
+
+  it('up before the end: keeps the focus, then hands it to the notice', async () => {
+    overlay('broadcast')
+    mount(undefined, <Layer />)
+    await advance(0)
+    server = 'refreshRefused'
+    await advance(60_000)
+    expect(notice()).toBeInTheDocument()
+    expect(message()).toHaveFocus()
+    await show('none')
+    expect(notice()).toHaveFocus()
+  })
+
+  it('arriving after the end over an open hub: shown, focused, then back', async () => {
+    mount(undefined, <Layer />)
+    server = 'forbidden'
+    await advance(60_000)
+    await advance(60_000)
+    expect(notice()).toHaveFocus()
+    expect(hub.state).toBe(HubConnectionState.Connected)
+    await show('broadcast')
+    expect(hiddenBySheet(message())).toBe(false)
+    expect(message()).toHaveFocus()
+    await show('none')
+    expect(notice()).toHaveFocus()
+  })
+
+  it('after a later message the notice gets focus back from the body, not from its link', async () => {
+    mount(undefined, <Layer />)
+    server = 'forbidden'
+    await advance(60_000)
+    await advance(60_000)
+    act(() => notice().blur()) // a click on the screen's background
+    expect(document.body).toHaveFocus()
+    await show('broadcast')
+    await show('none')
+    expect(notice()).toHaveFocus()
+    const link = screen.getByRole('link', { name: 'Sign in with the view-only code' })
+    act(() => link.focus())
+    await show('broadcast')
+    await show('none')
+    expect(link).toHaveFocus()
   })
 })
 
