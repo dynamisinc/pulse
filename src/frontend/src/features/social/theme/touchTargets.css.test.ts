@@ -16,6 +16,7 @@ const actions = readSrcFile('features/social/components/post/PostActions.module.
 const composer = readSrcFile('features/social/components/Composer.module.css')
 const media = readSrcFile('features/social/components/ComposerMedia.module.css')
 const header = readSrcFile('features/social/layout/DetailHeader.module.css')
+const loadOlder = readSrcFile('features/social/components/LoadOlder.module.css')
 const profile = readSrcFile('features/social/pages/Profile.module.css')
 
 /** Each `@media (pointer: coarse) { ... }` block as [whole block, its body] (brace-balanced). */
@@ -66,6 +67,7 @@ const CASES: Array<[string, string, string]> = [
   ['ComposerMedia .attachButton', media, '.attachButton'],
   ['DetailHeader .back', header, '.back'],
   ['Profile .statButton', profile, '.statButton'],
+  ['LoadOlder .button', loadOlder, '.button'],
 ]
 
 describe('touch-target CSS contract', () => {
@@ -78,7 +80,7 @@ describe('touch-target CSS contract', () => {
   })
 
   it('uses real layout space, not a pseudo-element hit slop', () => {
-    for (const css of [actions, composer, media, header, profile]) {
+    for (const css of [actions, composer, media, header, profile, loadOlder]) {
       expect(coarseBlocks(css)).not.toMatch(/::?(before|after)/)
     }
   })

@@ -22,14 +22,14 @@ export function wireRoomOf(outlets: readonly OutletDto[]): SkinnedOutlet {
   return outlets.find(o => o.slug === WIRE_ROOM_SLUG) ?? WIRE_ROOM_FALLBACK
 }
 
-/** The composer's path segment: an org slugged so would only ever open the composer. */
-const RESERVED_SLUG = 'compose'
+/** Press path segments: an org slugged so would only ever open that page, not its newsroom. */
+const RESERVED_SLUGS: ReadonlySet<string> = new Set(['compose', 'approvals'])
 
 /** The org newsrooms: every press outlet under another one, by name, minus a reserved slug. */
 export function newsroomsOf(outlets: readonly OutletDto[]): readonly OutletDto[] {
   return outlets
     .filter(o => o.channelId === 'press' && o.parentOutletId !== null
-      && o.slug !== RESERVED_SLUG)
+      && !RESERVED_SLUGS.has(o.slug))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 }
 

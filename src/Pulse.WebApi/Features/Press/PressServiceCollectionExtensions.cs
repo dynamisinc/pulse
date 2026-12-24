@@ -6,6 +6,7 @@ using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Media.Documents;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Evaluation;
@@ -25,6 +26,9 @@ public static class PressServiceCollectionExtensions
     public static IServiceCollection AddPress(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        // --- Story 06 (#742): the approval gate. FIRST, so the story 01/05 seam defaults below (TryAdd) become no-ops. ---
+        services.AddPressApproval();
 
         // Story 01: the `release` kind (FC-7). Scoped, so validation reads the exercise's own personas and media; TryAdd
         // keeps a second call from registering it twice.

@@ -72,15 +72,12 @@ describe('SocialRoutes — each route renders its page', () => {
     expect(await screen.findByRole('heading', { name: '#café' })).toBeInTheDocument()
   })
 
-  it('/alerts renders the alerts view (the alert bar Details target), never a profile', async () => {
+  it('/alerts is the shell\'s route now: Social has none and never reads it as a profile', async () => {
     renderChannel({ entries: ['/alerts'], beside: <RouterProbe /> })
-    expect(await screen.findByTestId('social-alerts-region')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Alerts' })).toBeInTheDocument()
-    expect(screen.getByTestId('detail-header')).toBeInTheDocument()
+    await waitFor(() => expect(routerLocation()).toBe('/home'))
+    expect(screen.queryByTestId('pulse-alerts-history')).not.toBeInTheDocument()
     expect(screen.queryByTestId('social-profile-region')).not.toBeInTheDocument()
     expect(screen.queryByText(/doesn.t exist/i)).not.toBeInTheDocument()
-    expect(mainRoute()).toBe('alerts')
-    expect(routerLocation()).toBe('/alerts')
   })
 
   it('/:handle renders that persona\'s profile', async () => {

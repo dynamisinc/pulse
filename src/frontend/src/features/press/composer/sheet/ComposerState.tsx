@@ -14,7 +14,7 @@
 import { OutletSkinScope } from '@/features/channels/skin'
 import styles from './sheet.module.css'
 
-export type ComposerStateKind = 'loading' | 'readOnly' | 'notFound' | 'error'
+export type ComposerStateKind = 'loading' | 'readOnly' | 'ended' | 'notFound' | 'error'
 
 export interface ComposerStateProps {
   readonly kind: ComposerStateKind
@@ -31,6 +31,10 @@ const COPY: Readonly<Record<ComposerStateKind, StateCopy>> = {
   readOnly: {
     title: 'Releases are written by press officers',
     text: 'Your account is not set up to release statements for an organization. You can read what has been released on the wire.',
+  },
+  ended: {
+    title: 'The exercise has ended',
+    text: 'The exercise has ended. Releases can no longer be sent or changed.',
   },
   notFound: {
     title: 'That release is not available',

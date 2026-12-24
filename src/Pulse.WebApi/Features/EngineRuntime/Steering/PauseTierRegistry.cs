@@ -148,9 +148,9 @@ public sealed record PauseTierResult(
 /// </list>
 ///
 /// <para><b>A Freeze is never reported unless it actually took (CR-001).</b> A clock that has never been STARTED
-/// cannot be frozen, and that is the DEFAULT state of a fresh host: the only production caller of
-/// <see cref="IExerciseClock.Start"/> is <c>ReactionLoopHost.EnsureClockStarted</c>, which runs on the first tick
-/// of a registered exercise and starts the clock UNFROZEN. So a Freeze arriving before the engine is seeded would
+/// cannot be frozen, and that is the DEFAULT state of a fresh host: apart from this registry, only
+/// <c>ReactionLoopHost.EnsureClockStarted</c> (the first tick of a registered exercise) and going live
+/// (<see cref="StartClockOnLiveObserver"/>) start one, UNFROZEN. So a Freeze arriving before the engine is seeded would
 /// otherwise no-op forever, and a Freeze arriving before the loop's first tick would be clobbered by a running
 /// clock. This registry therefore STARTS the clock itself (from the exercise row, via
 /// <see cref="PauseClockStart"/>) and then freezes it — <c>EnsureClockStarted</c>'s own
@@ -539,9 +539,12 @@ public sealed partial class PauseTierRegistry
 
                 // ReactionLoopHost.ShouldStartClock only starts a clock that is neither running NOR frozen, so
                 // starting-then-freezing here is safe: the loop will leave this frozen clock exactly as it is.
-                _clock.Start(exerciseId, clockStart.ScenarioStart, clockStart.TimeZone);
-                startedHere = true;
-                LogClockStartedForFreeze(exerciseId, clockStart.ScenarioStart, clockStart.TimeZone.Id);
+                // Atomic: if going live (or the loop) started it since the check above, freeze THAT clock, unmoved.
+                startedHere = _clock.StartIfUnstarted(exerciseId, clockStart.ScenarioStart, clockStart.TimeZone);
+                if (startedHere)
+                {
+                    LogClockStartedForFreeze(exerciseId, clockStart.ScenarioStart, clockStart.TimeZone.Id);
+                }
             }
 
             if (entering)

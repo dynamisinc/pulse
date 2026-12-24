@@ -146,6 +146,24 @@ public sealed class RosterLinkDtoFactoryTests
     }
 
     [Fact]
+    public void ActiveLink_OfAnExerciseWithItsOwnSite_OpensThatSite()
+    {
+        var own = ActiveLink(out var ownToken);
+        var other = ActiveLink(out var otherToken);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [JoinUrlBuilder.FrontendBaseUrlKey] = Base,
+                [JoinUrlBuilder.ExerciseSitesKey] = $"{own.ExerciseId}=https://second.example",
+            })
+            .Build();
+        var factory = new RosterLinkDtoFactory(new ParticipantLinkTokenProtector(_keyRing), new JoinUrlBuilder(configuration));
+
+        factory.Create(own).JoinUrl.Should().Be($"https://second.example/join/{ownToken}", "#938: the link follows the row's exercise");
+        factory.Create(other).JoinUrl.Should().Be($"{Base}/join/{otherToken}");
+    }
+
+    [Fact]
     public void Constructor_RefusesNullCollaborators()
     {
         var builder = new JoinUrlBuilder(new ConfigurationBuilder().Build());

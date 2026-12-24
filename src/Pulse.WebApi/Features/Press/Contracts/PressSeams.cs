@@ -45,9 +45,52 @@ public interface IReleaseApprovalGate
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><see cref="ReleaseApprovalDecision.Pass"/>, or a hold naming the approval record.</returns>
     Task<ReleaseApprovalDecision> EvaluateAsync(ContentItem release, string humanId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Decides as <see cref="EvaluateAsync(ContentItem, string, CancellationToken)"/>, knowing what the author asked for
+    /// (story 06, additive): a hold persists <paramref name="intent"/> (publish now or embargo until a scenario time, and the
+    /// cross-post decision) so an approval applies exactly it. The default ignores the intent, so a gate written before
+    /// story 06 keeps working.
+    /// </summary>
+    /// <param name="release">The release being published or scheduled.</param>
+    /// <param name="humanId">The acting human.</param>
+    /// <param name="intent">What the author confirmed (validated by the caller).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see cref="ReleaseApprovalDecision.Pass"/>, or a hold naming the approval record.</returns>
+    Task<ReleaseApprovalDecision> EvaluateAsync(
+        ContentItem release, string humanId, ReleaseApprovalIntent intent, CancellationToken cancellationToken = default) =>
+        EvaluateAsync(release, humanId, cancellationToken);
 }
 
-/// <summary>The outcome of <see cref="IReleaseApprovalGate.EvaluateAsync"/>: pass, or hold pending an approval.</summary>
+/// <summary>
+/// What an author confirmed when the approval gate was consulted (story 06): the action, the embargo time for a schedule,
+/// and the cross-post decision. Persisted on a hold and applied, as the author, on approval.
+/// </summary>
+public sealed record ReleaseApprovalIntent
+{
+    /// <summary>The <c>publish</c> action literal (publish now).</summary>
+    public const string ActionPublish = "publish";
+
+    /// <summary>The <c>schedule</c> action literal (embargo until <see cref="ScenarioTime"/>).</summary>
+    public const string ActionSchedule = "schedule";
+
+    /// <summary>Publish now, no cross-post: what a caller without an intent means.</summary>
+    public static ReleaseApprovalIntent PublishNow { get; } = new() { Action = ActionPublish };
+
+    /// <summary><see cref="ActionPublish"/> or <see cref="ActionSchedule"/>.</summary>
+    public required string Action { get; init; }
+
+    /// <summary>The embargo time (ISO-8601 with an offset) for a schedule; null for a publish.</summary>
+    public string? ScenarioTime { get; init; }
+
+    /// <summary>Whether the author asked for a cross-post (PRS-013).</summary>
+    public bool CrossPost { get; init; }
+
+    /// <summary>The cross-post text as the author sent it (trimmed), or null for the poster's default.</summary>
+    public string? CrossPostText { get; init; }
+}
+
+/// <summary>The outcome of <see cref="IReleaseApprovalGate.EvaluateAsync(ContentItem, string, CancellationToken)"/>: pass, or hold pending an approval.</summary>
 public sealed record ReleaseApprovalDecision
 {
     private ReleaseApprovalDecision(Guid? approvalId) => ApprovalId = approvalId;

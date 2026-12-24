@@ -6,6 +6,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Evaluation;
@@ -124,6 +125,8 @@ public static class PressEndpoints
         // ---- Story 12 (#748): the staff evaluation routes and the composer's disclosure (their own filters). ----
         endpoints.MapPressEvaluation();
 
+        // Story 06 (#742): the approval inbox, review, approve/return, audits and the staff settings.
+        endpoints.MapPressApproval();
         return endpoints;
     }
 

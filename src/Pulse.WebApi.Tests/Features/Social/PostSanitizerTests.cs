@@ -188,6 +188,45 @@ public partial class PostSanitizerTests
         ReferenceSanitize(result).Should().Be(result, "the output is stable: stripping it again changes nothing ({0})", shape);
     }
 
+    [Theory]
+    [InlineData("nested-rebuild")]
+    [InlineData("unclosed-script-openers")]
+    [InlineData("openers-without-close")]
+    [InlineData("nested-script-rebuild")]
+    public void Sanitize_AdversarialInput_CostGrowsWithItsLength_NotWithItsSquare(string shape)
+    {
+        // Compares the sanitizer with itself, so the machine's speed cancels out: 16x the input costs about 16x when
+        // linear and about 256x when quadratic. The limit is midway (4x from each): the large run's buffers land on
+        // the large object heap, which alone can double the cheapest shape's ratio.
+        const int factor = 16;
+        const double limit = 4 * factor;
+        const int smallSize = PostIngestService.MaxRawTextLength / 2;
+        var small = Adversarial(shape, smallSize);
+        var large = Adversarial(shape, factor * smallSize);
+
+        // The fastest of many interleaved runs is the least disturbed one (JIT tiers, GC, preemption). The time budget
+        // only matters when the sanitizer is slow: the test then fails in seconds rather than minutes.
+        var fastestSmall = TimeSpan.MaxValue;
+        var fastestLarge = TimeSpan.MaxValue;
+        var budget = Stopwatch.StartNew();
+        for (var round = 0; round < 40 && (round < 3 || budget.Elapsed < TimeSpan.FromSeconds(10)); round++)
+        {
+            fastestSmall = Fastest(fastestSmall, small);
+            fastestLarge = Fastest(fastestLarge, large);
+        }
+
+        (fastestLarge / fastestSmall).Should().BeLessThan(
+            limit, "{0}x the input must cost about {0}x, not {0} squared ({1}: {2} against {3})", factor, shape, fastestLarge, fastestSmall);
+
+        static TimeSpan Fastest(TimeSpan best, string input)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            PostSanitizer.Sanitize(input);
+            stopwatch.Stop();
+            return stopwatch.Elapsed < best ? stopwatch.Elapsed : best;
+        }
+    }
+
     [Fact]
     public void Sanitize_DeeplyNestedRebuildingTags_AreAllStripped()
     {

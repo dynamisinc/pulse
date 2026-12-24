@@ -10,7 +10,9 @@
  * page loads can shift a row across the page boundary).
  *
  * Fails closed like the active read: an out-of-shape page errors the query and
- * yields no alerts — never a fabricated one. Kept fresh by `useAlerts()`, which
+ * yields no alerts — never a fabricated one. A failed RE-read errors too: a list
+ * that may be missing the newest warning is not shown as if it were current.
+ * Kept fresh by `useAlerts()`, which
  * marks this query stale on every `AlertsChanged` push and on a hub resync.
  *
  * World: participant. No COBRA, no UI — a pure data hook.
@@ -35,6 +37,12 @@ export interface AlertsHistoryResult {
   readonly isLoadingMore: boolean
   /** Loads the next older page. */
   readonly loadMore: () => void
+  /** Reads the history again, after an error. */
+  readonly retry: () => void
+  /** True while any read of the history is in flight. */
+  readonly isReading: boolean
+  /** How many reads have failed, so a repeated failure can be announced again. */
+  readonly errorCount: number
 }
 
 export function useAlertsHistory(): AlertsHistoryResult {
@@ -47,7 +55,14 @@ export function useAlertsHistory(): AlertsHistoryResult {
     getNextPageParam: lastPage => lastPage.nextCursor,
   })
 
-  const pages = query.data?.pages
+  // A failed re-read keeps the old pages in the cache; a failed "older" page
+  // does not count, the loaded list is still current.
+  // A retry with nothing cached goes back to 'pending': it is still the error state,
+  // so "Try again" stays mounted and keeps focus.
+  const retrying = query.isFetching && query.errorUpdateCount > 0
+  const isError = (query.data === undefined && (query.isError || retrying))
+    || query.isRefetchError
+  const pages = isError ? undefined : query.data?.pages
   const alerts = useMemo(() => {
     if (pages === undefined) return []
     const seen = new Set<string>()
@@ -62,16 +77,22 @@ export function useAlertsHistory(): AlertsHistoryResult {
     return merged
   }, [pages])
 
-  const { fetchNextPage } = query
+  const { fetchNextPage, refetch } = query
+  const retry = useCallback(() => {
+    void refetch()
+  }, [refetch])
   const loadMore = useCallback(() => {
     void fetchNextPage()
   }, [fetchNextPage])
   return {
     alerts,
-    isLoading: query.isPending,
-    isError: query.isError && pages === undefined,
-    hasMore: query.hasNextPage,
+    isLoading: query.isPending && !isError,
+    isError,
+    hasMore: !isError && query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     loadMore,
+    retry,
+    isReading: query.isFetching,
+    errorCount: query.errorUpdateCount,
   }
 }

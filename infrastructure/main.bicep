@@ -126,6 +126,12 @@ param hostingModel string = 'webapi'
 @description('Frontend URL for CORS and auth redirect (e.g., https://uat-pulse.cobrasoftware.com)')
 param frontendUrl string = ''
 
+@description('Authentication:ExerciseSites (#938): comma-separated <exercise id>=<https site address> pairs for exercises whose participants open their own site address. Shapes participant links only; CORS and host names are separate. Empty by default: every link uses frontendUrl.')
+param exerciseSites string = ''
+
+@description('Extra site origins (#938) that may read post media from blob storage cross-origin, beside frontendUrl: one https origin per exercise with its own site address, no trailing slash. Storage only; the API CORS list is separate. Empty by default.')
+param additionalSiteOrigins array = []
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
 
@@ -299,7 +305,7 @@ module storage 'modules/storage.bicep' = if (deployStorage) {
     postMediaContainerName: blobStorageContainerName
     #disable-next-line BCP318
     backendPrincipalId: deployWebApp ? webApp.outputs.principalId! : ''
-    corsAllowedOrigins: empty(frontendUrl) ? [] : [frontendUrl]
+    corsAllowedOrigins: concat(empty(frontendUrl) ? [] : [frontendUrl], additionalSiteOrigins)
     tags: tags
   }
 }
@@ -423,6 +429,7 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     #disable-next-line BCP318
     signalRConnectionString: deploySignalR ? signalR.outputs.connectionString! : ''
     frontendUrl: frontendUrl
+    exerciseSites: exerciseSites
     endLockedExerciseIds: endLockedExerciseIds
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string

@@ -79,6 +79,8 @@ public class JoinPacerTests
 
     [Theory]
     [InlineData(25, 100)]
+    [InlineData(60, 60)]
+    [InlineData(100, 200)]
     [InlineData(10, 40)]
     [InlineData(1, 5)]
     public void NeverMoreThanPerMinuteInAnySixtySeconds(int perMinute, int joins)
@@ -115,9 +117,9 @@ public class JoinPacerTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(26)]
-    [InlineData(30)]
-    public void APaceAboveTwentyFive_IsRejected(int perMinute)
+    [InlineData(101)]
+    [InlineData(200)]
+    public void APaceOutsideOneToOneHundred_IsRejected(int perMinute)
     {
         var act = () => new JoinPacer(perMinute);
         act.Should().Throw<ArgumentOutOfRangeException>();

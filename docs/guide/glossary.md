@@ -172,7 +172,7 @@ the scenario has not started. A planner stages the exercise under **Exercise Set
 with **Stage exercise**. Staging cannot be undone.
 
 **StartEx.** The start of the exercise. A controller selects **Start exercise** and the exercise goes
-**Live**. Start does not start the scenario clock; see
+**Live**. Start also runs the scenario clock, if it is not already running; see
 [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 **Takedown.** A controller's removal of a post from the live world with **Take down**. The post

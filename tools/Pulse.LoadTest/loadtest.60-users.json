@@ -1,0 +1,10 @@
+{
+  // The 60-user test on UAT's current B1 server (#1022; docs/demo/LOAD-TEST-60-PLAN.md). Pass the three values that
+  // change per run on the command line: --api-host, --join-urls and --demo-exercise-id.
+  // Two 30-minute steps at the same 60 users: users stay joined, and each step has its own burst.
+  "staffUsername": "controller1",
+  "steps": [60, 60],
+  "stepMinutes": 30,
+  "joinsPerMinute": 60,
+  "engineOn": true
+}

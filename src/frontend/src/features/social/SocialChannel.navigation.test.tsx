@@ -12,8 +12,8 @@
  * `useFeed` is mocked with one fixture post carrying a deterministic hashtag —
  * the shipped mock feed's seeded posts carry none (see `postService.ts`) — so
  * this proves the WIRING, not hashtag parsing itself (covered by
- * `PostCard.hashtags.test.tsx`/`hashtags.test.ts`). `<Feed>` and `<HashtagFeed>`
- * both resolve `useFeed` from the SAME module path, so the hashtag feed's
+ * `PostCard.hashtags.test.tsx`/`hashtags.test.ts`). `<HashtagFeed>`'s
+ * `useTagFeed` is mocked with the same post, so the hashtag feed's
  * filter sees the exact fixture post. Renders through the real provider stack
  * (mirrors `SocialChannel.test.tsx`).
  */
@@ -32,6 +32,7 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { personaById, personaIdForHandle } from '@/features/personas'
 import type { PostCounts, PostView } from './components/PostCard'
+import { EMPTY_FEED } from '@/test/pagedFeed'
 import type { UseFeedResult } from './hooks/useFeed'
 import { SocialChannel } from './SocialChannel'
 
@@ -63,7 +64,11 @@ function buildHashtagPost(): PostView {
 }
 
 const useFeedMock = vi.hoisted(() => vi.fn<() => UseFeedResult>())
-vi.mock('./hooks/useFeed', () => ({ useFeed: useFeedMock, useFeedWithCast: useFeedMock }))
+vi.mock('./hooks/useFeed', () => ({ useFeed: useFeedMock }))
+// The hashtag page reads its own pages; it gets the same fixture posts.
+vi.mock('./hooks/useTagFeed', () => ({
+  useTagFeed: () => ({ ...useFeedMock(), pages: [useFeedMock().posts] }),
+}))
 
 function renderChannel() {
   setExerciseClock(fixedClock(SCENARIO_NOW))
@@ -85,7 +90,7 @@ function renderChannel() {
 }
 
 beforeEach(() => {
-  useFeedMock.mockReturnValue({ posts: [buildHashtagPost()], loading: false, error: undefined })
+  useFeedMock.mockReturnValue({ ...EMPTY_FEED, posts: [buildHashtagPost()] })
 })
 
 afterEach(() => {

@@ -66,8 +66,17 @@ public static class FeedEndpoints
     /// a typo must not hand a participant the All Posts set while the UI labels it "Following".
     /// <para>
     /// <b>Replies (DP-5).</b> Both scopes are top-level only by default; <c>?includeReplies=true</c> adds the
-    /// replies (the profile "Posts &amp; replies" tab). Either way the read returns at most
-    /// <see cref="PostReadService.FeedTake"/> posts.
+    /// replies (the profile "Posts &amp; replies" tab).
+    /// </para>
+    /// <para>
+    /// <b>Paging (feeds-discovery/08, #345).</b> <c>take</c> (1..<see cref="PostReadService.FeedTake"/>, that many when
+    /// omitted) sizes the page; <c>before</c> + <c>beforeId</c>, the last post's scenario time and id, ask for the page
+    /// after it. A page shorter than <c>take</c> is the last. A malformed value is a <c>400</c>.
+    /// </para>
+    /// <para>
+    /// <b>Filters.</b> <c>tag</c> keeps posts carrying that hashtag, <c>q</c> keeps posts matching a search
+    /// (<see cref="PostTextFilter"/>), and <c>likedByMe=true</c> keeps posts the session's own persona likes: it takes no
+    /// persona id, so nobody can read another account's likes (D1-012). They narrow the session's exercise and never widen it.
     /// </para>
     /// </remarks>
     /// <param name="endpoints">The route builder to map onto.</param>
@@ -79,6 +88,12 @@ public static class FeedEndpoints
         endpoints.MapGet("/api/feed", async (
             string? scope,
             bool? includeReplies,
+            string? before,
+            string? beforeId,
+            string? take,
+            string? tag,
+            string? q,
+            bool? likedByMe,
             IExerciseContext exerciseContext,
             PostReadService readService,
             CancellationToken cancellationToken) =>
@@ -90,14 +105,32 @@ public static class FeedEndpoints
                 return Results.Unauthorized();
             }
 
+            if (PostPageCursor.TryParse(
+                    before, beforeId, take, PostReadService.FeedTake, PostReadService.FeedTake, out var page) is { } invalid)
+            {
+                return Results.BadRequest(invalid);
+            }
+
+            if (tag is { Length: 0 or > PostTextFilter.MaxLength })
+            {
+                return Results.BadRequest(PostTextFilter.TagInvalid);
+            }
+
+            if (q is not null && !PostTextFilter.IsWithinLimits(q))
+            {
+                return Results.BadRequest(PostTextFilter.QueryInvalid);
+            }
+
+            var query = new FeedQuery(page, includeReplies ?? false, tag, q, likedByMe ?? false);
+
             if (string.IsNullOrEmpty(scope) || string.Equals(scope, AllFeedScope, StringComparison.OrdinalIgnoreCase))
             {
-                return Results.Ok(await readService.GetFeedAsync(includeReplies ?? false, cancellationToken));
+                return Results.Ok(await readService.GetFeedAsync(query, cancellationToken));
             }
 
             if (string.Equals(scope, FollowingFeedScope, StringComparison.OrdinalIgnoreCase))
             {
-                return Results.Ok(await readService.GetFollowingFeedAsync(includeReplies ?? false, cancellationToken));
+                return Results.Ok(await readService.GetFollowingFeedAsync(query, cancellationToken));
             }
 
             return Results.BadRequest($"scope must be '{AllFeedScope}' or '{FollowingFeedScope}'.");

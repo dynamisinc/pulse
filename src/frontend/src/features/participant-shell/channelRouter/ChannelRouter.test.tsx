@@ -177,7 +177,7 @@ describe('channel registry → router (AC1)', () => {
     respondWith({ social: true, portal: false, weather: true, press: true })
   })
 
-  it.each(['/home', '/explore', '/hashtag/zone2', '/alice', '/alice/status/42', '/alerts'])(
+  it.each(['/home', '/explore', '/hashtag/zone2', '/alice', '/alice/status/42'])(
     'Social keeps its own sub-route %s at /',
     async path => {
       renderRouter(path)
