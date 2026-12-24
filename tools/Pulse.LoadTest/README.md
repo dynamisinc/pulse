@@ -8,8 +8,9 @@ harness-paced controller-as-persona writes, and writes CSV + JSON results for
 | Piece | What it does |
 |---|---|
 | `scripts/uat/New-LoadTestExercise.ps1` | Creates the exercise on its own host name, already live, with a controller and a planner, turns the watermark on, starts the clock, imports N participants and 20 NPC authors, loads a 200-post noise pool and three 20-post burst items, and writes the join URLs to a git-ignored file. `-SeedEngine` also registers the AI engine |
-| `tools/Pulse.LoadTest` (this) | Joins at 25/min or less, then runs 20, 40 and 100 users for 10 minutes each. Each step runs noise High, the burst item and 120 posts/min for 2 minutes. It measures the run and applies the stop rules |
-| `scripts/uat/Get-LoadTestMetrics.ps1` | Azure Monitor metrics for the run window, as CSV: App Service CPU, memory, HTTP 5xx and connections, plus SQL CPU, workers and data IO |
+| `tools/Pulse.LoadTest` (this) | Joins at 25/min by default, then runs 20, 40 and 100 users for 10 minutes each. Each step runs noise High, the burst item and 120 posts/min for 2 minutes. It measures the run and applies the stop rules |
+| `scripts/uat/Get-LoadTestMetrics.ps1` | Azure Monitor metrics for the run window, as CSV: App Service CPU, memory, HTTP 5xx and connections, plus SQL CPU, workers and data IO. Also the app's own `pulse.*` metrics (SQL connection pool, thread pool) |
+| `scripts/uat/Test-LoadTestResult.ps1` | Judges a run against the limits in [`LOAD-TEST-60-PLAN.md`](../../docs/demo/LOAD-TEST-60-PLAN.md): pass, fail, or invalid when the load was not fully applied |
 | `scripts/uat/Remove-LoadTestExercise.ps1` | Turns noise off, sets the tier to `engine`, moves the lifecycle to completed (controller) then archived (planner), and deletes the join-URL file |
 
 ## Before the run: the load-test exercise needs its own host name
@@ -107,7 +108,7 @@ app with the AI working, as in the demo:
 
 | Minute | Action |
 |---|---|
-| Before | Connections SignalR closed for good since the last step are rebuilt. Then the ramp: joins at 25/min, evenly spaced (`POST /api/auth/join`). Each new user opens one SignalR connection to `/hubs/exercise` with the session token as `access_token`, like the web client's `accessTokenFactory`. The stop rules run during the ramp too |
+| Before | Connections SignalR closed for good since the last step are rebuilt. Then the ramp: joins at `joinsPerMinute` (default 25), evenly spaced (`POST /api/auth/join`). Each new user opens one SignalR connection to `/hubs/exercise` with the session token as `access_token`, like the web client's `accessTokenFactory`. The stop rules run during the ramp too |
 | 0 | Reads the pause tier and re-applies `engine`, or `running` with `--engine-on` (idempotent; a read-back of `running` means a restart, see below). Then `PUT /api/staff/noise {level: high}` (15/min) from the controller session. If noise reports `running: false`, the scenario clock stopped: the harness restarts it with Freeze → Engine paused |
 | 1 | Fires the next pending `Load burst…` item (`POST /api/injects/{id}/fire`): 20 posts over 57 s. If none is left, it creates one first |
 | 2–4 | **120 posts/min**: `POST /api/posts` as `controller-as-persona`, one every 0.5 s, round-robin over the NPC personas. The loop is open, so a slow server does not lower the rate |
@@ -138,7 +139,8 @@ The harness also **refuses to run** (exit 1) when any of these is true:
 - That exercise's name does not start with `Load test`.
 - No demo id is configured.
 - A join returns a session for another exercise.
-- The join pace is set above 25/min.
+- The join pace is set above 100/min. The default is 25; the server's own default limit is 30 a minute per address, and
+  UAT allows 200, so go above 25 only on UAT.
 - `apiHost` uses http, names a port (even `:443`), or is an IP address. These are the UAT scripts' host rules: https on
   443, a DNS name.
 
