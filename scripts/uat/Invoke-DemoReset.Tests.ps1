@@ -767,11 +767,19 @@ Describe 'Invoke-DemoReset.ps1' {
             Get-ScriptNames | Should -Not -Contain 'Test-DemoReady.ps1'
         }
 
-        It 'a customer persona on a handle the pack also seeds stops the run at 1c, before any seed (PR #1042 review)' {
-            $global:ResetFake.Personas[1]['handle'] = 'MetroDesk9'
+        It 'a failed step that left the personas alone only asks for the cause to be fixed' {
+            $global:ResetFake.Codes['Seed-DemoContent.ps1'] = 1
+            $run = Invoke-Reset
+            $run.Text | Should -Match '\[PASS\] 5b\. '
+            $run.Text | Should -Match 'STOPPED at step 4\..*Fix the cause and run again'
+            $run.Text | Should -Not -Match 'FIRST check'
+        }
+
+        It 'a customer persona on a handle the seeds write (@<Taken>) stops the run at 1c, before any seed (PR #1042 review)' -ForEach @(@{ Taken = 'MetroDesk9' }, @{ Taken = 'newsline7' }) {
+            $global:ResetFake.Personas[1]['handle'] = $Taken
             $run = Invoke-Reset
             $run.Code | Should -Be 1
-            $run.Text | Should -Match '\[FAIL\] 1c\. Customer personas noted — staff made @MetroDesk9, but the demo pack seeds a persona with the same handle'
+            $run.Text | Should -Match "\[FAIL\] 1c\. Customer personas noted — staff made @$Taken, but the demo pack seeds a persona with the same handle"
             $global:ResetFake.Scripts | Should -BeNullOrEmpty
         }
 
@@ -790,7 +798,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run = Invoke-Reset
             $run.Code | Should -Be 1
             $run.Text | Should -Match "\[FAIL\] 5b\. Customer personas unchanged — .*bio 'A bio' -> 'x'.*BEFORE you run the reset again"
-            $run.Text | Should -Match 'STOPPED at step 4\.'
+            $run.Text | Should -Match 'STOPPED at step 4\..*FIRST check the customer personas against .*personas-before-.*Then fix the cause'
         }
 
         It 'a picture address signed afresh, and a change to a seeded persona, are not a loss' {

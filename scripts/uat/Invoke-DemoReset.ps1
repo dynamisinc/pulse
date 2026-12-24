@@ -640,10 +640,11 @@ function Compare-CustomerPersonas {
 }
 
 function Get-PackPersonaHandles {
-    <# The handles whose profiles Seed-DemoContent.ps1 (step 4) writes. They are the engine seed's cast too. #>
+    <# The handles whose profiles Seed-DemoContent.ps1 (step 4) writes. They are the engine seed's cast too. The last two
+       are that cast's retired handles: the engine seed (step 2) renames a persona that still has one. #>
     $path = Join-Path $PSScriptRoot '../../docs/demo/pack/pack.json'
     $pack = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
-    return @($pack['personas'] | ForEach-Object { ([string] $_['handle']).TrimStart('@') })
+    return @($pack['personas'] | ForEach-Object { ([string] $_['handle']).TrimStart('@') }) + 'FulcoEM' + 'Newsline7'
 }
 
 function Clear-ScheduledItems {
@@ -760,7 +761,7 @@ function Invoke-DemoSetup {
         $personas = Get-CustomerPersonas -BaseUrl $BaseUrl -Token $session.Token
         $seeded = @(Get-PackPersonaHandles)
         $taken = @($personas.Values | Where-Object { $_.Handle -in $seeded } | ForEach-Object { "@$($_.Handle)" })
-        if ($taken) { throw "staff made $($taken -join ', '), but the demo pack seeds a persona with the same handle, so the seeds would overwrite its profile. No persona was changed. Give the staff-made persona another handle, or leave this exercise unseeded" }
+        if ($taken) { throw "staff made $($taken -join ', '), but the demo pack seeds a persona with the same handle, so the seeds would overwrite its profile. No persona was changed. Give the staff-made persona another handle (the server refuses that once the persona has been used: then this exercise cannot take the demo pack)" }
         if ($personas.Count) {
             ConvertTo-Json -InputObject $personas -Depth 5 | Set-Content -LiteralPath $SnapshotPath -Encoding utf8
             Write-Host "    Saved as they are now: $SnapshotPath" -ForegroundColor DarkGray
@@ -800,7 +801,7 @@ function Test-CustomerPersonasKept {
         if ($differences) { return [pscustomobject]@{ Ok = $false; Detail = "this run changed the customer's set-up: $($differences -join '; '). Put it back in the console BEFORE you run the reset again: the next run compares with what it finds then. The values before are in $SnapshotPath" } }
         return [pscustomobject]@{ Ok = $true; Detail = "all $($Before.Count) unchanged, with their accounts" }
     }
-    catch { return [pscustomobject]@{ Ok = $false; Detail = $_.Exception.Message } }
+    catch { return [pscustomobject]@{ Ok = $false; Detail = "could not compare them: $($_.Exception.Message) Check them in the console against $SnapshotPath BEFORE you run the reset again" } }
     finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
 }
 
@@ -978,15 +979,17 @@ function Invoke-DemoReset {
             if ($failures[0] -notmatch '^1\. ') {
                 Set-EngineTierAfterFailure -BaseUrl $baseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
             }
+            $personasInDoubt = $failures[0] -like '5b.*'
             if ($failures[0] -match '^[2-5]\. ') {
                 # A step that writes failed, so 5b did not run: a persona it changed must not become the next run's baseline.
                 $kept = Test-CustomerPersonasKept -BaseUrl $baseUrl -StaffUsername $StaffUsername -Before $setup.Personas -SnapshotPath $snapshotPath -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
                 Write-Host "  [$(if ($kept.Ok) { 'PASS' } else { 'FAIL' })] 5b. Customer personas unchanged — $($kept.Detail)" -ForegroundColor $(if ($kept.Ok) { 'Green' } else { 'Red' })
+                $personasInDoubt = -not $kept.Ok
             }
             $firstSteps = @('1. Runtime reset', '1b. White noise off', '1c. Customer personas noted', '1d. Scheduled items unscheduled', '1e. Channels set')
             $at = $firstSteps.IndexOf($failures[0])
             $remaining = @(if ($at -ge 0) { $firstSteps | Select-Object -Skip ($at + 1) }) + @($plan | Where-Object { $_.Number -gt [int] [regex]::Match($failures[0], '^\d+').Value } | ForEach-Object { "$($_.Number). $($_.Name)" })
-            Write-Host "STOPPED at step $($failures[0]). Not run: $(if ($remaining) { $remaining -join ', ' } else { 'nothing' }). Fix the cause and run again (every step is safe to re-run; the pause tier was set to engine above if the failure came after step 1)." -ForegroundColor Red
+            Write-Host "STOPPED at step $($failures[0]). Not run: $(if ($remaining) { $remaining -join ', ' } else { 'nothing' }). $(if ($personasInDoubt) { "FIRST check the customer personas against $snapshotPath and put back what changed (5b, above). Then fix" } else { 'Fix' }) the cause and run again (every step is safe to re-run; the pause tier was set to engine above if the failure came after step 1)." -ForegroundColor Red
         }
     }
     finally {
