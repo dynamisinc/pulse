@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
@@ -129,20 +130,19 @@ public sealed class SteeringCompositionRootWiringTests
     }
 
     /// <summary>
-    /// #390: the lifecycle's post-commit observer in the REAL host is world-steering's overlay pusher, not
-    /// <c>AddExerciseLifecycle()</c>'s TryAdded no-op. A surviving no-op is silent — every transition still succeeds
-    /// and every slice suite stays green, while connected participants are stranded on a stale holding page again.
+    /// The lifecycle's post-commit observers in the REAL host: the clock starter (engine-runtime/09), then world-steering's
+    /// overlay pusher (#390). A missing one is silent — every transition still succeeds and every slice suite stays
+    /// green, while Start leaves the clock cold or connected participants are stranded on a stale holding page.
     /// </summary>
     [Fact]
-    public void ProgramCs_ResolvesTheLifecycleOverlayPublisher_NotTheNoOpTransitionObserver()
+    public void ProgramCs_ResolvesTheClockStarterThenTheLifecycleOverlayPublisher()
     {
         using var factory = new WiringProbeFactory();
 
-        factory.Services.GetServices<IExerciseLifecycleTransitionObserver>().Should().ContainSingle(
-            "the seam is single-observer: RemoveAll + add must leave exactly one registration")
-            .Which.Should().BeOfType<LifecycleOverlayPublisher>(
-                "AddPauseParticipantOverlay() must replace the lifecycle slice's NoOpExerciseLifecycleTransitionObserver "
-                + "so an EndEx / pause / resume pushes OverlayStateChanged to connected participants (#390)");
+        factory.Services.GetServices<IExerciseLifecycleTransitionObserver>().Select(observer => observer.GetType())
+            .Should().Equal(
+                [typeof(StartClockOnLiveObserver), typeof(LifecycleOverlayPublisher)],
+                "both are wired, and the clock starts before the overlay push, which can take up to 5 seconds");
 
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ExerciseLifecycleService>().Should().NotBeNull(

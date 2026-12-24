@@ -444,6 +444,13 @@ internal sealed class SettableExerciseClock : IExerciseClock
 
     public void Start(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) => Now = scenarioStart;
 
+    public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone)
+    {
+        var started = Now is null;
+        Now ??= scenarioStart;
+        return started;
+    }
+
     public void Freeze(Guid exerciseId)
     {
     }

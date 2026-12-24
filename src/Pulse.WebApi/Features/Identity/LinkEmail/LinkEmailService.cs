@@ -224,7 +224,7 @@ public sealed partial class LinkEmailService
             return refusal;
         }
 
-        if (!_joinUrlBuilder.IsAvailable)
+        if (!_joinUrlBuilder.IsAvailableFor(exerciseId))
         {
             return LinkEmailResult.JoinLinksUnavailable();
         }

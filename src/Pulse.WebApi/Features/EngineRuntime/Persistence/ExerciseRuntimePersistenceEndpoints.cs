@@ -72,6 +72,9 @@ public static class ExerciseRuntimePersistenceEndpoints
             provider => provider.GetRequiredService<ExerciseClockWriteThrough>());
 
         services.TryAddScoped<ExerciseFactsReader>();
+
+        // The reset moves the exercise's loop registration on; TryAdd converges on the one registry the loop ticks.
+        services.TryAddSingleton<IReactionLoopRegistry, ReactionLoopRegistry>();
         services.TryAddScoped<RuntimeStateResetService>();
 
         // FIRST among the ticking hosted services (S-5): see the type's ordering note.

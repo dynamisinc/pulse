@@ -76,15 +76,7 @@
  * rendering, the "Posting as" org chip, and quote-post stay out of scope.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  type FormEvent,
-  type ReactNode,
-  type Ref,
-} from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type Ref } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { EmojiPicker, EmojiPickerButton, useEmojiPicker } from '@/core/emoji'
@@ -107,6 +99,8 @@ export interface ComposerProps {
   onPosted?: UseComposePostOptions['onPosted']
   /** The draft's starting text, read once on mount (channels-foundation 21). */
   initialText?: string
+  /** Keep the draft's text across remounts (the Home composer). */
+  keepDraft?: boolean
 }
 
 /** Point an optional caller ref (object or callback) at `node`. */
@@ -121,11 +115,12 @@ const RING_STROKE = 2.5
 const RING_RADIUS = RING_SIZE / 2 - RING_STROKE
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-export function Composer({ charLimit, onPosted, initialText }: ComposerProps) {
+export function Composer({ charLimit, onPosted, initialText, keepDraft }: ComposerProps) {
   const compose = useComposePost({
     ...(charLimit !== undefined ? { charLimit } : {}),
     ...(onPosted !== undefined ? { onPosted } : {}),
     ...(initialText !== undefined ? { initialText } : {}),
+    ...(keepDraft !== undefined ? { keepDraft } : {}),
   })
 
   // COR-015 / D1-011: the composer is absent in a read-only session, never a
@@ -240,6 +235,14 @@ export function ComposerForm({
     }
   }, [compose.posted])
 
+  // A remounted photo-only failure leaves nothing to send: Post goes from busy to
+  // `disabled`, which would drop focus to the page. Move it to the text area.
+  const postDisabled = !compose.canPublish && !compose.isPublishing
+  useLayoutEffect(() => {
+    if (!postDisabled || compose.lostAttachments === undefined) return
+    if (document.activeElement === postButtonRef.current) textRef.current?.focus()
+  }, [postDisabled, compose.lostAttachments])
+
   const hasHint = compose.mediaBlockReason !== undefined && compose.attachments.length > 0
 
   return (
@@ -283,8 +286,10 @@ export function ComposerForm({
             <span>{compose.publishError}</span>
           </p>
           {/* Retry only when nothing was created. After a refusal or an unreadable
-              2xx a Retry would be refused again / could double-post (see header). */}
-          {compose.publishErrorKind === 'failed' && !compose.isEnded && (
+              2xx a Retry would be refused again / could double-post (see header). Nor when
+              the failed post's attachments were lost to a remount: it would send without them. */}
+          {compose.publishErrorKind === 'failed' && !compose.isEnded
+            && compose.lostAttachments === undefined && (
             <button
               type="button"
               className={styles.retryButton}
@@ -295,6 +300,20 @@ export function ComposerForm({
             </button>
           )}
         </div>
+      )}
+
+      {/* Outside the banner: it stays after an edit clears that, until the next publish. */}
+      {compose.lostAttachments !== undefined && (
+        <p
+          className={styles.publishErrorText}
+          role="alert"
+          data-testid="composer-lost-attachments"
+        >
+          {compose.lostAttachments === 'unconfirmed'
+            // It may have posted: never invite a repost.
+            ? "Your attachments weren't kept. Check the feed before you post again."
+            : "Your attachments weren't kept — add them again"}
+        </p>
       )}
 
       <div className={styles.toolbar}>
@@ -322,7 +341,7 @@ export function ComposerForm({
             ref={postButtonRef}
             type="submit"
             className={styles.postButton}
-            disabled={!compose.canPublish && !compose.isPublishing}
+            disabled={postDisabled}
             aria-disabled={compose.isPublishing ? true : undefined}
             aria-label={compose.isPublishing ? busyLabel : submitLabel}
             aria-describedby={hasHint ? hintId : undefined}

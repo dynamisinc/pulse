@@ -65,6 +65,7 @@ supersedes D5-005) is inherited by story 02 through the built `autonomy-safety` 
 | 05 | Live provider UAT go-live — Azure OpenAI, Ambient tier, suggest-only `[backend/infra] [TIER-2]` | NFR-005, ADP-025 (NFR-003, ADP-024) | In Progress — built + merged; §8 signed 2026-10-16; UAT verification waits on PR #571 merging (after Session A's A1) and the UAT infra deploy | #349 |
 | 06 | Official responses reach the live loop — a PIO's post can address a storyline `[backend]` | ADP-002, ADP-002a (COR-001, XC-004, CTL-034) | Complete | #415 |
 | 07 | Engine state survives a restart — kill switch and cut-to-Fake hold, loop reloads without a re-seed `[backend] [SAFETY-CRITICAL] [TIER-2 schema]` | ADP-042, ADP-040, CTL-034, ADP-011, ADP-002a (COR-001, XC-004, NFR-005, NFR-003) | Ready (Tom accepted Q1–Q8, 2026-10-17) — gated on Session A's A1 migration on main + orchestrator migration clearance; build post-demo | — |
+| 09 | [Start runs the scenario clock](09-start-runs-the-clock.md) `[backend]` (08 is on the branch of PR #838) | COR-043, COR-050 (COR-001, COR-053) | In Review | #654 (slice) |
 
 Story 06 was found by the October 2026 demo baseline. The `response-reaction` slice was Complete as a
 library, but the loop handed it `addressing: []` on every tick, so no participant post could ever answer a

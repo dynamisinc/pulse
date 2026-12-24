@@ -54,6 +54,11 @@ Built in `Features/Media/Documents/**` plus additive edits to the media files li
    `GET /api/media/documents/{id}` returns `{ mediaId, fileName, sizeBytes, url }` to the uploader or assigned staff;
    every other id (unknown, another exercise's, another participant's, not a document) is the same empty 404.
    Story 04's `/api/press/documents` can wrap the service or alias the route.
+   **Amended 12/23 (press defect D-15-1):** that route is not the only way to a signed URL. A release's PDF is also its
+   `attachment` media row, so the release's `media[]` carries a signed download URL to (a) every human who may release as
+   its org, through the author view (`/api/press/releases`), even while it is a draft or scheduled, and (b) every
+   participant, through the public permalink, once it is published. `GET /api/media/documents/{id}` itself is unchanged:
+   uploader or staff only.
 4. **Config name.** The cap is `Media:Upload:DocumentMaxBytes` (default 20 MiB), named like its siblings
    `ImageMaxBytes`/`VideoMaxBytes` rather than `MaxDocumentBytes`.
 5. **Sniff tightened.** A `%PDF-n.n` header may start anywhere in the first 1024 bytes, but only after an inert

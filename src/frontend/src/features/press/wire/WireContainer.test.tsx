@@ -11,7 +11,10 @@ import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations, pinScenarioClock } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
+  MOCK_KESTREL_ORG,
   MOCK_PUBLISHED_RELEASE_CONTENT,
+  MOCK_RETURNED_RELEASE_AUTHOR,
+  setApprovalMockViewer,
   setPressMockScenario,
 } from '../mocks'
 import { MOCK_PRESS_PAGE_SIZE, registerMockPublicReleases } from '../mocks/pressPublicMock'
@@ -27,6 +30,7 @@ vi.mock('@/core/exerciseContext', () => {
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
   useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
 }))
 
 installReadHarness()
@@ -58,7 +62,8 @@ describe('the wire', () => {
     const [first, second] = [at(all, 0), at(all, 1)]
     expect(screen.getByRole('heading', { level: 1, name: 'The Wire Room' })).toBeTruthy()
     expect(screen.getByRole('main')).toBeTruthy()
-    expect(within(first).getByRole('link').getAttribute('href'))
+    expect(within(first).getByRole('link', { name: MOCK_PUBLISHED_RELEASE_CONTENT.headline })
+      .getAttribute('href'))
       .toBe(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
     expect(within(first).getByText('Kestrel County EM')).toBeTruthy()
     expect(within(first).getByText(MOCK_PUBLISHED_RELEASE_CONTENT.dek ?? '')).toBeTruthy()
@@ -213,9 +218,9 @@ describe('the wire', () => {
     }
   })
 
-  it('S-1: a newsroom slugged "compose" is never linked', () => {
+  it.each(['compose', 'approvals'])('S-1: a newsroom slugged "%s" is never linked', slug => {
     const [, kestrel] = MOCK_PRESS_OUTLETS
-    const reserved = kestrel === undefined ? [] : [kestrel, { ...kestrel, slug: 'compose' }]
+    const reserved = kestrel === undefined ? [] : [kestrel, { ...kestrel, slug }]
     expect(newsroomsOf(reserved).map(o => o.slug)).toEqual(['kestrel-county-em'])
   })
 
@@ -223,7 +228,10 @@ describe('the wire', () => {
     const real = api.get.bind(api)
     let reads = 0
     vi.spyOn(api, 'get').mockImplementation((url, config) => {
-      if (url !== '/press/releases') return real(url, config)
+      // The author's RETURNED list (story 10) shares the URL: only the scheduled reads count.
+      if (url !== '/press/releases' || (config?.params as { state?: string } | undefined)?.state !== 'scheduled') {
+        return real(url, config)
+      }
       reads += 1
       return reads === 1
         ? real(url, config)
@@ -247,7 +255,10 @@ describe('the wire', () => {
     })
     let reads = 0
     vi.spyOn(api, 'get').mockImplementation((url, config) => {
-      if (url !== '/press/releases') return real(url, config)
+      // The author's RETURNED list (story 10) shares the URL: only the scheduled reads count.
+      if (url !== '/press/releases' || (config?.params as { state?: string } | undefined)?.state !== 'scheduled') {
+        return real(url, config)
+      }
       reads += 1
       return reads === 1
         ? held.then(() => real(url, config))
@@ -390,6 +401,149 @@ describe('useListArrivals', () => {
     const view = arrivals([])
     view.rerender({ items: [row('a', 13)] })
     expect(view.result.current).toBe(1)
+  })
+})
+
+describe('the approval gate on the wire (story 10)', () => {
+  const RETURNED = MOCK_RETURNED_RELEASE_AUTHOR
+  const badge = () => screen.findByRole('link', { name: 'Approvals (1)' })
+
+  it.each(['/press', '/press/wire-room'])('carries the badge in the %s header', async path => {
+    mountPress(path)
+    const link = await badge()
+    expect(link.getAttribute('href')).toBe('/press/approvals')
+    expect(link.closest('header')?.textContent).toContain('The Wire Room')
+    expect(screen.getAllByRole('link', { name: /^Approvals/ })).toHaveLength(1)
+    expect(screen.queryByTestId('approvals-desk')).toBeNull()
+  })
+
+  it('shows a non-approver no badge', async () => {
+    setApprovalMockViewer({ approver: false })
+    mountPress('/press')
+    await rows()
+    await screen.findByTestId('returned-row')
+    expect(screen.queryByRole('link', { name: /^Approvals/ })).toBeNull()
+  })
+
+  it('lists the author\u2019s returned release with the releases, not on a desk strip', async () => {
+    mountPress('/press')
+    const list = await screen.findByRole('list', { name: 'Your returned releases' })
+    expect(within(list).getByRole('link', { name: RETURNED.headline }).getAttribute('href'))
+      .toBe(`/press/compose/${RETURNED.id}`)
+    expect(within(list).getByText('Returned for revision')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /^Returned for revision:/ })).toBeNull()
+  })
+
+  const polite = () => Array.from(
+    document.querySelectorAll(
+      '[data-press-channel] [aria-live="polite"], [data-press-channel] [role="status"]',
+    ),
+  )
+
+  it.each([
+    ['the wire', '/press'],
+    ['the wire by its slug', '/press/wire-room'],
+    ['a newsroom', '/press/harbor-point-fire-rescue'],
+  ])('announces a new request once, in the one region of %s', async (_, path) => {
+    const { client } = mountPress(path)
+    await screen.findByTestId('live-region-announcer')
+    await waitFor(() => expect(client.getQueryData(['press', 'ex-1', 'approvals'])).toBeDefined())
+    await waitFor(() => expect(polite()).toHaveLength(1))
+    const live = screen.getByTestId('live-region-announcer')
+    expect(polite()[0]).toBe(live)
+    expect(live.textContent).toBe('')
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const response = await real<{ pending?: { approvalId: string }[] }>(url, config)
+      const first = response.data.pending?.[0]
+      if (url !== '/press/approvals' || first === undefined) return response as never
+      const pending = [...(response.data.pending ?? []), { ...first, approvalId: 'newly-arrived' }]
+      return { ...response, data: { ...response.data, pending } } as never
+    })
+    await act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'approvals'] }))
+    await waitFor(() => expect(live.textContent?.trim()).toBe('1 new release to approve'))
+    expect(polite()).toEqual([live])
+  })
+
+  const returnedReads = (calls: readonly (readonly unknown[])[]) => calls.filter(([url, config]) =>
+    url === '/press/releases'
+    && (config as { params?: { state?: string } } | undefined)?.params?.state === 'returned')
+
+  it('neither reads nor shows returned releases for a person in no org', async () => {
+    setPressMockScenario('noOrgs')
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press')
+    await rows()
+    await act(async () => {})
+    expect(screen.queryByTestId('returned-row')).toBeNull()
+    expect(returnedReads(get.mock.calls)).toEqual([])
+  })
+
+  it('drops another org\u2019s returned release even if the server over-returns it', async () => {
+    setPressMockScenario('harborOnly')
+    const real = api.get.bind(api)
+    const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const state = (config?.params as { state?: string } | undefined)?.state
+      if (url !== '/press/releases' || state !== 'returned') return real(url, config)
+      return {
+        data: [{
+          ...RETURNED, orgPersonaId: MOCK_KESTREL_ORG.personaId, headline: 'Not yours to see',
+        }],
+      } as never
+    })
+    mountPress('/press')
+    await rows()
+    await waitFor(() => expect(returnedReads(get.mock.calls)).not.toEqual([]))
+    await act(async () => {})
+    expect(screen.queryByTestId('returned-row')).toBeNull()
+    expect(document.body.textContent).not.toContain('Not yours to see')
+  })
+
+  it('keeps another org\u2019s returned release off the desk strip too', async () => {
+    setPressMockScenario('harborOnly')
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const state = (config?.params as { state?: string } | undefined)?.state
+      if (url !== '/press/releases' || state !== 'returned') return real(url, config)
+      return {
+        data: [{
+          ...RETURNED, orgPersonaId: MOCK_KESTREL_ORG.personaId, headline: 'Not yours to see',
+        }],
+      } as never
+    })
+    const { client } = mountPress('/press/compose')
+    await screen.findByTestId('release-sheet')
+    await waitFor(() => expect(client.getQueryData(['press', 'ex-1', 'returned'])).toHaveLength(1))
+    await act(async () => {})
+    expect(document.body.textContent).not.toContain('Not yours to see')
+  })
+
+  it.each(['/press', '/press/harbor-point-fire-rescue', '/press/compose'])(
+    'reads the approval inbox once at load on %s', async path => {
+      const get = vi.spyOn(api, 'get')
+      mountPress(path)
+      await screen.findByRole('link', { name: 'Approvals (1)' })
+      await act(async () => {})
+      expect(get.mock.calls.filter(c => c[0] === '/press/approvals')).toHaveLength(1)
+    },
+  )
+
+  it('hides a returned release when the wire is filtered to another org', async () => {
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press?org=kestrel-county-em')
+    await rows()
+    await waitFor(() => expect(returnedReads(get.mock.calls)).not.toEqual([]))
+    await act(async () => {})
+    expect(screen.queryByTestId('returned-row')).toBeNull()
+  })
+
+  it('speaks arrivals on the release page, and leaves the newsroom to its list', async () => {
+    const release = mountPress(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
+    expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
+    release.unmount()
+    mountPress('/press/kestrel-county-em')
+    await screen.findByTestId('approvals-desk')
+    expect(screen.queryByTestId('desk-announcer')).toBeNull()
   })
 })
 

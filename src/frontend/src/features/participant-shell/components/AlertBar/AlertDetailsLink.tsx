@@ -7,8 +7,8 @@
  * THE RULE (`alertDetailsTarget`, in `alertsRoute.ts`). An alert with a
  * host-relative `href` (its source item: a weather warning, a news flash) goes
  * STRAIGHT to it. An alert with no `href` — a console alert — goes to `/alerts`, the
- * alerts history the participant channel registers (see
- * `features/social/layout/routes/AlertsRoute.tsx`). An `href` that is not
+ * alerts history the shell mounts (see
+ * `participant-shell/channelRouter/AlertsPage.tsx`). An `href` that is not
  * host-relative never becomes the target (COR-008): the source guard already
  * rejects one, and this re-checks so no caller can route a participant off
  * the exercise host.

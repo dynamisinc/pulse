@@ -13,6 +13,7 @@ using Pulse.Core.Features.Storylines.Models;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
 using Pulse.WebApi.Features.ExerciseResolution;
@@ -89,6 +90,7 @@ public sealed partial class EngineContentSeedService
     private readonly IReactionLoopRegistry _registry;
     private readonly IAddressingInbox _addressingInbox;
     private readonly EngineAutonomyRegistry _autonomyRegistry;
+    private readonly IExerciseClock _exerciseClock;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EngineContentSeedService> _logger;
 
@@ -99,7 +101,8 @@ public sealed partial class EngineContentSeedService
     /// <param name="registry">The in-memory reaction-loop registry this service populates (the #324 gap).</param>
     /// <param name="addressingInbox">The engine's official-post inbox, cleared when a fresh storyline is registered (engine-runtime/06).</param>
     /// <param name="autonomyRegistry">The per-exercise autonomy-state registry the cockpit reads/writes — the SHARED instance the registration must use (AC3).</param>
-    /// <param name="timeProvider">The server wall-clock source (never client input) for <c>ScenarioStart</c> + the telemetry envelope.</param>
+    /// <param name="exerciseClock">Read for the scenario minute the starter storyline is seeded at; never started here.</param>
+    /// <param name="timeProvider">The server wall-clock source (never client input): the telemetry envelope, and <c>ScenarioStart</c> when the exercise stores no scenario time.</param>
     /// <param name="logger">Diagnostics logger — records the seeder's mutations to EXISTING rows (Gate-1 S-B); never logs a secret.</param>
     public EngineContentSeedService(
         PulseDbContext dbContext,
@@ -108,6 +111,7 @@ public sealed partial class EngineContentSeedService
         IReactionLoopRegistry registry,
         IAddressingInbox addressingInbox,
         EngineAutonomyRegistry autonomyRegistry,
+        IExerciseClock exerciseClock,
         TimeProvider timeProvider,
         ILogger<EngineContentSeedService> logger)
     {
@@ -117,6 +121,7 @@ public sealed partial class EngineContentSeedService
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(addressingInbox);
         ArgumentNullException.ThrowIfNull(autonomyRegistry);
+        ArgumentNullException.ThrowIfNull(exerciseClock);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -126,6 +131,7 @@ public sealed partial class EngineContentSeedService
         _registry = registry;
         _addressingInbox = addressingInbox;
         _autonomyRegistry = autonomyRegistry;
+        _exerciseClock = exerciseClock;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -178,7 +184,7 @@ public sealed partial class EngineContentSeedService
 
         var exerciseId = exercise.Id;
 
-        // One wall-clock read stamps ScenarioStart + the telemetry envelope (server-authoritative, COR-053).
+        // One wall-clock read for the fallback ScenarioStart + the telemetry envelope (server-authoritative, COR-053).
         var now = _timeProvider.GetUtcNow();
 
         // 4a. Seed the persona cast (story 01) — ADDED to the tracked context, committed below with the event.
@@ -243,7 +249,8 @@ public sealed partial class EngineContentSeedService
         var storyline = StarterStorylineFactory.Build(
             exerciseId,
             handles,
-            new StarterStorylineOptions { ResponseWindowMinutes = request.ResponseWindowMinutes });
+            new StarterStorylineOptions { ResponseWindowMinutes = request.ResponseWindowMinutes },
+            _exerciseClock.CurrentScenarioMinute(exerciseId));
 
         // 4c. Resolve Autonomy from the SHARED per-exercise singleton (AC3, the load-bearing correctness point)
         //     — the exact instance the cockpit's kill-switch/swamped-mode/auto-HOLD read and mutate. Never a
@@ -275,7 +282,7 @@ public sealed partial class EngineContentSeedService
             // Ambient chatter is set in the world by name only, never in the incident brief above (W-3).
             AmbientPlaceName = exercise.WorldName,
             TimeZone = exercise.TimeZone,
-            ScenarioStart = now,
+            ScenarioStart = ColdClockStart.ResolveInstant(exercise.CurrentScenarioTime, now),
             TimeZoneInfo = ResolveTimeZone(exercise.TimeZone),
             Storylines = [storyline],
             PersonasByHandle = personasByHandle,

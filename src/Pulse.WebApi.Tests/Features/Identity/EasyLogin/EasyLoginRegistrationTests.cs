@@ -157,6 +157,19 @@ public sealed class EasyLoginRegistrationTests
     }
 
     [Fact]
+    public async Task ExerciseSites_ABadEntry_IsWarnedOnceAtStartup_NamingTheKeyNotTheValue()
+    {
+        var log = new CapturingLoggerProvider();
+        using var provider = BuildProvider(
+            new Dictionary<string, string?> { [JoinUrlBuilder.ExerciseSitesKey] = "mistyped-id=https://second.example" }, log: log);
+
+        await StartupCheck(provider).StartAsync(default);
+
+        log.Messages.Where(m => m.Contains(JoinUrlBuilder.ExerciseSitesKey, StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().NotContain("mistyped-id").And.NotContain("second.example");
+    }
+
+    [Fact]
     public void FromConfiguration_RefusesANullConfiguration()
     {
         ((Action)(() => EasyLoginOptions.FromConfiguration(null!))).Should().Throw<ArgumentNullException>();
@@ -268,7 +281,7 @@ public sealed class EasyLoginRegistrationTests
         // The backend seam wired story 03's AddPersonalLinks, which Replaces 01's fail-closed null issuer in the real host.
         services.GetRequiredService<IParticipantLinkIssuer>().Should().BeOfType<Pulse.WebApi.Features.Identity.PersonalLinks.ParticipantLinkService>();
         services.GetRequiredService<TimeProvider>().Should().NotBeNull();
-        services.GetRequiredService<JoinUrlBuilder>().Build("tok").Should().Be("https://pulse-uat.cobrasoftware.com/join/tok");
+        services.GetRequiredService<JoinUrlBuilder>().Build(Guid.NewGuid(), "tok").Should().Be("https://pulse-uat.cobrasoftware.com/join/tok");
 
         var protector = services.GetRequiredService<IParticipantLinkTokenProtector>();
         protector.Unprotect(protector.Protect("tok")).Should().Be("tok", "the host's Data Protection key ring backs the protector");

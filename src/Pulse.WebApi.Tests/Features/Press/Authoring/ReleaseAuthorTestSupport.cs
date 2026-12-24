@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Tests.Features.Press.Authoring;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
@@ -90,6 +91,17 @@ internal sealed class ReleaseAuthorWorld : IDisposable
     {
         using var scope = Press.InA();
         return await Service(scope).UpdateAsync(humanId, Guid.Parse(id), request);
+    }
+
+    /// <summary>The org's newsroom id, provisioning it through the orgs read first (as a PIO's first visit does).</summary>
+    public async Task<Guid> NewsroomOrProvisionAsync()
+    {
+        using (var scope = Press.InA())
+        {
+            (await Service(scope).ListOrgsAsync(Author)).Outcome.Should().Be(ReleaseAuthorOutcome.Ok);
+        }
+
+        return (await NewsroomAsync()).Id;
     }
 
     /// <summary>The org's newsroom (provisioned on the first orgs read).</summary>

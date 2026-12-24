@@ -320,6 +320,20 @@ public sealed class LifecycleOverlayPushTests
         hub.Sends.Should().BeEmpty();
     }
 
+    /// <summary>engine-runtime/09: observers are isolated, so one that throws never stops those after it.</summary>
+    [RequiresDockerFact]
+    public async Task AThrowingObserver_DoesNotStopTheObserversAfterIt()
+    {
+        var exerciseId = await SeedAsync(ExerciseLifecycleStates.Live);
+        var hub = new RecordingHub();
+        await using var host = await StartAsync(exerciseId, hub, services =>
+            services.Insert(0, ServiceDescriptor.Singleton<IExerciseLifecycleTransitionObserver, ThrowingObserver>()));
+
+        await TransitionAsync(host, ExerciseLifecycleStates.Paused);
+
+        hub.SendsTo(exerciseId).Should().ContainSingle("the overlay push runs although the observer before it threw");
+    }
+
     /// <summary>
     /// PR #651 review W2, end to end: a participant pipe that never drains cannot hang an EndEx POST. The observer runs
     /// inline in the request, so its push is bounded (5 s): the POST still answers 200 within the bound, the transition

@@ -80,7 +80,7 @@ public sealed class PostWriteDosGuardModelTests
 /// (Gate-2 L-3), in the ingest funnel itself, so the in-process engine publish is bounded as well;</item>
 /// <item>the route carries a 64 KiB request-body limit, enforced by the real server while the body is read —
 /// with or without a <c>Content-Length</c>;</item>
-/// <item>the sanitizer is linear (its timing guard is in <c>PostSanitizerTests</c>).</item>
+/// <item>the sanitizer is linear (its growth and timing guards are in <c>PostSanitizerTests</c>).</item>
 /// </list>
 /// </summary>
 [Collection(MsSqlCollection.Name)]
@@ -129,14 +129,24 @@ public sealed class PostWriteDosGuardTests
         var text = "Hi " + new string('<', depth) + string.Concat(Enumerable.Repeat("b>", depth - 1)) + "img src=x onerror=alert(1)> there";
         text.Length.Should().BeLessThanOrEqualTo(PostIngestService.MaxRawTextLength);
 
+        // The first request to a fresh host pays its one-off setup, whatever it carries (a 404 costs the same), and
+        // on a slow CI runner that alone passed 5 s. So another participant posts first, outside the measurement.
+        using var otherClient = factory.CreateClientFor(world.Host, world.OtherParticipantToken);
+        using var warmUp = await otherClient.PostAsync(PostsUri, Json(Body()));
+        warmUp.StatusCode.Should().Be(HttpStatusCode.Created, "precondition: the host is warm on this route");
+
         var stopwatch = Stopwatch.StartNew();
         using var created = await client.PostAsync(PostsUri, Json(Body(text: text)));
         stopwatch.Stop();
 
         created.StatusCode.Should().Be(HttpStatusCode.Created);
+        // A coarse bound on the whole post path only. Sanitizer linearity is checked by PostSanitizerTests: at this
+        // length even the old quadratic sanitizer took well under a second.
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5), "the whole request, sanitizer included, stays cheap");
         await using var read = _fixture.CreateContext();
-        (await read.Posts.IgnoreQueryFilters().SingleAsync(p => p.ExerciseId == world.Exercise)).Body.Should().Be("Hi  there");
+        (await read.Posts.IgnoreQueryFilters()
+            .SingleAsync(p => p.ExerciseId == world.Exercise && p.AuthorPersonaId == world.ParticipantPersona))
+            .Body.Should().Be("Hi  there");
     }
 
     [RequiresDockerFact]
