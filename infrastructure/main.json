@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "17024686165624264706"
+      "templateHash": "3193819587051702637"
     }
   },
   "parameters": {
@@ -246,7 +246,14 @@
       "type": "array",
       "defaultValue": [],
       "metadata": {
-        "description": "Extra site origins (#938) that may read post media from blob storage cross-origin, beside frontendUrl: one https origin per exercise with its own site address, no trailing slash. Storage only; the API CORS list is separate. Empty by default."
+        "description": "Extra site origins (#938) that may read post media from blob storage cross-origin, beside frontendUrl: one https origin per exercise with its own site address, no trailing slash. Storage only; for API calls see appOwnsCors. Empty by default."
+      }
+    },
+    "appOwnsCors": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "#322: the API answers CORS itself and allows every provisioned exercise site. Empties the App Service CORS list, which otherwise overrides the app, and sets Cors:AppOwned. False by default: the App Service list allows frontendUrl only. Turn on only after the API build that reads Cors:AppOwned is deployed (SECOND-EXERCISE-ADDRESS-RUNBOOK.md)."
       }
     },
     "endLockedExerciseIds": {
@@ -1428,6 +1435,9 @@
           "exerciseSites": {
             "value": "[parameters('exerciseSites')]"
           },
+          "appOwnsCors": {
+            "value": "[parameters('appOwnsCors')]"
+          },
           "endLockedExerciseIds": {
             "value": "[parameters('endLockedExerciseIds')]"
           },
@@ -1474,7 +1484,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "18391850059177133338"
+              "templateHash": "16454899809506505049"
             }
           },
           "parameters": {
@@ -1513,6 +1523,13 @@
               "defaultValue": "",
               "metadata": {
                 "description": "Authentication:ExerciseSites (#938): comma-separated <exercise id>=<https site address> pairs. Empty = every participant link uses frontendUrl."
+              }
+            },
+            "appOwnsCors": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "#322: true empties the App Service CORS list and sets Cors:AppOwned, so the API answers CORS itself and allows every provisioned exercise site. While that list is not empty it overrides the app."
               }
             },
             "endLockedExerciseIds": {
@@ -1785,8 +1802,8 @@
                   "ftpsState": "FtpsOnly",
                   "http20Enabled": false,
                   "webSocketsEnabled": true,
-                  "cors": "[if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null())]",
-                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
+                  "cors": "[if(parameters('appOwnsCors'), createObject('allowedOrigins', createArray(), 'supportCredentials', false()), if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null()))]",
+                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
                 }
               },
               "tags": "[parameters('tags')]"

@@ -2,18 +2,24 @@ namespace Pulse.WebApi.Features.ExerciseResolution;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 using Pulse.WebApi.Data;
 
 /// <summary>
 /// The participant-side realization of the central exercise scope (COR-001 / COR-008). For each request it
-/// resolves the <c>Host</c> header to the owning exercise via <see cref="IHostExerciseResolver"/> and, on a
-/// match, writes the scope into the request's <see cref="ExerciseContext"/> — the settable B0 seam every
+/// resolves the site address the request names (<see cref="RequestedSite"/>, #322), or the <c>Host</c> header when it
+/// names none, to the owning exercise via <see cref="IHostExerciseResolver"/> and, on a match, writes the scope into the request's <see cref="ExerciseContext"/> — the settable B0 seam every
 /// downstream <see cref="IExerciseScoped"/> query then reads. An absent, malformed, or un-provisioned host
 /// leaves the scope UNSET (fail closed): the <c>PulseDbContext</c> global query filter collapses an
 /// unresolved scope to <see cref="System.Guid.Empty"/> and matches ZERO rows — never a default, aggregate,
 /// or "first" exercise.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>A named site is final.</b> When a request names a site, <c>Host</c> is not consulted at all: a name that is
+/// malformed, repeated or unknown leaves the scope unset. "Host" in the member names around this type means "the
+/// address that resolved the exercise", whichever of the two it was.
+/// </para>
 /// <para>
 /// <b>Population precedence (owned by this story).</b> The single scoped <c>CurrentExerciseId</c> value has
 /// three populators, in strict precedence:
@@ -47,7 +53,7 @@ public sealed partial class ExerciseResolutionMiddleware
     }
 
     /// <summary>
-    /// Resolves the request host to an exercise and, on a match, sets the request scope; otherwise leaves it
+    /// Resolves the named site, or else the request host, to an exercise and, on a match, sets the request scope; otherwise leaves it
     /// unset (fail closed). <paramref name="resolver"/> and <paramref name="exerciseContext"/> are injected
     /// per-invocation from request services (this middleware is a singleton, they are not).
     /// </summary>
@@ -60,9 +66,17 @@ public sealed partial class ExerciseResolutionMiddleware
         ArgumentNullException.ThrowIfNull(resolver);
         ArgumentNullException.ThrowIfNull(exerciseContext);
 
+        // One API address serves several exercises, and some browsers share a cache between sibling sites: tell every
+        // cache that the answer depends on the site, so one exercise's response can never be replayed to another's.
+        context.Response.Headers.Append(HeaderNames.Vary, RequestedSite.HeaderName);
+
+        // A named site is resolved INSTEAD OF Host, never beside it. An unusable name has a null Host, which the resolver
+        // answers with null: fail closed, no fallback.
         // HostString.Host is the hostname WITHOUT its port; empty when no Host header was sent. The resolver
         // validates/normalizes it and returns null for anything absent, malformed, or un-provisioned.
-        var resolvedExerciseId = await resolver.ResolveExerciseIdAsync(context.Request.Host.Host, context.RequestAborted);
+        var site = RequestedSite.Read(context.Request);
+        var address = site.IsNamed ? site.Host : context.Request.Host.Host;
+        var resolvedExerciseId = await resolver.ResolveExerciseIdAsync(address, context.RequestAborted);
 
         if (resolvedExerciseId is { } exerciseId && exerciseId != Guid.Empty)
         {
@@ -84,7 +98,7 @@ public sealed partial class ExerciseResolutionMiddleware
             }
         }
 
-        // Unresolved host: intentionally do nothing — CurrentExerciseId stays unset and fails closed.
+        // Unresolved address: intentionally do nothing — CurrentExerciseId stays unset and fails closed.
         await _next(context);
     }
 

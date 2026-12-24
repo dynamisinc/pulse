@@ -20,6 +20,12 @@ populators. It also serves the frozen `GET /exercise-context` resolver
 scope resolved → the B0 read-side global query filter matches zero rows). This story owns the
 **population-precedence** decision (below); it is the crux the whole isolation guarantee rests on.
 
+**Amended by #322 (Dec 2026): one API address for every exercise.** Each exercise keeps its own **site** address, but all
+sites call the same API address, so the API's `Host` cannot tell them apart. The site names the address it was opened at
+(`X-Pulse-Site`, or `?pulse_site=` under `/hubs`), and the same lookup resolves it. Read "host" in the criteria below as
+"the named site, or `Host` when none is named". Decision:
+[`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md).
+
 ## Acceptance Criteria
 - [x] A participant reaching an exercise's hostname has their session scoped to that exercise (pairs
       with story 04 — no exercise picker).
@@ -51,6 +57,20 @@ scope resolved → the B0 read-side global query filter matches zero rows). This
       `ExerciseScope` shape `{ exerciseId, exerciseName, timeZone, status }` for exactly one exercise —
       **no list, no picker, no simulation-status/admin surface** (COR-004, XC-002); it reads the
       resolved `ExerciseContext`, never a client-supplied `exerciseId`.
+
+### One shared API address (#322)
+- [x] Given a request that names a provisioned site, when it is resolved, then the site decides the exercise and `Host`
+      is not consulted.
+- [x] Given a named site that is empty, malformed, repeated or unknown, when it is resolved, then the scope stays unset.
+      It never falls back to `Host`.
+- [x] Given a request that names no site, then `Host` decides, as before. The query form is ignored outside `/hubs`, and
+      `X-Forwarded-Host` is ignored everywhere.
+- [x] Given a participant or view-only session of exercise A, when it is sent with B's site, then REST answers 403 and
+      the live feed refuses the connection. The live feed also refuses a view-only session on another exercise's `Host`.
+- [x] Given `Cors:AppOwned` is on, then the API allows a provisioned `https` site that names itself, and refuses every
+      other origin. A page at an exercise address that does not name itself is refused.
+- [x] Every scoped response varies by `X-Pulse-Site`, so no cache can replay one exercise's answer to another.
+- [ ] Two exercises run on their own addresses on UAT (the runbook has been run).
 
 ### Cross-cutting
 - [x] **Isolation (XC-001/COR-001):** this middleware *is* the participant-side realization of the
@@ -99,6 +119,13 @@ COR-015 shared credential (story 06) is the paired onboarding half.
 - Contract: `GET /api/exercise-context` returns `{ exerciseId, exerciseName, timeZone, status }` exactly
   (the frozen `ExerciseScope`); no list/collection is ever returned.
 - Part of the standing isolation suite (story 07) — the host-resolution cross-exercise case.
+
+### Test linkage (#322)
+- Resolution and fail-closed cases: `RequestedSiteTests`. Two exercises on one API address over REST, the live feed and
+  CORS, through `Program.cs`: `SharedApiAddressTests`. The same against real SQL rows:
+  `SessionScopeIsolationTests.TwoExercises_OnOneApiAddress_AreToldApartByTheNamedSite_AndASessionNeverCrosses`.
+- Address list behind CORS: `ExerciseSiteDirectoryTests`. Site side (all calls, refresh, logout, live-feed URL):
+  `siteAddress.test.ts`.
 
 ### Backend test linkage (B2 Wave 1 build)
 - Host → exercise map + resolver (backend AC: resolves owning `Exercise`, sets scope):

@@ -189,7 +189,9 @@ public sealed class OrganizationScopeSweepTests
         // resolution (one row by its unique slug, the org sign-in's read) and the slugless email-first candidate read
         // (People by email across orgs, capped at 5); nothing is disclosed to the caller (always 202), the links go only to
         // the address itself, and every later read is bounded .InOrganization(the candidate's organization).
-        ["ResolutionRoot"] = 18,
+        // #322: +1 for ExerciseSiteDirectory, the CORS check's list of every exercise's own site address. It runs on a
+        // preflight, before any tenant is known, reads host names only and tells the caller one yes or no.
+        ["ResolutionRoot"] = 19,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their

@@ -31,7 +31,7 @@ public static class ExerciseResolutionExtensions
     }
 
     /// <summary>
-    /// Adds <see cref="ExerciseResolutionMiddleware"/> to the pipeline — it resolves the request host to an
+    /// Adds <see cref="ExerciseResolutionMiddleware"/> to the pipeline — it resolves the named site (<see cref="RequestedSite"/>), or else the request host, to an
     /// exercise and sets the request scope (fail closed on an unresolved host).
     /// </summary>
     /// <remarks>
