@@ -23,7 +23,6 @@ import {
   MOCK_RETURNED_RELEASE_AUTHOR,
   pressMockAdapter,
   setApprovalMockViewer,
-  setPressMockScenario,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
 } from '../../mocks'
