@@ -11,6 +11,10 @@ Runbook: [`tools/Pulse.LoadTest/README.md`](../../tools/Pulse.LoadTest/README.md
 about 30 seconds. It could not carry 200. Don't run 100 people on B1: move to a bigger server and repeat the 100-user
 test on it first.
 
+**Update, 24 December: 60 users on the same B1 server** ([#1022](https://github.com/dynamisinc/pulse/issues/1022)). An hour
+with 60 users had no failed requests and no lost tracked updates, but one slow spell of about 5 seconds missed a limit set
+beforehand. That makes it a **fail**: by the plan's rule, B1 is not enough for 60. See [section 6](#6-60-users-on-b1-24-december).
+
 ## 1. Setup
 
 | Item | Value |
@@ -98,6 +102,8 @@ the app coping with light AI use, not heavy use. The server has no price set for
 
 ## 4. Recommendation: size and scale
 
+**Since this was written:** Azure approved the quota. P1v3 and P2v3 each have a limit of 1 in Central US.
+
 Keep **one instance**. The AI engine and the live connections keep their state in one process, so a second instance would
 break both. Use a bigger instance instead.
 
@@ -112,8 +118,8 @@ Scaling up for a day and back down costs a few dollars.
 
 **Before the 8 January rehearsal and the 12 January demo**
 
-1. Get App Service quota for P1v3 and P2v3 in Central US
-   ([#935](https://github.com/dynamisinc/pulse/issues/935)). Nothing above B1 is possible without it.
+1. ~~Get App Service quota for P1v3 and P2v3 in Central US~~ Done
+   ([#935](https://github.com/dynamisinc/pulse/issues/935)).
 2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70% or the stall comes back.
 3. Look into the stall (#1013) whatever the size.
 
@@ -126,6 +132,61 @@ Scaling up for a day and back down costs a few dollars.
 > - **100 got through with a 30-second stall.** 200 overloaded the server, which was already stalling on the way up.
 > - Measured on today's single small server (B1). For 100 people, move to a bigger one and test again first.
 
+## 6. 60 users on B1, 24 December
+
+Run for [#1022](https://github.com/dynamisinc/pulse/issues/1022), 14:54 to 15:55 UTC, on build `a6186102` with the #1013 fix
+([#1021](https://github.com/dynamisinc/pulse/pull/1021)). Two 30-minute steps at the same 60 users, one instance, AI engine on, and
+a 120-posts-a-minute burst in each. The limits were written before the run, in
+[`LOAD-TEST-60-PLAN.md`](LOAD-TEST-60-PLAN.md).
+
+**Verdict: fail, on one limit.** The run was valid, and every other check passed. The plan's rule is that any miss in the user
+limits means B1 is not enough for 60.
+
+| Measure | Limit | First 30 minutes | Second 30 minutes |
+|---|---|---|---|
+| Joined and connected | 60 | 60 | 60 |
+| Failed requests | 0.1% | 0 of 6,161 | 0 of 6,170 |
+| Posting p95, all posts | 1,000 ms | 471 ms | 403 ms |
+| Posting p95, burst posts | 1,500 ms | 442 ms | 299 ms |
+| Feed read p95 | 1,000 ms | 417 ms | 395 ms |
+| **Worst 10 seconds: requests over 3 s** | **10%** | **22%** | 0% |
+| Post to someone else's screen, p95 | 2,000 ms | 446 ms | 386 ms |
+| Live updates lost (posts the harness sent itself) | 0 | 0 of 34,500 | 0 of 34,165 |
+| Reconnects, closed or failed connections | 0 | 0 | 0 |
+| App Service CPU % avg / max | avg under 70 | 44 / 73 | 41 / 62 |
+| App Service memory % avg / max | under 90 | 82 / 85 | 81 / 83 |
+| SQL CPU % avg / max | none set | 8 / 14 | 9 / 12 |
+| HTTP 5xx | 0 | 0 | 0 |
+
+**The slow spell** ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took
+more than 3. It came almost 29 minutes after everyone was in, well after the burst. Nothing failed and nobody was disconnected.
+
+- **The delay was on the server, not in the test computer or its network.** Azure's average response time shows the same peak
+  (0.44 s, against 0.13 s the minute before), stamped one minute later. Its other peaks are shifted by a minute too. The app's own log has one request from the
+  spell, and it took 1.6 s inside the app.
+- It was not #1013 again. The pool held 50 open connections, no new ones were opened, and at most 3 thread pool items were
+  waiting in the 10-second readings.
+- Database CPU was at most 14% in that minute and the next.
+- .NET garbage collection paused the app for 0.41 s in those 10 seconds, the most in the run. That explains only a small part.
+- **The cause is not proven.** The app itself used about 16% CPU that minute and the whole server about 40%, but one-minute
+  figures can't show what a single core did for 5 seconds.
+
+**A smaller slowdown repeats every 5 minutes.** For about 10 seconds, starting 2 minutes 10 seconds into each 5-minute block of
+the clock (14:57:10, 15:02:10 and so on), the typical request took about twice as long: 372 ms against 176 ms overall. Requests over
+0.6 s appeared in 10 of the 12 blocks. The 40-user run in December slowed at the same clock times, so it does not come from when
+a test starts. It broke no limit. The slow spell did not fall on this pattern, so the two may be unrelated.
+
+**The #1021 fix behaved as intended.** 54 SQL connections were open before the first burst. None of the 355 readings after it
+showed a new connection. The thread pool delay never passed 114 ms.
+
+**Session renewal.** The first sign-in sessions were renewed during the run (61 renewals), with no errors and nothing slower than
+0.41 s.
+
+**Recommendation.** Scale UAT up for the demo and the rehearsals
+([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. The scale-up needs its own yes from Tom. This hour
+saw one pause of this kind. No larger size has been
+load-tested. This run does not prove two hours.
+
 ## Appendix: run artefacts
 
 - Test output: `loadtest-results/run-20261223-142147/` (40) and `run-20261223-144036/` (100 and 200), kept out of git.
@@ -134,3 +195,6 @@ Scaling up for a day and back down costs a few dollars.
   from the App Service. UAT was never resized: it is still B1 with one instance, and `/health` answers normally.
 - `Test-DemoReady.ps1` was not run. The demo exercise was checked only for being live and reachable. A deploy restarted
   the API after the test, so the demo's AI engine needs seeding again before use.
+- 24 December run: `loadtest-results/run-20261224-145421/`, with its metrics in `metrics.csv`, kept out of git. The exercise is
+  archived, its sign-in links are deleted, and the test address and certificate are removed. UAT is still B1 with one
+  instance. `Test-DemoReady.ps1` was not run; the demo exercise was checked only for being live and reachable.

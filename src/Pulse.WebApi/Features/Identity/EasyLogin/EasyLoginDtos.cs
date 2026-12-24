@@ -239,7 +239,7 @@ public sealed class RosterListDto
     [JsonPropertyName("participants")]
     public required IReadOnlyList<RosterEntryDto> Participants { get; init; }
 
-    /// <summary><c>false</c> when <c>Authentication:FrontendBaseUrl</c> is unset (no join URLs can be built).</summary>
+    /// <summary><c>false</c> when the exercise has no usable site address, so no join URLs can be built (<see cref="JoinUrlBuilder"/>).</summary>
     [JsonPropertyName("joinLinksAvailable")]
     public required bool JoinLinksAvailable { get; init; }
 

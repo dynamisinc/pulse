@@ -16,6 +16,28 @@ public interface IPressApprovalSettings
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True when approval is on for the org; false when it is off or the org is unknown.</returns>
     Task<bool> IsApprovalRequiredAsync(Guid orgPersonaId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of <paramref name="orgPersonaIds"/> need approval (story 06: one settings read for a list). The default asks
+    /// <see cref="IsApprovalRequiredAsync"/> once per org.
+    /// </summary>
+    /// <param name="orgPersonaIds">The organization personas.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The orgs that need approval.</returns>
+    async Task<IReadOnlySet<Guid>> RequiredOrgsAsync(IEnumerable<Guid> orgPersonaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(orgPersonaIds);
+        var required = new HashSet<Guid>();
+        foreach (var org in orgPersonaIds.Distinct())
+        {
+            if (await IsApprovalRequiredAsync(org, cancellationToken))
+            {
+                required.Add(org);
+            }
+        }
+
+        return required;
+    }
 }
 
 /// <summary>

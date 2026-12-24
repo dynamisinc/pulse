@@ -93,6 +93,9 @@ import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { toParticipantView, type Post } from '@/features/social'
 import type { ParticipantPostView, PostView } from '@/features/social'
+import { parseQuery, postTextMatches } from '../explore/search'
+import { textHasHashtag } from '../utils/hashtags'
+import { mockPage, type PostPageRequest } from './postPaging'
 import { hasWellFormedV2Members } from './postService'
 import type { Persona } from '@/features/personas'
 import { postStore } from './postStore'
@@ -157,16 +160,24 @@ export function setMockFollowingForTests(personaIds: readonly string[] | undefin
  * behavior).
  */
 const mockAdapter: AxiosAdapter = config => {
-  const params = config.params as { scope?: FeedScope; includeReplies?: boolean } | undefined
+  const params = config.params as FeedParams | undefined
   // Top-level only unless replies are asked for (DP-5) — a reply is a post that
   // carries `inReplyTo`, exactly what the live feed read keys on.
   const topLevelOrAll = params?.includeReplies === true
     ? postStore.getPosts()
     : postStore.getPosts().filter(post => post.inReplyTo === undefined)
   const followed = mockFollowedSet(MOCK_VIEWER_PERSONA_ID)
-  const data = params?.scope === 'following'
+  const inScope = params?.scope === 'following'
     ? topLevelOrAll.filter(post => followed.has(post.authorPersonaId))
     : topLevelOrAll
+  // The server's filters and paging (feeds-discovery/08).
+  const { tag, q, likedByMe, take, before, beforeId } = params ?? {}
+  const query = q === undefined ? undefined : parseQuery(q)
+  const matching = inScope.filter(post =>
+    (tag === undefined || textHasHashtag(post.text, tag)) &&
+    (query === undefined || postTextMatches(post.text, query)) &&
+    (likedByMe !== true || post.viewer?.liked === true))
+  const data = take === undefined ? matching : mockPage(matching, { take, before, beforeId })
 
   return Promise.resolve({
     data,
@@ -210,6 +221,25 @@ export interface ResolveFeedOptions {
    * top-level only. The profile "Posts & replies" tab is the consumer.
    */
   readonly includeReplies?: boolean
+  /**
+   * One page of the feed (feeds-discovery/08, #345). Omitted: the newest 200, as before paging.
+   */
+  readonly page?: PostPageRequest
+  /** Only posts carrying this hashtag (no `#`). Matched by the server over the whole exercise. */
+  readonly tag?: string
+  /** Only posts matching this search (`explore/search.ts` grammar), over the whole exercise. */
+  readonly search?: string
+  /** Only posts the session's own persona likes. Names no persona: likes are private (D1-012). */
+  readonly likedByMe?: boolean
+}
+
+/** The query string `GET /api/feed` takes. */
+interface FeedParams extends Partial<PostPageRequest> {
+  readonly scope?: FeedScope
+  readonly includeReplies?: boolean
+  readonly tag?: string
+  readonly q?: string
+  readonly likedByMe?: boolean
 }
 
 /**
@@ -233,9 +263,13 @@ export async function resolveFeed(
   scope: FeedScope = 'all',
   options: ResolveFeedOptions = {},
 ): Promise<Post[]> {
-  const query = {
+  const query: FeedParams = {
     ...(scope === 'following' ? { scope } : {}),
     ...(options.includeReplies === true ? { includeReplies: true } : {}),
+    ...(options.tag !== undefined ? { tag: options.tag } : {}),
+    ...(options.search !== undefined ? { q: options.search } : {}),
+    ...(options.likedByMe === true ? { likedByMe: true } : {}),
+    ...options.page,
   }
   const params = Object.keys(query).length > 0 ? query : undefined
   const requestConfig: AxiosRequestConfig | undefined = USE_MOCK_FEED

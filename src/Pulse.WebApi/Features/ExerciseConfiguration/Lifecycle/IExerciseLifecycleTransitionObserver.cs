@@ -6,7 +6,8 @@ using Pulse.WebApi.Data.Entities;
 
 /// <summary>
 /// Notified after an exercise's lifecycle transition has COMMITTED (#390). The seam this slice OWNS so that other
-/// slices can react to a transition (world-steering pushes the participant overlay) without this slice taking a
+/// slices can react to a transition (the engine runtime starts the scenario clock on going live, world-steering pushes
+/// the participant overlay) without this slice taking a
 /// dependency on them, on SignalR, or on the overlay store.
 /// </summary>
 /// <remarks>
@@ -28,9 +29,9 @@ using Pulse.WebApi.Data.Entities;
 /// already carrying the new status. An implementation must not mutate it or save through the request's context.
 /// </para>
 /// <para>
-/// <b>One observer.</b> This slice <c>TryAdd</c>s <see cref="NoOpExerciseLifecycleTransitionObserver"/> as the floor;
-/// a contributor replaces it (<c>RemoveAll</c> + add). If a second contributor ever needs it, widen this to an
-/// enumerable of observers rather than evicting the first.
+/// <b>Any number of observers.</b> A contributor registers with <c>TryAddEnumerable</c>, never <c>RemoveAll</c>, so it
+/// cannot evict another slice's. They run one after another in registration order, each isolated: one that throws is
+/// logged and the rest still run. A slow one delays those after it (and the response), so keep the work bounded.
 /// </para>
 /// </remarks>
 public interface IExerciseLifecycleTransitionObserver
@@ -41,15 +42,4 @@ public interface IExerciseLifecycleTransitionObserver
     /// <param name="cancellationToken">Always <see cref="CancellationToken.None"/> from the lifecycle service.</param>
     /// <returns>A task that completes when the observer is done.</returns>
     Task OnTransitionedAsync(Exercise exercise, string fromState, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// The floor <see cref="IExerciseLifecycleTransitionObserver"/>: does nothing. Keeps a lifecycle-only host (no
-/// world-steering slice) constructible and behaviourally unchanged.
-/// </summary>
-public sealed class NoOpExerciseLifecycleTransitionObserver : IExerciseLifecycleTransitionObserver
-{
-    /// <inheritdoc />
-    public Task OnTransitionedAsync(Exercise exercise, string fromState, CancellationToken cancellationToken) =>
-        Task.CompletedTask;
 }

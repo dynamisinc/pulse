@@ -157,7 +157,10 @@ internal static class ReleasePayloadReader
         }
     }
 
-    private static ReleaseDocumentDto? Document(ReleasePayload payload) =>
+    /// <summary>The document a payload carries, or null (all three fields are needed).</summary>
+    /// <param name="payload">A payload read from the store.</param>
+    /// <returns>The document, or null.</returns>
+    internal static ReleaseDocumentDto? Document(ReleasePayload payload) =>
         payload.DocumentMediaId is { } id && payload.DocumentFileName is { } name && payload.DocumentSizeBytes is { } size
             ? new ReleaseDocumentDto { MediaId = id.ToString(), FileName = name, SizeBytes = size }
             : null;

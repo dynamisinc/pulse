@@ -1,6 +1,6 @@
 # Story: World-state shift and alert placement
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-010, PRT-011, COR-053, NFR-001, NFR-008  ·  **Design decisions:** D2-004 (amended by conflict C-2), D7-002  ·  **Issue:** #777
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 3  ·  **Effort:** M
 

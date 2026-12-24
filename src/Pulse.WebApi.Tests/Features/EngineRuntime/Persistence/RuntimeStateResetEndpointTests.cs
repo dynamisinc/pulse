@@ -246,9 +246,82 @@ public sealed class RuntimeStateResetEndpointTests
         (await second.ReadOverlayAsync(seed.ExerciseId)).Sequence.Should().Be(before.Sequence + 1, "DF-27: monotonic across the restart");
     }
 
+    // ---- engine-runtime/09: Start runs the clock, over the same composed host -----------------------------------
+
+    /// <summary>The planned second demo exercise: never engine-seeded, so nothing but Start can run its clock.</summary>
+    [RequiresDockerFact]
+    public async Task Start_OnAnExerciseThatWasNeverEngineSeeded_RunsItsClock_PersistsIt_AndTouchesNoOther()
+    {
+        var other = await SeedAsync(status: "staged");
+        var seed = await SeedAsync(status: "staged");
+        var time = new FakeTimeProvider(WallStart);
+        await using (var host = await StartAsync(seed, time: time))
+        {
+            host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().BeNull("staged and never seeded: the clock is cold");
+
+            await TransitionAsync(host, "live");
+
+            host.Clock.IsRunning(seed.ExerciseId).Should().BeTrue("the controller pressed Start");
+            host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().Be(WallStart, "with no stored instant it starts at now");
+            time.Advance(TimeSpan.FromMinutes(3));
+            host.Clock.CurrentScenarioMinute(seed.ExerciseId).Should().Be(3, "it runs");
+            host.Clock.CurrentScenarioTime(other.ExerciseId).Should().BeNull("Start on one exercise never starts another's (COR-001)");
+
+            await host.FlushClockWritesAsync();
+            (await ReadRowAsync(seed.ExerciseId)).Should().NotBeNull("the started clock is written through");
+            (await ReadRowAsync(other.ExerciseId)).Should().BeNull();
+        }
+
+        await using var restarted = await StartAsync(seed, time: time);
+        restarted.Clock.CurrentScenarioMinute(seed.ExerciseId).Should().Be(3, "a restart mid-exercise keeps the clock Start ran");
+    }
+
+    [RequiresDockerFact]
+    public async Task Start_WhenTheClockAlreadyRuns_LeavesItExactlyWhereItIs()
+    {
+        var seed = await SeedAsync(status: "staged");
+        var time = new FakeTimeProvider(WallStart);
+        await using var host = await StartAsync(seed, time: time);
+        var seededAt = new DateTimeOffset(2033, 6, 1, 9, 0, 0, TimeSpan.Zero);
+        host.Clock.Start(seed.ExerciseId, seededAt, TimeZoneInfo.Utc); // the engine seed runs a STAGED exercise's clock
+        time.Advance(TimeSpan.FromMinutes(12));
+
+        await TransitionAsync(host, "live");
+
+        host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().Be(seededAt.AddMinutes(12));
+    }
+
+    /// <summary>
+    /// What a demo reset leaves behind on an exercise that is ALREADY live and has no engine loop: a cold clock that
+    /// only another transition into live (or a Freeze) starts. With the engine seeded, the loop's next tick starts it.
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task AfterARuntimeReset_ALiveExercisesClockStaysCold_UntilItGoesLiveAgain()
+    {
+        var seed = await SeedAsync(status: "staged");
+        var time = new FakeTimeProvider(WallStart);
+        await using var host = await StartAsync(seed, time: time);
+        await TransitionAsync(host, "live");
+        time.Advance(TimeSpan.FromMinutes(30));
+
+        (await host.Client.PostAsync(ResetUri, null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().BeNull("the reset does not change the lifecycle, so nothing re-presses Start");
+
+        await TransitionAsync(host, "paused");
+        host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().BeNull("only live runs the clock");
+        await TransitionAsync(host, "live");
+
+        host.Clock.CurrentScenarioTime(seed.ExerciseId).Should().Be(WallStart.AddMinutes(30), "a cold clock starts at now");
+    }
+
+    private static async Task TransitionAsync(ResetTestHost host, string to) =>
+        (await host.Client.PostAsJsonAsync(new Uri("/api/staff/exercise-lifecycle/transition", UriKind.Relative), new { to }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
     // ---- helpers ---------------------------------------------------------------------------------------------
 
-    private async Task<Seed> SeedAsync(string role = "controller")
+    private async Task<Seed> SeedAsync(string role = "controller", string status = "live")
     {
         var seed = new Seed(Guid.NewGuid(), Guid.NewGuid(), role);
         await using var context = _fixture.CreateContext();
@@ -258,7 +331,7 @@ public sealed class RuntimeStateResetEndpointTests
             Id = seed.ExerciseId,
             Name = "Runtime Reset Test Exercise",
             TimeZone = "UTC",
-            Status = "live",
+            Status = status,
         });
         context.StaffUsers.Add(StaffTenantSeed.StaffUserFor(seed.StaffUserId));
         context.Enrollments.Add(new Enrollment
@@ -409,6 +482,7 @@ public sealed class RuntimeStateResetEndpointTests
             var app = builder.Build();
             app.MapPauseTierSteering();
             app.MapRuntimeStateReset();
+            app.MapExerciseLifecycleEndpoints();
             app.MapParticipantShellEndpoints();
             await app.StartAsync();
 

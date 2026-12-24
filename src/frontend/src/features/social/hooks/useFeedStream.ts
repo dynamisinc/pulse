@@ -29,7 +29,7 @@
  * coalesces — see `NewPostsPill`); the posts themselves stay inert in a ref
  * until the reader taps. The pill's own display caps the number to `99+`.
  *
- * SCOPE FILTERING — THE OPTIONAL `admit` PREDICATE (feeds-discovery/08, #91).
+ * SCOPE FILTERING — THE OPTIONAL `admit` PREDICATE (#91).
  * A source is deliberately author-agnostic: it delivers EVERY arrival in the
  * exercise. A Following-scoped mount must not count posts by accounts the
  * reader does not follow, so the caller may pass `admit(post) => boolean`,
@@ -68,6 +68,14 @@
  * buffered since the drain), the id set and `newCount` follow, and the cap still evicts the
  * oldest. The pill's number therefore stays equal to what a drain would return, exactly.
  *
+ * POSTS THE STREAM NEVER DELIVERED (feeds-discovery/08, #345). The buffer is not always all of
+ * what arrived: it evicts past its cap, and posts published while the live connection was down
+ * (or not up yet) are not replayed. Loading only the buffer would then leave a hole between the
+ * new posts and the feed below, which "Load older posts" could not reach, since that starts from
+ * the bottom. `missedPosts()` says when that may be so, and `<Feed>` reads a fresh first page
+ * instead. `beginCatchUp()` is called before that read and returns what to call once it lands, so
+ * anything missed DURING the read still counts.
+ *
  * ISOLATION (COR-001) / XC-002. The hook adds no `exerciseId` and never widens
  * a post's shape — it moves already-narrowed `ParticipantPostView`s from the
  * source into a buffer and back out. Both guarantees are inherited from the
@@ -104,7 +112,7 @@ export interface UseFeedStreamOptions {
    */
   readonly source?: FeedStreamSource
   /**
-   * Optional arrival filter (feeds-discovery/08). Called with each post the
+   * Optional arrival filter (#91). Called with each post the
    * source delivers; `false` drops it entirely — not buffered, not counted, not
    * remembered (see the module header). OMITTED ⇒ every arrival is admitted.
    *
@@ -145,6 +153,13 @@ export interface UseFeedStreamResult {
    * buffered are ignored; the cap still applies (oldest evicted). Stable identity.
    */
   requeue(posts: readonly ParticipantPostView[]): void
+  /** Whether posts may have arrived that the buffer does not hold (module header). Stable. */
+  missedPosts(): boolean
+  /**
+   * Call before reading the feed again; call the result when the read has landed. It returns the
+   * ids that were already waiting when the read began. Stable.
+   */
+  beginCatchUp(): () => ReadonlySet<string>
   /** The current transport mode (informational; fallback is transparent, NFR-003). */
   readonly mode: FeedTransportMode
 }
@@ -165,6 +180,32 @@ export function useFeedStream({
   const bufferedIdsRef = useRef<Set<string>>(new Set())
   const [newCount, setNewCount] = useState(0)
 
+  // What the stream had missed when the feed was last read: evictions since then, and the state
+  // of the live connection at that moment.
+  const evictedRef = useRef(0)
+  const readAtRef = useRef({ live: true, gaps: 0 })
+
+  const beginCatchUp = useCallback(() => {
+    const readAt = { live: source.mode === 'realtime', gaps: source.gaps ?? 0 }
+    const evicted = evictedRef.current
+    const waiting = new Set(bufferedIdsRef.current)
+    return () => {
+      readAtRef.current = readAt
+      evictedRef.current -= evicted
+      return waiting
+    }
+  }, [source])
+
+  const missedPosts = useCallback(() =>
+    evictedRef.current > 0 ||
+    !readAtRef.current.live ||
+    readAtRef.current.gaps !== (source.gaps ?? 0), [source])
+
+  // The feed's first read is issued in this same commit, before the source is started below.
+  useEffect(() => {
+    if (enabled) beginCatchUp()()
+  }, [enabled, beginCatchUp])
+
   useEffect(() => {
     if (!enabled) {
       // Disabled transition (D1-011, Copilot #301 round-2). The prior enabled
@@ -181,7 +222,7 @@ export function useFeedStream({
     }
 
     const unsubscribe = source.subscribe(post => {
-      // Scope filter (feeds-discovery/08) FIRST, before the dedup set and the
+      // Scope filter (#91) FIRST, before the dedup set and the
       // buffer: a rejected post leaves no trace at all, so it can never inflate
       // the count the reader is shown, and a post that only becomes admissible
       // later (e.g. the reader follows its author, then it is re-delivered) is
@@ -198,6 +239,7 @@ export function useFeedStream({
 
       // Bounded ring (SOC-071): evict the oldest to admit the newest once full.
       if (buffer.length > FEED_STREAM_BUFFER_CAP) {
+        evictedRef.current += 1
         const evicted = buffer.shift()
         if (evicted !== undefined) bufferedIdsRef.current.delete(evicted.id)
       }
@@ -251,6 +293,7 @@ export function useFeedStream({
     let next = [...returning, ...bufferRef.current]
     for (const post of returning) bufferedIdsRef.current.add(post.id)
     if (next.length > FEED_STREAM_BUFFER_CAP) {
+      evictedRef.current += next.length - FEED_STREAM_BUFFER_CAP
       for (const evicted of next.slice(0, next.length - FEED_STREAM_BUFFER_CAP)) {
         bufferedIdsRef.current.delete(evicted.id)
       }
@@ -265,6 +308,8 @@ export function useFeedStream({
     loadBuffered,
     discard,
     requeue,
+    missedPosts,
+    beginCatchUp,
     mode: source.mode,
   }
 }

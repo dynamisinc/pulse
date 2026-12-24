@@ -197,6 +197,21 @@ describe('createRealtimeFeed — bounded reconnect window (NFR-003)', () => {
     feed.stop()
   })
 
+  it('counts a gap when the connection drops and again when it returns (#345)', async () => {
+    const connection = new FakeConnection()
+    const feed = createRealtimeFeed({ connection, fetchFeed: () => Promise.resolve([]) })
+    await feed.start()
+
+    connection.setState(HubConnectionState.Reconnecting)
+    // Still 'realtime' inside the window, so a feed read now must not look up to date later.
+    const duringTheDrop = feed.gaps
+    expect(feed.mode).toBe('realtime')
+    connection.setState(HubConnectionState.Connected)
+    expect(feed.gaps).not.toBe(duringTheDrop)
+
+    feed.stop()
+  })
+
   it('does NOT degrade if the hub reconnects before the window elapses', async () => {
     const connection = new FakeConnection()
     const fetchFeed = vi.fn<() => Promise<Post[]>>().mockResolvedValue([])

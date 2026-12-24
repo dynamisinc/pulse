@@ -1,0 +1,72 @@
+/*
+ * features/social/components/LoadOlder.module.css
+ * ---------------------------------------------------------------------------
+ * "Load older posts" under a paged list (feeds-discovery/08). CSS Module, participant world,
+ * light only. Each root element composes the shared tokens, so it works under any list. The words
+ * carry every state (loading, failed, end of list), never colour alone.
+ */
+
+.button {
+  composes: tokens from '../theme/social.module.css';
+
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-top: 1px solid var(--pc-line);
+  background: transparent;
+  color: var(--pc-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:hover:not([aria-disabled='true']) {
+  background: var(--pc-hover);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--pc-ink);
+  outline-offset: -2px;
+}
+
+.button[aria-disabled='true'] {
+  cursor: default;
+  color: #56656f;
+}
+
+@media (pointer: coarse) {
+  .button {
+    min-height: var(--pulse-touch-min, 44px);
+  }
+}
+
+.failed,
+.end {
+  composes: tokens from '../theme/social.module.css';
+
+  margin: 0;
+  padding: 16px;
+  color: #56656f;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* Focused by script when the button goes away: a place to stand, not a control. */
+.end:focus {
+  outline: none;
+}
+
+.srOnly {
+  position: absolute;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}

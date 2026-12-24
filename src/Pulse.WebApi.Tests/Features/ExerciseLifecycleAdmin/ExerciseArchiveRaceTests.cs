@@ -67,7 +67,7 @@ public sealed class ExerciseArchiveRaceTests
                     context,
                     scope,
                     staff,
-                    new NoOpExerciseLifecycleTransitionObserver(),
+                    [],
                     NullLogger<ExerciseLifecycleService>.Instance,
                     new ExerciseReadinessService(context, scope)));
 
