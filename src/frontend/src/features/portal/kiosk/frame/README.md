@@ -20,6 +20,10 @@ Unattended: once SignalR gives up reconnecting, the next good heartbeat (or the 
 back) restarts the shared connection. When the sign-in is over the screen shows only the sign-in
 notice and the EXERCISE chip: the alert bar is hidden, because it could no longer update.
 
+A shell overlay (pause, EndEx, break-fiction) that is up when the sign-in ends can no longer
+update and stays over the sign-in notice; reload the page to clear it. Overlays are deliberately
+not hidden: that could suppress a real-world broadcast.
+
 **For facilitators:** a view-only sign-in's refresh window is 12 h and slides forward at every
 refresh, so a screen left running does not time out by itself. To end it, rotate or revoke the
 shared view-only code.

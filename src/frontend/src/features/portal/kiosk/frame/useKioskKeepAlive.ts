@@ -11,7 +11,9 @@
  *     good, so there is never a request loop.
  * `SessionExpiredError` is NOT over. `expiresAt` is the access token's expiry, nothing refreshes
  * until the server says 401, and a client clock a little ahead reads a still-accepted token as
- * expired. So: look again shortly; the 401 that follows refreshes silently.
+ * expired. So: look again shortly; the 401 that follows refreshes silently. Only a few times in a
+ * row, though: a clock out by more than the token's lifetime would read every answer as expired,
+ * so after that it is the ordinary beat again (still not a failure, never over).
  *
  * It also restarts the SHARED realtime connection once SignalR's own reconnect has given up,
  * so alerts and retractions come back without anyone at the screen.
@@ -31,6 +33,7 @@ export const KIOSK_HEARTBEAT_MS = 60_000
 export const KIOSK_HEARTBEAT_MAX_BACKOFF_MS = 5 * 60_000
 export const KIOSK_TOKEN_CHECK_MS = 5_000
 export const KIOSK_EXPIRED_RECHECK_MS = 5_000
+export const KIOSK_EXPIRED_MAX_QUICK_RECHECKS = 3
 
 /** Starts the shared hub again if it has stopped. A failure is left to the next beat. */
 function reviveRealtime(): void {
@@ -48,6 +51,7 @@ export function useKioskKeepAlive(): boolean {
     let disposed = false
     let inFlight = false
     let failures = 0
+    let expiredInARow = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     // Mock builds sign in with no token at all; only a token that DISAPPEARS means anything.
     const hadToken = getAccessToken() !== null
@@ -68,6 +72,7 @@ export function useKioskKeepAlive(): boolean {
       try {
         await resolveSession()
         failures = 0
+        expiredInARow = 0
         if (disposed) return
         reviveRealtime()
         schedule(KIOSK_HEARTBEAT_MS)
@@ -80,7 +85,10 @@ export function useKioskKeepAlive(): boolean {
         if (error instanceof SessionExpiredError) {
           // The server answered, so the network is fine: not a failure.
           reviveRealtime()
-          schedule(KIOSK_EXPIRED_RECHECK_MS)
+          expiredInARow += 1
+          schedule(expiredInARow <= KIOSK_EXPIRED_MAX_QUICK_RECHECKS
+            ? KIOSK_EXPIRED_RECHECK_MS
+            : KIOSK_HEARTBEAT_MS)
           return
         }
         failures += 1

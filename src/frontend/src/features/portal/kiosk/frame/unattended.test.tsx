@@ -216,6 +216,33 @@ describe('an access token near or past its expiry (client clock ahead)', () => {
     expect(sessionCalls()).toBe(settled) // back to the normal beat
   })
 
+  it('a persistent skew gets three quick rechecks, then the ordinary beat, never over', async () => {
+    mount()
+    expiresAt = fromNow(-60 * 60_000)
+    await advance(60_000)
+    for (const expected of [2, 3, 4]) {
+      await advance(5_000)
+      expect(sessionCalls()).toBe(expected)
+    }
+    for (const expected of [5, 6]) {
+      await advance(59_000)
+      expect(sessionCalls()).toBe(expected - 1)
+      await advance(1_000)
+      expect(sessionCalls()).toBe(expected)
+    }
+    expect(screen.getByText('Last content')).toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+
+    // A success starts the count again.
+    expiresAt = fromNow(24 * 60 * 60_000)
+    await advance(60_000)
+    expect(sessionCalls()).toBe(7)
+    expiresAt = fromNow(-60 * 60_000)
+    await advance(60_000)
+    await advance(5_000)
+    expect(sessionCalls()).toBe(9)
+  })
+
   it('a token with minutes left is an ordinary success', async () => {
     mount()
     expiresAt = fromNow(90_000)
