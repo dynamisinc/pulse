@@ -460,6 +460,23 @@ describe('break-fiction and the signed-out notice', () => {
     await show('none')
     expect(notice()).toHaveFocus()
   })
+
+  it('after a later message the notice gets focus back from the body, not from its link', async () => {
+    mount(undefined, <Layer />)
+    server = 'forbidden'
+    await advance(60_000)
+    await advance(60_000)
+    act(() => notice().blur()) // a click on the screen's background
+    expect(document.body).toHaveFocus()
+    await show('broadcast')
+    await show('none')
+    expect(notice()).toHaveFocus()
+    const link = screen.getByRole('link', { name: 'Sign in with the view-only code' })
+    act(() => link.focus())
+    await show('broadcast')
+    await show('none')
+    expect(link).toHaveFocus()
+  })
 })
 
 describe('the slow re-read', () => {

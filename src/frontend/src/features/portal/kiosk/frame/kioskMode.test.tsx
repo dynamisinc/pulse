@@ -269,6 +269,14 @@ describe('non-interactive, read-only, silent', () => {
     )
   })
 
+  it('fits the alert bar to the screen', async () => {
+    state.alerts = ALERTS
+    mount('/portal?display=1')
+    await page()
+    expect(screen.getByTestId('pulse-alert-bar').style.getPropertyValue('--kiosk-alert-type'))
+      .toBe('1.4584vw')
+  })
+
   it('gives the alert bar its controls back when the frame leaves', async () => {
     state.alerts = ALERTS
     mount('/portal?display=1')

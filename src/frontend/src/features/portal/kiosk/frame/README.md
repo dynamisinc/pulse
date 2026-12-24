@@ -34,6 +34,18 @@ bar is taller than 55% of the screen it steps down: `1.25vw`, `1.05vw`, then `0.
 stops: alerts come first (PRT-010), so every alert stays listed and the board shrinks into what is
 left. Nothing is truncated; only a list taller than the whole screen at `0.9vw` would run off it.
 
+Measured in Chromium with the story 19 board and alerts of about 200 characters (board body text as
+it paints, 28 px times the board's scale):
+
+| Screen | 0 | 1 | 2 | 3 | 4 alerts |
+|---|---|---|---|---|---|
+| 1280x720 | 18.7 px | 16.4 px | 13.6 px | 10.9 px | 8.1 px (bar 328 px) |
+| 1920x1080 | 28 px | 26.5 px | 22.5 px | 18.5 px | 14.5 px (bar 480 px) |
+| 3840x2160 | 56 px | 53.5 px | 45.6 px | 37.7 px | 29.8 px (bar 933 px) |
+
+So the board stays readable (about 12 px or more) with 2 long alerts at 720p and 4 at 1080p. Four
+alerts at 720p are under 55% of the screen, so the bar does not step down for them.
+
 **For facilitators:** a view-only sign-in's refresh window is 12 h and slides forward at every
 refresh, so a screen left running does not time out by itself. To end it, rotate or revoke the
 shared view-only code.

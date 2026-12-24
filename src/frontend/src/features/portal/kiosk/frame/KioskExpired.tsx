@@ -38,7 +38,8 @@ export function KioskExpired() {
         covered = true
       } else if (covered) {
         covered = false
-        heading.focus()
+        // Unless the trap already put it back on the notice's own link.
+        if (!heading.parentElement?.contains(document.activeElement)) heading.focus()
       }
     })
     observer.observe(heading.closest(SHELL_ROOT) ?? document.body, {
