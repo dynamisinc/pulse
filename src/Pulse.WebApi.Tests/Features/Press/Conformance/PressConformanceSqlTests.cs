@@ -53,6 +53,10 @@ public sealed class PressConformanceSqlTests
     public Task PortalRow_EveryRelease_IsFiledUnderItsOrgsNewsroom_UnderTheWireRoom_NeverTheWireRoomItself() =>
         RunAsync(PressPortalRowInvariantTests.EveryRelease_IsFiledUnderItsOrgsNewsroom_UnderTheWireRoom_NeverTheWireRoomItselfCore);
 
+    [RequiresDockerFact]
+    public Task Hostile_ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment() =>
+        RunAsync(PressHostileContentConformanceTests.ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachmentCore);
+
     private async Task RunAsync(System.Func<PressConformanceHost, Task> body)
     {
         using var host = new PressConformanceHost(_fixture.ConnectionString!);

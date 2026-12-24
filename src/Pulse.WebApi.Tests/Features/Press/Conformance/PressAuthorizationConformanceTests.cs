@@ -47,11 +47,8 @@ public sealed class PressAuthorizationConformanceTests
         /// <summary>The bare 404 an unknown id gets (an existing release the caller may not see).</summary>
         NotFound,
 
-        /// <summary>
-        /// Not asserted here: the outcome depends on state this suite does not set up (e.g. story 06's approval routing for
-        /// a would-be approver). Only a 5xx fails it. The owning story's suite asserts the allowed case.
-        /// </summary>
-        Unchecked,
+        /// <summary>A real success (2xx): the allowed caller against a target prepared for the route (its <see cref="PressRoute.Needs"/>).</summary>
+        Ok,
     }
 
     [Fact]
@@ -82,6 +79,13 @@ public sealed class PressAuthorizationConformanceTests
                 using var response = await SendAsync(client, route, probe);
                 var body = await response.Content.ReadAsStringAsync();
                 var expected = ExpectFor(route, caller);
+                if (expected == Expect.Allowed && route.Needs != PressRouteNeeds.None)
+                {
+                    // The target was prepared for this route (a revision, an open approval, the current settings version), so
+                    // the allowed caller's answer must be a real success, not merely "not refused".
+                    expected = Expect.Ok;
+                }
+
                 if (!Matches(expected, response, body))
                 {
                     failures.Add($"{route.Key} as {caller}: expected {expected}, got {(int)response.StatusCode} '{Trim(body)}'");
@@ -167,7 +171,7 @@ public sealed class PressAuthorizationConformanceTests
         foreach (var caller in new[]
         {
             PressCaller.Anonymous, PressCaller.Citizen, PressCaller.Media, PressCaller.PioGranted, PressCaller.PioUngranted,
-            PressCaller.OtherOrgPio, PressCaller.ReadOnly,
+            PressCaller.OtherOrgPio, PressCaller.ReadOnly, PressCaller.Approver,
         })
         {
             using var client = await world.ClientAsync(caller);
@@ -250,7 +254,7 @@ public sealed class PressAuthorizationConformanceTests
 
                 // A participant with no grant: an existing release is the bare 404 (indistinguishable from unknown), the
                 // collection routes 403.
-                PressCaller.Citizen or PressCaller.Media or PressCaller.PioUngranted =>
+                PressCaller.Citizen or PressCaller.Media or PressCaller.PioUngranted or PressCaller.Approver =>
                     route.Target == PressRouteTarget.Release ? Expect.NotFound : Expect.Forbidden,
 
                 // Another org's PIO: this org's release is the bare 404 and a create naming this org is the unknown-persona
@@ -268,14 +272,17 @@ public sealed class PressAuthorizationConformanceTests
                 ? Expect.Allowed
                 : route.Target == PressRouteTarget.LinkCard ? Expect.Unauthorized : Expect.NotFound,
 
+            // Story 06 (PressApprovalEndpoints): behind the PARTICIPANT session filter, so every non-participant session is
+            // refused there; a participant who is not the routed approver gets an empty inbox and the bare 404 for any approval
+            // (a not-routed id is indistinguishable from an unknown one) — the author included (no self-routing here).
             PressRouteAudience.Approver => caller switch
             {
-                PressCaller.Citizen or PressCaller.Media or PressCaller.ReadOnly or PressCaller.Evaluator or PressCaller.Planner
-                    => Expect.Refused,
+                PressCaller.Approver => Expect.Ok,
+                PressCaller.Citizen or PressCaller.Media or PressCaller.PioGranted or PressCaller.PioUngranted or PressCaller.OtherOrgPio =>
+                    route.Target == PressRouteTarget.Listing ? Expect.Ok : Expect.NotFound,
+                PressCaller.ReadOnly or PressCaller.Controller or PressCaller.Evaluator or PressCaller.Planner => Expect.Forbidden,
                 PressCaller.OrgAdmin => Expect.Refused,
-
-                // A PIO (granted or not, this org or another) and a controller may or may not be the routed approver.
-                _ => Expect.Unchecked,
+                _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
             },
 
             PressRouteAudience.StaffController => caller == PressCaller.Controller ? Expect.Allowed : Expect.Refused,
@@ -295,7 +302,7 @@ public sealed class PressAuthorizationConformanceTests
         Expect.Forbidden => response.StatusCode == HttpStatusCode.Forbidden,
         Expect.Refused => response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
         Expect.NotFound => response.StatusCode == HttpStatusCode.NotFound && body.Length == 0,
-        Expect.Unchecked => (int)response.StatusCode < 500,
+        Expect.Ok => response.IsSuccessStatusCode,
         _ => false,
     };
 

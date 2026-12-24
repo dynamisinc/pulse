@@ -298,15 +298,22 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         await AssertDownloadsAsAttachmentAsync(author, url, pdf);
     }
 
-    [Fact(Skip = "DEFECT D-15-1 (press 15, found 12/23; fix in progress on branch claude/press-fix-release-pdf; story 09's "
-        + "attachment AC is affected): a citizen cannot download a published release's PDF. The PIO's document is "
-        + "stored only in payload.document { mediaId } (ReleaseAuthorService never attaches a ContentItemMedia row), so the "
-        + "participant permalink's media[] has no document entry and no signed URL; AttachmentBlock (story 09) then renders "
-        + "'PDF not available', and GET /api/media/documents/{id} is uploader/staff-only (DocumentReadService). Unskip when "
-        + "the release page can reach a signed attachment URL.")]
-    public async Task ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment()
+    /// <summary>
+    /// D-15-1 (found 12/23, fixed by #1032 on 12/24): the funnel derives the release's PDF attachment row from
+    /// <c>payload.document</c>, so the citizen's release page carries a signed document URL in <c>media[]</c> and it downloads
+    /// as an attachment. Run in-memory here and on real SQL by <see cref="PressConformanceSqlTests"/>.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    public Task ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment() =>
+        ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachmentCore(_host);
+
+    /// <summary>The body of <see cref="ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment"/>.</summary>
+    /// <param name="host">The host (in-memory or SQL).</param>
+    /// <returns>A task.</returns>
+    internal static async Task ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachmentCore(PressConformanceHost host)
     {
-        var world = await PressConformanceWorld.SeedAsync(_host);
+        var world = await PressConformanceWorld.SeedAsync(host);
         using var author = await world.ClientAsync(PressCaller.PioGranted);
         var pdf = MediaTestFiles.BenignPdf();
         var (mediaId, published) = await PublishWithHostileNamedAttachmentAsync(world, author, pdf);

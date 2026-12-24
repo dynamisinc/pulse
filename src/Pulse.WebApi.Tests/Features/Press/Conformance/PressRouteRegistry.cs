@@ -17,8 +17,9 @@ internal enum PressRouteAudience
     PublicRead,
 
     /// <summary>
-    /// The approver routes (story 06, not merged). Only the refusals that hold whatever the routing settings are asserted
-    /// here (anonymous, read-only, citizen, media, evaluator, planner, org admin); who may approve is story 06's own suite.
+    /// The approver routes (story 06): participant-world, behind the participant session filter and the press channel gate.
+    /// The routed approver (<c>PressCaller.Approver</c>) is allowed; every other participant gets an empty inbox and the
+    /// bare 404 for an approval; staff and read-only sessions are refused.
     /// </summary>
     Approver,
 
@@ -64,8 +65,9 @@ internal enum PressRouteTarget
 /// <param name="Audience">Who the route is for.</param>
 /// <param name="Target">What the path addresses.</param>
 /// <param name="Body">The probe body for a release version, or null for no body.</param>
-/// <param name="NeedsRevision">
-/// The route reads a release's revision <c>1</c> (<see cref="PathFor"/> fills <c>{number}</c> with 1), so its probes address
+/// <param name="Needs">
+/// What state the route's target must be in for the allowed caller's answer to mean something
+/// (<see cref="PressRouteNeeds"/>; <c>PressProbeTargets.KindFor</c> maps it). <see cref="PressRouteNeeds.Revision"/>: the route reads a release's revision <c>1</c> (<see cref="PathFor"/> fills <c>{number}</c> with 1), so its probes address
 /// a published-then-revised release (on a fresh draft even the allowed caller's answer is the 404 and the probe would prove
 /// nothing). That release comes from <c>PressConformanceWorld.RevisedReleaseAsync</c>, which must stay free of autosaves:
 /// an autosave before publishing also takes a revision number, and revision 1 would no longer be the visible update.
@@ -77,8 +79,11 @@ internal sealed record PressRoute(
     PressRouteAudience Audience,
     PressRouteTarget Target,
     Func<PressProbe, object?>? Body = null,
-    bool NeedsRevision = false)
+    PressRouteNeeds Needs = PressRouteNeeds.None)
 {
+    /// <summary>Whether the route reads a release's revision 1 (<see cref="PressRouteNeeds.Revision"/>).</summary>
+    public bool NeedsRevision => Needs == PressRouteNeeds.Revision;
+
     /// <summary>The route key, <c>"METHOD /pattern"</c>, the same shape the RoleMatrix suite uses.</summary>
     public string Key => $"{Method} {Pattern}";
 
@@ -118,9 +123,27 @@ internal sealed record PressRoute(
 /// <param name="OutletSlug">The newsroom slug (permalink probes).</param>
 /// <param name="ContentSlug">The content slug (permalink probes).</param>
 /// <param name="Query">An optional query string appended to a listing (e.g. a hostile <c>?exerciseId=</c>).</param>
+/// <param name="ApprovalId">The open approval of a release pending approval (story 06's approve / return bodies).</param>
+/// <param name="Settings">The approval-settings write a <c>PUT /api/press/settings</c> probe sends (story 06).</param>
 internal sealed record PressProbe(
     string ReleaseId, int Version, Guid OrgPersonaId, string OutletSlug = "unknown-newsroom", string ContentSlug = "unknown-release",
-    string? Query = null);
+    string? Query = null, string? ApprovalId = null, object? Settings = null);
+
+/// <summary>What a route's probe target must be for the allowed caller's answer to prove something.</summary>
+internal enum PressRouteNeeds
+{
+    /// <summary>A draft (or, by slug, the published release).</summary>
+    None,
+
+    /// <summary>A release published then revised once, so revision 1 exists (story 11).</summary>
+    Revision,
+
+    /// <summary>A release PENDING APPROVAL, routed to <c>PressCaller.Approver</c> (story 06).</summary>
+    PendingApproval,
+
+    /// <summary>The exercise's current approval-settings version (a full-replace PUT at a stale version is a 409).</summary>
+    SettingsVersion,
+}
 
 /// <summary>
 /// Press-room story 15 (#751): THE press route registry the standing conformance suites iterate — isolation (XC-001/002),
@@ -166,7 +189,7 @@ internal static class PressRouteRegistry
         new("POST", "/api/press/releases/{id:guid}/crosspost-preview", PressRouteAudience.Author, PressRouteTarget.Release, _ => new { }),
 
         // ---- Story 11 (#1004), merged 33debfe1: one earlier version of a release. ----
-        new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release, NeedsRevision: true),
+        new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release, Needs: PressRouteNeeds.Revision),
 
         // ---- The press reads (F06, channels-foundation/06): the wire, a newsroom (?outlet=), the release page. ----
         new("GET", "/api/channels/press/content", PressRouteAudience.PublicRead, PressRouteTarget.Listing),
@@ -176,20 +199,22 @@ internal static class PressRouteRegistry
         // route itself (its news/weather paths are F06's suites); the guard checks it stays mapped. ----
         new("GET", "/api/link-previews", PressRouteAudience.PublicRead, PressRouteTarget.LinkCard),
 
+        // ---- Story 06 (#1001), merged 40e29819: approvals, the audits and the approval settings. Audiences and groups as mapped
+        // in PressApprovalEndpoints: the inbox, detail, approve, return and the author audit sit behind the PARTICIPANT
+        // session filter and the press channel gate (an approver is a participant-world human routed by role or persona);
+        // the settings GET admits a controller, planner or evaluator, the PUT a controller only, and the staff audit any
+        // assigned staff role (PressStaffFilter, no channel gate). Approver / audit targets are releases PENDING APPROVAL
+        // and the approver caller is a routed approver (PressProbeTargets: PendingApproval, PressCaller.Approver). ----
+        new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
+        new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release, Needs: PressRouteNeeds.PendingApproval),
+        new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Approve(p), PressRouteNeeds.PendingApproval),
+        new("POST", "/api/press/approvals/{releaseId:guid}/return", PressRouteAudience.Approver, PressRouteTarget.Release, p => Return(p), PressRouteNeeds.PendingApproval),
+        new("GET", "/api/press/releases/{id:guid}/audit", PressRouteAudience.Author, PressRouteTarget.Release, Needs: PressRouteNeeds.PendingApproval),
+        new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
+        new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, p => p.Settings, PressRouteNeeds.SettingsVersion),
+        new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release, Needs: PressRouteNeeds.PendingApproval),
+
         // ---- Not merged yet: uncomment each line as its branch lands (the guard test names any that are missing). ----
-        // Story 06 (#1001), approvals and settings. NOTE: an Approver route's Release probe must address a release that is
-        // actually PENDING APPROVAL (the gate on, the release submitted), or an allowed approver's 404/409 proves nothing.
-        // When uncommenting, add a PressTargetKind and its flag in PressProbeTargets.KindFor, and map it in ReleaseFor and
-        // FreshFor (every suite takes its targets there). PressProbeTargets.AssertLiveAsync fails until the approver reads'
-        // targets are pending approval and their caller is a routed approver — by design.
-        // new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
-        // new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
-        // new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),
-        // new("POST", "/api/press/approvals/{releaseId:guid}/return", PressRouteAudience.Approver, PressRouteTarget.Release, p => Return(p)),
-        // new("GET", "/api/press/releases/{id:guid}/audit", PressRouteAudience.Author, PressRouteTarget.Release),
-        // new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
-        // new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, _ => new { }),
-        // new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release),
         // Story 12 (#1000), evaluation and disclosure:
         // new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
         // new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
@@ -239,12 +264,21 @@ internal static class PressRouteRegistry
         return new { kind = "update", version = probe.Version, fields = Write(probe) };
     }
 
-    /// <summary>An approver's return with a note (story 06).</summary>
+    /// <summary>An approver's return with a note, naming the reviewed approval (story 06).</summary>
     /// <param name="probe">The probe.</param>
     /// <returns>The body.</returns>
     public static object Return(PressProbe probe)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        return new { confirmed = true, version = probe.Version, note = "Please add the shelter addresses." };
+        return new { note = "Please add the shelter addresses.", version = probe.Version, approvalId = probe.ApprovalId };
+    }
+
+    /// <summary>An approver's confirmed approve of the reviewed approval at the reviewed version (story 06).</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Approve(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new { confirmed = true, version = probe.Version, approvalId = probe.ApprovalId };
     }
 }

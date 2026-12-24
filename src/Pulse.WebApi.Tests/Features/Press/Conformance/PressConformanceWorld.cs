@@ -62,6 +62,13 @@ internal enum PressCaller
 
     /// <summary>An org-scope staff session (org admin, no active exercise).</summary>
     OrgAdmin,
+
+    /// <summary>
+    /// A routed APPROVER (story 06): a participant session (role <c>participant</c>) playing the approver persona that the
+    /// approval settings route the approval org's releases to (<see cref="PressConformanceWorld.EnableApprovalAsync"/>). Not
+    /// the author, so the self-approval rule never applies; no org grant.
+    /// </summary>
+    Approver,
 }
 
 /// <summary>
@@ -105,6 +112,21 @@ internal sealed class PressConformanceWorld
 
     /// <summary>The media participant's persona: a real <c>human</c> / <c>news-outlet</c> persona (a reporter seat).</summary>
     public Guid MediaPersona { get; private set; }
+
+    /// <summary>The approver's persona: a <c>human</c> persona the approval settings route to (story 06).</summary>
+    public Guid ApproverPersona { get; private set; }
+
+    /// <summary>The approver's acting human.</summary>
+    public string ApproverHumanId { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The org whose releases need approval (story 06), granted to the AUTHOR as a second org. Seeded only by
+    /// <see cref="EnableApprovalAsync"/>, so worlds that never call it keep exactly two orgs; <see cref="Guid.Empty"/> until then.
+    /// </summary>
+    public Guid ApprovalOrg { get; private set; }
+
+    /// <summary>The approval org's name.</summary>
+    public string ApprovalOrgName { get; private set; } = string.Empty;
 
     /// <summary>The granted author's acting human.</summary>
     public string AuthorHumanId { get; private set; } = string.Empty;
@@ -182,6 +204,12 @@ internal sealed class PressConformanceWorld
         AddParticipantPersona(seed, world.ExerciseId, world.MediaPersona, "Sam Ortega, WATL", $"samwatl{suffix[..8]}", "news-outlet");
         AddPioAccount(seed, world.ExerciseId, world.Org, world.AuthorHumanId);
         AddPioAccount(seed, world.ExerciseId, world.OtherOrg, world.OtherAuthorHumanId);
+
+        // Story 06: the approver, a participant playing a human persona (routed to only once EnableApprovalAsync runs).
+        world.ApproverPersona = Guid.NewGuid();
+        world.ApproverHumanId = $"human-approver-{suffix}";
+        AddParticipantPersona(seed, world.ExerciseId, world.ApproverPersona, "Morgan Reyes, County Manager", $"mreyes{suffix[..8]}", "citizen");
+        AddAccount(seed, world.ExerciseId, EnrollmentRoles.Participant, world.ApproverPersona, world.ApproverHumanId, "Morgan Reyes");
         AddPioAccount(seed, world.ExerciseId, orgPersonaId: null, world.UngrantedHumanId);
 
         foreach (var (caller, role) in new[]
@@ -236,6 +264,7 @@ internal sealed class PressConformanceWorld
             PressCaller.PioGranted => Participant(token, EnrollmentRoles.Pio, AuthorHumanId, Org),
             PressCaller.PioUngranted => Participant(token, EnrollmentRoles.Pio, UngrantedHumanId, personaId: null),
             PressCaller.OtherOrgPio => Participant(token, EnrollmentRoles.Pio, OtherAuthorHumanId, OtherOrg),
+            PressCaller.Approver => Participant(token, EnrollmentRoles.Participant, ApproverHumanId, ApproverPersona),
             PressCaller.ReadOnly => ReadOnly(token),
             PressCaller.OrgAdmin => Staff(token, _staff[caller], exerciseId: null, "orgAdmin"),
             PressCaller.Evaluator => Staff(token, _staff[caller], ExerciseId, EnrollmentRoles.Evaluator),
@@ -253,6 +282,28 @@ internal sealed class PressConformanceWorld
     /// <param name="caller">The caller.</param>
     /// <returns>The client.</returns>
     public async Task<HttpClient> ClientAsync(PressCaller caller) => _host.ClientFor(Host, await TokenAsync(caller));
+
+    /// <summary>
+    /// A HOSTILE approver for the isolation grant-all pass (story 06): a participant of THIS exercise whose enrollment names
+    /// <paramref name="foreignApproverPersona"/>, another exercise's approver persona (a corrupted row no UI writes; no FK
+    /// refuses it). Its approver identity then qualifies for that exercise's routing, so only the exercise scope can refuse
+    /// it the other exercise's approvals.
+    /// </summary>
+    /// <param name="foreignApproverPersona">The other exercise's approver persona.</param>
+    /// <returns>A client with a fresh session for the hostile approver.</returns>
+    public async Task<HttpClient> ForeignApproverClientAsync(Guid foreignApproverPersona)
+    {
+        var humanId = $"human-foreign-approver-{Guid.NewGuid():N}";
+        var token = $"press-foreign-approver-{Guid.NewGuid():N}";
+        await using (var seed = _host.Db(ExerciseId))
+        {
+            AddAccount(seed, ExerciseId, EnrollmentRoles.Participant, foreignApproverPersona, humanId, "Morgan Reyes");
+            seed.Sessions.Add(Participant(token, EnrollmentRoles.Participant, humanId, foreignApproverPersona));
+            await seed.SaveChangesAsync();
+        }
+
+        return _host.ClientFor(Host, token);
+    }
 
     /// <summary>Turns channels on or off for this exercise.</summary>
     /// <param name="enabledChannels">The new enabled-channel list.</param>
@@ -397,6 +448,85 @@ internal sealed class PressConformanceWorld
             .FirstAsync();
     }
 
+    /// <summary>
+    /// Story 06: turns approval on for ONE org, through the real staff route. Seeds the approval org (granted to the author as
+    /// a second org) and PUTs the settings as the controller: the exercise switch stays OFF (so this world's main org still
+    /// publishes directly) and the approval org overrides it, routed to <see cref="ApproverPersona"/>. Idempotent.
+    /// </summary>
+    /// <returns>The settings version after the save.</returns>
+    public async Task<int> EnableApprovalAsync()
+    {
+        if (ApprovalOrg != Guid.Empty)
+        {
+            return await ApprovalSettingsVersionAsync();
+        }
+
+        ApprovalOrg = Guid.NewGuid();
+        ApprovalOrgName = $"Fulton County Manager's Office {ApprovalOrg.ToString("N")[..6]}";
+        await using (var seed = _host.Db(ExerciseId))
+        {
+            AddOrg(seed, ExerciseId, ApprovalOrg, ApprovalOrgName, $"fcmo{ApprovalOrg.ToString("N")[..8]}");
+            AddPioAccount(seed, ExerciseId, ApprovalOrg, AuthorHumanId);
+            await seed.SaveChangesAsync();
+        }
+
+        using var controller = await ClientAsync(PressCaller.Controller);
+        using var put = await controller.PutAsJsonAsync("/api/press/settings", ApprovalSettings(await ApprovalSettingsVersionAsync()));
+        var body = await put.Content.ReadAsStringAsync();
+        put.StatusCode.Should().Be(HttpStatusCode.OK, "the controller turns approval on for the approval org: {0}", body);
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.GetProperty("version").GetInt32();
+    }
+
+    /// <summary>
+    /// The canonical approval-settings write of this world at <paramref name="version"/> (a full replace; re-sending it changes
+    /// nothing but the version). Before <see cref="EnableApprovalAsync"/>, a write with no override.
+    /// </summary>
+    /// <param name="version">The settings version the write is based on.</param>
+    /// <returns>The request.</returns>
+    public object ApprovalSettings(int version) => new
+    {
+        enabled = false,
+        allowSelfApproval = false,
+        orgs = ApprovalOrg == Guid.Empty
+            ? Array.Empty<object>()
+            : [new { orgPersonaId = ApprovalOrg.ToString(), required = true, approver = new { personaId = ApproverPersona.ToString() } }],
+        version,
+    };
+
+    /// <summary>The current approval-settings version, read through the staff route as the controller.</summary>
+    /// <returns>The version.</returns>
+    public async Task<int> ApprovalSettingsVersionAsync()
+    {
+        using var controller = await ClientAsync(PressCaller.Controller);
+        using var get = await controller.GetAsync(new Uri("/api/press/settings", UriKind.Relative));
+        var body = await get.Content.ReadAsStringAsync();
+        get.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.GetProperty("version").GetInt32();
+    }
+
+    /// <summary>
+    /// Story 06: a release of the approval org, submitted by the author and HELD for approval (the publish answers 202 with
+    /// the open approval). Calls <see cref="EnableApprovalAsync"/> first.
+    /// </summary>
+    /// <param name="author">The granted author's client.</param>
+    /// <param name="headline">The headline.</param>
+    /// <returns>The held release (state <c>pending_approval</c>) and its approval id.</returns>
+    public async Task<(ReleaseAuthorDto Release, string ApprovalId)> PendingReleaseAsync(HttpClient author, string headline = "Curfew lifted downtown")
+    {
+        ArgumentNullException.ThrowIfNull(author);
+        await EnableApprovalAsync();
+        var draft = await CreateDraftAsync(author, Write(headline: headline) with { OrgPersonaId = ApprovalOrg.ToString() });
+        using var publish = await author.PostAsJsonAsync($"/api/press/releases/{draft.Id}/publish", new { confirmed = true, version = draft.Version });
+        var body = await publish.Content.ReadAsStringAsync();
+        publish.StatusCode.Should().Be(HttpStatusCode.Accepted, "the approval org's release is held for approval: {0}", body);
+        using var json = JsonDocument.Parse(body);
+        var release = json.RootElement.GetProperty("release").Deserialize<ReleaseAuthorDto>()!;
+        release.State.Should().Be(PressVocabulary.StatePendingApproval);
+        return (release, json.RootElement.GetProperty("approvalId").GetString()!);
+    }
+
     /// <summary>The stored alt text of every media row attached to a release (unfiltered).</summary>
     /// <param name="releaseId">The release.</param>
     /// <returns>The alts.</returns>
@@ -478,14 +608,18 @@ internal sealed class PressConformanceWorld
             PersonaType = personaType,
         });
 
-    private static void AddPioAccount(Pulse.WebApi.Data.PulseDbContext seed, Guid exerciseId, Guid? orgPersonaId, string humanId)
+    private static void AddPioAccount(Pulse.WebApi.Data.PulseDbContext seed, Guid exerciseId, Guid? orgPersonaId, string humanId) =>
+        AddAccount(seed, exerciseId, EnrollmentRoles.Pio, orgPersonaId, humanId, "Jordan Alvarez");
+
+    private static void AddAccount(
+        Pulse.WebApi.Data.PulseDbContext seed, Guid exerciseId, string role, Guid? personaId, string humanId, string displayName)
     {
         var enrollment = new Enrollment
         {
             Id = Guid.NewGuid(),
             ExerciseId = exerciseId,
-            Role = EnrollmentRoles.Pio,
-            PersonaId = orgPersonaId,
+            Role = role,
+            PersonaId = personaId,
             CreatedAt = DateTimeOffset.UtcNow,
         };
         seed.Enrollments.Add(enrollment);
@@ -493,8 +627,8 @@ internal sealed class PressConformanceWorld
         {
             Id = Guid.NewGuid(),
             ExerciseId = exerciseId,
-            Username = ("pio-" + Guid.NewGuid().ToString("N"))[..20],
-            DisplayName = "Jordan Alvarez",
+            Username = (role + "-" + Guid.NewGuid().ToString("N"))[..20],
+            DisplayName = displayName,
             EnrollmentId = enrollment.Id,
             ActingHumanId = humanId,
             CreatedAt = DateTimeOffset.UtcNow,

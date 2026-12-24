@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAssertions;
@@ -55,7 +56,11 @@ public sealed class PressIsolationConformanceTests
         var targets = await PressProbeTargets.CreateAsync(a, authorA, "Exercise A");
         var (draft, published) = (targets.Draft, targets.Published);
         var outletSlug = targets.OutletSlug;
-        string[] markers = [a.ExerciseId.ToString(), .. targets.Ids, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
+        string[] markers =
+        [
+            a.ExerciseId.ToString(), .. targets.Ids, a.OrgName, a.Org.ToString(), a.ApprovalOrgName, a.ApprovalOrg.ToString(),
+            targets.PendingApprovalId, "Exercise A", documentA, imageA,
+        ];
 
         // Gate-3 S-1: the positive control — in exercise A each read's own target answers its allowed caller.
         await targets.AssertLiveAsync();
@@ -117,6 +122,44 @@ public sealed class PressIsolationConformanceTests
             }
         }
 
+        // Story 06: exercise B's controller cannot point B's approval settings at exercise A's personas — neither A's org as an
+        // override nor A's approver as the route. The persona lookup is exercise-filtered, so each is the 400 an unknown
+        // persona gets, echoing nothing of A, and B's settings still name nothing of A.
+        using (var controllerB = await b.ClientAsync(PressCaller.Controller))
+        {
+            var versionB = await b.ApprovalSettingsVersionAsync();
+            var attempts = new (string What, object Body, string Message)[]
+            {
+                ("A's org as an override", new
+                {
+                    enabled = false, version = versionB,
+                    orgs = new[] { new { orgPersonaId = a.ApprovalOrg.ToString(), required = true, approver = new { role = "participant" } } },
+                }, PressApprovalSettingsService.OrgMessage),
+                ("A's approver as B's route", new
+                {
+                    enabled = false, version = versionB,
+                    orgs = new[] { new { orgPersonaId = b.Org.ToString(), required = true, approver = new { personaId = a.ApproverPersona.ToString() } } },
+                }, PressApprovalSettingsService.RouteMessage),
+            };
+            foreach (var (what, body, message) in attempts)
+            {
+                using var put = await controllerB.PutAsJsonAsync("/api/press/settings", body);
+                var putBody = await put.Content.ReadAsStringAsync();
+                if (put.StatusCode != HttpStatusCode.BadRequest || !putBody.Contains(message, StringComparison.Ordinal))
+                {
+                    failures.Add($"PUT /api/press/settings naming {what}: answered {(int)put.StatusCode} '{Trim(putBody)}', not the unknown-persona 400");
+                }
+
+                failures.AddRange(markers.Concat([a.ApproverPersona.ToString()]).Where(m => putBody.Contains(m, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => $"PUT /api/press/settings naming {what}: echoes exercise A's '{m}'"));
+            }
+
+            using var settingsB = await controllerB.GetAsync(new Uri("/api/press/settings", UriKind.Relative));
+            var settingsBody = await settingsB.Content.ReadAsStringAsync();
+            failures.AddRange(markers.Concat([a.ApproverPersona.ToString()]).Where(m => settingsBody.Contains(m, StringComparison.OrdinalIgnoreCase))
+                .Select(m => $"GET /api/press/settings in B after the cross-exercise PUTs: names exercise A's '{m}'"));
+        }
+
         // Gate-2 W5: the same human, in exercise B, attaching exercise A's uploads (their OWN uploads, in the other world)
         // gets the bare 404 an unknown media id gets — the uploader lookup's exercise filter, not the uploader check, refuses.
         using (var sameHumanB = await b.ClientAsync(PressCaller.PioGranted))
@@ -166,10 +209,18 @@ public sealed class PressIsolationConformanceTests
         draftRow.Version.Should().Be(draft.Version, "no cross-exercise write touched exercise A's draft");
         draftRow.DeletedAt.Should().BeNull("the cross-exercise DELETE was the bare 404");
         draftRow.Headline.Should().Be("Exercise A draft marker");
+        using (var approverA = await a.ClientAsync(PressCaller.Approver))
+        {
+            // Story 06: exercise B's approve and return of exercise A's approval were the bare 404; it is still open in A.
+            using var inbox = await approverA.GetAsync(new Uri("/api/press/approvals", UriKind.Relative));
+            inbox.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await inbox.Content.ReadAsStringAsync()).Should().Contain(targets.Pending.Id, "exercise A's approval is still pending in A");
+        }
+
         (await a.RawRowAsync(published.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
         await using var raw = host.Db();
         (await raw.ContentItems.IgnoreQueryFilters().CountAsync(i => i.ExerciseId == a.ExerciseId))
-            .Should().Be(3, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A");
+            .Should().Be(4, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A (A's four targets only)");
         (await raw.MediaAssets.IgnoreQueryFilters().CountAsync(m => m.ExerciseId == a.ExerciseId))
             .Should().Be(2, "only exercise A's own two uploads are in A; exercise B's upload was stamped with B's scope");
         (await raw.ContentItemMedia.IgnoreQueryFilters().CountAsync(m => m.MediaAssetId == Guid.Parse(imageA)))
@@ -183,9 +234,11 @@ public sealed class PressIsolationConformanceTests
     /// PIO holds no grant for exercise A's org, so <c>CanReleaseAsync</c> alone already answers 404. This pass runs on a
     /// sibling host (same provider) whose <see cref="IReleaseOrgResolver"/> grants EVERY org and even LISTS exercise A's org
     /// to exercise B's PIO, so the only thing left between B's PIO and A's rows is the exercise scope (the global query
-    /// filter and the services' own exercise check). Every participant-facing route addressing a release (Gate-2 S3: the
-    /// approver routes too, as they join) must still be the bare 404, byte-identical to an unknown id, and B's author list
-    /// must name nothing of A (Gate-2 W5).
+    /// filter and the services' own exercise check). Every participant-facing route addressing a release must still be the bare
+    /// 404, byte-identical to an unknown id, and B's author list must name nothing of A (Gate-2 W5). Story 06's approver
+    /// routes (Gate-2 S3) are probed as a HOSTILE approver of B whose enrollment names A's approver persona
+    /// (<see cref="PressConformanceWorld.ForeignApproverClientAsync"/>), so A's approval routing qualifies it and again only
+    /// the exercise scope refuses.
     /// </summary>
     private static async Task AuthorRoutesWithEveryOrgGranted_AnotherExercisesReleaseIsStillTheBare404Async(PressConformanceHost host)
     {
@@ -234,7 +287,11 @@ public sealed class PressIsolationConformanceTests
 
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Target == PressRouteTarget.Release))
         {
-            using var pioB = await b.ClientAsync(CallerFor(route.Audience));
+            // Story 06: B's approver is the HOSTILE one whose enrollment names A's approver persona, so A's approval routing
+            // says yes too and only the exercise scope stands between B and A's pending release.
+            using var pioB = route.Audience == PressRouteAudience.Approver
+                ? await b.ForeignApproverClientAsync(a.ApproverPersona)
+                : await b.ClientAsync(CallerFor(route.Audience));
             using var cross = await SendAsync(pioB, route, targets.For(route));
             var crossBody = await cross.Content.ReadAsStringAsync();
             using var unknown = await SendAsync(pioB, route, targets.UnknownFor(route, a.Org));

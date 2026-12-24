@@ -33,6 +33,15 @@ using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAsser
 /// any other <c>crossPost</c> or approval key is a leak.
 /// </para>
 /// <para>
+/// <b>Approval JSON</b> (story 06): the routed approver's inbox, detail and decision results, and the author's view of a
+/// release pending approval and returned, its approval audit and its notices. The approver reviews the approval, so its JSON
+/// may carry <c>approval</c>, <c>version</c> and the payload's <c>crossPost</c>; it is scanned for the staff keys, wall
+/// clocks and absolute URLs. The author's audit and views get the author rules, plus <c>timing.crossPost</c> (the author's
+/// own requested timing on an approval-request row). The STAFF audit
+/// (<c>/api/press/staff/releases/{id}/audit</c>) is staff-world by design (it carries <c>actingHumanId</c> and the wall
+/// clock for the controller) and is not scanned here; the authorization matrix proves only staff reach it.
+/// </para>
+/// <para>
 /// <b>Absolute URLs.</b> The one sanctioned absolute URL is a signed media read URL (<c>url</c>/<c>posterUrl</c> of a
 /// <c>ContentMediaDto</c>: a SAS URL is absolute by nature). Permalinks, links and every other string must be relative.
 /// </para>
@@ -40,6 +49,13 @@ using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAsser
 public sealed class PressLeakConformanceTests
 {
     private const string AuthorCrossPost = ".payload.crossPost";
+
+    /// <summary>
+    /// Story 06: an approval-request row of the author's audit carries the timing the AUTHOR asked for
+    /// (<c>PressApprovalTimingDto</c>: action, embargo, whether to cross-post) — the author's own request read back, like
+    /// <c>payload.crossPost</c>.
+    /// </summary>
+    private const string AuthorAuditTimingCrossPost = ".timing.crossPost";
 
     [Fact]
     public async Task EveryReleaseState_SerializesNoStaffFieldWallClockApprovalInternalOrAbsoluteUrl()
@@ -112,7 +128,10 @@ public sealed class PressLeakConformanceTests
         // Built from the author's CURRENT views (post-publish, post-revise), so each target's version and permalink are live.
         ReleaseAuthorDto Current(string state) =>
             JsonSerializer.Deserialize<ReleaseAuthorDto>(authorJson.Single(a => a.What == $"author GET ({state})").Json)!;
-        var targets = new PressProbeTargets(world, Current("draft"), Current("published"), Current("revised"));
+        // Story 06: a release held for approval (approval org), so the author audit reads a live approval request.
+        var (pending, pendingApprovalId) = await world.PendingReleaseAsync(author, "Pending release");
+        var targets = new PressProbeTargets(
+            world, Current("draft"), Current("published"), Current("revised"), pending, pendingApprovalId, await world.ApprovalSettingsVersionAsync());
         targets.Published.Permalink.Should().NotBeNull("the published target is the live published release");
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Author && r.Method == "GET" && r.Target == PressRouteTarget.Release))
         {
@@ -128,6 +147,45 @@ public sealed class PressLeakConformanceTests
             list.StatusCode.Should().Be(HttpStatusCode.OK, "the author reads their own list: {0}", listBody);
             listBody.Should().Contain(draft.Id, "the scanned author list carries the releases");
             authorJson.Add(("author list", listBody));
+        }
+
+        // ---- Story 06: the approval JSON of both sides of an approval. ----
+        var approverJson = new List<(string What, string Json)>();
+        using (var approver = await world.ClientAsync(PressCaller.Approver))
+        {
+            authorJson.Add(("author GET (pending approval)", await GetAsync(author, $"/api/press/releases/{pending.Id}", HttpStatusCode.OK)));
+            var inbox = await GetAsync(approver, "/api/press/approvals", HttpStatusCode.OK);
+            inbox.Should().Contain(pending.Id, "the scanned inbox carries the pending approval");
+            approverJson.Add(("approver inbox", inbox));
+            approverJson.Add(("approver detail", await GetAsync(approver, $"/api/press/approvals/{pending.Id}", HttpStatusCode.OK)));
+
+            // Return it (the author then reads the returned release, its audit and the notice), and approve a second one.
+            using (var returned = await approver.PostAsJsonAsync(
+                $"/api/press/approvals/{pending.Id}/return", new { note = "Add the shelter addresses.", version = pending.Version, approvalId = pendingApprovalId }))
+            {
+                var body = await returned.Content.ReadAsStringAsync();
+                returned.StatusCode.Should().Be(HttpStatusCode.OK, "the routed approver returns the release: {0}", body);
+                approverJson.Add(("approver return", body));
+            }
+
+            var returnedView = await GetAsync(author, $"/api/press/releases/{pending.Id}", HttpStatusCode.OK);
+            returnedView.Should().Contain("Add the shelter addresses.", "the author's returned view carries the return note");
+            authorJson.Add(("author GET (returned)", returnedView));
+            var audit = await GetAsync(author, $"/api/press/releases/{pending.Id}/audit", HttpStatusCode.OK);
+            audit.Should().Contain("Add the shelter addresses.", "the scanned author audit carries the return");
+            authorJson.Add(("author audit (returned)", audit));
+            approverJson.Add(("author inbox (notices)", await GetAsync(author, "/api/press/approvals", HttpStatusCode.OK)));
+
+            var (second, secondApprovalId) = await world.PendingReleaseAsync(author, "Approved release");
+            using (var approved = await approver.PostAsJsonAsync(
+                $"/api/press/approvals/{second.Id}/approve", new { confirmed = true, version = second.Version, approvalId = secondApprovalId }))
+            {
+                var body = await approved.Content.ReadAsStringAsync();
+                approved.StatusCode.Should().Be(HttpStatusCode.OK, "the routed approver approves the release: {0}", body);
+                approverJson.Add(("approver approve", body));
+            }
+
+            authorJson.Add(("author audit (approved)", await GetAsync(author, $"/api/press/releases/{second.Id}/audit", HttpStatusCode.OK)));
         }
 
         // ---- A citizen's reads of every state. ----
@@ -185,7 +243,8 @@ public sealed class PressLeakConformanceTests
         var participantKeys = StaffKeys.Concat(ParticipantOnlyForbiddenKeys).ToList();
         var authorKeys = StaffKeys.Concat(ApprovalInternalKeys).Append("crossPost").ToList();
         var violations = participantJson.SelectMany(p => Leaks(p.Json, participantKeys).Select(v => $"participant {p.What}: {v}"))
-            .Concat(authorJson.SelectMany(a => Leaks(a.Json, authorKeys, AuthorCrossPost).Select(v => $"author {a.What}: {v}")))
+            .Concat(authorJson.SelectMany(a => Leaks(a.Json, authorKeys, AuthorCrossPost, AuthorAuditTimingCrossPost).Select(v => $"author {a.What}: {v}")))
+            .Concat(approverJson.SelectMany(a => Leaks(a.Json, StaffKeys).Select(v => $"approval {a.What}: {v}")))
             .ToList();
 
         violations.Should().BeEmpty("XC-002: no participant-world press JSON carries a staff field, a wall clock or an absolute URL");
