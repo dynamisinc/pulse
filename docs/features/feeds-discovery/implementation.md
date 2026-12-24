@@ -27,6 +27,7 @@
 | 05 For You (stretch) | Engagement ranking, config-gated. | `features/social/services/forYouRank.ts` | — |
 | 06 PIO columns | Grant-gated column layout over feed/search streams. | `features/social/components/ColumnsMode.tsx` | `<ColumnsMode>` |
 | 07 Live post store (Wave-1 slice) | Module-singleton post store the mock feed adapter + `useFeed()` read/subscribe to, so an appended post surfaces live (newest-first) through the existing `aria-live="polite"` region — no pill, no SignalR. | `features/social/services/postStore.ts` (new); edits to `feedService.ts`, `useFeed.ts` | `postStore` (`getPosts()`, `appendPost()`, `subscribe()`, `resetForTests()`) |
+| 08 Load older | Keyset paging on `GET /api/feed` (`before`, `beforeId`, `take`) with server-side `tag`, `q` and `likedByMe`; one paging hook for the feed, hashtags, search and two profile tabs. | `Features/Social/PostPageCursor.cs`, `PostTextFilter.cs`; `features/social/hooks/usePostPages.ts`, `useAssembledPages.ts`, `useTagFeed.ts`, `services/postPaging.ts`, `components/LoadOlder.tsx` | `usePostPages()`, `useVisiblePages()`, `<LoadOlder>` |
 
 ## Reuse map
 - `<PostCard>` (posts); profiles follow edges; hashtags-trending + search; `<VerifiedMark>` (People)

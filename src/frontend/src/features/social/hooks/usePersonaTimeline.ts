@@ -24,17 +24,14 @@
  */
 
 import { QueryClient, QueryClientContext, useInfiniteQuery } from '@tanstack/react-query'
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useMemo, useState, useSyncExternalStore } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { Persona } from '@/features/personas'
 import type { Post, PostView } from '@/features/social'
 import { assembleFeedView } from '../services/feedService'
 import { resolvePersonaPosts, TIMELINE_PAGE_SIZE } from '../services/personaPostsService'
-
-interface TimelineCursor {
-  readonly before: string
-  readonly beforeId: string
-}
+import { cursorAfter, type PostCursor } from '../services/postPaging'
+import { removedPosts } from '../services/removedPosts'
 
 export interface UsePersonaTimelineResult {
   readonly posts: readonly PostView[]
@@ -43,6 +40,8 @@ export interface UsePersonaTimelineResult {
   /** True while an older page can still be asked for. */
   readonly hasMore: boolean
   readonly loadingMore: boolean
+  /** The last `loadMore` failed; calling it again retries. */
+  readonly loadMoreFailed: boolean
   readonly loadMore: () => void
 }
 
@@ -58,32 +57,26 @@ export function usePersonaTimeline(
       : undefined)
   const query = useInfiniteQuery({
     queryKey: ['social', 'persona-posts', exerciseId, personaId],
-    initialPageParam: undefined as TimelineCursor | undefined,
+    initialPageParam: undefined as PostCursor | undefined,
     queryFn: ({ pageParam }) =>
       resolvePersonaPosts(personaId, {
-        ...(pageParam !== undefined
-          ? { before: pageParam.before, beforeId: pageParam.beforeId }
-          : {}),
+        ...pageParam,
         take: TIMELINE_PAGE_SIZE,
       }),
-    getNextPageParam: (lastPage: Post[]): TimelineCursor | undefined => {
-      if (lastPage.length < TIMELINE_PAGE_SIZE) return undefined
-      const oldest = lastPage[lastPage.length - 1]
-      return oldest === undefined
-        ? undefined
-        : { before: oldest.scenarioTime, beforeId: oldest.id }
-    },
+    getNextPageParam: (lastPage: Post[]) => cursorAfter(lastPage, TIMELINE_PAGE_SIZE),
   }, provided ?? fallback)
 
+  // Posts taken down this session leave at once, as they do on the feed (demo-polish C5).
+  const removed = useSyncExternalStore(removedPosts.subscribe, removedPosts.getAll)
   const posts = useMemo(() => {
     const seen = new Set<string>()
     const unique = (query.data?.pages ?? []).flat().filter(post => {
-      if (seen.has(post.id)) return false
+      if (seen.has(post.id) || removed.has(post.id)) return false
       seen.add(post.id)
       return true
     })
     return assembleFeedView(unique, personas)
-  }, [query.data, personas])
+  }, [query.data, personas, removed])
 
   return {
     posts,
@@ -91,6 +84,7 @@ export function usePersonaTimeline(
     error: query.error ?? undefined,
     hasMore: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
+    loadMoreFailed: query.isFetchNextPageError,
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage()
     },

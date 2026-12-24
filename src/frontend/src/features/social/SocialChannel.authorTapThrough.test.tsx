@@ -38,6 +38,7 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { personaById, personaIdForHandle, type Persona } from '@/features/personas'
 import type { PostCounts, PostView } from './components/PostCard'
+import { EMPTY_FEED } from '@/test/pagedFeed'
 import type { UseFeedResult } from './hooks/useFeed'
 import { SocialChannel } from './SocialChannel'
 
@@ -86,7 +87,11 @@ function buildPosts(): PostView[] {
 }
 
 const useFeedMock = vi.hoisted(() => vi.fn<() => UseFeedResult>())
-vi.mock('./hooks/useFeed', () => ({ useFeed: useFeedMock, useFeedWithCast: useFeedMock }))
+vi.mock('./hooks/useFeed', () => ({ useFeed: useFeedMock }))
+// The hashtag page reads its own pages; it gets the same fixture posts.
+vi.mock('./hooks/useTagFeed', () => ({
+  useTagFeed: () => ({ ...useFeedMock(), pages: [useFeedMock().posts] }),
+}))
 
 function renderChannel() {
   setExerciseClock(fixedClock(SCENARIO_NOW))
@@ -131,7 +136,7 @@ function authorTargetFor(scope: HTMLElement, persona: Persona): HTMLElement {
 }
 
 beforeEach(() => {
-  useFeedMock.mockReturnValue({ posts: buildPosts(), loading: false, error: undefined })
+  useFeedMock.mockReturnValue({ ...EMPTY_FEED, posts: buildPosts() })
 })
 
 afterEach(() => {

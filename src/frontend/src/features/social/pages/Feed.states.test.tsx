@@ -16,6 +16,7 @@ import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { SessionProvider } from '@/core/auth'
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import { ShellContextProvider } from '@/features/participant-shell/mountContract'
+import { EMPTY_FEED } from '@/test/pagedFeed'
 import type { UseFeedResult } from '../hooks/useFeed'
 import { Feed } from './Feed'
 
@@ -47,7 +48,7 @@ const OUT_OF_FICTION = /exercise|admin|scenario|controller|inject|mock|COR-/i
 
 describe('Feed — loading state (AC8)', () => {
   it('shows a calm loading message while the feed resolves, with no out-of-fiction language', async () => {
-    useFeedMock.mockReturnValue({ posts: [], loading: true, error: undefined })
+    useFeedMock.mockReturnValue({ ...EMPTY_FEED, loading: true })
     renderFeed()
 
     const status = await screen.findByRole('status')
@@ -58,7 +59,7 @@ describe('Feed — loading state (AC8)', () => {
 
 describe('Feed — empty state (AC8)', () => {
   it('shows a calm empty message when there are no posts and no error', async () => {
-    useFeedMock.mockReturnValue({ posts: [], loading: false, error: undefined })
+    useFeedMock.mockReturnValue(EMPTY_FEED)
     renderFeed()
 
     const empty = await screen.findByText(/no posts yet/i)
@@ -69,7 +70,7 @@ describe('Feed — empty state (AC8)', () => {
 
 describe('Feed — error state (AC8)', () => {
   it('shows a calm unavailable message on error, never a raw/technical error', async () => {
-    useFeedMock.mockReturnValue({ posts: [], loading: false, error: new Error('boom /feed 500') })
+    useFeedMock.mockReturnValue({ ...EMPTY_FEED, error: new Error('boom /feed 500') })
     renderFeed()
 
     const status = await screen.findByRole('status')

@@ -41,7 +41,7 @@
  * behaves correctly when it is.
  *
  * THE LIVE "NEW POSTS" PILL IS FOLLOW-AWARE UNDER `scope="following"`
- * (feeds-discovery/08, #91 — supersedes the interim "pill disabled under
+ * (#91 — supersedes the interim "pill disabled under
  * Following" build). The stream SOURCE is deliberately author-agnostic: it
  * delivers every arrival in the exercise. An earlier pass therefore switched
  * the stream off entirely for a Following mount, on the reasoning that a pill
@@ -169,6 +169,16 @@
  * additions only, so a removal is silent by design. A read-only/observer mount opens no
  * transport (D1-011), so it learns of a removal on its next read, like a polling session.
  *
+ * OLDER POSTS (feeds-discovery/08, #345). The baseline is the newest 50 posts; "Load older
+ * posts" adds pages under it, in a second list. That list is not a live region, because the
+ * first one would read 50 posts aloud; `<LoadOlder>` announces the number instead. A post is
+ * shown once: the older list skips anything already above it, and taken-down posts. When the
+ * stream says it missed posts (`missedPosts()`), a tap on the pill reads a fresh first page. If
+ * that page reaches what is already shown, it goes on top and the older pages stay. If it does
+ * not, it replaces everything, so no hole is left between the new posts and the old, and a
+ * waiting or own post older than that page is left to "Load older posts". If the read
+ * fails, the tap loads what the pill holds, and the next tap tries again.
+ *
  * LOADING STATE: the "Loading posts…" line is `<FeedSkeleton>` (F0 stub -> F5
  * fills in skeleton rows); this page only decides WHEN to show it.
  *
@@ -196,7 +206,9 @@ import { useSession } from '@/core/auth'
 import { scenarioNow } from '@/core/clock'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import { buildAndEmit } from '@/core/telemetry'
-import { PostCard, type PostView, type ParticipantPostView } from '@/features/social'
+import {
+  PostCard, type ParticipantPostView, type PostView,
+} from '@/features/social'
 import { usePersonas, type Persona } from '@/features/personas'
 import { invalidatePersonas } from '@/features/personas/personaService'
 import {
@@ -204,7 +216,8 @@ import {
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
 import { compareNewestFirst, toPostView, type FeedScope } from '../services/feedService'
-import { useFeed } from '../hooks/useFeed'
+import { FEED_PAGE_SIZE, useFeed } from '../hooks/useFeed'
+import type { RefreshedPage } from '../hooks/usePostPages'
 import { useFeedStream } from '../hooks/useFeedStream'
 import { useFollowedSet } from '../hooks/useFollowedSet'
 import { useOwnPosts } from '../hooks/useOwnPosts'
@@ -213,9 +226,35 @@ import { removedPosts } from '../services/removedPosts'
 import { requestReplyFocus } from '../services/replyIntent'
 import { NewPostsPill } from '../components/NewPostsPill'
 import { FeedSkeleton } from '../components/FeedSkeleton'
+import { LoadOlder } from '../components/LoadOlder'
 import styles from './Feed.module.css'
 
 type CardVariant = 'full' | 'readOnly'
+
+/** A fresh first page, read because the stream had missed posts (module header, OLDER POSTS). */
+interface CatchUp extends RefreshedPage {
+  /** The ids on screen at the tap: anything else in `page` is new to the reader. */
+  readonly shownBefore: ReadonlySet<string>
+  /** The ids the client already knew of when the read began. */
+  readonly known: ReadonlySet<string>
+}
+
+/**
+ * Whether `post` sorts below a catch-up's page that replaced the feed, so "Load older posts" will
+ * reach it. On the page's
+ * oldest instant, a post that existed when the page was read and is not in it sorts below. One
+ * that arrived during the read may not, so it is not counted as below.
+ */
+function isBelowPage(
+  post: Pick<ParticipantPostView, 'id' | 'scenarioTime'>,
+  { page, keptOlder, known }: CatchUp,
+): boolean {
+  const oldest = page[page.length - 1]
+  if (keptOlder || oldest === undefined || page.length < FEED_PAGE_SIZE) return false
+  if (page.some(held => held.id === post.id)) return false
+  const diff = Date.parse(post.scenarioTime) - Date.parse(oldest.scenarioTime)
+  return diff < 0 || (diff === 0 && known.has(post.id))
+}
 
 /**
  * Sorts a copy of `views` newest-first by `scenarioTime` (COR-053), reusing the
@@ -305,6 +344,8 @@ const FeedRow = memo(function FeedRow({
 
 interface FeedListProps {
   views: readonly PostView[]
+  /** The list of older pages: named, and not a live region (module header). */
+  older?: boolean
   variant: CardVariant
   onOpenThread?: (id: string) => void
   onReply?: (id: string) => void
@@ -320,6 +361,7 @@ interface FeedListProps {
  */
 const FeedList = memo(function FeedList({
   views,
+  older = false,
   variant,
   onOpenThread,
   onReply,
@@ -327,7 +369,11 @@ const FeedList = memo(function FeedList({
   onOpenProfile,
 }: FeedListProps) {
   return (
-    <ul className={styles.list} aria-live="polite">
+    <ul
+      className={styles.list}
+      aria-live={older ? undefined : 'polite'}
+      aria-label={older ? 'Older posts' : undefined}
+    >
       {views.map(post => (
         <FeedRow
           key={post.id}
@@ -386,7 +432,9 @@ export function Feed({
   // Shared across both telemetry emits below, so the two can never drift.
   const feedEntityId = isFollowing ? 'following-feed' : 'all-posts'
 
-  const { posts, loading, error } = useFeed(effectiveScope)
+  const {
+    posts, older, loading, error, hasMore, loadingMore, loadMoreFailed, loadMore, refresh,
+  } = useFeed(effectiveScope)
   // Author cast for resolving buffered posts on load (the frozen baseline is
   // already resolved inside useFeed — this is only for the pill's arrivals).
   const { personas } = usePersonas()
@@ -407,7 +455,7 @@ export function Feed({
   //    before is `discard`ed below);
   //  - never buffer a post that has already been TAKEN DOWN (C5): a removal can beat the
   //    arrival, and a counted-but-removed post would promise a load that shows nothing;
-  //  - under Following, admit only accounts the reader follows (feeds-discovery/08).
+  //  - under Following, admit only accounts the reader follows (#91).
   // Stable identity - `isFollowing` and `isFollowed` are stable for the component's
   // life and `ownPostStore.has` / `removedPosts.has` are read at call time - so this
   // predicate never re-subscribes the stream, not even when the reader follows someone.
@@ -423,7 +471,9 @@ export function Feed({
   // observer/read-only session (D1-011) — nothing streams there. The stream is
   // top-level only (replies never raise the pill - `feedStreamSource`).
   const streamEnabled = affordances
-  const { newCount, loadBuffered, discard, requeue } = useFeedStream({
+  const {
+    newCount, loadBuffered, discard, requeue, missedPosts, beginCatchUp,
+  } = useFeedStream({
     enabled: streamEnabled,
     admit: admitArrival,
   })
@@ -441,6 +491,8 @@ export function Feed({
   // Posts the reader has LOADED from the pill — prepended above the frozen
   // baseline, newest-first, accumulated across taps. Untouched until a tap.
   const [liveViews, setLiveViews] = useState<readonly PostView[]>([])
+  // Own posts older than the page a catch-up read: they now belong further down (module header).
+  const [ownPostsBelow, setOwnPostsBelow] = useState<ReadonlySet<string>>(new Set())
 
   const sectionRef = useRef<HTMLElement>(null)
 
@@ -514,28 +566,43 @@ export function Feed({
   // if a post made as another persona ever survived into this session.
   // Memoized so the rows keep their identity (NFR-002/SOC-071).
   const viewerPersonaId = session.personaId
+  // An own post made before this mount and older than the first page belongs further down, where
+  // "Load older posts" reaches it. One made since then stays on top, whatever the clock says.
+  const [ownAtMount] = useState<ReadonlySet<string>>(
+    () => new Set(ownPostStore.getAll().map(post => post.id)),
+  )
+  const reachesBackTo = hasMore || older.length > 0
+    ? posts[posts.length - 1]?.scenarioTime
+    : undefined
   const ownViews = useMemo(
     () => isFollowing || viewerPersonaId === undefined
       ? []
       : resolveLiveViews(
         ownPosts.filter(
-          post => post.inReplyTo == null && post.authorPersonaId === viewerPersonaId,
+          post => post.inReplyTo == null && post.authorPersonaId === viewerPersonaId
+            && !ownPostsBelow.has(post.id)
+            && !(reachesBackTo !== undefined && ownAtMount.has(post.id)
+              && Date.parse(post.scenarioTime) <= Date.parse(reachesBackTo)),
         ),
         personaById,
-        new Set(posts.map(post => post.id)),
+        new Set([...posts, ...older].map(post => post.id)),
       ),
-    [isFollowing, viewerPersonaId, ownPosts, personaById, posts],
+    [
+      isFollowing, viewerPersonaId, ownPosts, ownPostsBelow, ownAtMount, reachesBackTo,
+      personaById, posts, older,
+    ],
   )
 
-  // Ids already on screen (own + loaded-live + frozen baseline) — a loaded buffered
+  // Ids already on screen (own + loaded-live + frozen baseline + older pages) — a loaded buffered
   // post matching one is skipped, so the mount-window overlap never dupes.
   const renderedIds = useMemo(() => {
     const ids = new Set<string>()
     for (const view of ownViews) ids.add(view.id)
     for (const view of liveViews) ids.add(view.id)
     for (const post of posts) ids.add(post.id)
+    for (const post of older) ids.add(post.id)
     return ids
-  }, [ownViews, liveViews, posts])
+  }, [ownViews, liveViews, posts, older])
 
   // The reply button: remember that this thread is being opened to reply, then
   // open it (works through whatever navigation the shell owns - replyIntent).
@@ -551,7 +618,8 @@ export function Feed({
    */
   const requeuedRef = useRef<Map<string, ReadonlyMap<string, Persona>>>(new Map())
 
-  const handleLoadNew = useCallback(() => {
+  /** Loads what waits behind the pill, on top of the page a catch-up has just read, if any. */
+  const loadWaiting = useCallback((catchUp?: CatchUp) => {
     // Guard BEFORE draining: if the persona cast has not resolved yet, do NOT
     // drain — every author resolution would fail and the drain would drop the
     // buffered posts the reader was just told about (data loss) while resetting
@@ -562,10 +630,30 @@ export function Feed({
 
     // A post taken down while it sat behind the pill never loads (belt and braces: the layout
     // effect above has normally discarded it already).
-    const buffered = loadBuffered().filter(post => !removedPosts.has(post.id))
-    if (buffered.length === 0) return
+    const waiting = loadBuffered().filter(post => !removedPosts.has(post.id))
+    // After a catch-up, whatever the page holds or "Load older posts" will reach is not loaded
+    // here too.
+    const isBelow = (post: Pick<ParticipantPostView, 'id' | 'scenarioTime'>) =>
+      catchUp !== undefined && isBelowPage(post, catchUp)
+    const buffered = waiting.filter(post => !isBelow(post))
+    if (catchUp !== undefined) {
+      const inPage = new Set(catchUp.page.map(post => post.id))
+      setLiveViews(prev => prev.filter(view => !inPage.has(view.id) && !isBelow(view)))
+      if (!catchUp.keptOlder) {
+        setOwnPostsBelow(new Set(ownPostStore.getAll().filter(isBelow).map(post => post.id)))
+      }
+    } else if (buffered.length === 0) return
 
-    const resolved = resolveLiveViews(buffered, personaById, renderedIds)
+    const onScreen = catchUp === undefined
+      ? renderedIds
+      : new Set([
+        ...catchUp.page.map(post => post.id),
+        ...(catchUp.keptOlder ? catchUp.shownBefore : []),
+      ])
+    const resolved = resolveLiveViews(buffered, personaById, onScreen)
+    const newInPage = catchUp === undefined ? 0 : catchUp.page
+      .filter(post => !catchUp.shownBefore.has(post.id) && !removedPosts.has(post.id)).length
+    const newCountLoaded = resolved.length + newInPage
 
     // An UNKNOWN author is not a drop: the post's author was created after this page
     // loaded (a late joiner), so the cached cast cannot resolve it YET. Put it back
@@ -577,7 +665,7 @@ export function Feed({
     // cast still lacks the author, it is dropped (the old baseline skip), so the pill can
     // never stay stuck on a post that will never render.
     const unresolved = buffered.filter(
-      post => !renderedIds.has(post.id) && !personaById.has(post.authorPersonaId),
+      post => !onScreen.has(post.id) && !personaById.has(post.authorPersonaId),
     )
     const retryable = unresolved.filter(post => {
       const castAtRequeue = requeuedRef.current.get(post.id)
@@ -598,7 +686,7 @@ export function Feed({
     // screen, or an unknown author that is back behind the pill. Don't scroll to a
     // feed that didn't change, and don't emit a load event for a load that rendered
     // nothing. Return early.
-    if (resolved.length === 0) return
+    if (newCountLoaded === 0 && catchUp === undefined) return
 
     setLiveViews(prev => sortNewestFirst([...resolved, ...prev]))
 
@@ -623,12 +711,41 @@ export function Feed({
       scenarioTime: scenarioNow().toISOString(),
       timeZone,
       target: { entityType: 'feed', entityId: feedEntityId },
-      payload: { newPostsLoaded: resolved.length },
+      payload: { newPostsLoaded: newCountLoaded },
     })
   }, [
     loadBuffered, requeue, personaById, renderedIds, exerciseId, timeZone, session.accountId,
     feedEntityId,
   ])
+
+  // The catch-up read outlives the render that started it, so it calls the current version.
+  const loadWaitingRef = useRef(loadWaiting)
+  useLayoutEffect(() => { loadWaitingRef.current = loadWaiting }, [loadWaiting])
+  const catchingUpRef = useRef(false)
+
+  const handleLoadNew = useCallback(() => {
+    if (catchingUpRef.current) return
+    if (!missedPosts()) {
+      loadWaitingRef.current()
+      return
+    }
+    catchingUpRef.current = true
+    const caughtUp = beginCatchUp()
+    const shownBefore = renderedIds
+    const ownIds = ownPostStore.getAll().map(post => post.id)
+    refresh(true).then(
+      refreshed => {
+        catchingUpRef.current = false
+        if (refreshed === undefined) return
+        const known = new Set([...caughtUp(), ...ownIds, ...shownBefore])
+        loadWaitingRef.current({ ...refreshed, shownBefore, known })
+      },
+      () => {
+        catchingUpRef.current = false
+        loadWaitingRef.current()
+      },
+    )
+  }, [missedPosts, beginCatchUp, refresh, renderedIds])
 
   // XC-004: one 'view' event on first mount. The ref guard makes it emit-once
   // across re-renders and a StrictMode double-effect-invoke (the ref survives
@@ -664,8 +781,13 @@ export function Feed({
     const all = aboveBaseline.length > 0 ? [...aboveBaseline, ...posts] : posts
     return removed.size === 0 ? all : all.filter(post => !removed.has(post.id))
   }, [aboveBaseline, posts, removed])
-  // Every post the page held is gone: say so in the page's own empty-state voice.
-  const allRemoved = posts.length > 0 && displayViews.length === 0
+  const olderViews = useMemo(() => {
+    if (older.length === 0) return older
+    const above = new Set(displayViews.map(view => view.id))
+    return older.filter(post => !above.has(post.id) && !removed.has(post.id))
+  }, [older, displayViews, removed])
+  // Nothing to show and nothing older to ask for (every post taken down counts): say so.
+  const isEmpty = displayViews.length === 0 && olderViews.length === 0 && !hasMore
 
   return (
     <section
@@ -680,7 +802,7 @@ export function Feed({
           region announces the count. HIDDEN entirely for an observer/read-only
           session (D1-011) — the one thing `streamEnabled` now gates. Under
           Following it IS shown, counting only arrivals from followed accounts
-          (feeds-discovery/08 — see the module header). For an enabled mount it
+          (#91 — see the module header). For an enabled mount it
           appears at feed-mount (count 0, empty region), so the polite region is
           present before the first arrival changes it (reliable AT
           announcement). */}
@@ -698,6 +820,28 @@ export function Feed({
         onOpenProfile={onOpenProfile}
       />
 
+      {olderViews.length > 0 && (
+        <FeedList
+          older
+          views={olderViews}
+          variant={cardVariant}
+          onOpenThread={onOpenThread}
+          onReply={onOpenThread !== undefined ? handleReply : undefined}
+          onHashtagOpen={onHashtagOpen}
+          onOpenProfile={onOpenProfile}
+        />
+      )}
+      {(hasMore || displayViews.length > 0) && (
+        <LoadOlder
+          hasMore={hasMore && !loading}
+          loading={loadingMore}
+          failed={loadMoreFailed}
+          onLoad={loadMore}
+          shown={displayViews.length + olderViews.length}
+          testId="feed-load-older"
+        />
+      )}
+
       {loading && posts.length === 0 && <FeedSkeleton />}
       {!loading && error !== undefined && posts.length === 0 && (
         <p className={styles.state} role="status">Posts aren’t available right now.</p>
@@ -707,7 +851,7 @@ export function Feed({
           never the same "No posts yet." wording that would read as if the
           whole feed were broken/empty, and NEVER a silent fallback to
           rendering the All Posts content instead. */}
-      {!loading && error === undefined && (posts.length === 0 || allRemoved) && (
+      {!loading && error === undefined && isEmpty && (
         <p className={styles.state}>
           {isFollowing ? 'No posts from accounts you follow yet.' : 'No posts yet.'}
         </p>

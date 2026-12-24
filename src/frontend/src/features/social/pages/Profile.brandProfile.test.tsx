@@ -75,13 +75,13 @@ function cardIds(): string[] {
   return screen.queryAllByTestId('post-card').map(c => c.getAttribute('data-post-id') ?? '')
 }
 
-/** The `includeReplies` feed reads the page has made so far. */
+/** The `includeReplies` timeline reads the page has made so far. */
 function repliesReads(getSpy: { mock: { calls: unknown[][] } }): number {
   return getSpy.mock.calls.filter(([url, config]) => {
     const params = (config as AxiosRequestConfig | undefined)?.params as
       | Record<string, unknown>
       | undefined
-    return url === '/feed' && params?.includeReplies === true
+    return typeof url === 'string' && url.endsWith('/posts') && params?.includeReplies === true
   }).length
 }
 
@@ -134,7 +134,7 @@ describe('Profile — loading shows skeletons, not text (NFR-001)', () => {
       config?: AxiosRequestConfig,
     ) => {
       const params = config?.params as Record<string, unknown> | undefined
-      return url === '/feed' && params?.includeReplies === true
+      return typeof url === 'string' && url.endsWith('/posts') && params?.includeReplies === true
         ? gate.then(() => realGet(url, config))
         : realGet(url, config)
     }) as typeof api.get)
@@ -259,7 +259,7 @@ describe('Profile — Posts vs Posts & replies (DP-5 includeReplies)', () => {
     expect(cardIds()).not.toContain(OWN_REPLY)
   })
 
-  it('does not fetch the includeReplies feed until Posts & replies (or own Likes) is opened', async () => {
+  it('does not fetch the replies timeline until Posts & replies (or own Likes) is opened', async () => {
     const getSpy = vi.spyOn(api, 'get')
     renderProfile(OWN_ID)
     await screen.findByRole('heading', { name: 'Dana Reyes' })
@@ -268,7 +268,7 @@ describe('Profile — Posts vs Posts & replies (DP-5 includeReplies)', () => {
     expect(repliesReads(getSpy)).toBe(0)
   })
 
-  it('Posts & replies reads GET /feed?includeReplies=true and adds the persona’s replies', async () => {
+  it('Posts & replies reads the timeline with includeReplies=true and adds the persona’s replies', async () => {
     const getSpy = vi.spyOn(api, 'get')
     const user = userEvent.setup()
     renderProfile(OWN_ID)
@@ -303,7 +303,7 @@ describe('Profile — Posts vs Posts & replies (DP-5 includeReplies)', () => {
     const realGet = api.get.bind(api)
     vi.spyOn(api, 'get').mockImplementation(((url: string, config?: AxiosRequestConfig) => {
       const params = config?.params as Record<string, unknown> | undefined
-      return url === '/feed' && params?.includeReplies === true
+      return typeof url === 'string' && url.endsWith('/posts') && params?.includeReplies === true
         ? Promise.reject(new Error('boom'))
         : realGet(url, config)
     }) as typeof api.get)

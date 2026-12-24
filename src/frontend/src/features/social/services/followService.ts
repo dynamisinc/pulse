@@ -43,7 +43,7 @@
  * mirrors the real contract (the server, never the client, resolves the
  * acting persona from the session).
  *
- * FOLLOW-CHANGE NOTIFICATION (`subscribeFollowChanges`, feeds-discovery/08 #91).
+ * FOLLOW-CHANGE NOTIFICATION (`subscribeFollowChanges`, #91).
  * A consumer that CACHES the viewer's followed set needs to know when that set
  * moved, or it silently serves a stale graph for the rest of the session. The
  * live Following feed stream is the first such consumer: it filters arrivals by
@@ -231,7 +231,7 @@ export async function followPersona(personaId: string): Promise<FollowWriteResul
   }
   const { following, changed } = response.data
   // The viewer's follow graph may have moved — tell anyone caching it to re-read
-  // (feeds-discovery/08). After the parse, so a malformed body notifies nobody.
+  // (#91). After the parse, so a malformed body notifies nobody.
   notifyFollowChanged()
   return { following, changed }
 }
