@@ -5,14 +5,25 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HubConnectionState } from '@microsoft/signalr'
 import { getAccessToken, takeReturnTo } from '@/core/auth'
 import { clearTokens, setTokens } from '@/core/auth/tokenStore'
 import { api, endRefreshCooldown } from '@/core/services/api'
 import { MemoryRouter } from 'react-router-dom'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { KioskFrame } from './KioskFrame'
+import { hiddenBySheet } from './sheetTestUtils'
+
+const hub = vi.hoisted(() => ({ state: 'Connected' as string, start: vi.fn() }))
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
+vi.mock('@/core/realtime/connection', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/realtime/connection')>()),
+  realtimeConnection: {
+    get state() { return hub.state },
+    start: hub.start,
+  },
+}))
 vi.mock('@/core/exerciseContext', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/exerciseContext')>()),
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -27,6 +38,7 @@ type Server = 'ok' | 'accessExpired' | 'refreshRefused' | 'offline' | 'forbidden
 let server: Server = 'ok'
 let calls: string[] = []
 let live = 'access-1'
+let expiresAt = '2099-01-01T00:00:00Z'
 const originalAdapter = api.defaults.adapter
 
 function respond(config: InternalAxiosRequestConfig, status: number, data: unknown) {
@@ -46,6 +58,10 @@ const SESSION = {
 beforeEach(() => {
   vi.useFakeTimers()
   server = 'ok'
+  expiresAt = '2099-01-01T00:00:00Z'
+  hub.state = HubConnectionState.Connected
+  hub.start.mockReset()
+  hub.start.mockResolvedValue(undefined)
   calls = []
   live = 'access-1'
   clearTokens()
@@ -65,7 +81,7 @@ beforeEach(() => {
     }
     if (server === 'forbidden') return respond(config, 403, null)
     if (server !== 'ok') return respond(config, 401, null)
-    return respond(config, 200, SESSION)
+    return respond(config, 200, { ...SESSION, expiresAt })
   }
 })
 
@@ -130,6 +146,7 @@ describe('keep-alive', () => {
     expect(screen.getByRole('heading', { name: 'This screen needs to be signed in again' }))
       .toHaveFocus()
     expect(screen.queryByText('Last content')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-dateline')).not.toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/401|error|token|stack/i)
     const settled = calls.length
     await advance(60 * 60_000)
@@ -142,6 +159,19 @@ describe('keep-alive', () => {
     link.addEventListener('click', event => event.preventDefault())
     fireEvent.click(link)
     expect(takeReturnTo()).toBe('/portal?display=1')
+  })
+
+  it('hides the alert bar once over, so no stale alert stays on the screen', async () => {
+    const bar = document.body.appendChild(document.createElement('div'))
+    bar.dataset['testid'] = 'pulse-alert-bar'
+    mount()
+    await advance(0)
+    expect(hiddenBySheet(bar)).toBe(false)
+    server = 'refreshRefused'
+    await advance(60_000)
+    expect(screen.getByTestId('kiosk-expired')).toBeInTheDocument()
+    expect(hiddenBySheet(bar)).toBe(true)
+    bar.remove()
   })
 
   it('notices a refusal another request ran into', async () => {
@@ -157,6 +187,79 @@ describe('keep-alive', () => {
     server = 'forbidden'
     await advance(60_000)
     expect(screen.getByTestId('kiosk-expired')).toBeInTheDocument()
+  })
+})
+
+describe('an access token near or past its expiry (client clock ahead)', () => {
+  const start = Date.parse('2026-10-29T18:32:00Z')
+  const fromNow = (ms: number) => new Date(start + ms).toISOString()
+  beforeEach(() => vi.setSystemTime(start))
+
+  it('a 200 already expired by 1 s is not over: looks again soon, then refreshes', async () => {
+    mount()
+    expiresAt = fromNow(59_000) // one second short of the first beat
+    await advance(60_000)
+    expect(screen.getByText('Last content')).toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+    expect(sessionCalls()).toBe(1)
+    await advance(5_000)
+    expect(sessionCalls()).toBe(2)
+    await advance(5_000)
+    expect(sessionCalls()).toBe(3) // not counted as a failure: no backoff
+    server = 'accessExpired' // the server's clock catches up
+    expiresAt = fromNow(60 * 60_000)
+    await advance(5_000)
+    expect(getAccessToken()).toBe('access-2')
+    expect(screen.getByText('Last content')).toBeInTheDocument()
+    const settled = sessionCalls()
+    await advance(59_000)
+    expect(sessionCalls()).toBe(settled) // back to the normal beat
+  })
+
+  it('a token with minutes left is an ordinary success', async () => {
+    mount()
+    expiresAt = fromNow(90_000)
+    await advance(60_000)
+    await advance(5_000)
+    expect(sessionCalls()).toBe(1)
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+  })
+})
+
+describe('the shared realtime connection', () => {
+  it('is started again by a good beat once it has stopped, and only then', async () => {
+    mount()
+    await advance(60_000)
+    expect(hub.start).not.toHaveBeenCalled()
+    hub.state = HubConnectionState.Reconnecting
+    await advance(60_000)
+    expect(hub.start).not.toHaveBeenCalled()
+    hub.state = HubConnectionState.Disconnected
+    // vi.fn handles a rejected promise it returns, so watch for the caller's own handler.
+    const handled = vi.fn((onRejected: (error: Error) => void) => onRejected(new Error('down')))
+    hub.start.mockReturnValue({ catch: handled })
+    await advance(60_000)
+    expect(hub.start).toHaveBeenCalledTimes(1)
+    await advance(60_000)
+    expect(hub.start).toHaveBeenCalledTimes(2)
+    expect(handled).toHaveBeenCalledTimes(2)
+  })
+
+  it('is started when the network returns, but not by a failed beat or after sign-out', async () => {
+    mount()
+    hub.state = HubConnectionState.Disconnected
+    server = 'offline'
+    await advance(60_000)
+    expect(hub.start).not.toHaveBeenCalled()
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(hub.start).toHaveBeenCalledTimes(1)
+    act(() => clearTokens())
+    await advance(5_000)
+    window.dispatchEvent(new Event('online'))
+    expect(hub.start).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -24,6 +24,7 @@ import { resetPortalViewTelemetry } from '../../hooks/usePortalViewTelemetry'
 import { FIXTURE_TITLES, registerFixtureModules } from '../../layout/testing'
 import { portalForChannels } from '../../mocks'
 import '../../index'
+import { hiddenBySheet } from './sheetTestUtils'
 
 vi.mock('../../modules', () => ({}))
 
@@ -258,7 +259,8 @@ describe('non-interactive, read-only, silent', () => {
     })
     expect(screen.getByTestId('pulse-alert-bar-more-chip')).toBeDisabled()
     expect(screen.getByTestId('pulse-alert-bar-more-chip')).toHaveTextContent('+1 more')
-    expect(getComputedStyle(screen.getByTestId('pulse-alert-bar-details')).display).toBe('none')
+    expect(hiddenBySheet(screen.getByTestId('pulse-alert-bar-details'))).toBe(true)
+    expect(hiddenBySheet(screen.getByTestId('pulse-alert-bar'))).toBe(false)
     const sheet = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n')
     expect(sheet).toContain('html, body { overflow: hidden; }')
     expect(sheet).toMatch(
@@ -324,7 +326,8 @@ describe('dateline and first load', () => {
     mount('/portal?display=1')
     await page()
     const dateline = within(screen.getByTestId('kiosk-dateline')).getByTestId('scenario-dateline')
-    expect(dateline).toHaveTextContent(/Oct 29, 2026/)
+    // 18:32Z in the exercise zone (America/New_York, EDT).
+    expect(dateline).toHaveTextContent('Oct 29, 2026, 2:32 PM')
     expect(dateline.querySelector('time')).toHaveAttribute('dateTime', '2026-10-29T18:32:00.000Z')
   })
 

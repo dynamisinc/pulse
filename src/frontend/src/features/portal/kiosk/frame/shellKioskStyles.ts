@@ -20,3 +20,11 @@ ${BAR}, ${BAR} * { cursor: none !important; pointer-events: none !important; }
 ${BAR} span, ${BAR} button { font-size: ${KIOSK_TYPE.base} !important; }
 ${BAR} [data-testid="pulse-alert-bar-details"] { display: none !important; }
 `
+
+/**
+ * Added once the sign-in is over: the bar can no longer update, so a cancelled emergency must not
+ * stay on the room's screen. The notice is all that is left (with the shell's EXERCISE chip).
+ */
+export const SHELL_KIOSK_OVER_STYLES = `
+${BAR} { display: none !important; }
+`

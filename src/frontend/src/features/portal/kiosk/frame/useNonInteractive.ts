@@ -21,33 +21,57 @@ const CANDIDATES =
 /** Marks the one thing that stays usable: the signed-out notice's link. */
 export const KIOSK_KEEP_ATTRIBUTE = 'data-kiosk-keep'
 
-/** Sets (or, with `null`, removes) an attribute, recording how to put it back. */
-function change(
-  element: Element,
-  name: string,
-  value: string | null,
-  undo: Array<() => void>,
-): void {
-  const before = element.getAttribute(name)
-  if (before === value) return
-  const set = (next: string | null) => {
-    if (next === null) element.removeAttribute(name)
-    else element.setAttribute(name, next)
+/**
+ * What to put back on the way out: ONE value per (element, attribute), always the latest one
+ * React wrote (the ticker rewrites the Details `href` every few seconds). Elements that leave
+ * the document are forgotten.
+ */
+export function createAttributeLog() {
+  const saved = new Map<Element, Map<string, string | null>>()
+  const write = (element: Element, name: string, value: string | null) => {
+    if (value === null) element.removeAttribute(name)
+    else element.setAttribute(name, value)
   }
-  set(value)
-  undo.push(() => set(before))
+  return {
+    /** Sets (or, with `null`, removes) an attribute, remembering what it replaced. */
+    change(element: Element, name: string, value: string | null): void {
+      const before = element.getAttribute(name)
+      if (before === value) return
+      const values = saved.get(element) ?? new Map<string, string | null>()
+      saved.set(element, values.set(name, before))
+      write(element, name, value)
+    },
+    prune(): void {
+      saved.forEach((_, element) => {
+        if (!element.isConnected) saved.delete(element)
+      })
+    },
+    restore(): void {
+      saved.forEach((values, element) => {
+        if (element.isConnected) values.forEach((value, name) => write(element, name, value))
+      })
+      saved.clear()
+    },
+    size(): number {
+      let total = 0
+      saved.forEach(values => { total += values.size })
+      return total
+    },
+  }
 }
 
-function neutralise(element: Element, undo: Array<() => void>): void {
-  if (element.matches('a[href], area[href]')) change(element, 'href', null, undo)
+type AttributeLog = ReturnType<typeof createAttributeLog>
+
+function neutralise(element: Element, log: AttributeLog): void {
+  if (element.matches('a[href], area[href]')) log.change(element, 'href', null)
   if (element.matches('button, input, select, textarea')) {
-    if (!element.hasAttribute('disabled')) change(element, 'disabled', '', undo)
+    if (!element.hasAttribute('disabled')) log.change(element, 'disabled', '')
   }
-  if (element.matches('video, audio')) change(element, 'controls', null, undo)
-  if (element.hasAttribute('contenteditable')) change(element, 'contenteditable', null, undo)
+  if (element.matches('video, audio')) log.change(element, 'controls', null)
+  if (element.hasAttribute('contenteditable')) log.change(element, 'contenteditable', null)
   const tabIndex = element.getAttribute('tabindex')
   if ((tabIndex !== null && Number(tabIndex) >= 0) || element.matches('summary, iframe')) {
-    change(element, 'tabindex', '-1', undo)
+    log.change(element, 'tabindex', '-1')
   }
 }
 
@@ -57,13 +81,14 @@ export function useNonInteractive(frameRef: RefObject<HTMLElement | null>): void
     if (frame === null) return undefined
     const root = frame.closest(SHELL_ROOT_SELECTOR) ?? frame
     // The alert bar outlives the frame, so it gets its controls back on the way out.
-    const undo: Array<() => void> = []
+    const log = createAttributeLog()
 
     const sweep = () => {
+      log.prune()
       root.querySelectorAll(CANDIDATES).forEach(element => {
         if (element.hasAttribute(KIOSK_KEEP_ATTRIBUTE)) return
         if (frame.contains(element) || element.closest(KIOSK_ALERT_BAR_SELECTOR)) {
-          neutralise(element, undo)
+          neutralise(element, log)
         }
       })
     }
@@ -73,11 +98,11 @@ export function useNonInteractive(frameRef: RefObject<HTMLElement | null>): void
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['href', 'disabled', 'tabindex', 'controls'],
+      attributeFilter: ['href', 'disabled', 'tabindex', 'controls', 'contenteditable'],
     })
     return () => {
       observer.disconnect()
-      undo.reverse().forEach(restore => restore())
+      log.restore()
     }
   }, [frameRef])
 }

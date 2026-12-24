@@ -16,5 +16,13 @@ The shell draws the EXERCISE chip; do not add another. No writes, no telemetry.
 The Resources shelf is not part of the display: `/portal/resources...?display=1` redirects to
 `/portal?display=1`.
 
+Unattended: once SignalR gives up reconnecting, the next good heartbeat (or the network coming
+back) restarts the shared connection. When the sign-in is over the screen shows only the sign-in
+notice and the EXERCISE chip: the alert bar is hidden, because it could no longer update.
+
+**For facilitators:** a view-only sign-in's refresh window is 12 h and slides forward at every
+refresh, so a screen left running does not time out by itself. To end it, rotate or revoke the
+shared view-only code.
+
 **Mock dev view:** in `core/auth/mockSession.ts` set `isReadOnly: true` and remove `personaId`,
 open `/portal?display=1`, then revert.
