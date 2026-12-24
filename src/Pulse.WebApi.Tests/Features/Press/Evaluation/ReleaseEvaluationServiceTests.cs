@@ -258,6 +258,36 @@ public sealed class ReleaseEvaluationServiceTests
     }
 
     [Fact]
+    public async Task TheApprovalLatencyJoinKey_IgnoresALaterReturn()
+    {
+        var t0 = FunnelHarness.ScenarioStart;
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var latency = await LatencyJoinKeyAsync(
+        [
+            new(ReleaseAuditKinds.ApprovalRequested, first, t0, t0, Author, null, 0, null),
+            new(ReleaseAuditKinds.ApprovalApproved, first, t0.AddMinutes(10), t0.AddMinutes(10), "human-approver", "human-approver", 600, null),
+            new(ReleaseAuditKinds.ApprovalRequested, second, t0.AddMinutes(30), t0.AddMinutes(30), Author, null, 0, null),
+            new(ReleaseAuditKinds.ApprovalReturned, second, t0.AddMinutes(31), t0.AddMinutes(31), "human-approver", "human-approver", 30, 12),
+        ]);
+
+        latency.Should().Be(600, "only an approving decision is the approval latency; a later return is not");
+    }
+
+    [Fact]
+    public async Task TheApprovalLatencyJoinKey_IsNull_WhenNothingWasApproved()
+    {
+        var t0 = FunnelHarness.ScenarioStart;
+        var only = Guid.NewGuid();
+        var latency = await LatencyJoinKeyAsync(
+        [
+            new(ReleaseAuditKinds.ApprovalRequested, only, t0, t0, Author, null, 0, null),
+            new(ReleaseAuditKinds.ApprovalReturned, only, t0.AddMinutes(1), t0.AddMinutes(1), "human-approver", "human-approver", 60, 12),
+        ]);
+
+        latency.Should().BeNull("a request that was only returned has no approval latency");
+    }
+
+    [Fact]
     public async Task ThePayloads_CarryNoAbsoluteUrl()
     {
         var seeded = await SeededAsync();
@@ -461,6 +491,17 @@ public sealed class ReleaseEvaluationServiceTests
             result.Outcome.Should().Be(ReleaseEvaluationOutcome.Ok);
             return result.Value!;
         }
+    }
+
+    /// <summary>One release whose audit trail is exactly <paramref name="approvals"/>; returns its approval-latency join key.</summary>
+    private static async Task<double?> LatencyJoinKeyAsync(ReleaseApprovalEntry[] approvals)
+    {
+        var reader = new FakeAuditReader();
+        using var world = await ReleaseAuthorWorld.CreateAsync(configure: services => services.Replace(
+            ServiceDescriptor.Scoped<IReleaseAuditReader>(_ => reader)));
+        var draft = await world.CreateAsync();
+        reader.Trails[Guid.Parse(draft.Id)] = new ReleaseAuditTrail([], approvals);
+        return (await ListAsync(world.Press.InA())).Releases.Single().JoinKeys.ApprovalLatencySec;
     }
 
     private static ReleaseAuthorDto Ok(ReleaseAuthorResult<ReleaseAuthorDto> result)

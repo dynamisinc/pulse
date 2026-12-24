@@ -28,7 +28,8 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// <b>Known limit.</b> Only the three approval events are read. Three paths close a pending approval without one: a staff
 /// bypass (<c>ReleaseApprovalBypassObserver</c>), a settings save that closes it, and the gate's <c>CloseLapsedAsync</c> (an
 /// open request of an org that no longer requires approval). None writes a <c>press_approval_*</c> event, so such a request
-/// still reads as pending here (story 12 follow-up). Entries are oldest first (wall clock, then scenario time).
+/// still reads as pending here (story 12 follow-up). Entries are oldest first: wall clock, then scenario time, then a request
+/// before a decision, then the event id, so equal instants read the same way every time.
 /// </para>
 /// </remarks>
 public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
@@ -63,6 +64,7 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
             .Where(e => e.Channel == PressTelemetry.Channel && types.Contains(e.EventType) && ids.Contains(e.Target!.EntityId!))
             .Select(e => new
             {
+                e.EventId,
                 e.EventType,
                 EntityId = e.Target!.EntityId,
                 e.ScenarioTime,
@@ -79,7 +81,16 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
                 group => group.Key,
                 group =>
                 {
-                    var ordered = group.OrderBy(row => row.WallClockTime).ThenBy(row => row.ScenarioTime).ToList();
+                    // At an equal instant a request reads before a decision (a decision never precedes the request it
+                    // decides; a frozen or coarse clock can stamp both alike). Then the event id (the primary key): EmittedAt
+                    // is the same clock read as WallClockTime, so it cannot split a tie; the id makes equal-instant rows read
+                    // the same way every time.
+                    var ordered = group
+                        .OrderBy(row => row.WallClockTime)
+                        .ThenBy(row => row.ScenarioTime)
+                        .ThenBy(row => IsApprovalDecision(row.EventType) ? 1 : 0)
+                        .ThenBy(row => row.EventId, StringComparer.Ordinal)
+                        .ToList();
                     var embargo = ordered
                         .Where(row => PressActionEvents.EmbargoEventTypes.Contains(row.EventType, StringComparer.Ordinal))
                         .Select(row =>
@@ -173,6 +184,10 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
         payload?[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number)
             ? number
             : null;
+
+    /// <summary>Whether <paramref name="eventType"/> decides an approval (approved or returned), as opposed to requesting one.</summary>
+    private static bool IsApprovalDecision(string eventType) =>
+        eventType is ChannelTelemetryEventTypes.PressApprovalApproved or ChannelTelemetryEventTypes.PressApprovalReturned;
 
     /// <summary>Reads a number as a double, or null.</summary>
     /// <param name="payload">The payload.</param>

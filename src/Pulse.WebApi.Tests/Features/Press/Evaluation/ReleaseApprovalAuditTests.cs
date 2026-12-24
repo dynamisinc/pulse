@@ -163,6 +163,51 @@ public sealed class ReleaseApprovalAuditTests
     }
 
     [Fact]
+    public async Task EqualInstants_ReadByScenarioTimeThenRequestFirstThenEventId_NotByInsertionOrder()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        var draft = await approval.DraftAsync();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var wall = FunnelHarness.WallStart;
+        var scenario = FunnelHarness.ScenarioStart;
+        using (var scope = approval.Press.InA())
+        {
+            // All approval rows share ONE wall instant and are inserted newest first, with event ids against the true order.
+            // Scenario time separates cycle 1 from cycle 2; inside cycle 2 both clocks tie and the request reads first. The
+            // two embargo rows tie on everything: the event id decides.
+            scope.Db.TelemetryEvents.AddRange(
+                Row(ChannelTelemetryEventTypes.PressEmbargoCancelled, "bbbbbbbb-0000-0000-0000-000000000000", wall.AddMinutes(1), scenario.AddMinutes(3), "{}"),
+                Row(ChannelTelemetryEventTypes.PressEmbargoSet, "aaaaaaaa-0000-0000-0000-000000000000", wall.AddMinutes(1), scenario.AddMinutes(3), "{}"),
+                Row(ChannelTelemetryEventTypes.PressApprovalApproved, "00000000-0000-0000-0000-000000000001", wall, scenario.AddMinutes(2), Decision(second)),
+                Row(ChannelTelemetryEventTypes.PressApprovalRequested, "11111111-0000-0000-0000-000000000000", wall, scenario.AddMinutes(2), Decision(second)),
+                Row(ChannelTelemetryEventTypes.PressApprovalReturned, "eeeeeeee-0000-0000-0000-000000000000", wall, scenario.AddMinutes(1), Decision(first)),
+                Row(ChannelTelemetryEventTypes.PressApprovalRequested, "ffffffff-0000-0000-0000-000000000000", wall, scenario, Decision(first)));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        using (var scope = approval.Press.InA())
+        {
+            var id = Guid.Parse(draft.Id);
+            var trail = (await scope.Services.GetRequiredService<IReleaseAuditReader>().ReadAsync([id]))[id];
+            trail.Approvals.Select(a => (a.Kind, a.ApprovalId)).Should().Equal(
+                [
+                    (ReleaseAuditKinds.ApprovalRequested, first),
+                    (ReleaseAuditKinds.ApprovalReturned, first),
+                    (ReleaseAuditKinds.ApprovalRequested, second),
+                    (ReleaseAuditKinds.ApprovalApproved, second),
+                ],
+                "wall clock, then scenario time, then a request before its decision: never the insertion or event-id order");
+            trail.Embargo.Select(e => e.Kind).Should().Equal(
+                [ReleaseAuditKinds.EmbargoSet, ReleaseAuditKinds.EmbargoCancelled], "a full tie falls to the event id, never the insertion order");
+        }
+
+        TelemetryEvent Row(string eventType, string eventId, DateTimeOffset at, DateTimeOffset scenarioAt, string payload) =>
+            ApprovalRow(approval.ExerciseId, draft.Id, payload, eventType, eventId, at, scenarioAt);
+
+        static string Decision(Guid approvalId) => "{\"approvalId\":\"" + approvalId + "\",\"latencySec\":0}";
+    }
+
+    [Fact]
     public void TheDerivedAttachmentRow_IsNotAMediaChange_ThePayloadDocumentIs()
     {
         var mediaId = Guid.NewGuid().ToString();
@@ -205,19 +250,58 @@ public sealed class ReleaseApprovalAuditTests
             .Should().Equal(["media"], "an image a staff, inject or engine writer attached is a real media change, not the derived row");
     }
 
-    private static TelemetryEvent ApprovalRow(Guid exerciseId, string itemId, string payload) => new()
+    [Fact]
+    public void EachSnapshot_DropsTheRowDerivedFromItsOwnDocument()
     {
-        EventId = Guid.NewGuid().ToString(),
+        var (docA, docB, image) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        static JsonObject Snap(string? document, params (string MediaId, string Role)[] rows)
+        {
+            var media = new JsonArray();
+            foreach (var (mediaId, role) in rows)
+            {
+                media.Add(new JsonObject { ["mediaId"] = mediaId, ["role"] = role, ["alt"] = null });
+            }
+
+            var payload = new JsonObject { ["kind"] = "release" };
+            if (document is not null)
+            {
+                payload["document"] = new JsonObject { ["mediaId"] = document };
+            }
+
+            return new JsonObject { ["headline"] = "Shelters open", ["bodyHtml"] = "<p>Open.</p>", ["media"] = media, ["payload"] = payload };
+        }
+
+        var inline = (image, ChannelVocabulary.MediaRoleInline);
+        ReleaseEditDiff.Summarize(
+                Snap(docA, inline, (docA, ChannelVocabulary.MediaRoleAttachment)),
+                Snap(docB, inline, (docB, ChannelVocabulary.MediaRoleAttachment)))
+            .ChangedFields.Should().Equal(["document"], "a PDF swap: each snapshot drops the row derived from its OWN document");
+        ReleaseEditDiff.Summarize(
+                Snap(docA, inline, (docA, ChannelVocabulary.MediaRoleAttachment)),
+                Snap(null, inline))
+            .ChangedFields.Should().Equal(["document"], "a detach: the before snapshot's derived row goes with its document");
+    }
+
+    private static TelemetryEvent ApprovalRow(
+        Guid exerciseId,
+        string itemId,
+        string payload,
+        string? eventType = null,
+        string? eventId = null,
+        DateTimeOffset? wall = null,
+        DateTimeOffset? scenario = null) => new()
+    {
+        EventId = eventId ?? Guid.NewGuid().ToString(),
         SchemaVersion = "v0",
         ExerciseId = exerciseId,
-        EventType = ChannelTelemetryEventTypes.PressApprovalRequested,
+        EventType = eventType ?? ChannelTelemetryEventTypes.PressApprovalRequested,
         Channel = ChannelVocabulary.Press,
         Actor = new TelemetryActor { Kind = "participant", ParticipantId = $"acct-{Guid.NewGuid():N}", ActingHumanId = Author },
-        WallClockTime = FunnelHarness.WallStart,
-        ScenarioTime = FunnelHarness.ScenarioStart,
+        WallClockTime = wall ?? FunnelHarness.WallStart,
+        ScenarioTime = scenario ?? FunnelHarness.ScenarioStart,
         TimeZone = "UTC",
         Target = new TelemetryTarget { EntityType = "content_item", EntityId = itemId },
         Payload = payload,
-        EmittedAt = FunnelHarness.WallStart,
+        EmittedAt = wall ?? FunnelHarness.WallStart,
     };
 }
