@@ -46,8 +46,9 @@ It is safe to run twice in a row.
    "running" can only come from the new one) instead of waiting a fixed 8 minutes.
    Then white noise goes off (`PUT /api/staff/noise`, checked) and the script waits until no noise post has landed
    for 10 s, so `Clear-DemoContent.ps1` (which archives posts older than the moment it starts) catches every one.
-   Then the exercise's [set-up](#the-exercises-set-up-945): 1c notes the customer personas, 1d unschedules every
-   scheduled item, 1e sets the channels.
+   The step starts by unscheduling every scheduled item, before the clock restarts, and ends with the exercise's
+   [set-up](#the-exercises-set-up-945): 1c notes the customer personas, 1d looks for scheduled items again, 1e sets
+   the channels.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
 3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, and weather products and alerts
@@ -66,24 +67,30 @@ step 6 gets `-SkipNews`.
   nothing is written. If not, the change needs a **planner** of the exercise: `-PlannerUsername` (default
   `planner1`), whose secret comes from `PULSE_PLANNER_SECRET` or, through your `az login`, the App Setting. The API
   replaces every exercise setting at once, so the script sends all of them back as it read them and then checks them.
-- **Scheduled items (1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
+- **Scheduled items (1 and 1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
   the output. Otherwise it would publish itself during the demo. Unscheduled News and Weather items are then archived
-  by step 3; Press and Portal ones stay as drafts.
+  by step 3; Press and Portal ones stay as drafts. A press release's embargo is lifted
+  this way without the Press Room's own "embargo cancelled" audit entry.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
-  would fail if fired. Alerts raised by another channel or by hand are not cleared; check 14 names them.
+  would fail if fired. The API's sample storm (`POST /api/weather/seed-sample-timeline`) cannot be seeded again in
+  this exercise once it is cleared; only the undo brings it back. Alerts raised by another channel or by hand are not cleared; check 14 names them.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
-  seeds, the roster and the ops routes never set it. The reset changes none of them, and proves it: it compares each
-  one, and the accounts bound to it, before and after, and stops if anything differs. **`createdByStaff` cannot tell a
+  seeds, the roster and the ops routes never set it. The reset does not change them: it stops at 1c if one has a
+  handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own), and it compares each one, and the accounts
+  bound to it, before and after, and stops if anything differs. The values before are saved in
+  `scripts/uat/logs/personas-before-<timestamp>.json` (git-ignored). A **seeded** persona that staff edited is not
+  covered: the seed puts the pack's values back. **`createdByStaff` cannot tell a
   customer's persona from a test one made in the same console**, so read the list check 16 prints.
 - **Auto-confirm** is a `SKIP` in the pre-flight, because no route reports it. The proof is step 2's
   `[PASS] Official posts — auto-confirm ON`.
 
 **A second demo exercise** gets the same reset with its own `-ApiHost` (every script resolves its exercise from the
-host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run stops before it writes anything.
+host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run (and its `-WhatIf`) stops before it does
+anything. `Invoke-DemoReset.ps1` needs PowerShell 7.4 or later.
 
 The transcript goes to `scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log` (git-ignored). No secret is ever passed on a
 command line or written to the log: step 1 and the pre-flight read the staff secret from `PULSE_STAFF_SECRET` or the

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 
 <#
 .SYNOPSIS
@@ -28,12 +28,15 @@
          archived with the rest. A rehearsal's noise level and pool survive the restart fallback, and step 2
          restarts the clock, so without this noise could publish into the opening feed. If noise cannot be
          turned off or does not settle, the run stops.
-         Then the exercise's set-up (#945), in one staff session, before step 2 lets the clock run again:
+         BEFORE the reset call, step 1 unschedules every content item still 'scheduled', on any channel (POST
+         /api/content-items/{id}/unschedule), and names each one: the engine loop starts the clock again within
+         seconds of the reset, and an item that is then due would publish itself. The item goes back to draft.
+         Then the exercise's set-up (#945), in one staff session:
            1c. notes the customer personas (the ones STAFF made in the console: createdByStaff in GET
-               /api/personas) and the accounts bound to them, for the comparison in 5b;
-           1d. unschedules every content item still 'scheduled', on any channel (POST
-               /api/content-items/{id}/unschedule), and names each one. The item goes back to draft; without
-               this it would publish itself in the middle of the demo;
+               /api/personas) and the accounts bound to them, for the comparison in 5b, and saves them to
+               logs/personas-before-<timestamp>.json (git-ignored). It stops if one of them has a handle the
+               demo pack also uses, because the seeds would overwrite its profile;
+           1d. looks for scheduled items a second time, for one scheduled meanwhile;
            1e. sets the channels to exactly Social, News and Weather (Portal and Press off). Already right:
                nothing is written and no planner signs in. Otherwise the change needs a PLANNER
                (-PlannerUsername): PUT /api/staff/exercise-settings replaces the whole settings block, so every
@@ -48,8 +51,9 @@
       5. Seed-DemoNews.ps1: the news outlets and the opening articles from docs/demo/pack/news-pack.json. It
          runs after step 3 (which archives the old articles) and after step 4, so the articles are stamped
          after the opening feed. Step 1e turned the news channel on.
-         5b. Reads the customer personas again and compares them with 1c: the run stops, naming each persona, if
-         one was changed, archived, unbound or removed.
+         5b. Reads the customer personas again and compares them with 1c: the run stops, naming each persona and
+         the values before and after, if one was changed, archived, unbound or removed. It also runs when a step
+         from 2 to 5 fails.
       6. Test-DemoReady.ps1: the pre-flight (its check 12 is the news).
 
     -SkipNews leaves news out, for a demo that does not use the channel: step 1e leaves the News channel as it is,
@@ -281,6 +285,15 @@ function Get-ExerciseId {
     throw "GET /api/exercise-context answered $($response.Status): no exercise is bound to $BaseUrl, or the API is not healthy (Reset-DemoState.ps1 -CheckOnly)."
 }
 
+function Get-ExerciseMismatch {
+    <# Why -ExerciseId is not the exercise bound to the host, or $null when it is. One anonymous GET. #>
+    param([Parameter(Mandatory)] [string] $BaseUrl, [Parameter(Mandatory)] [string] $ExerciseId)
+    $bound = Get-ExerciseId -BaseUrl $BaseUrl
+    $wanted = [guid]::Empty
+    if ([guid]::TryParse($ExerciseId, [ref] $wanted) -and $wanted.ToString('D') -eq $bound) { return $null }
+    return "-ExerciseId is $(Get-PrintableText $ExerciseId -Max 60), but $BaseUrl is bound to exercise $bound. Nothing was changed. Pass the -ApiHost of the exercise you mean"
+}
+
 function Get-StaffSecret {
     <#
         The secret variable (PULSE_STAFF_SECRET; PULSE_PLANNER_SECRET for the planner), otherwise the App Service
@@ -316,7 +329,7 @@ function Connect-StaffSession {
         POST /api/auth/staff/login { username, secret, exerciseId }. Returns @{ Token; ActingHumanId }: the pause
         tier needs the staff user's actingHumanId (COR-018).
     #>
-    param([Parameter(Mandatory)] [string] $BaseUrl, [Parameter(Mandatory)] [string] $StaffUsername, [Parameter(Mandatory)] [string] $Secret, [Parameter(Mandatory)] [string] $ExerciseId)
+    param([Parameter(Mandatory)] [string] $BaseUrl, [Parameter(Mandatory)] [string] $StaffUsername, [Parameter(Mandatory)] [string] $Secret, [Parameter(Mandatory)] [string] $ExerciseId, [string] $SecretVariable = 'PULSE_STAFF_SECRET')
     $body = [ordered]@{ username = $StaffUsername; secret = $Secret; exerciseId = $ExerciseId }
     try { $response = Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/auth/staff/login' -Body $body }
     finally { $body['secret'] = $null }
@@ -330,7 +343,7 @@ function Connect-StaffSession {
         return $result
     }
     switch ($response.Status) {
-        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check -StaffUsername and PULSE_STAFF_SECRET (or the App Service setting)." }
+        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check $(if ($SecretVariable -eq 'PULSE_PLANNER_SECRET') { '-PlannerUsername' } else { '-StaffUsername' }) and $SecretVariable (or the App Service setting)." }
         403 { throw "Sign-in was refused (403): '$StaffUsername' is not assigned to exercise $ExerciseId." }
         429 { throw 'Sign-in was refused (429): too many sign-in attempts (10 a minute). Wait a minute and run again.' }
         default { throw "Sign-in failed ($($response.Status))." }
@@ -438,7 +451,7 @@ function Connect-DemoStaff {
     param([string] $BaseUrl, [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName, [string] $SecretVariable = 'PULSE_STAFF_SECRET')
     $exerciseId = Get-ExerciseId -BaseUrl $BaseUrl
     $secret = Get-StaffSecret -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName -SecretVariable $SecretVariable
-    try { return (Connect-StaffSession -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId) }
+    try { return (Connect-StaffSession -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId -SecretVariable $SecretVariable) }
     finally { $secret = $null }
 }
 
@@ -522,14 +535,16 @@ function Invoke-RuntimeReset {
         if ($ready -ne 200) { return [pscustomobject]@{ Ok = $false; Detail = "/health/ready -> $ready after 2 min: serverless SQL has not woken; run again in a minute" } }
         if ($ExerciseId) {
             # Before any write: the exercise the caller named must be the one this host is bound to.
-            $bound = Get-ExerciseId -BaseUrl $BaseUrl
-            $wanted = [guid]::Empty
-            if (-not [guid]::TryParse($ExerciseId, [ref] $wanted) -or $wanted.ToString('D') -ne $bound) {
-                return [pscustomobject]@{ Ok = $false; Detail = "-ExerciseId is $(Get-PrintableText $ExerciseId -Max 60), but $BaseUrl is bound to exercise $bound. Nothing was changed. Pass the -ApiHost of the exercise you mean" }
-            }
+            $mismatch = Get-ExerciseMismatch -BaseUrl $BaseUrl -ExerciseId $ExerciseId
+            if ($mismatch) { return [pscustomobject]@{ Ok = $false; Detail = $mismatch } }
         }
         $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
         Write-Host "    Signed in as $StaffUsername." -ForegroundColor DarkGray
+
+        # Before the reset: it restarts the scenario clock, and an item that is due by then would publish itself.
+        $scheduled = Clear-ScheduledItems -BaseUrl $BaseUrl -Token $session.Token
+        if (-not $scheduled.Ok) { return [pscustomobject]@{ Ok = $false; Detail = "before the reset: $($scheduled.Detail). The runtime was not reset" } }
+        Write-Host "    Scheduled items, before the clock restarts: $($scheduled.Detail)." -ForegroundColor DarkGray
 
         $reset = Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/steering/runtime-state/reset' -Token $session.Token -Body ([ordered]@{ actingHumanId = $session.ActingHumanId })
         if ($reset.Status -eq 200) {
@@ -601,9 +616,9 @@ function Get-CustomerPersonas {
     foreach ($persona in @($read.Json)) {
         if ($persona -isnot [System.Collections.IDictionary] -or $persona['createdByStaff'] -ne $true) { continue }
         $fields = [ordered]@{}
-        foreach ($name in 'handle', 'displayName', 'kind', 'personaType', 'verified', 'bio', 'location', 'voiceNotes', 'backstory', 'imitatesPersonaId', 'archived', 'castable') { $fields[$name] = [string] $persona[$name] }
-        # The image addresses are signed afresh on each read, so only whether there is one can be compared.
-        foreach ($name in 'avatarUrl', 'bannerUrl') { $fields[$name] = if ($persona[$name]) { 'set' } else { 'none' } }
+        foreach ($name in 'handle', 'displayName', 'kind', 'personaType', 'verified', 'bio', 'location', 'voiceNotes', 'backstory', 'imitatesPersonaId', 'audienceBand', 'audienceMagnitude', 'archived', 'castable') { $fields[$name] = [string] $persona[$name] }
+        # An image address is signed afresh on each read: compare it without its query, and never save the signature.
+        foreach ($name in 'avatarUrl', 'bannerUrl') { $fields[$name] = ([string] $persona[$name] -split '\?', 2)[0] }
         $fields['bound accounts'] = (@($bound[[string] $persona['id']]) | Where-Object { $_ } | Sort-Object) -join ','
         $personas[[string] $persona['id']] = [pscustomobject]@{ Handle = Get-PrintableText $persona['handle'] -Max 60; Fields = $fields }
     }
@@ -611,14 +626,24 @@ function Get-CustomerPersonas {
 }
 
 function Compare-CustomerPersonas {
-    <# What differs from -Before to -After, one line per persona. One made meanwhile is no loss, so it is ignored. #>
+    <# What differs from -Before to -After, one line per persona with old and new values. One made meanwhile is no loss, so it is ignored. #>
     param([System.Collections.IDictionary] $Before, [System.Collections.IDictionary] $After)
     foreach ($id in $Before.Keys) {
         $handle = $Before[$id].Handle
         if (-not $After.Contains($id)) { "@$handle is gone"; continue }
-        $changed = @(foreach ($name in $Before[$id].Fields.Keys) { if ($Before[$id].Fields[$name] -cne $After[$id].Fields[$name]) { $name } })
+        $changed = @(foreach ($name in $Before[$id].Fields.Keys) {
+                $old = $Before[$id].Fields[$name]; $new = $After[$id].Fields[$name]
+                if ($old -cne $new) { "$name '$(Get-PrintableText $old -Max 80)' -> '$(Get-PrintableText $new -Max 80)'" }
+            })
         if ($changed) { "@$handle changed: $($changed -join ', ')" }
     }
+}
+
+function Get-PackPersonaHandles {
+    <# The handles whose profiles Seed-DemoContent.ps1 (step 4) writes. They are the engine seed's cast too. #>
+    $path = Join-Path $PSScriptRoot '../../docs/demo/pack/pack.json'
+    $pack = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
+    return @($pack['personas'] | ForEach-Object { ([string] $_['handle']).TrimStart('@') })
 }
 
 function Clear-ScheduledItems {
@@ -724,7 +749,7 @@ function Invoke-DemoSetup {
         Steps 1c to 1e in one staff session, stopping at the first failure; prints each. Returns @{ Failed (the step's
         name, or $null); Personas (the 1c snapshot) }. Signs out whatever happens.
     #>
-    param([string] $BaseUrl, [string] $StaffUsername, [string] $PlannerUsername, [switch] $SkipNews, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    param([string] $BaseUrl, [string] $StaffUsername, [string] $PlannerUsername, [switch] $SkipNews, [Parameter(Mandatory)] [string] $SnapshotPath, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
     $azure = @{ Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName }
     $session = $null
     $personas = $null
@@ -733,6 +758,13 @@ function Invoke-DemoSetup {
         Write-Host "`n$step" -ForegroundColor Cyan
         $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername @azure
         $personas = Get-CustomerPersonas -BaseUrl $BaseUrl -Token $session.Token
+        $seeded = @(Get-PackPersonaHandles)
+        $taken = @($personas.Values | Where-Object { $_.Handle -in $seeded } | ForEach-Object { "@$($_.Handle)" })
+        if ($taken) { throw "staff made $($taken -join ', '), but the demo pack seeds a persona with the same handle, so the seeds would overwrite its profile. No persona was changed. Give the staff-made persona another handle, or leave this exercise unseeded" }
+        if ($personas.Count) {
+            ConvertTo-Json -InputObject $personas -Depth 5 | Set-Content -LiteralPath $SnapshotPath -Encoding utf8
+            Write-Host "    Saved as they are now: $SnapshotPath" -ForegroundColor DarkGray
+        }
         $names = @($personas.Values | ForEach-Object { "@$($_.Handle)" }) -join ', '
         Write-Host "  [PASS] $step — $(if ($personas.Count) { "$($personas.Count) made by staff: $names" } else { 'none made by staff, so nothing to protect' })" -ForegroundColor Green
 
@@ -758,14 +790,14 @@ function Invoke-DemoSetup {
 
 function Test-CustomerPersonasKept {
     <# Step 5b: the customer personas as 1c noted them? Returns @{ Ok; Detail }. Signs out whatever happens. #>
-    param([string] $BaseUrl, [string] $StaffUsername, [System.Collections.IDictionary] $Before, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    param([string] $BaseUrl, [string] $StaffUsername, [System.Collections.IDictionary] $Before, [string] $SnapshotPath, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
     if ($Before.Count -eq 0) { return [pscustomobject]@{ Ok = $true; Detail = 'there were none to protect' } }
     $session = $null
     try {
         $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
         $after = Get-CustomerPersonas -BaseUrl $BaseUrl -Token $session.Token
         $differences = @(Compare-CustomerPersonas -Before $Before -After $after)
-        if ($differences) { return [pscustomobject]@{ Ok = $false; Detail = "this run changed the customer's set-up: $($differences -join '; '). Put it back in the console's People and persona pages before the demo" } }
+        if ($differences) { return [pscustomobject]@{ Ok = $false; Detail = "this run changed the customer's set-up: $($differences -join '; '). Put it back in the console BEFORE you run the reset again: the next run compares with what it finds then. The values before are in $SnapshotPath" } }
         return [pscustomobject]@{ Ok = $true; Detail = "all $($Before.Count) unchanged, with their accounts" }
     }
     catch { return [pscustomobject]@{ Ok = $false; Detail = $_.Exception.Message } }
@@ -842,6 +874,7 @@ function Invoke-DemoReset {
     if (-not (Test-Path -LiteralPath $LogDirectory)) { New-Item -ItemType Directory -Force -Path $LogDirectory | Out-Null }
     $logPath = Join-Path $LogDirectory "demo-reset-$stamp.log"
     $readyJson = Join-Path $LogDirectory "demo-ready-$stamp.json"
+    $snapshotPath = Join-Path $LogDirectory "personas-before-$stamp.json"
     Start-Transcript -LiteralPath $logPath -UseMinimalHeader | Out-Null
     $exitCode = 1
     try {
@@ -859,7 +892,7 @@ function Invoke-DemoReset {
 
         Write-Host "`nPlan:" -ForegroundColor Cyan
         Write-Host '  1. Runtime reset: POST /api/steering/runtime-state/reset (story 18); on 404, Reset-DemoState.ps1 -Restart, then poll until the new process serves; then white noise off and settled'
-        Write-Host "     Then: note the customer personas; unschedule every scheduled item; channels exactly Social, News, Weather (as $PlannerUsername, only if they are not)"
+        Write-Host "     First: unschedule every scheduled item. Then: note the customer personas; channels exactly Social, News, Weather (as $PlannerUsername, only if they are not)"
         foreach ($step in $plan) {
             $note = if ($step.Run) { '' } else { '   (not run with -WhatIf)' }
             Write-Host "  $($step.Number). $($step.Name): $($step.Script) $(Format-StepArguments $step.Arguments)$note"
@@ -868,12 +901,18 @@ function Invoke-DemoReset {
         $failures = [System.Collections.Generic.List[string]]::new()
         Write-Host "`n1. Runtime reset" -ForegroundColor Cyan
         if ($WhatIf) {
+            if ($ExerciseId) {
+                # The one request a preview sends (an anonymous GET), so that it never previews another exercise.
+                $mismatch = try { Get-ExerciseMismatch -BaseUrl $baseUrl -ExerciseId $ExerciseId } catch { $_.Exception.Message }
+                if ($mismatch) { Write-Host "  [FAIL] 1. Runtime reset — $mismatch" -ForegroundColor Red; Write-Host 'WHATIF STOPPED: no preview was run.' -ForegroundColor Red; return 1 }
+                Write-Host "    -ExerciseId is the exercise bound to $baseUrl." -ForegroundColor DarkGray
+            }
+            Write-Host '    WhatIf: would unschedule every content item still scheduled, on any channel, naming each.'
             Write-Host '    WhatIf: would POST /api/steering/runtime-state/reset as a staff controller (no sign-in now, nothing sent).'
             Write-Host '    WhatIf: would then PUT /api/staff/noise { level: off } and wait until postedCount is still for 10 s.'
             Write-Host '    WhatIf: would then read the customer personas (staff-made) and their accounts, to compare after step 5.'
-            Write-Host '    WhatIf: would then unschedule every content item still scheduled, on any channel, naming each.'
             Write-Host "    WhatIf: would then set the channels to exactly Social, News and Weather$(if ($SkipNews) { ' (News left as it is: -SkipNews)' }), as $PlannerUsername, if they are not already."
-            Write-Host '    WhatIf: Test-DemoReady.ps1 (read-only) lists the personas, scheduled items and channels as they are now.'
+            Write-Host '    To see the personas, scheduled items and channels as they are now, run Test-DemoReady.ps1 (read-only) yourself; this preview does not.'
         }
         else {
             $resetArguments = @{
@@ -896,7 +935,7 @@ function Invoke-DemoReset {
                 }
             }
             if ($failures.Count -eq 0) {
-                $setup = Invoke-DemoSetup -BaseUrl $baseUrl -StaffUsername $StaffUsername -PlannerUsername $PlannerUsername -SkipNews:$SkipNews -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+                $setup = Invoke-DemoSetup -BaseUrl $baseUrl -StaffUsername $StaffUsername -PlannerUsername $PlannerUsername -SkipNews:$SkipNews -SnapshotPath $snapshotPath -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
                 if ($setup.Failed) { $failures.Add($setup.Failed) }
             }
         }
@@ -906,7 +945,7 @@ function Invoke-DemoReset {
             if ($step.Number -eq 6 -and -not $WhatIf) {
                 # After every step that writes, before the pre-flight.
                 Write-Host "`n5b. Customer personas unchanged" -ForegroundColor Cyan
-                $kept = Test-CustomerPersonasKept -BaseUrl $baseUrl -StaffUsername $StaffUsername -Before $setup.Personas -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+                $kept = Test-CustomerPersonasKept -BaseUrl $baseUrl -StaffUsername $StaffUsername -Before $setup.Personas -SnapshotPath $snapshotPath -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
                 if (-not $kept.Ok) {
                     Write-Host "  [FAIL] 5b. Customer personas unchanged — $($kept.Detail)" -ForegroundColor Red
                     $failures.Add('5b. Customer personas unchanged')
@@ -939,7 +978,14 @@ function Invoke-DemoReset {
             if ($failures[0] -notmatch '^1\. ') {
                 Set-EngineTierAfterFailure -BaseUrl $baseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
             }
-            $remaining = @($plan | Where-Object { $_.Number -gt [int] [regex]::Match($failures[0], '^\d+').Value } | ForEach-Object { "$($_.Number). $($_.Name)" })
+            if ($failures[0] -match '^[2-5]\. ') {
+                # A step that writes failed, so 5b did not run: a persona it changed must not become the next run's baseline.
+                $kept = Test-CustomerPersonasKept -BaseUrl $baseUrl -StaffUsername $StaffUsername -Before $setup.Personas -SnapshotPath $snapshotPath -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+                Write-Host "  [$(if ($kept.Ok) { 'PASS' } else { 'FAIL' })] 5b. Customer personas unchanged — $($kept.Detail)" -ForegroundColor $(if ($kept.Ok) { 'Green' } else { 'Red' })
+            }
+            $firstSteps = @('1. Runtime reset', '1b. White noise off', '1c. Customer personas noted', '1d. Scheduled items unscheduled', '1e. Channels set')
+            $at = $firstSteps.IndexOf($failures[0])
+            $remaining = @(if ($at -ge 0) { $firstSteps | Select-Object -Skip ($at + 1) }) + @($plan | Where-Object { $_.Number -gt [int] [regex]::Match($failures[0], '^\d+').Value } | ForEach-Object { "$($_.Number). $($_.Name)" })
             Write-Host "STOPPED at step $($failures[0]). Not run: $(if ($remaining) { $remaining -join ', ' } else { 'nothing' }). Fix the cause and run again (every step is safe to re-run; the pause tier was set to engine above if the failure came after step 1)." -ForegroundColor Red
         }
     }

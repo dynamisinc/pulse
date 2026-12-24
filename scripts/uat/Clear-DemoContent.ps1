@@ -15,7 +15,7 @@
       - News articles. The news pages show every published article of the exercise, and a retracted one keeps
         its notice. Seed-DemoNews.ps1 matches an article by its outlet and slug, so a rehearsal's edited or
         retracted copies would be kept as they are instead of seeded fresh.
-      - Weather products and the alerts they raised (#945). Nothing seeds Weather, so a rehearsal's forecast,
+      - Weather products and the alerts they raised (#945). The reset does not seed Weather, so a rehearsal's forecast,
         warning or draft stays on the page, and an active warning stays on every participant's alert bar.
 
     This script:
@@ -55,8 +55,10 @@
          set-up, not content: they are never read or written, and alerts from other channels or raised by hand
          are left alone. NOTHING in the data tells a prepared weather draft from a test one, so prepared
          drafts are archived too: the preview names every product, and a restore brings them back.
-         Two things to know. A run-sheet item that publishes an archived product would fail if fired. And SQL
-         sends no live push: a page that is already open keeps showing an alert until it is refreshed.
+         Three things to know. A run-sheet item that publishes an archived product would fail if fired. SQL
+         sends no live push: a page that is already open keeps showing an alert until it is refreshed. And the
+         sample storm (POST /api/weather/seed-sample-timeline) counts archived rows as already seeded: once
+         cleared, that route creates nothing in this exercise, and only a restore brings the storm back.
       6. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
          vetoed and the items it archived, and the numbers of news articles, weather products and weather
          alerts) under
@@ -71,8 +73,8 @@
          copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
          one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
          to restore the news too, and it ends with exit code 2 (not a clean restore).
-         -RestoreNewsOverLive restores the news anyway. Weather has no such guard, because nothing seeds it
-         again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
+         -RestoreNewsOverLive restores the news anyway. Weather has no such guard, because the
+         reset does not seed it again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
          the restore says how many there are.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The

@@ -686,6 +686,13 @@ Describe 'Test-DemoReady.ps1' {
             (Get-Result $run 14 'Weather posts').detail | Should -Match "got 1, the newest 'Opening post one'"
         }
 
+        It '14: a feed that cannot be read is a FAIL for the weather posts, not a pass' {
+            $global:ReadyFake.Routes['GET /api/feed'] = @{ Status = 500; Body = $null }
+            (Get-Result (Invoke-Ready) 14 'Weather posts').status | Should -Be 'FAIL'
+            $global:ReadyFake.Routes['GET /api/feed'] = @{ Status = 200; Body = @() }
+            (Get-Result (Invoke-Ready) 14 'Weather posts').status | Should -Be 'PASS' -Because 'an empty feed was read'
+        }
+
         It '15: scheduled items on any channel are a FAIL that lists channel, kind, headline and scheduled scenario time' {
             $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @(
                 [ordered]@{ id = 'i1'; channelId = 'press'; kind = 'press.release'; headline = 'Sample release'; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }

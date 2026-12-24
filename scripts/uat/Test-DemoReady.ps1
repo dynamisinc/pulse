@@ -972,7 +972,7 @@ function Test-DemoChannels {
 
 function Test-Weather {
     <# Check 14 (#945): a zone to forecast for, and nothing left over from a test. Each line fails on its own. #>
-    param([string] $BaseUrl, [string] $Token, [AllowEmptyCollection()] [object[]] $Feed = @())
+    param([string] $BaseUrl, [string] $Token, [AllowNull()] [AllowEmptyCollection()] [object[]] $Feed)
     $zones = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/weather/zones/staff' -Token $Token
     if ($zones.Status -ne 200 -or $zones.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Weather zones' FAIL "expected at least one; GET /api/weather/zones/staff answered $($zones.Status)" }
     else {
@@ -1003,6 +1003,7 @@ function Test-Weather {
         else { Add-ReadyResult 14 'Weather alerts' WARN "expected no active alert; none is from Weather, but participants see $list. The reset does not clear these: clear it in the console if it is left over" }
     }
 
+    if ($null -eq $Feed) { Add-ReadyResult 14 'Weather posts' FAIL 'expected no post by the weather outlet in the feed; the feed could not be read (GET /api/feed, above)'; return }
     $outlets = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/outlets/staff?channel=weather' -Token $Token
     if ($outlets.Status -ne 200) { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; GET /api/outlets/staff?channel=weather answered $($outlets.Status)"; return }
     $authors = @(Get-JsonList $outlets.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['pairedPersonaId'] } | ForEach-Object { [string] $_['pairedPersonaId'] })
@@ -1153,12 +1154,13 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 11 'Exercise lifecycle' { Test-ExerciseLifecycle -BaseUrl $baseUrl -Token $token }
 
             $feed = @()
+            $feedRead = $false
             try {
                 $feedResponse = Invoke-PulseApi -BaseUrl $baseUrl -Method GET -Path '/api/feed?includeReplies=true' -Token $token
-                if ($feedResponse.Status -eq 200) { $feed = @(Get-JsonList $feedResponse.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) }
-                else { Write-Host "  GET /api/feed answered $($feedResponse.Status): checks 8 to 10 see an empty feed." -ForegroundColor Yellow }
+                if ($feedResponse.Status -eq 200) { $feedRead = $true; $feed = @(Get-JsonList $feedResponse.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) }
+                else { Write-Host "  GET /api/feed answered $($feedResponse.Status): checks 8 to 10 see an empty feed, and check 14 fails." -ForegroundColor Yellow }
             }
-            catch { Write-Host "  $($_.Exception.Message): checks 8 to 10 see an empty feed." -ForegroundColor Yellow }
+            catch { Write-Host "  $($_.Exception.Message): checks 8 to 10 see an empty feed, and check 14 fails." -ForegroundColor Yellow }
             $found = @(Find-PackPostsInFeed -Feed $feed -Pack $pack)
             Invoke-ReadyStep 8 'Media' { Test-Media -BaseUrl $baseUrl -Feed $feed -Pack $pack }
             Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -Found $found -TierState $tierState }
@@ -1166,7 +1168,7 @@ function Invoke-DemoReadyCheck {
             if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
             else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }
             Invoke-ReadyStep 13 'Channels' { Test-DemoChannels -BaseUrl $baseUrl -Token $token -SkipNews:$SkipNews }
-            Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $feed }
+            Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $(if ($feedRead) { , $feed } else { $null }) }
             Invoke-ReadyStep 15 'Scheduled items' { Test-ScheduledItems -BaseUrl $baseUrl -Token $token }
             Invoke-ReadyStep 16 'Customer personas' { Test-CustomerPersonas -BaseUrl $baseUrl -Token $token }
             Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again'

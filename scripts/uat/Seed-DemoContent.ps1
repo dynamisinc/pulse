@@ -3334,6 +3334,13 @@ function Invoke-DemoSeed {
             Write-Host ("  Known handles in this exercise: {0}" -f ((@($personaByHandle.Values | ForEach-Object { ([string] $_['handle']).TrimStart('@') }) | Sort-Object) -join ', '))
             return 1
         }
+        # Step 7 writes the pack's profile over the persona with the same handle. One that STAFF made in the console is
+        # someone's set-up, not the seed's (#945): stop before any write rather than overwrite it.
+        $staffMade = @(Get-SeedList $pack 'personas' | ForEach-Object { [string] $_['handle'] } | Where-Object { $personaByHandle[$_]['createdByStaff'] -eq $true })
+        if ($staffMade.Count -gt 0) {
+            Write-SeedLine FAIL ("staff made the persona(s) {0} in the console, and the pack would overwrite the profile. Nothing was written. Give each another handle, then run again." -f (($staffMade | ForEach-Object { "@$_" }) -join ', '))
+            return 1
+        }
         Write-SeedLine PASS "$($personaByHandle.Count) personas; every handle the pack names exists"
         $personaIds = @{}
         foreach ($handle in $personaByHandle.Keys) { $personaIds[$handle] = [string] $personaByHandle[$handle]['id'] }
