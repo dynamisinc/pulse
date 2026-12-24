@@ -10,4 +10,5 @@ export {
   STUB_MODULE_TITLES,
   renderPortalSubset,
 } from './renderPortalSubset'
+export { FIXTURE_TITLES, registerFixtureModules } from './portalFixtureModules'
 export type { PortalModuleClickRecord, PortalSubsetFixtures, PortalSubsetRender } from './renderPortalSubset'
