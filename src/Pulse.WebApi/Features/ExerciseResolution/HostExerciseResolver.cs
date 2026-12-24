@@ -40,18 +40,18 @@ public sealed partial class HostExerciseResolver : IHostExerciseResolver
     /// <summary>Creates the resolver over the root scope factory it uses to open isolated lookup scopes.</summary>
     /// <param name="scopeFactory">Factory for the short-lived DI scope each lookup runs in (see remarks).</param>
     /// <param name="logger">Diagnostics logger (a swallowed lookup failure is logged as a warning).</param>
-    /// <param name="baseDomain">The environment's base domain for bare stored labels; omitted, only full names match.</param>
+    /// <param name="baseDomain">The environment's base domain for bare stored labels.</param>
     public HostExerciseResolver(
         IServiceScopeFactory scopeFactory,
         ILogger<HostExerciseResolver> logger,
-        ExerciseBaseDomain? baseDomain = null)
+        ExerciseBaseDomain baseDomain)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(logger);
 
         _scopeFactory = scopeFactory;
         _logger = logger;
-        _baseDomain = baseDomain ?? ExerciseBaseDomain.None;
+        _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
     }
 
     /// <inheritdoc />

@@ -11,7 +11,7 @@ API address, API DNS record or API certificate is needed.
 
 | Step | What | Why there |
 |---|---|---|
-| 1 | Merge and deploy the code | The demo site does not change. The API and site can deploy in either order |
+| 1 | Merge and deploy the code (**the merge is the deploy, and restarts the API**) | The demo site does not change. The API and site can deploy in either order |
 | 2 | Store the demo site's address on the demo exercise | **Before step 6**, or the demo site finds no exercise |
 | 3 | Create the second exercise | It needs an id for step 4 |
 | 4 | Set the API settings (one restart) | Before step 5 |
@@ -26,7 +26,7 @@ when they name their own site. Pages already open from before step 6 name no sit
 
 - **You need** `az login` with Contributor on `rg-pulse-uat-centralus`, an org-admin staff sign-in, rights to set
   variables on the GitHub `uat` environment, database access for step 2, and someone who can edit DNS for step 7.
-- **Pick a quiet time.** Steps 4 and 5 restart the API, which drops the in-memory engine state of **every** exercise,
+- **Pick a quiet time.** Steps 1, 4 and 5 restart the API, which drops the in-memory engine state of **every** exercise,
   the demo exercise included. Never do them during a run or a deploy.
 - **Do not run Deploy Infrastructure** between step 4 and the merge in step 8. It would undo both settings.
 - Run `pwsh scripts/uat/Test-DemoReady.ps1` and keep the output, to compare at the end.
@@ -166,7 +166,8 @@ az staticwebapp hostname list -g $RG -n $SWA -o table
 ```
 
 Wait for `Ready`. The Free plan allows **two** custom domains and one is already used. A third site needs Standard,
-$9 a month.
+$9 a month. Change `sku` in `infrastructure/modules/staticwebapp.bicep` in the same pull request as step 8: it says Free
+today, so the next infra run would try to put the plan back.
 
 Media (videos and brand icons) reads from blob storage, which has its own list. Until the next infra run applies step 8,
 add the site by hand:
@@ -221,12 +222,13 @@ The restarts cleared engine state. Before the next rehearsal, follow the reset s
 
 | Problem | Do this |
 |---|---|
-| The demo site finds no exercise after step 6 | Check step 2 with its `curl` command first; storing the address fixes it at once. Otherwise clear `VITE_SEND_SITE_ADDRESS`, run Deploy Frontend, and ask people to reload: a page keeps sending its address until it is reloaded. The demo site then works as it does today, and the second site is refused by the browser |
-| A site finds no exercise although its address is stored | Two exercises may hold the address; it then resolves to neither. Run the `SELECT` in step 2 with that address. If it returns two rows, correct the wrong one in SQL. The app refuses to create such a pair, but an SQL edit can still make one |
+| The demo site finds no exercise after step 6 | Check step 2 with its `curl` command first; storing the address fixes it at once. Otherwise run `gh variable delete VITE_SEND_SITE_ADDRESS --env uat --repo dynamisinc/pulse`, then the `gh workflow run` line in step 6, and ask people to reload: a page keeps sending its address until it is reloaded. The demo site then works as it does today, and the second site is refused by the browser |
+| A site finds no exercise although its address is stored | Two exercises may hold the address; it then resolves to neither. Run the `SELECT` in step 2 with that address (once a base domain is set, also the check in the decision note). If it returns two rows, correct the wrong one in SQL. The app refuses to create such a pair, but an SQL edit can still make one |
 | The demo site's calls or live feed are blocked after step 4 or 5 | Put the App Service list back: `az webapp cors add -g $RG -n $APP --allowed-origins "https://$DEMOSITE"`. Check that `az webapp cors show` says `supportCredentials: true`, or the live feed stays down; it is a tick box on the app's CORS page in the portal. Then set `Cors__AppOwned=false` (restarts the API). If step 8 is merged, set `appOwnsCors` back to `false` in `uat.bicepparam` too, or the next infra run brings the fault back. The second site stops working |
-| The API must go back to a build from before this change | **First** put the App Service list back (row above). The old build cannot answer CORS for the live feed. Turn the site switch off as well; the second site stops working |
+| The API must go back to a build from before this change | **First** put the App Service list back (row above). The old build cannot answer CORS for the live feed. Turn the site switch off as well; the second site stops working. Then redeploy by reverting the merge. The old build also lets a view-only session of one exercise join another's live feed, so do not leave it running with two exercises in use |
+| Only the second site must come down (a wrong host name, or content shown too early) | `az staticwebapp hostname delete -g $RG -n $SWA --hostname $SITE`, then remove its DNS record. The demo site is not affected. The API still answers for that address, so also reset the exercise's sign-ins if they were shared. The app cannot change a host name: create a new exercise with the right one |
 | The second exercise's links are wrong | Correct its entry in `Authentication__ExerciseSites` (restarts the API). To turn its links off, keep the id with nothing after it (`<id>=`). Make the same change to `exerciseSites` in `uat.bicepparam`. **Do not remove the entry:** its links would then open the demo site. Links are built when shown, so reload the roster. Links already sent do not change |
-| The demo exercise's stored site address must go | Turn the site switch off first (first row), and wait until every open page has been reloaded: one that has not would find no exercise. Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` |
+| The demo exercise's stored site address must go | This stops the second site too. Turn the site switch off first (first row), and wait until every open page has been reloaded: one that has not would find no exercise. Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` |
 
 ## Repeat for another exercise
 

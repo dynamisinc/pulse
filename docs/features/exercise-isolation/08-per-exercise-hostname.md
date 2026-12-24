@@ -72,7 +72,7 @@ sites call the same API address, so the API's `Host` cannot tell them apart. The
 - [x] Every scoped response varies by `X-Pulse-Site`, so no cache can replay one exercise's answer to another.
 - [x] Given a configured base domain (`ExerciseAddresses:BaseDomain`, off by default), when a site is exactly one label
       under it, then it also finds the exercise stored under that bare label. The base domain itself, deeper names and
-      look-alike domains find nothing, and CORS gives the same answer.
+      look-alike domains find nothing, and CORS uses the same rule.
 - [x] Given an address that any exercise already answers to (its host name, its site address, or its label under the base
       domain), when an exercise is created with it, then it is refused.
 - [ ] Two exercises run on their own addresses on UAT (the runbook has been run).

@@ -48,12 +48,12 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     /// <param name="scopeFactory">Opens the short-lived scope each read runs in, never the request's.</param>
     /// <param name="timeProvider">The clock the lifetime is measured on.</param>
     /// <param name="logger">Diagnostics logger.</param>
-    /// <param name="baseDomain">The base domain for bare stored labels; omitted, only full names match.</param>
+    /// <param name="baseDomain">The base domain for bare stored labels.</param>
     public ExerciseSiteDirectory(
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
         ILogger<ExerciseSiteDirectory> logger,
-        ExerciseBaseDomain? baseDomain = null)
+        ExerciseBaseDomain baseDomain)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -62,7 +62,7 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
         _scopeFactory = scopeFactory;
         _timeProvider = timeProvider;
         _logger = logger;
-        _baseDomain = baseDomain ?? ExerciseBaseDomain.None;
+        _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
     }
 
     /// <inheritdoc />
@@ -75,7 +75,17 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
             return IsKnown(fresh, host);
         }
 
-        await _refresh.WaitAsync(cancellationToken);
+        if (!_refresh.Wait(0, CancellationToken.None))
+        {
+            // Someone is already reading. Answer from the old list if there is one, so a slow database holds up one caller.
+            if (_snapshot is { } old)
+            {
+                return IsKnown(old, host);
+            }
+
+            await _refresh.WaitAsync(cancellationToken);
+        }
+
         try
         {
             // Another caller may have refreshed while this one waited.

@@ -54,7 +54,8 @@ public sealed class BootstrapServiceTests
             _sharedHasher,
             _participantHasher,
             new OpsPersonaResolver(context),
-            new PersonaCastSwitch(context, TimeProvider.System));
+            new PersonaCastSwitch(context, TimeProvider.System),
+            ExerciseBaseDomain.None);
 
     [RequiresDockerFact]
     public async Task Bootstrap_EmptyDatabase_CreatesHostBoundLiveExercise()
@@ -564,6 +565,39 @@ public sealed class BootstrapServiceTests
             .Should().BeFalse("a validation failure writes nothing at all (validated before any write)");
         (await read.StaffUsers.AnyAsync(u => u.ExternalSubject == subject))
             .Should().BeFalse("no StaffUser (and therefore no dead StaffAssignment) is provisioned when the staff step fails validation");
+    }
+
+    /// <summary>
+    /// #322: an operator bootstraps the demo SITE address, which is stored as another exercise's <c>BrandedDomain</c>. A
+    /// second exercise there would take that site offline. Bootstrapping the exercise's own hostname still reuses it.
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task Bootstrap_OnAnotherExercisesSiteAddress_IsRefused_AndItsOwnHostnameStillReRuns()
+    {
+        var host = NewHostname();
+        var site = NewHostname();
+        var request = new BootstrapExerciseRequest { Hostname = host, ExerciseName = "UAT" };
+        await using (var context = _fixture.CreateContext())
+        {
+            (await NewService(context).BootstrapAsync(request, Secret)).Outcome.Should().Be(BootstrapOutcome.Provisioned);
+            (await context.Exercises.SingleAsync(e => e.Hostname == host)).BrandedDomain = site;
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var refused = await NewService(context).BootstrapAsync(
+                new BootstrapExerciseRequest { Hostname = site, ExerciseName = "UAT" }, Secret);
+            refused.Outcome.Should().Be(BootstrapOutcome.Invalid);
+        }
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var reRun = await NewService(context).BootstrapAsync(request, Secret);
+            reRun.Outcome.Should().Be(BootstrapOutcome.Provisioned);
+            reRun.ExerciseCreated.Should().BeFalse();
+            (await context.Exercises.CountAsync(e => e.Hostname == site)).Should().Be(0);
+        }
     }
 
     [RequiresDockerFact]

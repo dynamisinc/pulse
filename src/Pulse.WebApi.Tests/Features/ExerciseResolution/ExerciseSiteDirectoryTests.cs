@@ -84,6 +84,47 @@ public class ExerciseSiteDirectoryTests
         (await harness.AskAsync("one.example.com")).Should().BeTrue("one database blip must not block a known site");
         (await harness.AskAsync("other.example.com")).Should().BeFalse();
         harness.Reads.Should().Be(2);
+
+        harness.Fail = false;
+        await harness.AddAsync("other.example.com", null);
+        harness.Clock.Advance(ExerciseSiteDirectory.RetryDelay);
+        (await harness.AskAsync("other.example.com")).Should().BeTrue("the next good read replaces the old list");
+    }
+
+    [Fact]
+    public async Task ACallerThatHungUp_StillLeavesTheListForOthers()
+    {
+        using var harness = new Harness();
+        await harness.AddAsync("one.example.com", null);
+
+        await harness.AskAsync("one.example.com", new CancellationToken(canceled: true));
+
+        (await harness.AskAsync("one.example.com")).Should().BeTrue();
+        harness.Reads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WhileOneCallerRefreshes_OthersAreAnsweredFromTheOldList()
+    {
+        using var harness = new Harness();
+        await harness.AddAsync("one.example.com", null);
+        await harness.AskAsync("one.example.com");
+        harness.Clock.Advance(ExerciseSiteDirectory.Lifetime);
+
+        using var gate = new ManualResetEventSlim();
+        harness.Gate = gate;
+        var slow = Task.Run(() => harness.AskAsync("one.example.com"));
+        try
+        {
+            SpinWait.SpinUntil(() => harness.Reads == 2, TimeSpan.FromSeconds(10)).Should().BeTrue();
+            (await harness.AskAsync("one.example.com").WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        (await slow).Should().BeTrue();
     }
 
     private sealed class Harness : IServiceScopeFactory, IDisposable
@@ -98,7 +139,7 @@ public class ExerciseSiteDirectoryTests
                 .AddExerciseScoping()
                 .AddDbContext<PulseDbContext>(options => options.UseInMemoryDatabase(name))
                 .BuildServiceProvider();
-            _directory = new ExerciseSiteDirectory(this, Clock, NullLogger<ExerciseSiteDirectory>.Instance);
+            _directory = new ExerciseSiteDirectory(this, Clock, NullLogger<ExerciseSiteDirectory>.Instance, ExerciseBaseDomain.None);
         }
 
         public StepClock Clock { get; } = new();
@@ -107,11 +148,15 @@ public class ExerciseSiteDirectoryTests
 
         public int Reads { get; private set; }
 
-        public Task<bool> AskAsync(string host) => _directory.IsExerciseAddressAsync(host, CancellationToken.None).AsTask();
+        public ManualResetEventSlim? Gate { get; set; }
+
+        public Task<bool> AskAsync(string host, CancellationToken cancellationToken = default)
+            => _directory.IsExerciseAddressAsync(host, cancellationToken).AsTask();
 
         public IServiceScope CreateScope()
         {
             Reads++;
+            Gate?.Wait();
             return Fail ? throw new InvalidOperationException("database unavailable") : _services.CreateScope();
         }
 

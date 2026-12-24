@@ -95,6 +95,16 @@ row and break them all if it changed.
 - Exactly one label, under exactly that domain. `pulse.cobrasoftware.com` itself is no exercise unless one is given that
   full name. Sibling products (`cloud.`, `cadence.`) are not under it, so they never match.
 - Full stored names still work beside it. If a label and a full name claim the same address, it resolves to neither.
+- **Check before turning it on for an environment.** While it is off, nothing stops someone creating an exercise with the
+  bare label of an address already stored in full. Turning it on would then take that site offline. Run this first:
+
+```sql
+-- Must return no rows: a bare label and a full name that would become the same address.
+SELECT a.Id, a.Hostname, b.Id, b.Hostname, b.BrandedDomain
+FROM Exercises a JOIN Exercises b ON a.Id <> b.Id
+WHERE a.Hostname NOT LIKE '%.%'
+  AND a.Hostname + '.pulse.cobrasoftware.com' IN (b.Hostname, b.BrandedDomain);
+```
 
 **Left for #679:** a database rule for the address check (today it is a check before the insert), reserved names,
 aliases and quarantine, join links built from the address, and slugs without the 8 extra characters if Tom wants them.

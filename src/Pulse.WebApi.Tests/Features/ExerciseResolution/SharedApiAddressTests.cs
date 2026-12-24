@@ -273,6 +273,22 @@ public class SharedApiAddressTests
         public ValueTask DisposeAsync() => Connection.DisposeAsync();
     }
 
+    // ---- The base domain setting ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("pulse.example.com", true)]
+    [InlineData("https://pulse.example.com", false)]
+    [InlineData(null, false)]
+    public void TheBaseDomainSetting_ReachesTheRunningApp(string? configured, bool on)
+    {
+        using var api = new ApiFactory();
+        using var host = api.WithWebHostBuilder(builder => builder.UseSetting("ExerciseAddresses:BaseDomain", configured));
+
+        // The resolver, the CORS list and both creation paths require this instance, so none can silently run without it.
+        host.Services.GetRequiredService<ExerciseBaseDomain>().LabelOf("flood.pulse.example.com")
+            .Should().Be(on ? "flood" : null);
+    }
+
     private sealed class ApiFactory : WebApplicationFactory<Program>
     {
         private static readonly string[] Variables =

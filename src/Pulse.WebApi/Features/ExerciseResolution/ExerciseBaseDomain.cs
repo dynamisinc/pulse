@@ -1,7 +1,5 @@
 namespace Pulse.WebApi.Features.ExerciseResolution;
 
-using Microsoft.Extensions.Configuration;
-
 /// <summary>
 /// The environment's optional base domain for exercise addresses (#322, towards #679). A new exercise is stored with a
 /// bare label (<c>ExerciseCreationService</c>); with a base domain set, <c>{label}.{base domain}</c> is that exercise's
@@ -11,7 +9,8 @@ using Microsoft.Extensions.Configuration;
 /// <para>
 /// <b>One rule, used twice.</b> <see cref="HostExerciseResolver"/> (which exercise) and
 /// <see cref="ExerciseSiteDirectory"/> (which sites a browser may call from) both take the label from here, so an address
-/// can never be allowed by one and unknown to the other.
+/// that finds an exercise is always one CORS allows. (CORS may also allow an address that finds none, such as one two
+/// exercises claim; the call then gets no exercise.)
 /// </para>
 /// <para>
 /// <b>Fail closed.</b> Exactly one label, directly under exactly this domain. The base domain itself, deeper names and
@@ -25,16 +24,9 @@ public sealed class ExerciseBaseDomain
     public const string Key = "ExerciseAddresses:BaseDomain";
 
     /// <summary>No base domain: no host has a label.</summary>
-    public static readonly ExerciseBaseDomain None = new((string?)null);
+    public static readonly ExerciseBaseDomain None = new(null);
 
     private readonly string? _suffix;
-
-    /// <summary>Reads the base domain from configuration.</summary>
-    /// <param name="configuration">The host configuration.</param>
-    public ExerciseBaseDomain(IConfiguration configuration)
-        : this((configuration ?? throw new ArgumentNullException(nameof(configuration)))[Key])
-    {
-    }
 
     /// <summary>Creates the rule for one base domain.</summary>
     /// <param name="baseDomain">The domain, for example <c>exercises.example.com</c>; <c>null</c> or blank for none.</param>
@@ -45,6 +37,9 @@ public sealed class ExerciseBaseDomain
             ? "." + normalized
             : null;
     }
+
+    /// <summary>Whether a usable base domain is configured.</summary>
+    public bool IsSet => _suffix is not null;
 
     /// <summary>The label of an address directly under the base domain.</summary>
     /// <param name="normalizedHost">A host name already normalized by <see cref="ExerciseHostName.TryNormalize"/>.</param>

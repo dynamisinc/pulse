@@ -93,7 +93,7 @@ public class ExerciseBaseDomainTests
     }
 
     [Theory]
-    [InlineData("full.example.com", null, "full.example.com", true)]
+    [InlineData("full.example.com", null, "full.example.com", false)] // the unique index refuses this one, without a race
     [InlineData("x.example.org", "site.example.com", "site.example.com", true)] // another exercise's site address
     [InlineData("flood", null, "flood.pulse.example.com", true)] // the same address, stored the other way
     [InlineData("flood.pulse.example.com", null, "flood", true)]
