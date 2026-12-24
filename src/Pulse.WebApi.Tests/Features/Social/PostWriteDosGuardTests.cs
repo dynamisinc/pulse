@@ -140,7 +140,7 @@ public sealed class PostWriteDosGuardTests
         stopwatch.Stop();
 
         created.StatusCode.Should().Be(HttpStatusCode.Created);
-        // A coarse bound on the whole post path only. Sanitizer linearity is proven by PostSanitizerTests: at this
+        // A coarse bound on the whole post path only. Sanitizer linearity is checked by PostSanitizerTests: at this
         // length even the old quadratic sanitizer took well under a second.
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5), "the whole request, sanitizer included, stays cheap");
         await using var read = _fixture.CreateContext();

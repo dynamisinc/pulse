@@ -195,12 +195,14 @@ public partial class PostSanitizerTests
     [InlineData("nested-script-rebuild")]
     public void Sanitize_AdversarialInput_CostGrowsWithItsLength_NotWithItsSquare(string shape)
     {
-        // Compares the sanitizer with itself, so a slow or busy machine cannot fail it: 8x the input costs about 8x
-        // when linear and about 64x when quadratic, and the limit sits between the two.
-        const int factor = 8;
-        const double limit = 3 * factor;
-        var small = Adversarial(shape, PostIngestService.MaxRawTextLength);
-        var large = Adversarial(shape, factor * PostIngestService.MaxRawTextLength);
+        // Compares the sanitizer with itself, so the machine's speed cancels out: 16x the input costs about 16x when
+        // linear and about 256x when quadratic. The limit is midway (4x from each): the large run's buffers land on
+        // the large object heap, which alone can double the cheapest shape's ratio.
+        const int factor = 16;
+        const double limit = 4 * factor;
+        const int smallSize = PostIngestService.MaxRawTextLength / 2;
+        var small = Adversarial(shape, smallSize);
+        var large = Adversarial(shape, factor * smallSize);
 
         // The fastest of many interleaved runs is the least disturbed one (JIT tiers, GC, preemption). The time budget
         // only matters when the sanitizer is slow: the test then fails in seconds rather than minutes.
