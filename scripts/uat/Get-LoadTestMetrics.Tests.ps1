@@ -6,7 +6,7 @@
 
 .DESCRIPTION
     The window from -Start/-End or a harness summary.json (padded); one az call per metric with the right resource ids
-    (App Service plan CPU/memory, web app Http5xx/connections, SQL cpu/workers/data IO); az output to CSV rows; a metric az
+    (App Service plan CPU/memory, web app Http5xx, SQL cpu/workers/data IO); az output to CSV rows; a metric az
     cannot read is a WARN, not a failed run.
 
 .EXAMPLE
@@ -38,12 +38,12 @@ Describe 'Get-LoadTestMetrics.ps1' {
         $code = Invoke-LoadTestMetrics -Start '2026-10-17T08:30:00Z' -End '2026-10-17T09:20:00Z' -OutFile $out -Subscription 's' -ResourceGroup 'rg' `
             -AppServicePlan 'asp' -WebAppName 'app' -SqlServer 'sql' -SqlDatabase 'db' 6>$null
         $code | Should -Be 0
-        $script:AzCalls.Count | Should -Be 12
+        $script:AzCalls.Count | Should -Be 11
         $script:AzCalls[0] | Should -Match '^monitor metrics list --resource /subscriptions/s/resourceGroups/rg/providers/Microsoft.Web/serverfarms/asp --metrics CpuPercentage --start-time 2026-10-17T08:30:00Z --end-time 2026-10-17T09:20:00Z --interval PT1M'
         @($script:AzCalls | Where-Object { $_ -match 'Microsoft.Sql/servers/sql/databases/db --metrics (cpu_percent|workers_percent|physical_data_read_percent) ' }).Count | Should -Be 3
-        @($script:AzCalls | Where-Object { $_ -match 'Microsoft.Web/sites/app --metrics (Http5xx|AppConnections) ' }).Count | Should -Be 2
+        @($script:AzCalls | Where-Object { $_ -match 'Microsoft.Web/sites/app --metrics Http5xx ' }).Count | Should -Be 1
         $rows = Import-Csv -LiteralPath $out
-        $rows.Count | Should -Be 24
+        $rows.Count | Should -Be 22
         $rows[0].timestamp | Should -Be '2026-10-17T08:30:00Z'
         $rows[0].metric | Should -Be 'CpuPercentage'
         $rows[1].maximum | Should -Be '91.2'

@@ -51,8 +51,10 @@ export interface WeatherWidgetTileProps {
   /**
    * Told the summary status on mount and on each change, so a host can hide its frame without a
    * second hook instance. Keep the tile mounted while hiding: unmounted, it reports nothing.
+   * `zoneSlug` is the zone the tile is showing (set only while `ready`), so a host can link to
+   * the same zone page.
    */
-  readonly onStatus?: (status: UseWeatherSummaryResult['status']) => void
+  readonly onStatus?: (status: UseWeatherSummaryResult['status'], zoneSlug?: string) => void
   /** Stream controls for tests. */
   readonly stream?: UseWeatherSummaryOptions['stream']
 }
@@ -132,9 +134,10 @@ export function WeatherWidgetTile({
   useEffect(() => {
     onStatusRef.current = onStatus
   })
+  const zoneSlug = summary?.zone.slug
   useEffect(() => {
-    onStatusRef.current?.(status)
-  }, [status])
+    onStatusRef.current?.(status, zoneSlug)
+  }, [status, zoneSlug])
   const standard = size === 'standard'
   const [shown, setShown] = useState(false)
   if (status === 'ready' && !shown) setShown(true)
