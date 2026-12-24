@@ -13,7 +13,15 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUp } from '@fortawesome/free-solid-svg-icons'
 import {
@@ -42,12 +50,26 @@ export interface ReleaseListProps {
 
 const NOUN = { one: 'release', other: 'releases' } as const
 
-/** The list's one polite region; the desk's approval arrivals are spoken in it too (story 10). */
-function ListAnnouncer({ arrivals }: { readonly arrivals: number }) {
-  const [desk, setDesk] = useState('')
+const OLDER_FAILED = 'Older releases did not load.'
+
+/**
+ * The list's one polite region; the desk's approval arrivals (story 10) and a failed request for
+ * older releases are spoken in it too.
+ */
+function ListAnnouncer({ arrivals, olderFailed }: {
+  readonly arrivals: number
+  readonly olderFailed: boolean
+}) {
+  const [said, setSaid] = useState('')
   // A repeat of identical text is skipped by screen readers: alternate a trailing space.
-  useDeskArrivals(text => setDesk(said => (said === text ? `${text}\u00a0` : text)))
-  return <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} extra={desk} />
+  const announce = useCallback((text: string) => {
+    setSaid(previous => (previous === text ? `${text}\u00a0` : text))
+  }, [])
+  useDeskArrivals(announce)
+  useEffect(() => {
+    if (olderFailed) announce(OLDER_FAILED)
+  }, [olderFailed, announce])
+  return <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} extra={said} />
 }
 
 export function ReleaseList({
@@ -75,7 +97,11 @@ export function ReleaseList({
   const leading = lead?.(new Set(list.items.map(i => i.permalink)))
   return (
     <>
-      <ListAnnouncer arrivals={arrivals} />
+      <ListAnnouncer
+        arrivals={arrivals}
+        // False while a retry is in flight, so a second failure is said again.
+        olderFailed={list.isFetchNextPageError && !list.isFetchingNextPage}
+      />
       {heldCount === 0
         ? null
         : (
@@ -119,7 +145,7 @@ export function ReleaseList({
                   </ul>
                 )}
               {list.isFetchNextPageError
-                ? <p role="alert" className={styles.loadError}>Older releases did not load.</p>
+                ? <p className={styles.loadError}>{OLDER_FAILED}</p>
                 : null}
               {list.hasNextPage
                 ? (

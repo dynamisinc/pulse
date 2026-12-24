@@ -8,10 +8,14 @@
  * never rendered for a non-PIO (the data layer answers "no orgs"; the container shows
  * `kind="readOnly"`).
  *
+ * ONE POLITE REGION (NFR-001): `PageAnnouncer` says the state's title (not the loading one) and
+ * takes the desk's arrivals. The visible panel is not a live region.
+ *
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI.
  */
 
 import { OutletSkinScope } from '@/features/channels/skin'
+import { PageAnnouncer } from '../../shared/PageAnnouncer'
 import styles from './sheet.module.css'
 
 export type ComposerStateKind = 'loading' | 'readOnly' | 'ended' | 'notFound' | 'error'
@@ -53,11 +57,8 @@ export function ComposerState({ kind, onRetry }: ComposerStateProps) {
   return (
     <OutletSkinScope outlet={WIRE_ROOM_OUTLET}>
       <div className={styles.ground}>
-        <section
-          className={styles.state}
-          data-testid={`composer-state-${kind}`}
-          role={kind === 'error' ? 'alert' : 'status'}
-        >
+        <PageAnnouncer say={kind === 'loading' ? '' : copy.title} />
+        <section className={styles.state} data-testid={`composer-state-${kind}`}>
           <h1 className={styles.stateTitle}>{copy.title}</h1>
           <p className={styles.stateText}>{copy.text}</p>
           {kind === 'error' && onRetry !== undefined

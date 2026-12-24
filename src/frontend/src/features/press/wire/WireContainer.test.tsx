@@ -207,11 +207,14 @@ describe('the wire', () => {
       await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE))
       setScroll(600)
       await userEvent.click(screen.getByRole('button', { name: 'Older releases' }))
-      expect((await screen.findByRole('alert')).textContent).toBe('Older releases did not load.')
+      // Shown, and said by the list's one region (not a second one of its own).
+      await waitFor(() => expect(screen.getByTestId('live-region-announcer').textContent)
+        .toBe('Older releases did not load.'))
+      expect(screen.queryByRole('alert')).toBeNull()
       expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE)
       await userEvent.click(screen.getByRole('button', { name: 'Retry older releases' }))
       await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE + 2))
-      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getAllByText('Older releases did not load.')).toHaveLength(1)
       expect(screen.queryByRole('button', { name: /older releases/i })).toBeNull()
     } finally {
       unregister()

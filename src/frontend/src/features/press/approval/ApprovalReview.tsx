@@ -10,6 +10,9 @@
  *
  * The body reaches the DOM only through `SanitizedBody` (NFR-004).
  *
+ * ONE POLITE REGION: the loaded review speaks through `ReviewActions`; before that, and once the
+ * request is gone, `PageAnnouncer` does.
+ *
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
 
@@ -20,6 +23,7 @@ import { faArrowLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
 import { useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
+import { PageAnnouncer } from '../shared/PageAnnouncer'
 import { formatBytes } from '../composer/sheet/draftModel'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
@@ -47,6 +51,9 @@ import { useApprovalReview } from './useApprovals'
 import { WireRecord } from './WireRecord'
 import styles from './approval.module.css'
 
+const NOT_WAITING = 'That release is not waiting for your approval.'
+const NOT_OPENED = 'The release did not open.'
+
 export function ApprovalReview({ releaseId }: { readonly releaseId: string }) {
   const { exerciseId } = useExerciseContext()
   // A switch of release or exercise starts clean: no note or result carries over.
@@ -61,6 +68,8 @@ function Review({ releaseId }: { readonly releaseId: string }) {
   const { timeZone } = useExerciseContext()
   // Once a decision is known, a later refusal must not wipe it off the page.
   const keep = decided !== null && review.data !== undefined
+  const refused = gone && !keep
+  const loaded = !refused && review.data !== undefined
 
   useEffect(() => {
     document.title = 'Review release \u00b7 The Wire Room'
@@ -76,28 +85,29 @@ function Review({ releaseId }: { readonly releaseId: string }) {
       </p>
       <main>
         <h1 className={styles.title}>Review release</h1>
-        {gone && !keep
+        {loaded
+          ? null
+          : <PageAnnouncer say={refused ? NOT_WAITING : review.isError ? NOT_OPENED : ''} />}
+        {refused
           ? (
             <>
               {decided === null
                 ? null
                 : decisionText(decided, timeZone).map(line => <p key={line}>{line}</p>)}
-              <p role="status" className={styles.notice}>
-                That release is not waiting for your approval.
-              </p>
+              <p className={styles.notice}>{NOT_WAITING}</p>
             </>
           )
           : review.data === undefined
             ? review.isError
               ? (
-                <div role="alert">
-                  <p className={styles.notice}>The release did not open.</p>
+                <div>
+                  <p className={styles.notice}>{NOT_OPENED}</p>
                   <button type="button" className={styles.secondary} onClick={() => void review.refetch()}>
                     Try again
                   </button>
                 </div>
               )
-              : <p role="status" className={styles.notice}>Opening the release.</p>
+              : <p className={styles.notice}>Opening the release.</p>
             : <Loaded detail={review.data} decided={decided} onDecided={setDecided} />}
       </main>
     </ApprovalFrame>

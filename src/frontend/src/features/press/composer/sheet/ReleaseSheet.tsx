@@ -207,6 +207,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         editable={!locked}
         onChange={onBody}
         onBlur={onBlurSave}
+        onAnnounce={onAnnounce}
       />
 
       {documentsAvailable

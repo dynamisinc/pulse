@@ -53,6 +53,8 @@ export interface RichBodyProps {
   readonly onChange: (html: string) => void
   /** Called when focus leaves the editor and its toolbar (the sheet saves on blur). */
   readonly onBlur?: () => void
+  /** The page's polite region: a refused link address is said through it. */
+  readonly onAnnounce?: (text: string) => void
 }
 
 export const LINK_ERROR =
@@ -90,7 +92,9 @@ const TABLE_TOOLS: readonly ToolItem[] = [
   { id: 'deleteTable', label: 'Delete the table', text: 'Delete table', toggle: false },
 ]
 
-export function RichBody({ initialHtml, editable, onChange, onBlur }: RichBodyProps) {
+export function RichBody({
+  initialHtml, editable, onChange, onBlur, onAnnounce,
+}: RichBodyProps) {
   const labelId = useId()
   const linkFieldId = useId()
   const hintId = useId()
@@ -198,6 +202,7 @@ export function RichBody({ initialHtml, editable, onChange, onBlur }: RichBodyPr
     }
     if (!isAllowedHref(href)) {
       setLinkError(true)
+      onAnnounce?.(LINK_ERROR)
       return
     }
     editor.chain().focus().extendMarkRange('link').setLink({ href }).run()
@@ -343,7 +348,7 @@ export function RichBody({ initialHtml, editable, onChange, onBlur }: RichBodyPr
             <button type="button" className={styles.pill} onClick={closeLink}>Cancel</button>
             {linkError
               ? (
-                <p id={`${linkFieldId}-error`} role="alert" className={`${styles.fieldError} ${styles.fullWidth}`}>
+                <p id={`${linkFieldId}-error`} className={`${styles.fieldError} ${styles.fullWidth}`}>
                   <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
                   {LINK_ERROR}
                 </p>
