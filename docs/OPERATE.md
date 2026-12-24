@@ -127,9 +127,17 @@ only for the window between them — but a tab holding the old bundle stays blan
 
 Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 
-- **Join links are built from `Authentication__FrontendBaseUrl`.** Infra sets it from `frontendUrl` in
+- **Join links are built from `Authentication__FrontendBaseUrl`**, unless the exercise has its own site (next bullet). Infra sets it from `frontendUrl` in
   `infrastructure/parameters/uat.bicepparam` (`https://pulse-uat.cobrasoftware.com`); the 2026-10-09
   infra deploy applied it. Without it, the roster reports `joinLinksAvailable: false` and shows no links.
+- **An exercise with its own site address (#938)** is listed in `Authentication__ExerciseSites`, as comma-separated
+  `<exercise id>=https://<site>` pairs (`exerciseSites` in `uat.bicepparam`). Its participants' join, card, email and
+  password-reset links then open that site. Empty by default; staff links never change. A listed exercise with a bad
+  address has **no** participant links, and the API logs a warning at startup. A mistyped exercise **id** is worse: the
+  intended exercise keeps links to the shared site, with a warning only if the id is not a GUID. So always copy a join
+  link from the roster and check where it points. The setting never decides which exercise
+  a request belongs to. Changing it restarts the API. Steps:
+  [`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md).
 - **The reprint keys** (ASP.NET DataProtection, under `/home/ASP.NET/DataProtection-Keys` on the App
   Service) are stored unencrypted. That is accepted for UAT. Post-demo, protect them with Key Vault.
 - **If that key ring is lost** (the app is recreated, or moved to another region), printed cards and

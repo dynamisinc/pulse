@@ -478,7 +478,7 @@ public sealed class ExerciseLifecycleServiceTests
             context,
             exerciseContext,
             staff,
-            new NoOpExerciseLifecycleTransitionObserver(),
+            [],
             NullLogger<ExerciseLifecycleService>.Instance,
             new ExerciseReadinessService(context, exerciseContext),
             endLock);

@@ -818,6 +818,8 @@ public sealed class PauseTierEndpointsTests
         {
         }
 
+        public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) => false;
+
         public void Freeze(Guid exerciseId) =>
             throw new InvalidOperationException("This clock cannot be frozen.");
 

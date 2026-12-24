@@ -160,11 +160,11 @@ public sealed class PauseOverlayCompositionTests
         overlayState.Get(exerciseA).State.Should().Be("none", "AC3: Resume clears the participant holding page");
     }
 
-    /// <summary>#390: whichever order the two slices are wired in, the overlay pusher replaces the lifecycle no-op.</summary>
+    /// <summary>#390: whichever order the two slices are wired in, the overlay pusher observes lifecycle transitions.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AddPauseParticipantOverlay_ReplacesTheLifecycleNoOpObserver_InEitherOrder(bool lifecycleFirst)
+    public void AddPauseParticipantOverlay_AddsTheOverlayPusherOnce_InEitherOrder(bool lifecycleFirst)
     {
         var services = new ServiceCollection();
         if (lifecycleFirst)
@@ -183,20 +183,23 @@ public sealed class PauseOverlayCompositionTests
             .Which.Should().Match<ServiceDescriptor>(
                 descriptor => descriptor.ImplementationType == typeof(LifecycleOverlayPublisher)
                     && descriptor.Lifetime == ServiceLifetime.Singleton,
-                "the lifecycle slice TryAdds its no-op, and this slice RemoveAll + adds the real pusher — so the pusher "
-                + "wins in both orders, as a singleton (it resolves the scoped projection in its own scope)");
+                "the pusher is a singleton (it resolves the scoped projection in its own scope), whatever the order");
     }
 
-    /// <summary>A lifecycle-only host keeps the no-op floor and stays constructible.</summary>
+    /// <summary>engine-runtime/09: the seam holds several observers; registering one never evicts another's.</summary>
     [Fact]
-    public void AddExerciseLifecycle_Alone_RegistersTheNoOpTransitionObserver()
+    public void AddPauseParticipantOverlay_KeepsTheClockStarter_AndIsIdempotent()
     {
         var services = new ServiceCollection();
 
-        services.AddExerciseLifecycle();
+        services.AddPauseParticipantOverlay();
+        services.AddExerciseClock();
+        services.AddPauseParticipantOverlay();
+        services.AddExerciseClock();
 
-        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IExerciseLifecycleTransitionObserver))
-            .Which.ImplementationType.Should().Be(typeof(NoOpExerciseLifecycleTransitionObserver));
+        services.Where(descriptor => descriptor.ServiceType == typeof(IExerciseLifecycleTransitionObserver))
+            .Select(descriptor => descriptor.ImplementationType)
+            .Should().BeEquivalentTo([typeof(LifecycleOverlayPublisher), typeof(StartClockOnLiveObserver)]);
     }
 
     /// <summary>

@@ -309,6 +309,7 @@ function publishNow(item: MutableItem): void {
   item.publishedScenarioTime = nowIso()
   item.publishedWallClock = new Date().toISOString()
   item.scheduledScenarioTime = null
+  item.lastError = null
   item.featured = item.featuredRank !== null
   item.version += 1
 }
@@ -371,6 +372,7 @@ export const contentMock: ContentService = {
     if (at.getTime() < scenarioNow().getTime()) throw invalid(SCHEDULE_PAST_MESSAGE)
     item.status = 'scheduled'
     item.scheduledScenarioTime = at.toISOString()
+    item.lastError = null
     item.version += 1
     return item
   }),
@@ -463,6 +465,19 @@ export const contentMockControls = {
   touchBehindBack(id: string): void {
     const item = items.find(candidate => candidate.id === id)
     if (item) item.version += 1
+  },
+  /**
+   * What the scheduled-publish runner does to an item it can't publish: back to draft, the schedule
+   * cleared, and the reason in `lastError` in the server's exact wording (#1008).
+   */
+  failSchedule(id: string, reason: string): void {
+    const item = items.find(candidate => candidate.id === id)
+    if (!item?.scheduledScenarioTime) throw new Error(`no scheduled item ${id}`)
+    const due = new Date(item.scheduledScenarioTime).toISOString().replace('.000Z', 'Z')
+    item.status = 'draft'
+    item.scheduledScenarioTime = null
+    item.lastError = `Scheduled publish for ${due} was refused: ${reason}`
+    item.version += 1
   },
   /** A snapshot of the stored items, for assertions. */
   snapshot(): readonly MutableItem[] {

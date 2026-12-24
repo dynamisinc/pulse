@@ -25,6 +25,7 @@ import {
   pressMockAdapter,
   setPublishMockRateLimit,
 } from '../../mocks'
+import type { ReleaseAuthorDto } from '../../contract'
 import {
   ReleaseComposer,
   type ComposerSlotContext,
@@ -51,6 +52,17 @@ function mount(props: Partial<ReleaseComposerProps> = {}) {
       publishPanel={context => <PublishPanel context={context} previewDebounceMs={20} />}
       {...props}
     />,
+  )
+}
+
+/** A decision on the open request, posted straight to the mock (another approver). */
+async function decideInMock(id: string, verb: 'approve' | 'return', body: object) {
+  const config = { adapter: pressMockAdapter }
+  const { data } = await api.get<{ approval: { approvalId: string } }>(
+    `/press/approvals/${id}`, config,
+  )
+  await api.post(
+    `/press/approvals/${id}/${verb}`, { approvalId: data.approval.approvalId, ...body }, config,
   )
 }
 
@@ -476,20 +488,216 @@ describe('approval-aware', () => {
     expect(screen.getByTestId('composer-live').textContent).toContain('Pending approval')
   })
 
-  it('does not list timing or a social post: both are decided on approval', async () => {
+  it('restates the timing and social post asked for, then shows them on the pending panel', async () => {
+    previewHandle('@HarborPointFR')
     mount({ orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
     await typeHeadline()
     await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
     await userEvent.click(panel().getByRole('checkbox'))
+    // The handle restated is the preview's, once it has loaded.
+    await waitFor(() => expect(panel().getByTestId('crosspost-card')).toBeTruthy())
     await openConfirm('Submit for approval')
     const box = within(dialog())
-    expect(box.getByText('Timing and the social post are decided on approval.')).toBeTruthy()
-    for (const label of ['Timing', 'Social post']) expect(box.queryByText(label)).toBeNull()
-    expect(dialog().textContent).not.toContain('Embargoed until')
-    expect(dialog().textContent).not.toContain('@HarborPointFR')
+    expect(box.getByText(/^Embargoed until Dec 2, 2026, 11:20 AM EST$/)).toBeTruthy()
+    expect(dialog().textContent).toContain('@HarborPointFR')
+    expect(box.getByText('Your timing and social post choices are kept and applied if it is approved.'))
+      .toBeTruthy()
+    expect(box.getByText(/a later change needs a new approval/)).toBeTruthy()
     await userEvent.click(box.getByRole('button', { name: 'Submit for approval' }))
     await screen.findByRole('heading', { name: 'Pending approval' })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent).toBe(
+      'Requested: embargo until Dec 2, 2026, 11:20 AM EST; social post from @HarborPointFR.',
+    ))
+    expect(panel().getByText(/a later change needs a new approval/)).toBeTruthy()
+    // The sheet itself is not embargoed until an approver says so.
     expect(releaseLine()).toBe('For immediate release')
+  })
+
+  it('restates "as soon as it is approved" and no social post', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    expect(within(dialog()).getByText('As soon as it is approved')).toBeTruthy()
+    expect(within(dialog()).getByText('No social post')).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved; no social post.'))
+  })
+
+  it('reads the timing and post choice from the record after a reload', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved; no social post.'))
+    expect(screen.queryByTestId('requested-post')).toBeNull()
+  })
+
+  it('is held again, not refused, when the timing differs from what was approved', async () => {
+    const id = MOCK_PENDING_RELEASE_AUTHOR.id
+    const call = (path: string, body: object) =>
+      api.post(path, body, { adapter: pressMockAdapter })
+    const read = async () => (await api.get<ReleaseAuthorDto>(
+      `/press/releases/${id}`, { adapter: pressMockAdapter },
+    )).data
+    await decideInMock(id, 'return', { note: 'Add the time.' })
+    await call(`/press/releases/${id}/schedule`, {
+      confirmed: true, version: (await read()).version,
+      scenarioTime: '2026-12-02T12:00:00-05:00',
+    })
+    await decideInMock(id, 'approve', { confirmed: true, version: (await read()).version })
+    await call(`/press/releases/${id}/unschedule`, {
+      confirmed: true, version: (await read()).version,
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: await read() })
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('claims no social post when two requests differed and the record is silent', async () => {
+    const realGet = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url.endsWith('/audit')) throw axiosError(500)
+      return realGet(url, config)
+    })
+    const realPost = api.post.bind(api)
+    let dropped = false
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && !dropped) {
+        dropped = true
+        throw new AxiosError('Network Error')
+      }
+      return realPost(url, body, config)
+    })
+    mount({ orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
+    await typeHeadline()
+    const submit = async () => {
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    }
+    await userEvent.click(panel().getByRole('checkbox'))
+    await submit()
+    await screen.findByTestId('publish-problem')
+    // The retry asks for no post; which of the two the server kept is not known.
+    await userEvent.click(panel().getByRole('checkbox'))
+    await submit()
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved.')
+    expect(screen.queryByTestId('requested-post')).toBeNull()
+  })
+
+  it('refreshes the author\u2019s returned row after a submit', async () => {
+    const { client } = mount({ orgs: [MOCK_HARBOR_ORG] })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'returned'] })
+  })
+
+  it('states the social post and its text from the record after a reload', async () => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (!url.endsWith('/audit')) return real(url, config)
+      return {
+        data: [{
+          id: 'a1', kind: 'approval_requested', by: null,
+          scenarioTime: '2026-12-02T09:53:00-06:00', note: null,
+          timing: {
+            action: 'publish', scheduledScenarioTime: null,
+            crossPost: true, crossPostText: 'Shelter open at the armory.',
+          },
+        }],
+      } as never
+    })
+    mount({
+      orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }],
+      initialRelease: MOCK_PENDING_RELEASE_AUTHOR,
+    })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved; social post from @HarborPointFR.'))
+    expect(screen.getByTestId('requested-post').textContent)
+      .toBe('Social post text: Shelter open at the armory.')
+  })
+
+  it('a 409 saying it is already waiting shows that and the pending panel', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (!url.endsWith('/publish')) return real(url, body, config)
+      const id = url.split('/')[3] ?? ''
+      const { data } = await api.get<object>(`/press/releases/${id}`, { adapter: pressMockAdapter })
+      throw axiosError(409, {
+        detail: 'Not published: this release is waiting for approval.',
+        item: { ...data, state: 'pending_approval' },
+      })
+    })
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('publish-problem').textContent)
+      .toBe('Not published: this release is waiting for approval.')
+  })
+
+  describe('after submitting here, a decision ends "Pending approval"', () => {
+    /** Submits through the panel (so it remembers the held version), then answers its context. */
+    async function submitted(readsDraft: boolean) {
+      let slot: ComposerSlotContext | null = null
+      const real = api.post.bind(api)
+      vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+        const response = await real<{ release: object }>(url, body, config)
+        if (!url.endsWith('/publish') || !readsDraft) return response
+        const release = { ...response.data.release, state: 'draft' }
+        return { ...response, data: { ...response.data, release } } as never
+      })
+      mount({
+        orgs: [MOCK_HARBOR_ORG],
+        publishPanel: context => {
+          slot = context
+          return <PublishPanel context={context} previewDebounceMs={20} />
+        },
+      })
+      await typeHeadline()
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+      await screen.findByRole('heading', { name: 'Pending approval' })
+      return () => {
+        const context = slot as ComposerSlotContext | null
+        if (context === null) throw new Error('no slot context')
+        return context
+      }
+    }
+
+    async function draftActionsAreBack() {
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'Pending approval' })).toBeNull())
+      expect(panel().getByRole('button', { name: 'Submit for approval' })).toBeTruthy()
+    }
+
+    it('returned, when the hold read as a draft', async () => {
+      const context = await submitted(true)
+      const id = context().release?.id ?? ''
+      // The mock is already pending, whatever the answer read as.
+      await decideInMock(id, 'return', { note: 'Add the detour.' })
+      const { data } = await api.get<ReleaseAuthorDto>(
+        `/press/releases/${id}`, { adapter: pressMockAdapter },
+      )
+      expect([data.state, data.version]).toEqual(['returned', context().release?.version])
+      act(() => context().adoptRelease(data))
+      await draftActionsAreBack()
+    })
+
+    it('approved but not published: a draft at the same version', async () => {
+      const context = await submitted(false)
+      const held = context().release
+      if (held === null) throw new Error('no release')
+      expect(held.state).toBe('pending_approval')
+      act(() => context().adoptRelease({ ...held, state: 'draft' }))
+      await draftActionsAreBack()
+    })
   })
 
   it('still says Pending approval when the 202 release reads as a draft', async () => {

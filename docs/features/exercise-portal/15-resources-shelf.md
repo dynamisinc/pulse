@@ -1,6 +1,6 @@
 # Story: Resources shelf
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-022, PRT-021, NFR-001, NFR-004, XC-001, XC-004  ·  **Design decisions:** D2-007  ·  **Issue:** #779
 **Stack:** frontend  ·  **World:** participant (the sanctioned out-of-fiction shelf)  ·  **Wave:** 3  ·  **Effort:** M
 

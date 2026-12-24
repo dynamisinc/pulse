@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -166,9 +167,10 @@ public sealed class ExerciseLifecycleResult
 /// nothing and emits nothing — the audit trail records what happened, not what was attempted.
 /// </para>
 /// <para>
-/// <b>After the commit (#390).</b> An applied transition then notifies the one
-/// <see cref="IExerciseLifecycleTransitionObserver"/> (world-steering pushes the participant overlay from it), best
-/// effort: after the commit, with <see cref="CancellationToken.None"/>, and with any failure logged and swallowed —
+/// <b>After the commit (#390).</b> An applied transition then notifies every
+/// <see cref="IExerciseLifecycleTransitionObserver"/> (going live starts the scenario clock, engine-runtime/09;
+/// world-steering pushes the participant overlay), best effort: after the commit, with
+/// <see cref="CancellationToken.None"/>, and with each one's failure logged and swallowed —
 /// the transition has already happened, so a broken notification must never report it as failed.
 /// </para>
 /// <para>
@@ -192,7 +194,7 @@ public sealed partial class ExerciseLifecycleService
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
-    private readonly IExerciseLifecycleTransitionObserver _transitionObserver;
+    private readonly IExerciseLifecycleTransitionObserver[] _transitionObservers;
     private readonly ILogger<ExerciseLifecycleService> _logger;
     private readonly ExerciseReadinessService _readiness;
     private readonly ExerciseEndLock _endLock;
@@ -201,7 +203,7 @@ public sealed partial class ExerciseLifecycleService
     /// <param name="dbContext">The persistence context the status is read and written through.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope — the ONLY source of "which exercise".</param>
     /// <param name="currentStaffSession">Identifies the acting staff human for the XC-004 event.</param>
-    /// <param name="transitionObserver">Notified, best effort, after an applied transition commits (#390).</param>
+    /// <param name="transitionObservers">Each notified, best effort and in order, after an applied transition commits (#390).</param>
     /// <param name="logger">Logs a failed post-commit notification.</param>
     /// <param name="readiness">The go-live checklist the stage transition is gated on (exercise-build-golive/04).</param>
     /// <param name="endLock">
@@ -212,7 +214,7 @@ public sealed partial class ExerciseLifecycleService
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         ICurrentStaffSessionAccessor currentStaffSession,
-        IExerciseLifecycleTransitionObserver transitionObserver,
+        IEnumerable<IExerciseLifecycleTransitionObserver> transitionObservers,
         ILogger<ExerciseLifecycleService> logger,
         ExerciseReadinessService readiness,
         ExerciseEndLock? endLock = null)
@@ -220,14 +222,14 @@ public sealed partial class ExerciseLifecycleService
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(currentStaffSession);
-        ArgumentNullException.ThrowIfNull(transitionObserver);
+        ArgumentNullException.ThrowIfNull(transitionObservers);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(readiness);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _currentStaffSession = currentStaffSession;
-        _transitionObserver = transitionObserver;
+        _transitionObservers = [.. transitionObservers];
         _logger = logger;
         _readiness = readiness;
         _endLock = endLock ?? ExerciseEndLock.None;
@@ -483,31 +485,36 @@ public sealed partial class ExerciseLifecycleService
     }
 
     /// <summary>
-    /// Tells the <see cref="IExerciseLifecycleTransitionObserver"/> about a COMMITTED transition. Never throws: the
-    /// change has already happened, so a failure here is logged and swallowed rather than surfaced as a failed
-    /// transition. <see cref="CancellationToken.None"/> on purpose — a client aborting after the commit must not
+    /// Tells every <see cref="IExerciseLifecycleTransitionObserver"/> about a COMMITTED transition. Never throws: the
+    /// change has already happened, so an observer's failure is logged and swallowed rather than surfaced as a failed
+    /// transition, and the observers after it still run. <see cref="CancellationToken.None"/> on purpose — a client aborting after the commit must not
     /// suppress the announcement of a change that did happen.
     /// </summary>
     private async Task NotifyTransitionedAsync(Exercise exercise, string from)
     {
-        try
+        foreach (var observer in _transitionObservers)
         {
-            await _transitionObserver.OnTransitionedAsync(exercise, from, CancellationToken.None);
-        }
+            try
+            {
+                await observer.OnTransitionedAsync(exercise, from, CancellationToken.None);
+            }
 #pragma warning disable CA1031 // Best effort by design: the transition has committed; nothing here may undo or fail it.
-        catch (Exception ex)
+            catch (Exception ex)
 #pragma warning restore CA1031
-        {
-            LogTransitionObserverFailed(ex, exercise.Id, from, exercise.Status);
+            {
+                LogTransitionObserverFailed(ex, observer.GetType().Name, exercise.Id, from, exercise.Status);
+            }
         }
     }
 
     /// <summary>Source-generated warning for a failed post-commit notification (CA1848).</summary>
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "The lifecycle transition of exercise {ExerciseId} ({From} -> {To}) COMMITTED, but notifying its " +
-                  "transition observer failed; connected participants may not see the change until they re-read it.")]
-    private partial void LogTransitionObserverFailed(Exception exception, Guid exerciseId, string from, string to);
+        Message = "The lifecycle transition of exercise {ExerciseId} ({From} -> {To}) COMMITTED, but its observer " +
+                  "{Observer} failed, so that observer's effect did not happen: the overlay push for " +
+                  "LifecycleOverlayPublisher, the scenario clock start for StartClockOnLiveObserver.")]
+    private partial void LogTransitionObserverFailed(
+        Exception exception, string observer, Guid exerciseId, string from, string to);
 
     /// <summary>
     /// The stage gate: <c>null</c> when the exercise may be staged, else the refusal. Read-only — it writes nothing.

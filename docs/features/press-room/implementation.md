@@ -107,6 +107,10 @@ All nine were folded into the foundation (or the platform) in the December conso
   `IReleaseApprovalGate` itself (a hold there is the 202 with `approvalId`), but if an `IContentPublishGate` holds inside the
   funnel, the service maps the funnel's `Held` to a 409 (TODO in `ReleasePublishService.FailedAsync`). When story 06 unifies
   the two gates it should probably become the 202 hold, with its approval id.
+- **Resolved by story 06 (2026-12-22).** W-2: no PC-5 key is needed. Story 06's publish gate never adds a note to a participant
+  publish; only a staff publish of a pending release gets `gateNote` ("controller bypass of pending approval"), on the generic
+  `content_published` payload, plus a `bypassed` audit row. S-1: a funnel-level `Held` of a release that is now pending approval is
+  the 202 with that approval id; any other funnel hold stays a 409 with the release as it is now.
 
 ## Reuse map
 - **Foundation, by name:** FC-1 vocabulary, FC-2 entities (read via F04 only; E5 never writes `ContentItem` rows), FC-3 shapes (E5's author DTOs *extend* them), FC-5 events (`ContentPublished/Revised/Retracted` drive wire updates through `useChannelStream`, F09/F15), FC-6, FC-7 (`IContentPublishService`, `IContentKindDescriptor`, `IContentPublishedObserver`, `IPairedSocialPoster`, `IContentPermalinks`), FC-8 (`registerChannel`, `OutletSkinScope`/`useOutletSkin`, primitives `ScenarioDateline`, `WatermarkSlot`, `SanitizedBody`, `ContentMedia`, `LiveRegionAnnouncer`, hooks `useContentList/useContentItem/useChannelStream`, `registerContentKindEditor`).
@@ -175,7 +179,5 @@ Consolidated and de-duplicated in [`../DECEMBER-RELEASE.md`](../DECEMBER-RELEASE
 
 ## Story 06 open items (from story 08)
 
-- **A hold must persist the embargo time and the cross-post.** `ReleasePublishService` answers 202 before either
-  `scenarioTime` or `crossPost` is read, so approving would publish now with no social post. Persist both on the hold and
-  apply them on approval. Story 08's confirm sheet and panel say "Timing and the social post are decided on approval"
-  until then; change that copy when 06 keeps them.
+- **Resolved.** Story 06 persists the embargo time and the cross-post on a hold and applies them on approval; story 10
+  changed story 08's copy. Remaining contract gaps are listed in story 10's doc.
