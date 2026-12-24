@@ -263,8 +263,8 @@ describe('the release body reaches the page only through SanitizedBody', () => {
 describe('stories 10 and 11: hostile content on the approval and revision surfaces', () => {
   const HOSTILE_TEXT = '<img src=x onerror="window.__pwned=1">'
 
-  let restore = () => {}
-  afterEach(() => restore())
+  const ejects: (() => void)[] = []
+  afterEach(() => ejects.splice(0).forEach(eject => eject()))
 
   /** Rewrites the answer of one GET, whatever it is. */
   function answerWith<T>(path: string, change: (data: T) => T) {
@@ -273,7 +273,7 @@ describe('stories 10 and 11: hostile content on the approval and revision surfac
         ? { ...response, data: change(response.data as T) }
         : response
     ))
-    restore = () => api.interceptors.response.eject(interceptor)
+    ejects.push(() => api.interceptors.response.eject(interceptor))
   }
 
   it('a stored hostile body and diff on the approver\'s review', async () => {

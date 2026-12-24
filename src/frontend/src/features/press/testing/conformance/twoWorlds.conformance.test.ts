@@ -64,6 +64,7 @@ describe('the rules catch what they claim to', () => {
     '@mui/material',
     '@mui/material/Button',
     '@mui/system',
+    '@mui/x-date-pickers',
     '@/features/controller/console',
     '../../controller/content/ContentStatusChip',
     '@/features/evaluator',
@@ -128,6 +129,12 @@ describe('features/press/** (participant)', () => {
     // out of the participant subtree. Listed exactly, so it cannot go stale or widen.
     expect(findImports(PRESS, PARTICIPANT_BANNED_IMPORTS))
       .toEqual(['/src/features/press/skin/OuterThemeRoot.tsx: @mui/material/styles'])
+  })
+
+  it('the exempted file takes only ThemeProvider and createTheme from MUI', () => {
+    const source = PRESS['/src/features/press/skin/OuterThemeRoot.tsx'] ?? ''
+    expect(source.match(/^.*['"]@mui\/.*$/gm)?.map(line => line.trim()))
+      .toEqual(["import { ThemeProvider, createTheme } from '@mui/material/styles'"])
   })
 })
 

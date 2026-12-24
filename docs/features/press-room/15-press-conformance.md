@@ -46,9 +46,10 @@ are not built.
 Every participant surface is also checked for no MUI element, FontAwesome icons only, and its
 polite regions (one per page; the composer's `composer-live` and `autosave-live`).
 
-**Known gap: two polite regions.** Pinned with `it.fails` (and `regionGap` on two sweep entries),
-so those tests turn red when the fix on branch `claude/press-fix-desk-regions` (PR to follow)
-lands. A `role="status"` mounts beside the desk strip's silent `desk-announcer` on:
+**Known gap: two polite regions.** The sweep entries marked `KNOWN GAP` pin the exact regions
+mounted today, so they turn red when the fix on branch `claude/press-fix-desk-regions` (PR to
+follow) lands; their regions are then updated to the single page announcer.
+A `role="status"` mounts beside the desk strip's silent `desk-announcer` on:
 - a composer state page (`ComposerState`), including compose and revise opened after EndEx;
 - the review page's "not waiting" notice, and its loading line;
 - the approvals list's loading line (`ApprovalInbox`).

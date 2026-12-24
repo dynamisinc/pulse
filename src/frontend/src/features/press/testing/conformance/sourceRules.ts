@@ -82,9 +82,7 @@ export function findImports(sources: Sources, banned: readonly RegExp[]): string
  */
 export const PARTICIPANT_BANNED_IMPORTS: readonly RegExp[] = [
   ...FORBIDDEN_SPECIFIER_PATTERNS,
-  /^@mui\/icons-material/,
-  /^@mui\/material/,
-  /^@mui\/system/,
+  /^@mui\//,
   // Relative spellings arrive here already resolved (`resolveSpecifier`).
   /^@\/features\/(controller|evaluator|planner|exerciseLifecycleAdmin)(\/|$)/,
 ]
