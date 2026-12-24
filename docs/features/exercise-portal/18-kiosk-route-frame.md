@@ -34,8 +34,9 @@ Code in `features/portal/kiosk/frame/` (see its README); `PortalChannel` wires `
 - **AC4, unticked.** "Without clipping" is verified at integration (browser check): jsdom does no layout.
 - **AC5, unticked (PO decision).** The refresh happens transparently on the first 401 after access expiry, within a minute, not before expiry. Refreshing ahead of expiry needs `core/services/api.ts`. A `SessionExpiredError` (a client clock ahead of the server) is rechecked in 5 s, not treated as the end.
 - **Realtime.** A good heartbeat, or the network returning, restarts the shared connection if SignalR has given up.
-- **Signed out.** The notice replaces the dateline and content, and the alert bar is hidden so no stale alert stays up. The shell's EXERCISE chip remains.
-- **Alert bar.** Neutralised from the frame: "Details" hidden, "+N more" disabled, type raised to the kiosk base size. The shell is unchanged.
+- **Signed out.** The notice replaces the dateline and content; the alert bar and shell overlays are hidden (neither can update, so neither can be live). The shell's EXERCISE chip remains.
+- **Unattended extras.** A 403 ends the display only twice in a row, a beat apart; a heartbeat is abandoned after 20 s (`resolveSession` gained an optional `timeoutMs`); active queries are re-read every 5 minutes.
+- **Alert bar.** "Details" hidden and type raised to the kiosk base size, from the frame. One additive shell change: in kiosk the emergency band lists the other active alerts instead of "+N more" (`AlertBar` `expandStack`, PRT-010).
 - **Not verified here.** The viewport matrix checks type sizes and no-scroll rules, not rendered clipping. The interim content (the normal page) is clipped to one screen and keeps its own type sizes; story 19's board must use the frame's `--kiosk-*` tokens and fit its box.
 
 ## Out of Scope

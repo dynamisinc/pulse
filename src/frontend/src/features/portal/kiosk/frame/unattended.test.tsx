@@ -10,6 +10,10 @@ import { getAccessToken, takeReturnTo } from '@/core/auth'
 import { clearTokens, setTokens } from '@/core/auth/tokenStore'
 import { api, endRefreshCooldown } from '@/core/services/api'
 import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
+import { OverlayLayer } from '@/features/participant-shell/components/OverlayLayer/OverlayLayer'
+import { useOverlayState } from '@/features/participant-shell/components/OverlayLayer/overlayState'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { KioskFrame } from './KioskFrame'
 import { hiddenBySheet } from './sheetTestUtils'
@@ -17,6 +21,14 @@ import { hiddenBySheet } from './sheetTestUtils'
 const hub = vi.hoisted(() => ({ state: 'Connected' as string, start: vi.fn() }))
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
+vi.mock('@/features/participant-shell/components/OverlayLayer/overlayState', async original => ({
+  ...(await original<object>()),
+  useOverlayState: vi.fn(),
+}))
+vi.mock('@/features/participant-shell/chromeConfig', async original => ({
+  ...(await original<object>()),
+  useChromeConfig: () => ({ enabled: true }),
+}))
 vi.mock('@/core/realtime/connection', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/realtime/connection')>()),
   realtimeConnection: {
@@ -33,13 +45,20 @@ vi.mock('@/features/participant-shell/mountContract', async importOriginal => ({
   useShellContext: () => ({ variant: 'kiosk', scenarioNow: new Date('2026-10-29T18:32:00Z') }),
 }))
 
-type Server = 'ok' | 'accessExpired' | 'refreshRefused' | 'offline' | 'forbidden'
+type Server = 'ok' | 'accessExpired' | 'refreshRefused' | 'offline' | 'forbidden' | 'hung'
 
 let server: Server = 'ok'
 let calls: string[] = []
 let live = 'access-1'
 let expiresAt = '2099-01-01T00:00:00Z'
 const originalAdapter = api.defaults.adapter
+let timeouts: number[] = []
+let release: () => void = () => {}
+
+const overlay = (state: 'none' | 'pause' | 'broadcast') =>
+  vi.mocked(useOverlayState).mockReturnValue(
+    { state, register: 'in-fiction', message: 'Real world.' } as ReturnType<typeof useOverlayState>,
+  )
 
 function respond(config: InternalAxiosRequestConfig, status: number, data: unknown) {
   const response = { data, status, statusText: '', headers: {}, config } as AxiosResponse
@@ -58,6 +77,9 @@ const SESSION = {
 beforeEach(() => {
   vi.useFakeTimers()
   server = 'ok'
+  timeouts = []
+  release = () => {}
+  overlay('none')
   expiresAt = '2099-01-01T00:00:00Z'
   hub.state = HubConnectionState.Connected
   hub.start.mockReset()
@@ -70,6 +92,18 @@ beforeEach(() => {
   setExerciseClock({ scenarioNow: () => new Date('2026-10-29T18:32:00Z') })
   api.defaults.adapter = config => {
     calls.push(config.url ?? '')
+    if (server === 'hung') {
+      // As axios's own adapters do: nothing, until the request's timeout (if any).
+      timeouts.push(config.timeout ?? 0)
+      return new Promise((resolve, reject) => {
+        release = () => { void respond(config, 200, SESSION).then(resolve, reject) }
+        if (config.timeout) {
+          setTimeout(
+            () => reject(new AxiosError('timeout', 'ECONNABORTED', config)), config.timeout,
+          )
+        }
+      })
+    }
     if (server === 'offline') {
       return Promise.reject(new AxiosError('Network Error', 'ERR_NETWORK', config))
     }
@@ -94,8 +128,15 @@ afterEach(() => {
 })
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
-const mount = () => render(
-  <MemoryRouter><KioskFrame><p>Last content</p></KioskFrame></MemoryRouter>,
+const mount = (content = <p>Last content</p>, beside: ReactNode = null) => render(
+  <MemoryRouter>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <KioskFrame>{content}</KioskFrame>
+      {beside}
+    </QueryClientProvider>
+  </MemoryRouter>,
 )
 const sessionCalls = () => calls.filter(url => url === '/session').length
 
@@ -182,12 +223,86 @@ describe('keep-alive', () => {
     expect(calls).toEqual([])
   })
 
-  it('a 403 for the session is over too', async () => {
+  it('one 403 then a 200 carries on', async () => {
     mount()
     server = 'forbidden'
     await advance(60_000)
-    expect(screen.getByTestId('kiosk-expired')).toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+    server = 'ok'
+    await advance(60_000)
+    server = 'forbidden'
+    await advance(60_000)
+    expect(screen.getByText('Last content')).toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
   })
+
+  it('two 403s in a row end it, the second a full beat later', async () => {
+    mount()
+    server = 'forbidden'
+    await advance(60_000)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(59_000)
+    })
+    expect(sessionCalls()).toBe(1)
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+    await advance(1_000)
+    expect(screen.getByTestId('kiosk-expired')).toBeInTheDocument()
+    await advance(60 * 60_000)
+    expect(sessionCalls()).toBe(2)
+  })
+
+  it('a hung beat is abandoned after 20 s as a dropped connection', async () => {
+    mount()
+    server = 'hung'
+    await advance(60_000)
+    expect(timeouts).toEqual([20_000])
+    await advance(20_000)
+    expect(screen.getByText('Last content')).toBeInTheDocument()
+    expect(screen.queryByTestId('kiosk-expired')).not.toBeInTheDocument()
+    server = 'ok'
+    await advance(60_000)
+    expect(sessionCalls()).toBe(2)
+  })
+
+  it('a wake-up during a beat runs another once it settles', async () => {
+    mount()
+    server = 'hung'
+    await advance(60_000)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(sessionCalls()).toBe(1)
+    server = 'ok'
+    await act(async () => {
+      release()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(sessionCalls()).toBe(2)
+    await advance(59_000)
+    expect(sessionCalls()).toBe(2)
+  })
+
+  it.each(['pause', 'broadcast'] as const)(
+    'once over, a %s overlay left up is gone and the notice keeps focus',
+    async state => {
+      overlay(state)
+      mount(undefined, <OverlayLayer />)
+      await advance(0)
+      const layer = document.querySelector('[data-shell-layer="overlay"]') as Element
+      expect(layer).toHaveFocus()
+      expect(hiddenBySheet(layer)).toBe(false)
+      server = 'refreshRefused'
+      await advance(60_000)
+      expect(hiddenBySheet(layer)).toBe(true)
+      const shield = screen.queryByTestId('pulse-overlay-pause-alert-shield')
+      expect(shield === null || hiddenBySheet(shield)).toBe(true)
+      expect(screen.getByRole('heading', { name: 'This screen needs to be signed in again' }))
+        .toHaveFocus()
+    },
+  )
 })
 
 describe('an access token near or past its expiry (client clock ahead)', () => {
@@ -287,6 +402,39 @@ describe('the shared realtime connection', () => {
     await advance(5_000)
     window.dispatchEvent(new Event('online'))
     expect(hub.start).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the slow re-read', () => {
+  function Module({ read, name = 'module' }: {
+    readonly read: () => Promise<string>
+    readonly name?: string
+  }) {
+    const [key] = useState(name)
+    const { data } = useQuery({ queryKey: [key], queryFn: read })
+    return <p>{data ?? 'nothing yet'}</p>
+  }
+
+  it('recovers a failed first read and picks up a change, every 5 minutes, until over', async () => {
+    const read = vi.fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce('first')
+      .mockResolvedValue('changed by the operator')
+    // A shell query (the bar, the nav config) stays mounted after the content has gone.
+    const shellRead = vi.fn<() => Promise<string>>().mockResolvedValue('shell')
+    mount(<Module read={read} />, <Module name="shell" read={shellRead} />)
+    await advance(4 * 60_000)
+    expect(read).toHaveBeenCalledTimes(1)
+    await advance(60_100)
+    expect(screen.getByText('first')).toBeInTheDocument()
+    await advance(5 * 60_000)
+    expect(screen.getByText('changed by the operator')).toBeInTheDocument()
+    act(() => clearTokens())
+    await advance(5_000)
+    const shellReads = shellRead.mock.calls.length
+    await advance(60 * 60_000)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(shellRead).toHaveBeenCalledTimes(shellReads)
   })
 })
 

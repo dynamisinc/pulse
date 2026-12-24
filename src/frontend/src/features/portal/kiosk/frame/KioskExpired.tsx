@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * The end of the refresh window (story 18, #782): a neutral, in-fiction-safe notice and the one
  * control on the display, a full-page link to the standard sign-in (view-only code tab). The
- * display's address is remembered, so signing in comes back to it.
+ * display's address is remembered, so signing in comes back to it. It marks itself as a shell
+ * layer so a (now hidden) overlay's focus trap leaves its focus alone.
  *
  * World: participant (display).
  */
@@ -22,7 +23,7 @@ export function KioskExpired() {
   }, [])
 
   return (
-    <div className={styles.over} data-testid="kiosk-expired">
+    <div className={styles.over} data-shell-layer="kiosk-signed-out" data-testid="kiosk-expired">
       <h1 ref={headingRef} tabIndex={-1} className={styles.overTitle}>
         This screen needs to be signed in again
       </h1>

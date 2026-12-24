@@ -7,7 +7,7 @@
  * sign-out row; the alert bar stays; the SHELL draws the EXERCISE chip (so the frame draws none).
  * The frame adds a large scenario-time dateline, a clipped non-interactive box for `children`,
  * the keep-alive / wake lock an unattended screen needs, and the signed-out notice, which
- * replaces everything (dateline and alert bar too: nothing on screen may go stale).
+ * replaces everything (dateline, alert bar and overlays too: nothing on screen may go stale).
  * No writes and no telemetry.
  *
  * World: participant (display). CSS Module over the frame's own tokens; no COBRA, no MUI.
@@ -22,6 +22,7 @@ import { KioskExpired } from './KioskExpired'
 import { KIOSK_CSS_VARS } from './kioskTokens'
 import { SHELL_KIOSK_OVER_STYLES, SHELL_KIOSK_STYLES } from './shellKioskStyles'
 import type { KioskFrameProps } from './types'
+import { useKioskDataRefresh } from './useKioskDataRefresh'
 import { useKioskKeepAlive } from './useKioskKeepAlive'
 import { useNonInteractive } from './useNonInteractive'
 import { useWakeLock } from './useWakeLock'
@@ -38,6 +39,7 @@ export function KioskFrame({ children }: KioskFrameProps) {
   const { scenarioNow } = useShellContext()
   const frameRef = useRef<HTMLDivElement>(null)
   const over = useKioskKeepAlive()
+  useKioskDataRefresh(!over)
   useWakeLock()
   useNonInteractive(frameRef)
 

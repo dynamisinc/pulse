@@ -22,9 +22,13 @@ ${BAR} [data-testid="pulse-alert-bar-details"] { display: none !important; }
 `
 
 /**
- * Added once the sign-in is over: the bar can no longer update, so a cancelled emergency must not
- * stay on the room's screen. The notice is all that is left (with the shell's EXERCISE chip).
+ * Added once the sign-in is over. Nothing in the shell can update any more, so neither the bar nor
+ * an overlay (pause, EndEx, break-fiction, and the shield over the bar) can still be live: a
+ * cancelled emergency or a lifted pause must not stay on the room's screen. The notice is all that
+ * is left, with the shell's EXERCISE chip.
  */
 export const SHELL_KIOSK_OVER_STYLES = `
-${BAR} { display: none !important; }
+${BAR},
+[data-shell-layer="overlay"],
+[data-testid="pulse-overlay-pause-alert-shield"] { display: none !important; }
 `

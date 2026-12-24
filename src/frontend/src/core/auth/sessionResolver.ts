@@ -205,6 +205,11 @@ export function isSessionExpired(session: Session, now: Date): boolean {
   return Number.isNaN(expiry) || expiry <= now.getTime()
 }
 
+export interface ResolveSessionOptions {
+  /** Abandon the request after this long (an unattended screen's heartbeat). Default: none. */
+  readonly timeoutMs?: number
+}
+
 /**
  * Resolves the current participant's single bound session.
  *
@@ -212,10 +217,12 @@ export function isSessionExpired(session: Session, now: Date): boolean {
  * malformed/empty body, or an already-expired session, so the provider can
  * fail closed rather than serve a default/expired session (COR-012, COR-001).
  */
-export async function resolveSession(): Promise<Session> {
+export async function resolveSession(options: ResolveSessionOptions = {}): Promise<Session> {
+  const { timeoutMs } = options
+  const mock = USE_MOCK_SESSION ? { adapter: mockAdapter } : undefined
   const response = await api.get<Partial<SessionResponseBody>>(
     '/session',
-    USE_MOCK_SESSION ? { adapter: mockAdapter } : undefined,
+    timeoutMs === undefined ? mock : { ...mock, timeout: timeoutMs },
   )
 
   const body = normalizeBody(response.data)

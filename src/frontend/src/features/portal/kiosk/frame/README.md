@@ -20,9 +20,11 @@ Unattended: once SignalR gives up reconnecting, the next good heartbeat (or the 
 back) restarts the shared connection. When the sign-in is over the screen shows only the sign-in
 notice and the EXERCISE chip: the alert bar is hidden, because it could no longer update.
 
-A shell overlay (pause, EndEx, break-fiction) that is up when the sign-in ends can no longer
-update and stays over the sign-in notice; reload the page to clear it. Overlays are deliberately
-not hidden: that could suppress a real-world broadcast.
+Shell overlays (pause, EndEx, break-fiction) show over the display as for anyone. Once the sign-in
+has ended they are hidden with the bar: they could no longer update, so none of them can be live.
+
+In kiosk the emergency band lists the other active alerts instead of "+N more". Every 5 minutes the
+screen's active queries are read again (config changes, a module whose first read failed).
 
 **For facilitators:** a view-only sign-in's refresh window is 12 h and slides forward at every
 refresh, so a screen left running does not time out by itself. To end it, rotate or revoke the

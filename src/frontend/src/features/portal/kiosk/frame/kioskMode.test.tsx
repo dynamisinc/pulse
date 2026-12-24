@@ -257,8 +257,9 @@ describe('non-interactive, read-only, silent', () => {
         .toHaveLength(0)
       expect(root().querySelectorAll('[tabindex]:not([tabindex="-1"])')).toHaveLength(0)
     })
-    expect(screen.getByTestId('pulse-alert-bar-more-chip')).toBeDisabled()
-    expect(screen.getByTestId('pulse-alert-bar-more-chip')).toHaveTextContent('+1 more')
+    // The other active alert is listed out; there is no "+N more" to press.
+    expect(screen.queryByTestId('pulse-alert-bar-more-chip')).not.toBeInTheDocument()
+    expect(screen.getByTestId('pulse-alert-bar-stack')).toHaveTextContent('Boil water advisory.')
     expect(hiddenBySheet(screen.getByTestId('pulse-alert-bar-details'))).toBe(true)
     expect(hiddenBySheet(screen.getByTestId('pulse-alert-bar'))).toBe(false)
     const sheet = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n')
@@ -272,7 +273,8 @@ describe('non-interactive, read-only, silent', () => {
     state.alerts = ALERTS
     mount('/portal?display=1')
     await page()
-    await waitFor(() => expect(screen.getByTestId('pulse-alert-bar-more-chip')).toBeDisabled())
+    await waitFor(() =>
+      expect(screen.getByTestId('pulse-alert-bar-details')).not.toHaveAttribute('href'))
     act(() => go('/portal'))
     await waitFor(() => expect(screen.queryByTestId('kiosk-frame')).not.toBeInTheDocument())
     expect(screen.getByTestId('pulse-alert-bar-more-chip')).toBeEnabled()

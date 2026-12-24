@@ -45,8 +45,9 @@
  *     they are absent from the DOM and the a11y tree, not hidden by CSS. With no
  *     chrome mounted the `--pulse-chrome-*` vars are unset and the `0px`
  *     fallbacks leave no gap;
- *   - KEEPS `<AlertBar>` exactly as in every other variant (PRT-010): same
- *     component, same severity styling, same live region;
+ *   - KEEPS `<AlertBar>` (PRT-010): same component, same severity styling, same
+ *     live region; only the emergency band's "+N more" is listed out, since
+ *     nobody can press it on a display;
  *   - KEEPS `<OverlayLayer>` (pause / EndEx / break-fiction still cover a kiosk);
  *   - draws the permanent EXERCISE chip (`KioskExerciseChip`, NFR-008/COR-031,
  *     Q-33): with the banners stripped, `isWatermarkRequired(config, 'kiosk')` is
@@ -296,7 +297,7 @@ export function ShellLayout({ children }: ShellLayoutProps) {
         {/* EAS-analog alert host — fixed just below the top chrome (z=alertBar).
             Persists across every channel; renders a zero-height empty live
             region when there are no active alerts. */}
-        <AlertBar />
+        <AlertBar expandStack={isKiosk} />
 
         {/* Shell-owned channel nav: desktop strip + mobile tab bar. A SIBLING of
             the content region (never inside its reset boundary) — it is shell
