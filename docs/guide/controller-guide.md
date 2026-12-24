@@ -41,7 +41,7 @@ What this means for you:
 ### Scenario time and wall-clock time
 
 Every time a participant sees is **scenario time**: the exercise clock, in the exercise's time zone. It stops
-while the world is frozen. Pressing **Start exercise** does not start it; see
+while the world is frozen. Pressing **Start exercise** runs it, if it is not already running; see
 [Starting the exercise](#starting-the-exercise-startex).
 
 The console shows both, Cadence-style:
@@ -162,27 +162,27 @@ Walk this list before every StartEx. It takes about ten minutes.
 1. In the title row, select **Start exercise**. The button is offered only while the exercise is **STAGED**.
 2. The button reads **Starting…** for a moment, then the header state pill changes from **STAGED** to **LIVE**.
 
-Start moves the exercise to **Live**. That does two things: ambient chatter can now publish
-([section 10](#ambient-chatter)), and **Freeze world** now works ([section 9](#9-pausing-and-freezing)). Before
-Start, ambient chatter does not publish and Pulse refuses a Freeze.
+Start moves the exercise to **Live**. That does three things: the scenario clock runs, ambient chatter can now
+publish ([section 10](#ambient-chatter)), and **Freeze world** now works ([section 9](#9-pausing-and-freezing)).
+Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 
-> **Important: Start exercise does not start the scenario clock, and it fires nothing.** Nothing on the run sheet
-> goes out until you fire it ([section 5](#5-the-run-sheet)).
+> **Important: Start exercise fires nothing from the run sheet.** Nothing on it goes out until you fire it
+> ([section 5](#5-the-run-sheet)). News and weather that a planner scheduled go out by themselves when the scenario
+> clock reaches their time; anything whose time has already passed goes out at Start.
 >
-> The scenario clock is separate from Start:
+> About the scenario clock:
 >
-> - The clock runs once the AI engine has been set up for the exercise. Dynamis operations do this; there is no
->   screen for it. From that moment the clock runs whether the exercise is staged or live, so it can already
->   be running when you press Start, and Start does not reset it.
-> - If the engine has not been set up, pressing Start does not start a clock. White noise then reports
->   **Stopped: the clock is not running** when you set a level. Ask Dynamis support to set up the engine before
->   exercise day.
+> - If the clock is not running when you press Start, it starts at the current date and time.
+> - The clock may already be running. Setting up the AI engine starts it, even while the exercise is **STAGED**
+>   (Dynamis operations do this; there is no screen for it). Start then leaves the clock as it is and does not
+>   reset it.
 >
 > **The shared demo exercise** is normally already **LIVE**, so you will usually see no **Start exercise** button.
 > A reset does not change the exercise's state. If the header shows **STAGED**, select **Start exercise** once.
 > What you see after a reset:
 >
-> - The scenario clock is already running, because the reset sets up the engine.
+> - The scenario clock is already running, because the reset sets up the engine. Compare **SCENARIO** with **LOCAL**
+>   in the header before you begin. If the scenario clock is well behind (allow for the time zone), tell Dynamis support.
 > - The pause pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so that
 >   it does not react to the opening posts. To let the engine run, open the pause pill (it reads **ENGINE
 >   PAUSED**) and select **Resume**. Do not select **Pause**: that applies a pause tier again. Then check that the

@@ -299,6 +299,8 @@ internal sealed class StubExerciseClock : IExerciseClock
     {
     }
 
+    public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) => false;
+
     public void Freeze(Guid exerciseId)
     {
     }

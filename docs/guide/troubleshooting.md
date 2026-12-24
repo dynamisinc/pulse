@@ -132,8 +132,10 @@ sign in to read.
    or AI content is held on purpose. Players can still post.
 5. **Check white noise.** If background chatter is missing, **White noise** may be **Off** in the
    Controller Console. If a level is set in a staged or live exercise and its status line reads
-   **Stopped: the clock is not running**, the scenario clock is not running for this exercise.
-   **Start exercise** does not start it; contact Dynamis support. See
+   **Stopped: the clock is not running**, the scenario clock is not running for this exercise. In a
+   **STAGED** exercise, **Start exercise** runs it. In a **LIVE** one, select **Freeze world** and
+   then **Resume**. Players see the holding page until you resume. If that does not help, contact
+   Dynamis support. See
    [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 6. **For staff using Preview as participant:** the preview shows the feed as it was when you opened
    it. Select **Exit preview** and open it again to refresh it.

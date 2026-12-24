@@ -16,6 +16,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.Core.Features.ReactionLoop.Models;
+using Pulse.Core.Features.Storylines.Models;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
@@ -78,7 +79,8 @@ public sealed class EngineContentSeedServiceTests
         EngineAutonomyRegistry autonomy,
         string configuredSecret = ConfiguredSecret,
         TimeProvider? timeProvider = null,
-        IAddressingInbox? addressingInbox = null) =>
+        IAddressingInbox? addressingInbox = null,
+        IExerciseClock? exerciseClock = null) =>
         new(
             db,
             Options.Create(new BootstrapOptions { Secret = configuredSecret }),
@@ -86,6 +88,7 @@ public sealed class EngineContentSeedServiceTests
             registry,
             addressingInbox ?? new AddressingInbox(),
             autonomy,
+            exerciseClock ?? new ExerciseClockService(TimeProvider.System),
             timeProvider ?? TimeProvider.System,
             NullLogger<EngineContentSeedService>.Instance);
 
@@ -107,6 +110,30 @@ public sealed class EngineContentSeedServiceTests
         await using var verify = _fixture.CreateContext();
         (await verify.Exercises.IgnoreQueryFilters().AnyAsync(e => e.Hostname == unknownHost)).Should().BeFalse(
             "this endpoint never creates an exercise — only bootstrap does (AC2)");
+    }
+
+    /// <summary>
+    /// engine-runtime/09: Start can have been running the clock for an hour before the engine is seeded. That hour is
+    /// not silence on the new storyline, so its first tick must not open the window (default 3 minutes).
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task Seed_AfterStartRanTheClock_CountsSilenceFromTheSeed_NotFromStart()
+    {
+        var hostname = UniqueHostname();
+        var exerciseId = await InsertExerciseAsync(hostname);
+        var registry = new ReactionLoopRegistry();
+        var clock = new ExerciseClockService(TimeProvider.System);
+        clock.Start(exerciseId, DateTimeOffset.UtcNow, TimeZoneInfo.Utc);
+        clock.Jump(exerciseId, 60);
+
+        await using var db = _fixture.CreateContext();
+        await BuildService(db, registry, new EngineAutonomyRegistry(), exerciseClock: clock)
+            .SeedAsync(new EngineContentSeedRequest { Hostname = hostname }, ConfiguredSecret);
+
+        var storyline = registry.Active.Single().Storylines.Single();
+        storyline.Tick(new ScenarioClockAdapter(clock, new ExerciseContext { CurrentExerciseId = exerciseId }));
+        storyline.Phase.Should().Be(StorylinePhase.Seeded);
+        storyline.MinutesSinceLastOfficialResponse.Should().BeLessThan(3);
     }
 
     [RequiresDockerFact]
