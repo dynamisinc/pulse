@@ -100,10 +100,11 @@ row and break them all if it changed.
 
 ```sql
 -- Must return no rows: a bare label and a full name that would become the same address.
+DECLARE @base nvarchar(253) = N'pulse.cobrasoftware.com';   -- the value you are about to set
 SELECT a.Id, a.Hostname, b.Id, b.Hostname, b.BrandedDomain
 FROM Exercises a JOIN Exercises b ON a.Id <> b.Id
 WHERE a.Hostname NOT LIKE '%.%'
-  AND a.Hostname + '.pulse.cobrasoftware.com' IN (b.Hostname, b.BrandedDomain);
+  AND a.Hostname + '.' + @base IN (b.Hostname, b.BrandedDomain);
 ```
 
 **Left for #679:** a database rule for the address check (today it is a check before the insert), reserved names,

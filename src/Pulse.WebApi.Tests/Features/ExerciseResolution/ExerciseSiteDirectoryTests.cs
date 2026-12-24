@@ -104,20 +104,24 @@ public class ExerciseSiteDirectoryTests
     }
 
     [Fact]
-    public async Task WhileOneCallerRefreshes_OthersAreAnsweredFromTheOldList()
+    public async Task WhileOneCallerRefreshes_AKnownSiteIsNotHeldUp_AndANewOneWaitsForTheRead()
     {
         using var harness = new Harness();
         await harness.AddAsync("one.example.com", null);
         await harness.AskAsync("one.example.com");
+        await harness.AddAsync("new.example.com", null);
         harness.Clock.Advance(ExerciseSiteDirectory.Lifetime);
 
         using var gate = new ManualResetEventSlim();
         harness.Gate = gate;
         var slow = Task.Run(() => harness.AskAsync("one.example.com"));
+        Task<bool>? isNew = null;
         try
         {
             SpinWait.SpinUntil(() => harness.Reads == 2, TimeSpan.FromSeconds(10)).Should().BeTrue();
             (await harness.AskAsync("one.example.com").WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+            isNew = harness.AskAsync("new.example.com");
+            isNew.IsCompleted.Should().BeFalse("the old list cannot say no to an exercise created since");
         }
         finally
         {
@@ -125,6 +129,8 @@ public class ExerciseSiteDirectoryTests
         }
 
         (await slow).Should().BeTrue();
+        (await isNew).Should().BeTrue();
+        harness.Reads.Should().Be(2, "the waiting caller uses the read already running");
     }
 
     private sealed class Harness : IServiceScopeFactory, IDisposable
@@ -156,7 +162,11 @@ public class ExerciseSiteDirectoryTests
         public IServiceScope CreateScope()
         {
             Reads++;
-            Gate?.Wait();
+            if (Gate?.Wait(TimeSpan.FromSeconds(30)) == false)
+            {
+                throw new TimeoutException("the gate was never opened");
+            }
+
             return Fail ? throw new InvalidOperationException("database unavailable") : _services.CreateScope();
         }
 

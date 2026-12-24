@@ -77,10 +77,11 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
 
         if (!_refresh.Wait(0, CancellationToken.None))
         {
-            // Someone is already reading. Answer from the old list if there is one, so a slow database holds up one caller.
-            if (_snapshot is { } old)
+            // Someone is already reading. The old list is good enough for a yes, so a slow database does not hold up a known
+            // site. It is not good enough for a no: the exercise may be newer than the list, so wait for the read.
+            if (_snapshot is { } old && IsKnown(old, host))
             {
-                return IsKnown(old, host);
+                return true;
             }
 
             await _refresh.WaitAsync(cancellationToken);
