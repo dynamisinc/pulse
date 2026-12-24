@@ -1,10 +1,15 @@
 # 60-user load test: plan and thresholds
 
-For [#1022](https://github.com/dynamisinc/pulse/issues/1022). Written on 23 December 2026, before the run. Not run yet.
+For [#1022](https://github.com/dynamisinc/pulse/issues/1022). Written on 23 December 2026, before the first run.
 Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 
-**Question.** Is UAT's current server (B1, one instance) enough for the 12 January demo at up to 60 people, now that the
-stall fix ([#1021](https://github.com/dynamisinc/pulse/pull/1021)) is live?
+| Run | Server | Status |
+|---|---|---|
+| 1 | B1, one instance, build `a6186102` | Run on 24 December. [Failed on one limit](LOAD-TEST-REPORT.md#6-60-users-on-b1-24-december) |
+| 2, the retest | P1v3, one instance | Not run yet. Planned for the week of 28 December. See [Retest on P1v3](#retest-on-p1v3) |
+
+**Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
+The load, the steps and the limits are the same for both.
 
 If the confirmed headcount is above 60, add `--steps 70,70` (for 70) to the run and give setup about 5 more participants.
 
@@ -56,31 +61,57 @@ missed, the run is **invalid**, not a pass, and has to be repeated.
 
 **What the result means**
 
-- **All of the first table passes:** B1 is enough for 60. If the second table misses, say that there is little headroom.
-- **Anything in the first table fails:** B1 is not enough. File it with `jan-27-demo` and recommend scaling up
-  ([#935](https://github.com/dynamisinc/pulse/issues/935)). The Azure quota is approved, but the scale-up needs its own yes.
+- **All of the first table passes:** the size tested is enough for 60. If the second table misses, say that there is little
+  headroom.
+- **Anything in the first table fails:** the size tested is not enough. File it with `jan-27-demo`. After B1 the next step was
+  P1v3 ([#935](https://github.com/dynamisinc/pulse/issues/935)). After P1v3, look for the cause first: P2v3 has quota for one
+  instance, but it needs its own yes.
 - **The harness's stop rules trip:** a fail, reported with the partial results.
+
+## Retest on P1v3
+
+UAT moved from B1 to P1v3 (2 vCPU, 8 GB) on 24 December at 21:35 UTC, still one instance. It stays there until after the
+12 January demo.
+
+**The size is not the only change.** The build is newer too (`c32310aa` or later, against `a6186102`). If the result is better,
+that shows UAT as it now stands is better, not that the bigger server alone did it. Write the deployed build in the report.
+
+Two things from run 1 are checked again ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). These rules were set before
+the retest. All use `samples.csv`: feed reads, reactions, posts and replies, while all 60 are in.
+
+| Look for | How | B1 result |
+|---|---|---|
+| **The slow spell** | The stall limit above decides pass or fail. Also list every request over 1.5 s, with its time | 22% in the worst 10 seconds. 29 requests over 1.5 s in the hour, 85 over 1 s |
+| **The 5-minute slowdown** | Cut each 5 minutes of the clock into 30 slots of 10 seconds, and take the median of each slot over the whole hour. **It is still there if any slot's median is at least 1.5 times the overall median.** Check every slot, in case it has moved | Slot at 2:10: 372 ms against 176 ms overall, 2.1 times. The next highest was 1.4 times |
+| **How regular it is** | Count the 5-minute blocks in which that slot has a request over 0.6 s | 10 of 12. No other slot had more than 5 |
+
+- **The 5-minute slowdown is not a fail by itself.** It broke no limit on B1. If it is still there on P1v3, more server doesn't
+  remove it, and what runs every 5 minutes still has to be found.
+- **If there is a slow spell,** collect these for the same minute: Azure's average response time (stamped one minute later),
+  the 10-second `pulse.gc.*`, `pulse.sql.*` and `pulse.threadpool.*` readings, and the app's own request log.
+- **One clean hour does not prove the slow spell is gone.** B1 had one in an hour. If they come at random about once an hour,
+  roughly one hour in three has none anyway. Say "none seen in an hour", not "fixed".
 
 ## Getting the #1021 evidence
 
 - `Get-LoadTestMetrics.ps1` reads the `pulse.*` metrics from Application Insights. They are sent every 10 seconds and
   never sampled. They arrive a few minutes late.
-- **These metrics have not been seen on UAT yet**, because nobody has connected since the fix went live. Check for them
-  before the load. Someone opens the demo site signed in as a participant and leaves it open for a minute. That is an ordinary
-  sign-in, and the only step that touches the demo. A few minutes later, run
-  `pwsh scripts/uat/Get-LoadTestMetrics.ps1 -Start (Get-Date).AddMinutes(-15)`. It must list both
-  `pulse.sql.active-hard-connections` and `pulse.sql.hard-connects`; the thread pool lines alone are not enough. If they
-  have not arrived after about 10 minutes, find out why before the load.
+- Run 1 showed that these metrics arrive, so nobody has to open the demo first this time. About 10 minutes into the run,
+  check with `pwsh scripts/uat/Get-LoadTestMetrics.ps1 -Start (Get-Date).AddMinutes(-15)`. It must list both
+  `pulse.sql.active-hard-connections` and `pulse.sql.hard-connects`. If they are missing, let the run finish: the first table
+  doesn't need them.
 - The log line `SQL pool warmed: 50 connections opened` should be in Application Insights `traces`, but sampling can drop
   it. UAT's application logging is off, so **the App Service log stream does not show it**. Turning logging on is a
   settings change and isn't needed: 50 or more open connections in the metrics proves the same thing.
 
 ## Before the window
 
-- **A new test address is needed: `pulse-loadtest2-api.cobrasoftware.com`.** The December exercise is archived but still
-  owns `pulse-loadtest-api`, and Pulse has no way to release it. Two GoDaddy records:
-  - CNAME `pulse-loadtest2-api` → `app-pulse-api-uat-dynamis.azurewebsites.net`
-  - TXT `asuid.pulse-loadtest2-api` → the same value as the existing `asuid.pulse-loadtest-api` record
+- **A new test address is needed: `pulse-loadtest3-api.cobrasoftware.com`.** The exercise from run 1 is archived but still
+  owns `pulse-loadtest2-api`, and Pulse has no way to release it. In GoDaddy, rename the two existing records and leave
+  their values alone:
+  - CNAME `pulse-loadtest2-api` → rename to `pulse-loadtest3-api` (value `app-pulse-api-uat-dynamis.azurewebsites.net`)
+  - TXT `asuid.pulse-loadtest2-api` → rename to `asuid.pulse-loadtest3-api` (value unchanged)
+- The plan is still P1v3 with one instance.
 - Nobody is on UAT, and no merge that changes `src/Pulse.WebApi`, `src/Pulse.Core`, `global.json` or `pulse.slnx` lands
   during the window. Such a merge deploys and restarts the API.
 - No App Service or database change is planned beyond the address and its certificate.
@@ -92,22 +123,22 @@ spare.
 Steps that need a secret are run by a person in their own terminal. Everything runs from the repository root, on a
 checkout that has `loadtest.60-users.json`.
 
-1. Add the address and certificate to the App Service (README, "Before the run", with `pulse-loadtest2-api` as the
+1. Add the address and certificate to the App Service (README, "Before the run", with `pulse-loadtest3-api` as the
    name). Check `/health` on it answers and
-   `/api/exercise-context` gives 404. Check that the `pulse.*` metrics arrive.
+   `/api/exercise-context` gives 404.
 2. Create the exercise. It asks for the bootstrap secret at a hidden prompt.
 
    ```powershell
    pwsh scripts/uat/Copy-StaffSecret.ps1 controller1; $env:PULSE_STAFF_SECRET = Get-Clipboard
    pwsh scripts/uat/Copy-StaffSecret.ps1 planner1; $env:PULSE_PLANNER_SECRET = Get-Clipboard; Set-Clipboard -Value $null
-   pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest2-api.cobrasoftware.com -Participants 65 -BurstItems 2 -SeedEngine
+   pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest3-api.cobrasoftware.com -Participants 65 -BurstItems 2 -SeedEngine
    ```
 
 3. Check, then run. The demo exercise id below must match the one the setup script just printed; if not, use the printed one.
 
    ```powershell
    $links = (Get-ChildItem scripts/uat/out/loadtest-join-urls-*.csv | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-   $run = '--config', 'tools/Pulse.LoadTest/loadtest.60-users.json', '--api-host', 'pulse-loadtest2-api.cobrasoftware.com', '--join-urls', $links, '--demo-exercise-id', 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
+   $run = '--config', 'tools/Pulse.LoadTest/loadtest.60-users.json', '--api-host', 'pulse-loadtest3-api.cobrasoftware.com', '--join-urls', $links, '--demo-exercise-id', 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
    dotnet run --project tools/Pulse.LoadTest -c Release -- @run --dry-run
    dotnet run --project tools/Pulse.LoadTest -c Release -- @run
    ```
@@ -123,7 +154,7 @@ checkout that has `loadtest.60-users.json`.
 5. Tear down, even if the run failed. This doesn't have to wait for step 4.
 
    ```powershell
-   pwsh scripts/uat/Remove-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest2-api.cobrasoftware.com
+   pwsh scripts/uat/Remove-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest3-api.cobrasoftware.com
    $env:PULSE_STAFF_SECRET = $null; $env:PULSE_PLANNER_SECRET = $null
    ```
 

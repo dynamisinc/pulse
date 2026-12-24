@@ -39,7 +39,9 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$HOST/api/exercise-context   # 
 ```
 
 The harness is not a browser, so CORS does not matter. Each load-test exercise **keeps** its host name, and nothing can
-release it. A second run needs a fresh host name, for example `pulse-loadtest2-api…`.
+release it. A second run needs a fresh host name, for example `pulse-loadtest3-api…`: numbers 1 and 2
+are used up. If `az webapp config ssl bind` crashes with a `NoneType` error (azure-cli 2.91.0 does), bind the certificate
+with a PUT on the site's `hostNameBindings/<host>` resource: `sslState` `SniEnabled` and the `thumbprint`.
 
 ## Sequence (about 75 minutes for all three steps)
 
