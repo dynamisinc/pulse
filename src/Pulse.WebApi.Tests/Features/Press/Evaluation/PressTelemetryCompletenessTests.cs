@@ -268,6 +268,23 @@ public sealed class PressTelemetryCompletenessTests
     }
 
     [Fact]
+    public async Task ApprovingALapsedSchedule_PublishesNow_AndEmitsExactlyApprovesSet()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        approval.Press.Funnel.Clock.Start(approval.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await approval.DraftAsync();
+        var held = await approval.ScheduleAsync(Author, draft.Id, draft.Version, FunnelHarness.ScenarioStart.AddHours(2));
+        held.Outcome.Should().Be(ReleasePublishOutcome.Held, string.Join("; ", held.Errors));
+        approval.Press.Funnel.Clock.Jump(approval.ExerciseId, 180);
+
+        var (approved, events) = await CapturingAsync(approval.World, () => approval.ApproveAsync(ApprovalWorld.Approver, draft.Id));
+
+        approved.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", approved.Errors));
+        AssertDeclared(PressActionEvents.Approve, events);
+        AssertApprovalActors(events, approval.World, draft.Id);
+    }
+
+    [Fact]
     public async Task Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote()
     {
         const string note = "Please confirm the third shelter's address before this goes out.";

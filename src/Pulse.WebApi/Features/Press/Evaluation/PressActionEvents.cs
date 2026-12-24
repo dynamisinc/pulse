@@ -58,6 +58,8 @@ public static class PressActionEvents
     /// <summary>
     /// Approve a release whose held action was a SCHEDULE (story 06): the approval, then the embargo it sets, as a schedule
     /// does (the funnel's <c>content_scheduled</c> next to <c>press_embargo_set</c>). The publish comes later, from the runner.
+    /// Only while the embargo time is still in the future: approving a schedule whose time has lapsed publishes now, which is
+    /// <see cref="Approve"/> (or <see cref="ApproveWithCrossPost"/>).
     /// </summary>
     public const string ApproveScheduled = "approve_scheduled";
 
