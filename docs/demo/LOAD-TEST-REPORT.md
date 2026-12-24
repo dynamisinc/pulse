@@ -12,8 +12,8 @@ about 30 seconds. It could not carry 200. Don't run 100 people on B1: move to a 
 test on it first.
 
 **Update, 24 December: 60 users on the same B1 server** ([#1022](https://github.com/dynamisinc/pulse/issues/1022)). An hour
-with 60 users had no failed requests and no lost updates, but one slow spell of about 5 seconds missed a limit set
-beforehand. That makes it a **fail**. See [section 6](#6-60-users-on-b1-24-december).
+with 60 users had no failed requests and no lost tracked updates, but one slow spell of about 5 seconds missed a limit set
+beforehand. That makes it a **fail**: by the plan's rule, B1 is not enough for 60. See [section 6](#6-60-users-on-b1-24-december).
 
 ## 1. Setup
 
@@ -102,6 +102,8 @@ the app coping with light AI use, not heavy use. The server has no price set for
 
 ## 4. Recommendation: size and scale
 
+**Since this was written:** Azure approved the quota. P1v3 and P2v3 each have a limit of 1 in Central US.
+
 Keep **one instance**. The AI engine and the live connections keep their state in one process, so a second instance would
 break both. Use a bigger instance instead.
 
@@ -137,7 +139,8 @@ Run for [#1022](https://github.com/dynamisinc/pulse/issues/1022), 14:54 to 15:55
 a 120-posts-a-minute burst in each. The limits were written before the run, in
 [`LOAD-TEST-60-PLAN.md`](LOAD-TEST-60-PLAN.md).
 
-**Verdict: fail, on one limit.** The run was valid, and every other check passed.
+**Verdict: fail, on one limit.** The run was valid, and every other check passed. The plan's rule is that any miss in the user
+limits means B1 is not enough for 60.
 
 | Measure | Limit | First 30 minutes | Second 30 minutes |
 |---|---|---|---|
@@ -148,31 +151,40 @@ a 120-posts-a-minute burst in each. The limits were written before the run, in
 | Feed read p95 | 1,000 ms | 417 ms | 395 ms |
 | **Worst 10 seconds: requests over 3 s** | **10%** | **22%** | 0% |
 | Post to someone else's screen, p95 | 2,000 ms | 446 ms | 386 ms |
-| Live updates lost | 0 | 0 of 34,500 | 0 of 34,165 |
+| Live updates lost (posts the harness sent itself) | 0 | 0 of 34,500 | 0 of 34,165 |
 | Reconnects, closed or failed connections | 0 | 0 | 0 |
 | App Service CPU % avg / max | avg under 70 | 44 / 73 | 41 / 62 |
 | App Service memory % avg / max | under 90 | 82 / 85 | 81 / 83 |
 | SQL CPU % avg / max | none set | 8 / 14 | 9 / 12 |
 | HTTP 5xx | 0 | 0 | 0 |
 
-**The slow spell** ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took more than 3. It came 28
-minutes after everyone was in, well after the burst. Nothing failed and nobody was disconnected. The cause is not proven:
+**The slow spell** ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took
+more than 3. It came almost 29 minutes after everyone was in, well after the burst. Nothing failed and nobody was disconnected.
 
+- **The delay was on the server, not in the test computer or its network.** Azure's response time shows the same peak (7.1 s at
+  worst), stamped one minute later. Its other peaks are shifted by a minute too. The app's own log has one request from the
+  spell, and it took 1.6 s inside the app.
 - It was not #1013 again. The pool held 50 open connections, no new ones were opened, and at most 3 thread pool items were
   waiting in the 10-second readings.
-- Database CPU was about 9%.
+- Database CPU was at most 9% that minute.
 - .NET garbage collection paused the app for 0.41 s in those 10 seconds, the most in the run. That explains only a small part.
-- The app itself used about 16% CPU that minute, while the whole server used about 40%. One possible reason is that something
-  else on B1's single core got in the way. One-minute CPU figures can't confirm it.
+- **The cause is not proven.** The app itself used about 16% CPU that minute and the whole server about 40%, but one-minute
+  figures can't show what a single core did for 5 seconds.
 
-**The #1021 fix worked at 60 users.** 54 SQL connections were open before the first burst. None of the 355 readings after it
+**A smaller slowdown repeats every 5 minutes.** For about 10 seconds, starting 2 minutes 10 seconds into each 5-minute block of
+the clock (14:57:10, 15:02:10 and so on), the typical request took about twice as long: 373 ms against 176 ms. Requests over
+0.6 s appeared in 10 of the 12 blocks. The 40-user run in December slowed at the same clock times, so it does not come from when
+a test starts. It broke no limit. The slow spell did not fall on this pattern, so the two may be unrelated.
+
+**The #1021 fix behaved as intended.** 54 SQL connections were open before the first burst. None of the 355 readings after it
 showed a new connection. The thread pool delay never passed 114 ms.
 
 **Session renewal.** The first sign-in sessions were renewed during the run (61 renewals), with no errors and nothing slower than
 0.41 s.
 
-**Recommendation.** 60 people can use B1, but a two-hour demo could see a short pause like this one. Scale UAT up for the
-demo and the rehearsals ([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. No larger size has been
+**Recommendation.** Scale UAT up for the demo and the rehearsals
+([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. The scale-up needs its own yes from Tom. If UAT
+stays on B1, 60 people will probably get through, but should expect a short pause now and then. No larger size has been
 load-tested. This run does not prove two hours.
 
 ## Appendix: run artefacts
