@@ -36,7 +36,7 @@ The **compliance chrome** (COR-031) frames the participant world: thin classific
 
 ## 4. Non-negotiables in every design
 
-1. **Accessibility (NFR-001):** WCAG 2.1 AA on participant + evaluator surfaces. Severity/alert states never color-only. Live feeds need specified screen-reader live-region behavior. Staff console fully keyboard-operable.
+1. **Accessibility (NFR-001):** WCAG 2.1 AA on participant + evaluator surfaces. Severity/alert states never color-only. Live feeds need specified screen-reader live-region behavior. Staff console fully keyboard-operable. Section 508 attestation is required (#680); the test gate, the audit record and the state of the conformance report (ACR) are in [`docs/compliance/ACCESSIBILITY-AUDIT.md`](../compliance/ACCESSIBILITY-AUDIT.md).
 2. **Scenario time is the only time participants see (COR-053).** Timestamps, datelines, "2h ago" — all scenario time.
 3. **Verification semantics (SOC-052):** the checkmark is a *trainable signal*, and impersonation (lookalike unverified accounts) must be visually possible.
 4. **Alert bar persists across all channels (PRT-010)** — the EAS analog; severity-styled, not color-only.

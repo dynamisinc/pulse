@@ -513,7 +513,7 @@ function ComplianceChromeForm({ settings }: ComplianceChromeFormProps) {
             disabled={disabled}
             startIcon={
               save.isPending
-                ? <CircularProgress size={16} color="inherit" />
+                ? <CircularProgress size={16} color="inherit" aria-hidden="true" />
                 : <FontAwesomeIcon icon={faFloppyDisk} />
             }
           >
@@ -612,7 +612,7 @@ export function ComplianceChromePanel() {
           data-testid="compliance-chrome-loading"
           sx={{ alignItems: 'center', gap: 1, mt: 2 }}
         >
-          <CircularProgress size={16} />
+          <CircularProgress size={16} aria-hidden="true" />
           <Typography variant="body2">Loading compliance chrome…</Typography>
         </Stack>
       ) : null}

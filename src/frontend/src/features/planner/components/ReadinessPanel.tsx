@@ -209,8 +209,9 @@ function ReadinessRow({ item }: { item: ReadinessItem }) {
 
 const visuallyHidden = {
   position: 'absolute',
-  width: 1,
-  height: 1,
+  // Strings: in `sx` a bare 1 means 100%
+  width: '1px',
+  height: '1px',
   overflow: 'hidden',
   clip: 'rect(0 0 0 0)',
   whiteSpace: 'nowrap',
@@ -288,7 +289,7 @@ export function ReadinessPanel() {
         <Box role="status" data-testid="readiness-summary" sx={{ minHeight: 24 }}>
           {query.isPending ? (
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-              <CircularProgress size={16} />
+              <CircularProgress size={16} aria-hidden="true" />
               <Typography variant="body2">Loading readiness&hellip;</Typography>
             </Stack>
           ) : null}
@@ -325,7 +326,7 @@ export function ReadinessPanel() {
           }}
           startIcon={
             query.isFetching ? (
-              <CircularProgress size={14} color="inherit" />
+              <CircularProgress size={14} color="inherit" aria-hidden="true" />
             ) : (
               <FontAwesomeIcon icon={faRotate} aria-hidden />
             )

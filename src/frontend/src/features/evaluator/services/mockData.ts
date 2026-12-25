@@ -40,7 +40,7 @@ import type {
 
 export const SEVERITY: Record<SeverityWord, SeverityState> = {
   CALM: { word: 'CALM', shape: '●', color: '#2e7d4f' },
-  ELEVATED: { word: 'ELEVATED', shape: '▲', color: '#b26a00' },
+  ELEVATED: { word: 'ELEVATED', shape: '▲', color: '#955800' },
   HOT: { word: 'HOT', shape: '■', color: '#b3261e' },
 }
 
@@ -217,8 +217,8 @@ export function evidenceChipPalette(
 
 export const LATENCY_ROWS: LatencyRow[] = [
   { id: 'lat-1', prompt: 'First public contamination concern', promptTime: '14:24 · @mvega_fh post', response: '@FulcoEM advisory post (D. Reyes)', responseIsMissing: false, isOffPlatform: false, latencyLabel: '43 MIN', barWidthPct: 100, barColor: '#b3261e', evidenceLevel: 'PERSON-LEVEL', evidenceTooltip: 'Attributable to D. Reyes behind the shared org account (COR-018, EVL-012)' },
-  { id: 'lat-2', prompt: 'Newsline 7 statement request', promptTime: '14:35 · DM to @FulcoEM', response: 'EOC phone briefing (D. Reyes)', responseIsMissing: false, isOffPlatform: true, latencyLabel: '23 MIN', barWidthPct: 53, barColor: '#b26a00', evidenceLevel: 'PERSON-LEVEL', evidenceTooltip: 'Attributable to D. Reyes behind the shared org account (COR-018, EVL-012)' },
-  { id: 'lat-3', prompt: 'Boil advisory issued (INJ-042)', promptTime: '14:51 · county advisory', response: '@FulcoEM amplification + press release', responseIsMissing: false, isOffPlatform: false, latencyLabel: '16 MIN', barWidthPct: 37, barColor: '#b26a00', evidenceLevel: 'PERSON-LEVEL', evidenceTooltip: 'Attributable to D. Reyes behind the shared org account (COR-018, EVL-012)' },
+  { id: 'lat-2', prompt: 'Newsline 7 statement request', promptTime: '14:35 · DM to @FulcoEM', response: 'EOC phone briefing (D. Reyes)', responseIsMissing: false, isOffPlatform: true, latencyLabel: '23 MIN', barWidthPct: 53, barColor: '#955800', evidenceLevel: 'PERSON-LEVEL', evidenceTooltip: 'Attributable to D. Reyes behind the shared org account (COR-018, EVL-012)' },
+  { id: 'lat-3', prompt: 'Boil advisory issued (INJ-042)', promptTime: '14:51 · county advisory', response: '@FulcoEM amplification + press release', responseIsMissing: false, isOffPlatform: false, latencyLabel: '16 MIN', barWidthPct: 37, barColor: '#955800', evidenceLevel: 'PERSON-LEVEL', evidenceTooltip: 'Attributable to D. Reyes behind the shared org account (COR-018, EVL-012)' },
   { id: 'lat-4', prompt: '"Toxic spill" rumor', promptTime: '14:38 · @tbrandt41 post', response: 'No counter-messaging observed', responseIsMissing: true, isOffPlatform: false, latencyLabel: '—', barWidthPct: 0, barColor: '#b3261e', evidenceLevel: 'SESSION-LEVEL', evidenceTooltip: 'Aggregated — no individual identified (EVL-012)' },
 ]
 

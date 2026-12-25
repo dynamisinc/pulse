@@ -21,7 +21,7 @@ export function LatencyPanel({ rows }: LatencyPanelProps) {
   return (
     <Box sx={{ bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: '10px', overflow: 'hidden' }}>
       <Stack sx={{ gap: 0.25, px: 2, py: 1.5, borderBottom: '1px solid #dcdcdc' }}>
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
             RESPONSE LATENCY
           </Typography>
@@ -35,7 +35,7 @@ export function LatencyPanel({ rows }: LatencyPanelProps) {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(0,1.3fr) minmax(0,1.1fr) 170px 120px',
+          gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.3fr) minmax(0,1.1fr) 170px 120px' },
           gap: 1.5,
           px: 2,
           py: 1,
@@ -58,7 +58,7 @@ export function LatencyPanel({ rows }: LatencyPanelProps) {
             key={row.id}
             sx={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(0,1.3fr) minmax(0,1.1fr) 170px 120px',
+              gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.3fr) minmax(0,1.1fr) 170px 120px' },
               gap: 1.5,
               px: 2,
               py: 1.5,
@@ -87,6 +87,7 @@ export function LatencyPanel({ rows }: LatencyPanelProps) {
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
               <LinearProgress
                 variant="determinate"
+                aria-label={`Latency, ${row.prompt}`}
                 value={row.barWidthPct}
                 sx={{ flex: 1, height: 7, borderRadius: '4px', bgcolor: '#eceff2', '& .MuiLinearProgress-bar': { bgcolor: row.barColor } }}
               />

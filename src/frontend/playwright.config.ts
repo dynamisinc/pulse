@@ -29,6 +29,9 @@ const executablePath = process.env.CHROMIUM_PATH
 
 /** The spec that owns its four console viewports (see the `controller-tablet` project). */
 const CONTROLLER_TABLET_SPEC = /controller-tablet\.spec\.ts$/
+/** The spec that owns its desktop and 320px viewports (see the `accessibility` project). */
+const ACCESSIBILITY_SPEC = /accessibility\.spec\.ts$/
+const OWN_PROJECT_SPECS = [CONTROLLER_TABLET_SPEC, ACCESSIBILITY_SPEC]
 
 const PORT = Number(process.env.GUIDE_SHOTS_PORT ?? 5199)
 const BASE_URL = `http://localhost:${PORT}`
@@ -60,17 +63,17 @@ export default defineConfig({
   projects: [
     {
       name: 'phone-360',
-      testIgnore: CONTROLLER_TABLET_SPEC,
+      testIgnore: OWN_PROJECT_SPECS,
       use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true },
     },
     {
       name: 'phone-390',
-      testIgnore: CONTROLLER_TABLET_SPEC,
+      testIgnore: OWN_PROJECT_SPECS,
       use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
     {
       name: 'tablet-768',
-      testIgnore: CONTROLLER_TABLET_SPEC,
+      testIgnore: OWN_PROJECT_SPECS,
       use: { viewport: { width: 768, height: 1024 }, hasTouch: true },
     },
     // Controller console at the four tablet viewports (mobile-tablet story 16). The spec sets
@@ -81,5 +84,7 @@ export default defineConfig({
       testMatch: CONTROLLER_TABLET_SPEC,
       use: { viewport: { width: 1180, height: 820 }, hasTouch: true },
     },
+    // Axe with contrast, and reflow at 320px (#680). Mouse and keyboard, not touch.
+    { name: 'accessibility', testMatch: ACCESSIBILITY_SPEC },
   ],
 })

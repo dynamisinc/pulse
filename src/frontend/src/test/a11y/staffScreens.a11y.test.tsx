@@ -1,0 +1,163 @@
+/**
+ * test/a11y/staffScreens.a11y.test.tsx
+ * ---------------------------------------------------------------------------
+ * The accessibility gate for the staff screens (NFR-001, #680): the staff twin of
+ * `participantScreens.a11y.test.tsx`. Real routes on mock data; only the session resolver is
+ * replaced, so that each screen has the role that opens it.
+ */
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactElement } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionProvider, type SessionRole } from '@/core/auth'
+import { ExerciseContextProvider } from '@/core/exerciseContext'
+import { ControllerConsoleRoute } from '@/features/controller/ControllerConsoleRoute'
+import { resetSessionRole, setSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
+import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseReportPage'
+import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
+import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
+import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { PlannerWorkspaceRoute } from '@/App'
+import { postStore } from '@/features/social/services/postStore'
+import { api } from '@/core/services/api'
+import { seriousAxeViolations } from '../axe'
+
+// Whole-console renders plus axe are slow on a loaded box.
+vi.setConfig({ testTimeout: 60_000 })
+
+vi.mock('@/core/auth/sessionResolver', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/sessionResolver')>()),
+  resolveSession: (await import('@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'))
+    .resolveSession,
+}))
+
+beforeEach(() => {
+  postStore.resetForTests({ withDemoFixtures: true })
+  // jsdom has no matchMedia: answer as a 1440px desktop.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: 1440 >= Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? Infinity),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }))
+})
+
+afterEach(() => {
+  resetSessionRole()
+  postStore.resetForTests()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function renderStaff(surface: ReactElement, role: SessionRole = 'controller') {
+  setSessionRole(role)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ExerciseContextProvider>
+        <SessionProvider>
+          <MemoryRouter initialEntries={['/staff']}>{surface}</MemoryRouter>
+        </SessionProvider>
+      </ExerciseContextProvider>
+    </QueryClientProvider>,
+  )
+}
+
+describe('staff screens: no serious or critical axe violation', () => {
+  it('staff sign in, inside a main landmark', async () => {
+    renderStaff(<StaffSignInPage />)
+    expect(await screen.findByRole('main')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('controller console: live world, run sheet and review queue', async () => {
+    renderStaff(<ControllerConsoleRoute />)
+    await screen.findByTestId('controller-console')
+    expect(await screen.findByTestId('run-sheet-panel')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('the persona picker opened with Ctrl+K', async () => {
+    renderStaff(<ControllerConsoleRoute />)
+    await screen.findByTestId('controller-console')
+    await userEvent.setup({ delay: null }).keyboard('{Control>}k{/Control}')
+    // Each row holds two controls (choose, pin), so the results are a grid the search box owns.
+    expect(await screen.findByRole('combobox', { name: 'Search personas' }))
+      .toHaveAttribute('aria-controls', screen.getByRole('grid', { name: 'Personas' }).id)
+    await screen.findAllByRole('row')
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('exercise report', async () => {
+    const get = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => url.includes('report')
+      ? Promise.resolve({ data: mockReportFor(filtersFromParams(config?.params)), status: 200 })
+      : get(url, config))
+    renderStaff(<ExerciseReportPage />)
+    expect(await screen.findByRole('group', { name: 'Inject response times table' }))
+      .toHaveAttribute('tabindex', '0')
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('planner exercise settings', async () => {
+    renderStaff(<PlannerWorkspaceRoute />, 'planner')
+    // The form, not the page heading, which is there while the settings load too.
+    expect(await screen.findByRole('textbox', { name: /^exercise name/i })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it.each(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'])('evaluator dashboard: %s', async tab => {
+    renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
+    const button = await screen.findByRole('button', { name: tab })
+    await userEvent.setup({ delay: null }).click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('heading', { level: 1, name: 'Evaluator dashboard' }))
+      .toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('evaluator replay can be moved with the keyboard', async () => {
+    renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
+    const user = userEvent.setup({ delay: null })
+    await user.click(await screen.findByRole('button', { name: 'REPLAY' }))
+    const slider = screen.getByRole('slider', { name: 'Replay position' })
+    expect(slider).toHaveAccessibleDescription(/no exercise time passed here/i)
+    slider.focus()
+    await user.keyboard('{Home}')
+    expect(slider).toHaveAttribute('aria-valuenow', '0')
+    await user.keyboard('{ArrowRight}{PageUp}')
+    expect(slider).toHaveAttribute('aria-valuenow', '6')
+    await user.keyboard('{End}{ArrowRight}')
+    expect(slider).toHaveAttribute('aria-valuenow', slider.getAttribute('aria-valuemax'))
+  })
+
+  it('Space presses a focused bookmark instead of toggling playback', async () => {
+    renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
+    const user = userEvent.setup({ delay: null })
+    await user.click(await screen.findByRole('button', { name: 'REPLAY' }))
+    const slider = screen.getByRole('slider', { name: 'Replay position' })
+    const bookmark = screen.getAllByText('⚑').find(el => el.tagName === 'BUTTON')
+    if (bookmark === undefined) throw new Error('no bookmark on the replay track')
+    slider.focus()
+    await user.keyboard('{Home}')
+    expect(slider).toHaveAttribute('aria-valuenow', '0')
+    bookmark.focus()
+    await user.keyboard(' ')
+    expect(slider).not.toHaveAttribute('aria-valuenow', '0')
+  })
+
+  it('an evaluator can open a storyline with the keyboard', async () => {
+    renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
+    const user = userEvent.setup({ delay: null })
+    const tile = await screen.findByRole('button', { name: 'Boil Advisory' })
+    tile.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'TIMELINE' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})

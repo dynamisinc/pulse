@@ -2,7 +2,7 @@
  * features/evaluator/components/metrics/CoveragePanel.tsx
  * ---------------------------------------------------------------------------
  * Coverage / missed-opportunity rows (D6-010, EVL-011): unconfirmed items
- * render dashed-amber "PROVISIONAL — NOT IN AAR YET" at reduced opacity with
+ * render dashed-amber "PROVISIONAL — NOT IN AAR YET" with
  * Confirm-for-AAR / Dismiss actions (an evaluator judgment call, not world
  * steering); confirmed rows go solid red with the confirming evaluator's id.
  */
@@ -27,7 +27,7 @@ export function CoveragePanel({ rows }: CoveragePanelProps) {
 
   return (
     <Box sx={{ bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: '10px', overflow: 'hidden' }}>
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid #dcdcdc' }}>
+      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid #dcdcdc' }}>
         <Typography sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
           COVERAGE · MISSED OPPORTUNITIES
         </Typography>
@@ -45,18 +45,18 @@ export function CoveragePanel({ rows }: CoveragePanelProps) {
             direction="row"
             sx={{
               alignItems: 'center',
+              flexWrap: 'wrap',
               gap: 1.5,
               px: 2,
               py: 1.5,
               borderBottom: '1px solid #eceff2',
               borderLeft: `4px solid ${row.edgeColor}`,
-              opacity: row.opacity,
             }}
           >
             <Typography sx={{ font: '800 12px ui-sans-serif,system-ui,sans-serif', color: row.glyphColor, width: 14, textAlign: 'center' }}>
               {row.glyph}
             </Typography>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box sx={{ flex: 1, minWidth: 'min(70%, 220px)' }}>
               <Typography sx={{ font: '600 12px ui-sans-serif,system-ui,sans-serif' }}>{row.item.text}</Typography>
               <Typography sx={{ font: '500 10.5px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted, mt: 0.25 }}>
                 {row.item.sub}

@@ -112,6 +112,7 @@ export function AarExportPanel() {
           <>
             <LinearProgress
               variant="determinate"
+              aria-label="Export progress"
               value={exportPct}
               sx={{ height: 7, borderRadius: '4px', bgcolor: '#eceff2', '& .MuiLinearProgress-bar': { bgcolor: '#1e3a5f' } }}
             />

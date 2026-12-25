@@ -120,12 +120,12 @@ describe('PersonaPicker — search + type filter', () => {
     await user.type(screen.getByTestId('persona-picker-search'), 'fulton')
 
     expect(screen.getByTestId('persona-picker-option-persona-fulton-em')).toBeInTheDocument()
-    expect(screen.getByTestId('persona-picker-list').querySelectorAll('[role="option"]')).toHaveLength(1)
+    expect(screen.getByTestId('persona-picker-list').querySelectorAll('[role="row"]')).toHaveLength(1)
   })
 
   it('shows the exercise-scoped list ONLY — the exact set the personas prop supplied', () => {
     renderPicker()
-    const options = screen.getByTestId('persona-picker-list').querySelectorAll('[role="option"]')
+    const options = screen.getByTestId('persona-picker-list').querySelectorAll('[role="row"]')
     expect(options).toHaveLength(FIXTURE_PERSONAS.length)
   })
 })

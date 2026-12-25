@@ -1,0 +1,187 @@
+/**
+ * e2e/accessibility.spec.ts
+ * ---------------------------------------------------------------------------
+ * The browser half of the accessibility gate (NFR-001, #680). For each key screen, on mock data:
+ *
+ *  - 1280x900: no serious or critical axe violation, WCAG 2.x A and AA rules, contrast included;
+ *  - 320x640: the same, and no sideways scroll. 320 CSS px is what a 1280px window has at 400%
+ *    zoom (WCAG 1.4.10 Reflow).
+ *
+ * The Vitest twin (`src/test/a11y`) runs on every PR; this runs nightly (MT-D1). Neither replaces
+ * a manual test with a screen reader. Audit record: docs/compliance/ACCESSIBILITY-AUDIT.md.
+ *
+ * BASELINE: to accept a known issue, add it to `BASELINE` with the issue that tracks it. It is
+ * empty. A stale entry fails too, so the list can only shrink.
+ *
+ * axe-core is injected from node_modules, so this needs no extra package.
+ */
+import { createRequire } from 'node:module'
+import { test, expect, type Page } from '@playwright/test'
+import type { AxeResults } from 'axe-core'
+import { expectNoHorizontalScroll, seedChannels, signInAs, type MockRole } from './kit'
+
+const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
+
+interface Screen {
+  readonly name: string
+  readonly role: MockRole
+  readonly path: string
+  /** Something only the loaded screen shows. */
+  readonly ready: (page: Page) => Promise<void>
+}
+
+/** Waits for headings that only the LOADED screen has: loading and error states have an h1 too. */
+const headings = (...names: readonly RegExp[]) => async (page: Page) => {
+  for (const name of names) {
+    await expect(page.getByRole('heading', { name }).first()).toBeAttached()
+  }
+}
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name }).first().click()
+
+/** Text each evaluator tab shows once it has drawn its content. */
+const EVALUATOR_CONTENT = {
+  LIVE: 'STORYLINE BOARD',
+  TIMELINE: 'View in situ',
+  REPLAY: 'EVALUATOR VIEW',
+  METRICS: 'RESPONSE LATENCY',
+} as const
+
+const SCREENS: readonly Screen[] = [
+  { name: 'sign in', role: 'participant', path: '/login', ready: headings(/^sign in to/i) },
+  { name: 'join', role: 'participant', path: '/join', ready: headings(/coastal surge/i) },
+  {
+    name: 'feed',
+    role: 'participant',
+    path: '/home',
+    ready: page => expect(page.getByTestId('post-card').first()).toBeVisible(),
+  },
+  { name: 'explore', role: 'participant', path: '/explore', ready: headings(/^explore$/i, /what.s happening/i) },
+  {
+    name: 'notifications',
+    role: 'participant',
+    path: '/notifications',
+    ready: async page => {
+      await headings(/^notifications$/i)(page)
+      await expect(page.getByRole('main').getByText(/@dreyes_fh/).first()).toBeVisible()
+    },
+  },
+  { name: 'portal', role: 'participant', path: '/portal', ready: headings(/top stories/i, /emergency call wait times/i) },
+  { name: 'news', role: 'participant', path: '/news', ready: headings(/newsline 7/i, /emergency call wait times/i) },
+  { name: 'weather', role: 'participant', path: '/weather', ready: headings(/active alerts/i, /tornado warning/i) },
+  { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: headings(/^staff sign-in$/i) },
+  {
+    name: 'controller console',
+    role: 'controller',
+    path: '/staff/console',
+    ready: page => expect(page.getByTestId('live-world-row').first()).toBeVisible(),
+  },
+  {
+    name: 'persona picker',
+    role: 'controller',
+    path: '/staff/console',
+    ready: async page => {
+      await expect(page.getByTestId('live-world-row').first()).toBeVisible()
+      await page.keyboard.press('Control+k')
+      await expect(page.getByRole('row').first()).toBeVisible()
+    },
+  },
+  {
+    name: 'run sheet editor',
+    role: 'controller',
+    path: '/staff/console',
+    ready: async page => {
+      await expect(page.getByTestId('live-world-row').first()).toBeVisible()
+      // Below the desktop width the run sheet is a tab.
+      const tab = page.getByRole('tab', { name: /run sheet/i })
+      if (await tab.count() > 0) await tab.click()
+      await button(page, 'Add item')
+      await expect(page.getByRole('heading', { name: /new scripted item/i })).toBeVisible()
+    },
+  },
+  {
+    name: 'exercise report',
+    role: 'controller',
+    path: '/staff/console/report',
+    ready: page => expect(page.getByRole('heading', { name: /at a glance/i })).toBeVisible(),
+  },
+  {
+    name: 'exercise management',
+    role: 'controller',
+    path: '/staff/exercises',
+    ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
+  },
+  {
+    name: 'participants',
+    role: 'controller',
+    path: '/staff/participant-admin',
+    ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
+  },
+  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: headings(/^identity$/i, /^time and schedule$/i) },
+  ...(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'] as const).map((tab): Screen => ({
+    name: `evaluator ${tab.toLowerCase()}`,
+    role: 'evaluator',
+    path: '/staff/evaluate',
+    ready: async page => {
+      await button(page, tab)
+      await expect(page.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText(EVALUATOR_CONTENT[tab]).first()).toBeVisible()
+    },
+  })),
+]
+
+/** Accepted violations: `"<screen name>: <axe rule id>"` to the issue that tracks it. */
+const BASELINE: Readonly<Record<string, string>> = {}
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  await page.addScriptTag({ path: AXE_PATH })
+  const results = await page.evaluate(() =>
+    (window as unknown as { axe: { run: (o: object) => Promise<AxeResults> } }).axe.run({
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+      // Experimental in axe, and reviewed by hand (audit section 4): it fires on names that hold
+      // more than the visible count, such as "Like, 1 thousand (1,000)".
+      rules: { 'label-content-name-mismatch': { enabled: false } },
+    }))
+  return results.violations
+    .filter(v => v.impact === 'serious' || v.impact === 'critical')
+    .map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)
+}
+
+for (const [label, viewport] of [
+  ['1280x900', { width: 1280, height: 900 }],
+  ['320x640', { width: 320, height: 640 }],
+] as const) {
+  test.describe(label, () => {
+    test.use({ viewport })
+
+    for (const screen of SCREENS) {
+      test(`${screen.name}: axe${label.startsWith('320') ? ' and reflow' : ''}`, async ({ page }) => {
+        await signInAs(page, screen.role)
+        await seedChannels(page)
+        await page.goto(screen.path)
+        await screen.ready(page)
+
+        const found = await seriousViolations(page)
+        const accepted = Object.keys(BASELINE)
+          .filter(key => key.startsWith(`${screen.name}: `))
+          .map(key => key.slice(screen.name.length + 2))
+        expect(found.filter(v => !accepted.some(rule => v.startsWith(`${rule}:`)))).toEqual([])
+        for (const rule of accepted) {
+          expect(found.some(v => v.startsWith(`${rule}:`)), `stale baseline entry: ${rule}`).toBe(true)
+        }
+
+        if (viewport.width === 320) {
+          await expectNoHorizontalScroll(page)
+          // The staff frame scrolls inside itself, header included, so check every scroller.
+          const wide = await page.evaluate(() => [...document.querySelectorAll('body *')]
+            .filter(el => el.scrollWidth > el.clientWidth + 2
+              && /auto|scroll/.test(getComputedStyle(el).overflowX)
+              // Only a table's own wrapper may scroll (1.4.10), not a page that has a table in it.
+              && el.querySelector(':scope > table') === null && el.getAttribute('role') !== 'tablist')
+            .map(el => `${el.tagName} ${el.className.toString().slice(0, 60)} ${el.scrollWidth}/${el.clientWidth}`))
+          expect(wide).toEqual([])
+        }
+      })
+    }
+  })
+}

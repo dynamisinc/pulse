@@ -91,7 +91,7 @@ export function ZoneAdminPanel() {
     if (!target || dialog !== null || !root.current) return
     focusAfter.current = null
     if ('heading' in target) {
-      root.current.querySelector<HTMLElement>('h2')?.focus()
+      root.current.querySelector<HTMLElement>('h1')?.focus()
       return
     }
     const find = (action: string) =>
@@ -174,7 +174,7 @@ export function ZoneAdminPanel() {
       sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: 14 }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Box component="h2" tabIndex={-1} sx={{ m: 0, fontSize: 16, fontWeight: 700, flex: 1 }}>
+        <Box component="h1" tabIndex={-1} sx={{ m: 0, fontSize: 16, fontWeight: 700, flex: 1 }}>
           Weather zones
         </Box>
         {canMutate ? (

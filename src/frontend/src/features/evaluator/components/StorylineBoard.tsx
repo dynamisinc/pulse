@@ -25,8 +25,8 @@ export function StorylineBoard() {
 
   return (
     <Stack sx={{ gap: 1.75 }}>
-      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.25 }}>
-        <Typography sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
+      <Stack direction="row" sx={{ alignItems: 'baseline', flexWrap: 'wrap', gap: 1.25 }}>
+        <Typography component="h2" sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
           STORYLINE BOARD
         </Typography>
         <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted }}>
@@ -51,7 +51,7 @@ export function StorylineBoard() {
         )}
       </Stack>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 1.5 }}>
         {tiles.map(tile => (
           <StorylineTile
             key={tile.id}

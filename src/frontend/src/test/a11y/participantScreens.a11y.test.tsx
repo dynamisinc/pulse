@@ -1,0 +1,83 @@
+/**
+ * test/a11y/participantScreens.a11y.test.tsx
+ * ---------------------------------------------------------------------------
+ * The accessibility gate for the participant screens (NFR-001, #680), one axe run per WHOLE
+ * screen. It runs with the rest of the suite, so a serious or critical violation fails the PR
+ * build. Component suites run the same check on single parts (`grep seriousAxeViolations`).
+ *
+ * What this cannot see: `test/axe.ts`.
+ */
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import type { ReactElement } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetExerciseClock } from '@/core/clock'
+import { resetTelemetryBuffer } from '@/core/telemetry'
+import { JoinPage } from '@/features/login/pages/JoinPage'
+import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
+import { renderChannel } from '@/features/social/layout/renderChannel.testUtils'
+import { postStore } from '@/features/social/services/postStore'
+import { seriousAxeViolations } from '../axe'
+
+// Whole-screen renders plus axe are slow on a loaded box.
+vi.setConfig({ testTimeout: 60_000 })
+
+beforeEach(() => {
+  postStore.resetForTests({ withDemoFixtures: true })
+})
+
+afterEach(() => {
+  postStore.resetForTests()
+  resetExerciseClock()
+  resetTelemetryBuffer()
+})
+
+function renderPage(path: string, route: string, page: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes><Route path={route} element={page} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('participant screens: no serious or critical axe violation', () => {
+  it('sign in', async () => {
+    renderPage('/sign-in', '/sign-in', <ParticipantSignInPage />)
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('join by link, with no link in the address', async () => {
+    renderPage('/join', '/join', <JoinPage />)
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('home feed and composer, with a page heading', async () => {
+    renderChannel({ entries: ['/home'] })
+    await waitFor(() => expect(screen.getAllByTestId('post-card').length).toBeGreaterThan(0))
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
+    const user = userEvent.setup({ delay: null })
+    const [composer] = screen.getAllByRole('textbox')
+    if (composer === undefined) throw new Error('no composer on Home')
+    await user.click(composer)
+    await user.keyboard('Is the water safe in Zone 3?')
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it.each([
+    ['explore', '/explore', /#waterissues/i],
+    ['notifications', '/notifications', /@dreyes_fh/],
+    ['a post and its replies', '/i/status/post-fx-thread-root', /@/],
+  ])('%s, once its content has loaded', async (_name, path, content) => {
+    renderChannel({ entries: [path] })
+    const main = await screen.findByTestId('social-main')
+    await waitFor(() => expect(within(main).getAllByText(content).length).toBeGreaterThan(0))
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+})

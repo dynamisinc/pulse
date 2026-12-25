@@ -53,7 +53,20 @@ export function StorylineTile({
       }}
     >
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-        <Typography sx={{ font: '800 14px ui-sans-serif,system-ui,sans-serif' }}>
+        {/* The keyboard's way in. The whole tile is a mouse target; this click bubbles to it. */}
+        <Typography
+          component="button"
+          type="button"
+          sx={{
+            font: '800 14px ui-sans-serif,system-ui,sans-serif',
+            background: 'none',
+            border: 'none',
+            p: 0,
+            color: 'inherit',
+            textAlign: 'left',
+            cursor: 'pointer',
+          }}
+        >
           {tile.name}
         </Typography>
         <Box sx={{ flex: 1 }} />
@@ -82,6 +95,7 @@ export function StorylineTile({
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
           <LinearProgress
             variant="determinate"
+            aria-label={`${tile.name} intensity`}
             value={tile.intensity}
             sx={{
               flex: 1,

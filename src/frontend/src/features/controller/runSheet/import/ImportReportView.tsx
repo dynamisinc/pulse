@@ -81,7 +81,12 @@ function RowsTable({
   readonly testId: string
 }) {
   return (
-    <Box sx={{ overflow: 'auto', maxHeight: 320, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+    <Box
+      role="group"
+      aria-label={caption}
+      tabIndex={0} // Scrolls, so the keyboard must reach it
+      sx={{ overflow: 'auto', maxHeight: 320, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}
+    >
       <Box component="table" data-testid={testId} sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
         <Box
           component="caption"

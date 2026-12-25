@@ -523,7 +523,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
                 href={documentQuery.data.url}
                 download
                 data-testid="release-pdf-download"
-                sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'primary.main', fontWeight: 600 }}
+                sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'text.primary', fontWeight: 600 }}
               >
                 <FontAwesomeIcon icon={faDownload} aria-hidden="true" />
                 Download PDF
