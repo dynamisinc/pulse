@@ -251,7 +251,7 @@ export function ReleaseComposer({
     }
     const inPanel = panelRef.current?.contains(document.activeElement) === true
     // With a confirm open, focus moves (and the words are read) when it closes.
-    saidByFocus.current = inPanel || document.activeElement?.closest('[role="dialog"]') != null
+    saidByFocus.current = inPanel || document.activeElement?.closest('[data-release-confirm]') != null
     if (inPanel) endedNoticeRef.current?.focus()
   }, [ended])
 

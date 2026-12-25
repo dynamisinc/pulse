@@ -12,11 +12,11 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { LiveRegionAnnouncer, type ChannelContentDto } from '@/features/channels'
+import type { ChannelContentDto } from '@/features/channels'
 import { PreviousVersions } from './PreviousVersions'
-import { useDeskArrivals } from '../../approval/deskAnnounce'
+import { usePressRegion } from '../../shared/usePressRegion'
 import { isReleaseUpdatedState } from './revisePath'
 import { UpdateReleaseLink } from './UpdateReleaseLink'
 import styles from './revise.module.css'
@@ -25,12 +25,7 @@ export function ReleaseOwnerTools({ item }: { readonly item: ChannelContentDto }
   const { state, pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   const updated = isReleaseUpdatedState(state)
-  const [said, setSaid] = useState('')
-  // The same words twice must still change the string: alternate a trailing space.
-  const announce = useCallback((text: string) => {
-    setSaid(previous => (previous === text ? `${text}\u00a0` : text))
-  }, [])
-  useDeskArrivals(announce)
+  const { announce, region } = usePressRegion({ testId: 'revise-announcer' })
 
   useEffect(() => {
     if (!updated) return
@@ -40,7 +35,7 @@ export function ReleaseOwnerTools({ item }: { readonly item: ChannelContentDto }
 
   return (
     <div className={styles.tools}>
-      <LiveRegionAnnouncer arrivals={0} extra={said} testId="revise-announcer" />
+      {region}
       <UpdateReleaseLink releaseId={item.id} outletId={item.outlet.id} headline={item.headline} />
       <PreviousVersions
         releaseId={item.id}
