@@ -129,7 +129,7 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
 - **Why not the shared API address?** Since [#1041](https://github.com/dynamisinc/pulse/pull/1041) a request can name its exercise
   with an `X-Pulse-Site` header, with no extra DNS record or certificate. The test keeps its own address for two reasons:
   - **It is safer.** On the shared address, a request that names no site is answered as the demo exercise. On the test's own
-    address, it can only reach the test exercise.
+    address, joins and participants can only reach the test exercise.
   - The test tool and scripts don't send the header. They work unchanged with an address of their own, as in run 1.
 - The plan is still P1v3 with one instance.
 - Nobody is on UAT, and no merge that changes `src/Pulse.WebApi`, `src/Pulse.Core`, `global.json` or `pulse.slnx` lands
@@ -138,9 +138,10 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
 
 **On the morning, recheck** (read-only, before anything is set up):
 
-1. **What has been deployed** since `4fe25783`, the build this plan was checked against. If a change touches sign-in, choosing
-   the exercise, the live feed, posts, reactions, injects, background noise, the AI engine or the ops bootstrap, compare it with
-   the calls the tool and scripts make. No backend deploy may be running or about to start.
+1. **What has been deployed** since `4fe25783`, the build this plan was checked against. If a change touches sign-in, joining or its
+   rate limit, choosing the exercise, the exercise's settings or lifecycle, the roster or personas, the live feed, posts,
+   reactions, injects, background noise, pausing and the clock, the AI engine or the ops bootstrap, compare it with the calls
+   the tool and scripts make. No backend deploy may be running or about to start.
 2. **The safeguard.** `/api/exercise-context` on `app-pulse-api-uat-dynamis.azurewebsites.net`, with no header, must give the
    demo exercise `a72df119-81f2-48e3-acf6-c5d07a7682eb`. The tool refuses that id, and any exercise whose name doesn't start
    with "Load test".
@@ -149,8 +150,8 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
 4. **The renamed records** resolve, and the TXT value matches the app.
 5. **The minute of the CPU rise,** for `$rise` in step 3 below.
 
-If the first check finds a change that matters, the setup script and the `--dry-run` still come before any load, and both stop
-on an answer they don't expect.
+If the first check finds a change that matters, settle it before setting anything up. Don't count on the setup script and
+`--dry-run` to catch it: they don't test joining, the live feed, posts, reactions, firing injects, approving drafts or teardown.
 
 ## Sequence
 

@@ -23,8 +23,8 @@ shared API address, a request that forgot the header would reach the demo exerci
 - `SessionAuthenticationMiddleware` returns 403 when a participant's session and the host name disagree.
 - `ExerciseRealtimeHub` adds each connection to the group of the exercise the host resolves to.
 
-`app-pulse-api-uat-dynamis.azurewebsites.net` is bound to the demo exercise. Load users therefore cannot join a second
-exercise through it. Without a second host name, the participant half of this test cannot run on UAT. Bind one extra
+`app-pulse-api-uat-dynamis.azurewebsites.net` is bound to the demo exercise. This harness names no site, so its load
+users cannot join a second exercise through it, and the participant half of this test needs a second host name. Bind one extra
 host name to the same App Service. This adds a binding and changes no app setting, and the app does not restart. It is
 still a UAT change, so PDF-D1 makes it Tom's call.
 
