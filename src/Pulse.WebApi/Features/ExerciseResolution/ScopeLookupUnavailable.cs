@@ -63,6 +63,15 @@ public static class ScopeLookupUnavailable
         context.Response.Headers.CacheControl = "no-store";
     }
 
+    /// <summary>The 503 answer, for an endpoint handler or filter to return.</summary>
+    /// <param name="context">The current request context.</param>
+    /// <returns>A result that writes nothing more.</returns>
+    public static IResult RejectResult(HttpContext context)
+    {
+        Reject(context);
+        return Results.Empty;
+    }
+
     /// <summary>
     /// Marks a PRE-AUTH endpoint whose answer depends on the exercise the host resolved to. When that lookup failed and no
     /// session supplied the scope instead, the endpoint answers 503 rather than "no such exercise" or "wrong credential".
@@ -77,8 +86,7 @@ public static class ScopeLookupUnavailable
             var context = invocation.HttpContext;
             if (context.HasScopeLookupFailed() && context.User.Identity?.IsAuthenticated != true)
             {
-                Reject(context);
-                return Results.Empty;
+                return RejectResult(context);
             }
 
             return await next(invocation);

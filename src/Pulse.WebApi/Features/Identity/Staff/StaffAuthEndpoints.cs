@@ -129,7 +129,6 @@ public static class StaffAuthEndpoints
         // identity-auth-roles/15: both sign-in routes answer Cache-Control: no-store (the 200s carry session tokens or a
         // choice token), and the org choice shares the login's per-IP limiter and body limit.
         endpoints.MapPost("/api/auth/staff/login", StaffLoginAsync)
-            .RequireScopeLookup()
             .AddEndpointFilter<NoStoreEndpointFilter>()
             .RequireRateLimiting(StaffLoginRateLimitPolicy)
             .WithLoginBodyLimit()
@@ -177,6 +176,12 @@ public static class StaffAuthEndpoints
         // other body takes the exercise-bound path below, unchanged.
         if (OrgStaffLoginService.IsOrgShape(request))
         {
+            // #1020: with no slug the host decides the organization, so a host lookup that failed is not "no host exercise".
+            if (httpContext.HasScopeLookupFailed() && string.IsNullOrWhiteSpace(request.OrgSlug))
+            {
+                return ScopeLookupUnavailable.RejectResult(httpContext);
+            }
+
             // identity-auth-roles/27: the host-resolved exercise (if any) implies the organization when no slug is sent.
             var orgResult = await orgLoginService.LoginAsync(
                 request,

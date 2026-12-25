@@ -58,7 +58,7 @@ using Pulse.WebApi.Features.ExerciseResolution;
 /// <b>A lookup that failed is not a refusal (#1020).</b> When the session lookup, or the host lookup a host-bound session
 /// depends on, could not be completed, the request is still not honored, but it is answered 503: a 403 on the session
 /// request sends a signed-in participant to the login page. 403 is kept for a comparison that was really made. A pre-auth
-/// route goes on as an anonymous request when the session lookup failed, so sign-out, health and refresh still work.
+/// route goes on as an anonymous request instead, so sign-out, health and refresh still work.
 /// </para>
 /// </remarks>
 public sealed partial class SessionAuthenticationMiddleware
@@ -115,13 +115,7 @@ public sealed partial class SessionAuthenticationMiddleware
         {
             // Already logged by the authenticator. Nobody is authenticated either way; the only question is which answer.
             context.SetScopeLookupFailed();
-            if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null)
-            {
-                ScopeLookupUnavailable.Reject(context);
-                return;
-            }
-
-            await _next(context);
+            await ContinueAnonymouslyOrRejectAsync(context);
             return;
         }
 
@@ -144,7 +138,7 @@ public sealed partial class SessionAuthenticationMiddleware
             if (context.HasScopeLookupFailed())
             {
                 // The host's exercise is unknown, so the comparison below cannot be made. Not honored, and not a refusal.
-                ScopeLookupUnavailable.Reject(context);
+                await ContinueAnonymouslyOrRejectAsync(context);
                 return;
             }
 
@@ -182,6 +176,21 @@ public sealed partial class SessionAuthenticationMiddleware
         }
 
         await _next(context);
+    }
+
+    /// <summary>
+    /// A scope lookup failed, so the session is not honored: a pre-auth route runs as an anonymous request (the ones that
+    /// need the exercise refuse with 503 themselves), and every other route is answered 503.
+    /// </summary>
+    private Task ContinueAnonymouslyOrRejectAsync(HttpContext context)
+    {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            return _next(context);
+        }
+
+        ScopeLookupUnavailable.Reject(context);
+        return Task.CompletedTask;
     }
 
     [LoggerMessage(

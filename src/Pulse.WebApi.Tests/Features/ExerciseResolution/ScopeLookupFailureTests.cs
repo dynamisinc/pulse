@@ -53,7 +53,6 @@ public class ScopeLookupFailureTests
     [Theory]
     [InlineData("GET", "/api/exercise-context")]
     [InlineData("POST", "/api/auth/login")]
-    [InlineData("POST", "/api/auth/staff/login")]
     [InlineData("POST", "/api/auth/shared")]
     [InlineData("POST", "/api/auth/join")]
     [InlineData("POST", "/api/auth/word")]
@@ -64,6 +63,30 @@ public class ScopeLookupFailureTests
         var response = await SendAsync(api, new HttpMethod(method), route, token: null);
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task HostLookupFails_ParticipantSession_CanStillSignOut()
+    {
+        using var api = new ApiFactory(new StubSessions("participant"));
+
+        // The sign-out handler runs and meets the same dead database: anything but the middleware's 503.
+        var response = await SendOrThrowAsync(api, "/api/auth/logout", new { }, token: "t");
+
+        response.Should().NotBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("some-org", false)]
+    public async Task HostLookupFails_StaffSignIn_IsRefusedOnlyWhenTheHostWouldDecideTheOrganization(string? slug, bool refused)
+    {
+        using var api = new ApiFactory(sessions: null);
+
+        var response = await SendOrThrowAsync(
+            api, "/api/auth/staff/login", new { email = "a@example.com", password = "x", orgSlug = slug }, token: null);
+
+        (response == HttpStatusCode.ServiceUnavailable).Should().Be(refused);
     }
 
     [Theory]
@@ -103,6 +126,27 @@ public class ScopeLookupFailureTests
 
         (await SendAsync(api, HttpMethod.Get, "/api/exercise-context", token: null)).StatusCode
             .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>The status of a POST, or <c>null</c> when its handler ran and failed on the database (TestServer rethrows).</summary>
+    private static async Task<HttpStatusCode?> SendOrThrowAsync(ApiFactory api, string route, object body, string? token)
+    {
+        using var client = api.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, route) { Content = JsonContent.Create(body) };
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        try
+        {
+            using var response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException)
+        {
+            return null;
+        }
     }
 
     private static async Task<HttpResponseMessage> SendAsync(ApiFactory api, HttpMethod method, string route, string? token)
