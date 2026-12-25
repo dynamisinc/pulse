@@ -136,6 +136,11 @@ param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 // quiet time, never during a run.
 param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
 
+// #529: Cadence can send social media injects to an exercise and fire them, once a controller there makes a key. Set to
+// false to refuse every key at once (the keys are kept). Changing this restarts the API, which drops every exercise's
+// in-memory engine state: change it only at a quiet time, never during a run, and run the demo reset afterwards.
+param cadenceLinkEnabled = true
+
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
 // so this deploys without the Entra admin. Optionally set sqlEntraAdminObjectId to also configure an
