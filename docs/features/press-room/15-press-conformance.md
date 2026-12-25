@@ -43,11 +43,20 @@ release editor (13) and, for the import gate only, console approval settings (14
 no staff screen. The story stays In Progress: the backend suites and the Playwright bench and e2e
 are not built.
 
-Every participant surface is also checked for no MUI element, FontAwesome icons only, and its
-polite regions (one per page; the composer's `composer-live` and `autosave-live`).
+**What the sweep covers.** Each entry of `COMPOSER_SURFACES` and `READ_SURFACES` gets axe,
+scenario time, no MUI element, FontAwesome icons only, and its exact polite regions (one; the
+composer sheet's `composer-live` and `autosave-live`). The two lists are the record of what is
+swept, and include these state pages:
+- wire, newsroom and release page: loading and failed; the release's own read and the wire's list;
+  the embargoed preview loading and failed; withdrawn;
+- approvals list: loading, failed, empty; review: loading, failed, nothing waiting;
+- composer: loading, failed, read-only and not-found for the sheet, a draft and revise (as each
+  applies), and opened after EndEx.
 
-**One polite region.** #1043 closed the two-region gap the sweep found; every swept page is
-pinned to its one region (the composer sheet to `composer-live` and `autosave-live`).
+**Not swept** (no axe, icon or timestamp check): the channel's not-found page (unknown address or
+newsroom), a failed "Older releases", and in-sheet conditions such as a save conflict, a failed
+save, a refused link address or an upload in progress. Their own stories test them, and
+`pressRegions.test.tsx` counts the regions of several.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 

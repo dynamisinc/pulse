@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   PARTICIPANT_BANNED_IMPORTS,
+  codeOf,
   findImports,
   staffBannedImports,
   type Sources,
@@ -135,10 +136,16 @@ describe('features/press/** (participant)', () => {
     const source = PRESS['/src/features/press/skin/OuterThemeRoot.tsx'] ?? ''
     expect(source.match(/^.*['"]@mui\/.*$/gm)?.map(line => line.trim()))
       .toEqual(["import { ThemeProvider, createTheme } from '@mui/material/styles'"])
-    // And gives out only its wrapper: nothing of MUI is re-exported through it.
-    expect(source.match(/^export\b.*$/gm)?.map(line => line.trim())).toEqual([
-      'export function OuterThemeRoot({ children }: { readonly children: ReactNode }) {',
-    ])
+    // And gives out only its wrapper: nothing of MUI is re-exported through it, as an export
+    // or as a property of the wrapper.
+    const exported = source.match(/^export\b.*$/gm) ?? []
+    expect(exported).toHaveLength(1)
+    expect(exported[0]).toMatch(/^export function OuterThemeRoot\(/)
+    const code = codeOf(source)
+    expect(code).not.toMatch(/^OuterThemeRoot\./m)
+    // The import and the opening and closing tags; the import and the one call.
+    expect(code.match(/\bThemeProvider\b/g)).toHaveLength(3)
+    expect(code.match(/\bcreateTheme\b/g)).toHaveLength(2)
   })
 })
 

@@ -36,6 +36,7 @@ import {
   VERSIONS_UNAVAILABLE,
 } from '../../composer/revise/PreviousVersions'
 import { installReadHarness, mountPress, summaryFrame } from '../readHarness'
+import { breakReads } from './brokenReads'
 import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { foreignUi, iconAndText, politeRegions } from './a11y'
 import { timestampsIn } from './timestamps'
@@ -81,7 +82,7 @@ interface Surface {
   readonly timestamps: readonly string[]
   /** State chips on the page; omitted where there are none. */
   readonly chips?: () => readonly Element[]
-  /** The one polite region the page speaks through (NFR-001); none where it says nothing. */
+  /** The page's one polite region (NFR-001). */
   readonly regions: readonly string[]
 }
 
@@ -90,6 +91,14 @@ const KESTREL_PUBLISHED = ['2026-12-02T14:25:00-06:00', 'Dec 2, 2026', '2:25 PM'
 const HARBOR_PUBLISHED = ['2026-12-02T11:40:00-06:00', 'Dec 2, 2026', '11:40 AM']
 
 const PENDING = MOCK_PENDING_RELEASE_AUTHOR.id
+
+/** A failed read is retried by the query before the page says so. */
+const SLOW = { timeout: 8000 }
+const only = (path: string) => (url: string) => url === path
+const releaseRead = (url: string) => url.startsWith('/channels/press/content/')
+const loading = () => screen.findByTestId('press-loading')
+const failed = () => screen.findByTestId('press-error', {}, SLOW)
+const said = (words: string) => () => screen.findByText(words, { selector: 'p' }, SLOW)
 const RETURNED = MOCK_RETURNED_RELEASE_AUTHOR.id
 const desk = () => screen.findByTestId('approvals-desk')
 
@@ -324,6 +333,110 @@ const READ_SURFACES: readonly Surface[] = [
     regions: ['review-live'],
   },
   {
+    name: 'wire still opening',
+    path: '/press',
+    arrange: () => breakReads(only('/outlets'), 'hang'),
+    ready: loading,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'wire that did not load',
+    path: '/press',
+    arrange: () => breakReads(only('/outlets'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'newsroom still opening',
+    path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
+    arrange: () => breakReads(only('/outlets'), 'hang'),
+    ready: loading,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'newsroom that did not load',
+    path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
+    arrange: () => breakReads(only('/outlets'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'release still opening',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: () => breakReads(only('/outlets'), 'hang'),
+    ready: loading,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'release that did not load',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: () => breakReads(only('/outlets'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'release whose own read hangs',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: () => breakReads(releaseRead, 'hang'),
+    ready: loading,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'release whose own read failed',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: () => breakReads(releaseRead, 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'wire whose list did not load',
+    path: '/press',
+    arrange: () => breakReads(only('/channels/press/content'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
+    name: 'embargoed preview still opening',
+    path: MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '',
+    arrange: () => breakReads(only('/press/releases'), 'hang'),
+    ready: loading,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'embargoed preview that did not load',
+    path: MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '',
+    arrange: () => breakReads(only('/press/releases'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'approvals list that did not load',
+    path: '/press/approvals',
+    arrange: () => breakReads(only('/press/approvals'), 500),
+    ready: said('The approval list did not open.'),
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'review that did not load',
+    path: `/press/approvals/${PENDING}`,
+    arrange: () => breakReads(only(`/press/approvals/${PENDING}`), 500),
+    ready: said('The release did not open.'),
+    timestamps: [],
+    regions: ['review-live'],
+  },
+  {
     name: 'review still opening',
     path: `/press/approvals/${PENDING}`,
     arrange: () => {
@@ -540,7 +653,9 @@ async function show({ path, arrange, ready }: Surface) {
   await ready(mountPress(path))
 }
 
-describe.each(READ_SURFACES)('$name', surface => {
+const settle = () => act(async () => { await new Promise(done => setTimeout(done, 50)) })
+
+describe.each(READ_SURFACES)('$name', { timeout: 20_000 }, surface => {
   it('has no serious or critical axe violations', async () => {
     await show(surface)
     expect(await seriousAxeViolations(document.body)).toEqual([])
@@ -559,11 +674,15 @@ describe.each(READ_SURFACES)('$name', surface => {
   it('has only its accepted polite regions', async () => {
     await show(surface)
     await waitFor(() => expect(politeRegions(document.body)).toEqual(surface.regions))
+    // And still, a moment later: a second region may mount late.
+    await settle()
+    expect(politeRegions(document.body)).toEqual(surface.regions)
   })
 })
 
 describe.each(READ_SURFACES.filter(surface => surface.chips !== undefined))(
   '$name: state chips',
+  { timeout: 20_000 },
   surface => {
     it('marks state with an icon and words, never colour alone', async () => {
       await show(surface)

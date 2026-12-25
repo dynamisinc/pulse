@@ -11,7 +11,7 @@
  * polite-region, two-worlds (no MUI, FontAwesome only) and chip checks.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
@@ -23,6 +23,7 @@ import {
   MOCK_RETURNED_RELEASE_AUTHOR,
   pressMockAdapter,
   setApprovalMockPublish,
+  setPressMockScenario,
 } from '../../mocks'
 import { fetchRelease } from '../../data'
 import { attachedAltOf, fieldsFromRelease, toWriteRequest } from '../../composer/sheet/draftModel'
@@ -32,6 +33,7 @@ import { PublishPanel } from '../../composer/publish/PublishPanel'
 import { ReleaseComposer, type ReleaseComposerProps } from '../../composer/sheet/ReleaseComposer'
 import { renderWithProviders } from '../../composer/sheet/testing/composerTestUtils'
 import { installReadHarness, mountPress } from '../readHarness'
+import { breakReads } from './brokenReads'
 import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { foreignUi, iconAndText, politeRegions, tabTo } from './a11y'
 import { timestampsIn } from './timestamps'
@@ -109,6 +111,13 @@ async function confirm(open: string, send: string) {
 }
 
 const composeOf = (id: string) => `/press/compose/${id}`
+const only = (path: string) => (url: string) => url === path
+
+/** Mounts a composer STATE page. A failed read is retried before the page says so. */
+async function showState(path: string, state: 'loading' | 'error' | 'readOnly' | 'notFound') {
+  mountPress(path)
+  await screen.findByTestId(`composer-state-${state}`, {}, { timeout: 8000 })
+}
 const deskBadge = () => screen.findByRole('link', { name: /^Approvals \(\d+\)$/ })
 
 /** Another approver's approve, posted straight to the mock. */
@@ -311,6 +320,85 @@ const COMPOSER_SURFACES: readonly Surface[] = [
     regions: ['press-page-announcer'],
   },
   {
+    name: 'compose still opening',
+    arrange: async () => {
+      breakReads(only('/press/orgs'), 'hang')
+      await showState('/press/compose', 'loading')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'compose that did not load',
+    arrange: async () => {
+      breakReads(only('/press/orgs'), 500)
+      await showState('/press/compose', 'error')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'compose for no organization (read only)',
+    arrange: async () => {
+      setPressMockScenario('noOrgs')
+      await showState('/press/compose', 'readOnly')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'compose of an unknown draft',
+    arrange: async () => {
+      await showState('/press/compose/nope', 'notFound')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'draft still opening',
+    arrange: async () => {
+      breakReads(only(`/press/releases/${MOCK_PENDING_RELEASE_AUTHOR.id}`), 'hang')
+      await showState(composeOf(MOCK_PENDING_RELEASE_AUTHOR.id), 'loading')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'draft that did not load',
+    arrange: async () => {
+      breakReads(only(`/press/releases/${MOCK_PENDING_RELEASE_AUTHOR.id}`), 500)
+      await showState(composeOf(MOCK_PENDING_RELEASE_AUTHOR.id), 'error')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'revise still opening',
+    arrange: async () => {
+      breakReads(only(`/press/releases/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}`), 'hang')
+      await showState(revisePath(MOCK_PUBLISHED_RELEASE_AUTHOR.id), 'loading')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'revise that did not load',
+    arrange: async () => {
+      breakReads(only(`/press/releases/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}`), 500)
+      await showState(revisePath(MOCK_PUBLISHED_RELEASE_AUTHOR.id), 'error')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
+    name: 'revise of an unknown release',
+    arrange: async () => {
+      await showState('/press/compose/nope/revise', 'notFound')
+    },
+    timestamps: [],
+    regions: ['press-page-announcer'],
+  },
+  {
     name: 'revise sheet',
     arrange: async () => openRevise(),
     timestamps: TODAY,
@@ -383,7 +471,9 @@ describe('the timestamp collector (non-vacuity)', () => {
   })
 })
 
-describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regions }) => {
+describe.each(COMPOSER_SURFACES)('composer: $name', { timeout: 20_000 }, ({
+  arrange, timestamps, regions,
+}) => {
   it('has no serious or critical axe violations', async () => {
     await arrange()
     expect(await seriousAxeViolations(document.body)).toEqual([])
@@ -401,7 +491,11 @@ describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regi
 
   it('has only its accepted polite regions', async () => {
     await arrange()
-    expect(politeRegions(document.body)).toEqual(regions ?? ['autosave-live', 'composer-live'])
+    const expected = regions ?? ['autosave-live', 'composer-live']
+    expect(politeRegions(document.body)).toEqual(expected)
+    // And still, a moment later: a second region may mount late.
+    await act(async () => { await new Promise(done => setTimeout(done, 50)) })
+    expect(politeRegions(document.body)).toEqual(expected)
   })
 })
 
