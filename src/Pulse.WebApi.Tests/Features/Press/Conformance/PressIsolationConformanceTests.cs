@@ -160,11 +160,13 @@ public sealed class PressIsolationConformanceTests
             }
         }
 
-        // S-4: exercise A's SOFT-DELETED release, by id, through every evaluator release route from B: the bare 404, identical
-        // to an unknown id (the IncludingSoftDeleted path keeps the exercise predicate).
+        // S-4: exercise A's SOFT-DELETED release, by id, through the evaluator detail from B: the bare 404, identical to an
+        // unknown id (the IncludingSoftDeleted path keeps the exercise predicate).
         using (var evaluatorB = await b.ClientAsync(PressCaller.Evaluator))
         {
-            foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.StaffEvaluator && r.Target == PressRouteTarget.Release))
+            // The detail route only: the revisions read of a deleted draft with no revision is a 404 whatever the scope (its
+            // cross-exercise reach is pass one's, against A's revised release).
+            foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.StaffEvaluator && r.Target == PressRouteTarget.Release && !r.NeedsRevision))
             {
                 using var cross = await SendAsync(evaluatorB, route, new PressProbe(deletedA.Id, deletedA.Version, b.Org));
                 var crossBody = await cross.Content.ReadAsStringAsync();
@@ -519,8 +521,11 @@ public sealed class PressIsolationConformanceTests
     /// <item>the publish events (<c>press_release</c>, a marker acting human → <c>attribution[]</c>);</item>
     /// <item>the signals (<c>press_crosspost_outcome</c>, a marker <c>reason</c> → <c>crossPost.reason</c>; and
     /// <c>content_schedule_failed</c>, a marker <c>error</c> → a refused <c>embargo[]</c> entry);</item>
-    /// <item>the participant views (<c>article_view</c>, no marker → <c>views.sessionViews</c>, so the COUNT is the proof).</item>
+    /// <item>the participant views (<c>article_view</c>, no marker → <c>views.sessionViews</c>, so the COUNT is the proof);</item>
+    /// <item>the observer views (a <c>system</c>-kind <c>article_view</c> stamped with B's read-only session, forged in A too →
+    /// <c>views.observerSessionViews</c>, again a count: the session bound alone would admit A's row).</item>
     /// </list>
+    /// Each forged row carries its own acting human, so each marker reaches the DTO only through its own read.
     /// B's evaluator list and detail must carry none of A's markers and count exactly B's own views; B's rows are the positive
     /// control for each read (each of B's markers appears). A's rows are written AFTER B's, so a "latest wins" read (the
     /// cross-post outcome) would surface A's row if it leaked.
@@ -534,26 +539,49 @@ public sealed class PressIsolationConformanceTests
         using var authorB = await b.ClientAsync(PressCaller.PioGranted);
         var releaseB = await b.RevisedReleaseAsync(authorB, "Exercise B evaluated release");
 
-        async Task<string[]> ForgeAsync(PressConformanceWorld world, string tag, int views)
+        // B's shared read-only (observer) session: the observer-view read counts a system-kind view only when its stamped
+        // session is a read-only session bound to the evaluator's exercise.
+        var observerSessionB = await b.ReadOnlySessionIdAsync();
+
+        // Each forged row carries its OWN acting human, so each marker can reach the DTO only through its own read (review
+        // W-1: a shared human would let the refused entry's actor stand in for the publish read's attribution).
+        async Task<(string[] Projected, string[] All)> ForgeAsync(PressConformanceWorld world, string tag, int views, int observerViews)
         {
             var embargoHuman = $"human-forged-embargo-{tag}-{Guid.NewGuid():N}";
             var publishHuman = $"human-forged-publish-{tag}-{Guid.NewGuid():N}";
+            var crossPostHuman = $"human-forged-crosspost-{tag}-{Guid.NewGuid():N}";
+            var refusedHuman = $"human-forged-refused-{tag}-{Guid.NewGuid():N}";
             var crossPostReason = $"forged cross-post reason {tag} {Guid.NewGuid():N}";
             var refusedError = $"forged schedule refusal {tag} {Guid.NewGuid():N}";
             await world.ForgeTelemetryAsync(ChannelTelemetryEventTypes.PressEmbargoSet, releaseB.Id, embargoHuman, new { scheduledScenarioTime = PressConformanceWorld.FarFuture });
             await world.ForgeTelemetryAsync(ContentTelemetry.PressRelease, releaseB.Id, publishHuman, new { crossPost = false });
-            await world.ForgeTelemetryAsync(PressTelemetry.CrossPostOutcomeEventType, releaseB.Id, publishHuman, new { outcome = "failed", reason = crossPostReason });
-            await world.ForgeTelemetryAsync(ChannelTelemetryEventTypes.ContentScheduleFailed, releaseB.Id, publishHuman, new { error = refusedError });
+            await world.ForgeTelemetryAsync(PressTelemetry.CrossPostOutcomeEventType, releaseB.Id, crossPostHuman, new { outcome = "failed", reason = crossPostReason });
+            await world.ForgeTelemetryAsync(ChannelTelemetryEventTypes.ContentScheduleFailed, releaseB.Id, refusedHuman, new { error = refusedError });
+
+            // "article_view" is ReleaseEvaluationService.ArticleViewEventType (private there): the participant reader view.
             for (var i = 0; i < views; i++)
             {
                 await world.ForgeTelemetryAsync("article_view", releaseB.Id, $"human-forged-reader-{tag}-{Guid.NewGuid():N}", new { surface = "release" });
             }
 
-            return [embargoHuman, publishHuman, crossPostReason, refusedError];
+            // The observer view: a system-kind "article_view" stamped with B's read-only session — in A as well, so only the
+            // telemetry read's exercise filter keeps A's row out (the session bound alone would admit B's session).
+            for (var i = 0; i < observerViews; i++)
+            {
+                await world.ForgeTelemetryAsync(
+                    "article_view", releaseB.Id, $"human-forged-observer-{tag}-{Guid.NewGuid():N}", new { surface = "release", sessionLevel = true },
+                    actorKind: "system", sessionId: observerSessionB);
+            }
+
+            // Projected: the embargo actor (embargo[]), the publish actor (attribution[] only), the cross-post reason
+            // (crossPost.reason), the refused error and actor (the refused embargo[] entry). The cross-post actor is not
+            // projected, so it is only a negative marker.
+            string[] projected = [embargoHuman, publishHuman, crossPostReason, refusedError, refusedHuman];
+            return (projected, [.. projected, crossPostHuman]);
         }
 
-        var markersB = await ForgeAsync(b, "b", views: 2);
-        var markersA = await ForgeAsync(a, "a", views: 3);
+        var (markersB, _) = await ForgeAsync(b, "b", views: 2, observerViews: 1);
+        var (_, markersA) = await ForgeAsync(a, "a", views: 3, observerViews: 2);
 
         using var evaluatorB = await b.ClientAsync(PressCaller.Evaluator);
         var failures = new List<string>();
@@ -588,6 +616,12 @@ public sealed class PressIsolationConformanceTests
             if (sessionViews != 2)
             {
                 failures.Add($"{route.Key}: views.sessionViews is {sessionViews}, not exercise B's own 2 (A's 3 views name the same release)");
+            }
+
+            var observerViews = release.GetProperty("views").GetProperty("observerSessionViews").GetInt32();
+            if (observerViews != 1)
+            {
+                failures.Add($"{route.Key}: views.observerSessionViews is {observerViews}, not exercise B's own 1 (A's 2 observer views stamp B's read-only session)");
             }
         }
 

@@ -332,8 +332,11 @@ internal sealed class PressConformanceWorld
     /// <param name="releaseId">The release the row names.</param>
     /// <param name="actingHumanId">The (marker) human id the row carries.</param>
     /// <param name="payload">The payload object, serialized as the row's opaque payload.</param>
+    /// <param name="actorKind">The actor kind (<c>participant</c>, or <c>system</c> for an observer view).</param>
+    /// <param name="sessionId">The stamped <c>actor.sessionId</c> (an observer view names a read-only session).</param>
     /// <returns>A task.</returns>
-    public async Task ForgeTelemetryAsync(string eventType, string releaseId, string actingHumanId, object payload)
+    public async Task ForgeTelemetryAsync(
+        string eventType, string releaseId, string actingHumanId, object payload, string actorKind = "participant", Guid? sessionId = null)
     {
         await using var write = _host.Db(ExerciseId);
         write.TelemetryEvents.Add(new TelemetryEvent
@@ -342,7 +345,9 @@ internal sealed class PressConformanceWorld
             ExerciseId = ExerciseId,
             EventType = eventType,
             Channel = ChannelVocabulary.Press,
-            Actor = new TelemetryActor { Kind = "participant", ParticipantId = actingHumanId, ActingHumanId = actingHumanId },
+            Actor = actorKind == "participant"
+                ? new TelemetryActor { Kind = actorKind, ParticipantId = actingHumanId, ActingHumanId = actingHumanId, SessionId = sessionId?.ToString() }
+                : new TelemetryActor { Kind = actorKind, SessionId = sessionId?.ToString() },
             WallClockTime = DateTimeOffset.UtcNow,
             ScenarioTime = ScenarioNow,
             TimeZone = "UTC",
@@ -351,6 +356,17 @@ internal sealed class PressConformanceWorld
             EmittedAt = DateTimeOffset.UtcNow,
         });
         await write.SaveChangesAsync();
+    }
+
+    /// <summary>Issues a shared read-only (COR-015 observer) session on this exercise and returns its id.</summary>
+    /// <returns>The session id.</returns>
+    public async Task<Guid> ReadOnlySessionIdAsync()
+    {
+        var session = ReadOnly($"press-observer-{Guid.NewGuid():N}");
+        await using var seed = _host.Db(ExerciseId);
+        seed.Sessions.Add(session);
+        await seed.SaveChangesAsync();
+        return session.Id;
     }
 
     /// <summary>Turns channels on or off for this exercise.</summary>
