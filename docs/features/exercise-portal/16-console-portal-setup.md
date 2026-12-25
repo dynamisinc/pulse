@@ -34,7 +34,7 @@ Files: `features/controller/portalSetup/**`. COBRA only; React Query against the
 
 ## Build notes (#780)
 - Stacked on story 03 (PR #813, unmerged). Files: `features/controller/portalSetup/**`, plus one conditional entry in `staffRouteRegistry.tsx` (orchestrator-owned).
-- **The route does not exist today.** It is declared only while `isChannelOffered('portal')`; Portal is in `HIDDEN_CHANNELS` for the demo. Turning it on is the owner's call.
+- **Gated with Portal.** The route is declared only while `isChannelOffered('portal')`. Tom turned Portal on for the January training (2026-12-24), so it is offered.
 - **Roles** match the server: 03 and 04 writes are `PlannerOrController`, so both roles edit everything. Evaluators are not offered the surface.
 - Masthead and modules are one form and one `PUT`; `layoutKey` and `skinOverrides` are echoed. Query keys are `['portal-setup', exerciseId, …]`, separate from the participant `GET /api/portal`.
 - No client telemetry; the server emits `portal_config_changed`. No preview is rendered, so no `portal_view` can come from this screen. **For the preview follow-up:** `PreviewTelemetryMute` mutes participant-kind actors only, so the portal preview must be checked to emit `portal_view` / `portal_module_click` / `resource_view` with a participant actor (or not at all).
