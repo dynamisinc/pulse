@@ -7,13 +7,16 @@ Runbook: [`tools/Pulse.LoadTest/README.md`](../../tools/Pulse.LoadTest/README.md
 
 **Question.** How many participants does UAT carry today, where does it bend, and what does a real exercise need?
 
-**Answer.** On its current B1 server, UAT carried 40 participants comfortably. It got through 100, but the app stalled for
+**Answer.** On B1, UAT carried 40 participants comfortably. It got through 100, but the app stalled for
 about 30 seconds. It could not carry 200. Don't run 100 people on B1: move to a bigger server and repeat the 100-user
 test on it first.
 
 **Update, 24 December: 60 users on the same B1 server** ([#1022](https://github.com/dynamisinc/pulse/issues/1022)). An hour
 with 60 users had no failed requests and no lost tracked updates, but one slow spell of about 5 seconds missed a limit set
 beforehand. That makes it a **fail**: by the plan's rule, B1 is not enough for 60. See [section 6](#6-60-users-on-b1-24-december).
+
+**UAT is now on P1v3,** since 24 December 21:35 UTC and until after the 12 January demo. Every number in this report was measured
+on B1. The same 60-user test will be repeated on P1v3: see [the plan](LOAD-TEST-60-PLAN.md#retest-on-p1v3).
 
 ## 1. Setup
 
@@ -120,7 +123,7 @@ Scaling up for a day and back down costs a few dollars.
 
 1. ~~Get App Service quota for P1v3 and P2v3 in Central US~~ Done
    ([#935](https://github.com/dynamisinc/pulse/issues/935)).
-2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70% or the stall comes back.
+2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70%. If the stall comes back, look for its cause first.
 3. Look into the stall (#1013) whatever the size.
 
 ## 5. One-slide summary
@@ -183,18 +186,19 @@ showed a new connection. The thread pool delay never passed 114 ms.
 0.41 s.
 
 **Recommendation.** Scale UAT up for the demo and the rehearsals
-([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. The scale-up needs its own yes from Tom. This hour
-saw one pause of this kind. No larger size has been
-load-tested. This run does not prove two hours.
+([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. This hour on B1 saw one slow spell. No larger
+size has been load-tested. This run does not prove two hours.
+
+**Since this was written:** Tom approved the scale-up, and UAT moved to P1v3 later the same day.
 
 ## Appendix: run artefacts
 
 - Test output: `loadtest-results/run-20261223-142147/` (40) and `run-20261223-144036/` (100 and 200), kept out of git.
 - Metrics: `scripts/uat/logs/loadtest-metrics-20261223-1416.csv` and `-1435.csv`, kept out of git.
 - Teardown: the exercise is archived and its sign-in link files are deleted. The test address and certificate are removed
-  from the App Service. UAT was never resized: it is still B1 with one instance, and `/health` answers normally.
+  from the App Service. UAT was not resized for the test: it was still B1 with one instance when it ended.
 - `Test-DemoReady.ps1` was not run. The demo exercise was checked only for being live and reachable. A deploy restarted
   the API after the test, so the demo's AI engine needs seeding again before use.
 - 24 December run: `loadtest-results/run-20261224-145421/`, with its metrics in `metrics.csv`, kept out of git. The exercise is
-  archived, its sign-in links are deleted, and the test address and certificate are removed. UAT is still B1 with one
-  instance. `Test-DemoReady.ps1` was not run; the demo exercise was checked only for being live and reachable.
+  archived, its sign-in links are deleted, and the test address and certificate are removed. UAT was still B1 with one
+  instance when the test ended. `Test-DemoReady.ps1` was not run; the demo exercise was checked only for being live and reachable.
