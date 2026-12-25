@@ -224,9 +224,8 @@ describe('a finished await while the form is locked (W-4)', () => {
     })
     await lockByConflict(item)
     await act(async () => { upload.resolve({ mediaId: 'm2', fileName: 'p.pdf', sizeBytes: 4, url: '' }) })
-    expect((await screen.findByTestId('release-pdf-error', {}, { timeout: 3000 })).textContent)
-      .toMatch(/locked/)
-  })
+    expect((await screen.findByTestId('release-pdf-error')).textContent).toMatch(/locked/)
+  }, 15_000)
 
   it('says the newsroom was created when the form was locked before it finished', async () => {
     const { outlets, bare, item } = await setup()
@@ -244,9 +243,9 @@ describe('a finished await while the form is locked (W-4)', () => {
       pairedPersonaId: bare.id, skinKey: 'wire-room',
     })
     await act(async () => { create.resolve(room) })
-    expect((await screen.findByTestId('release-newsroom-error', {}, { timeout: 3000 })).textContent)
+    expect((await screen.findByTestId('release-newsroom-error')).textContent)
       .toMatch(/was created.*choose the organization again/i)
-  })
+  }, 15_000)
 })
 
 describe('a reopened org without a newsroom (W-3) and the re-file notice (S-1)', () => {
