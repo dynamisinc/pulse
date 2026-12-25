@@ -146,6 +146,8 @@ describe('features/press/** (participant)', () => {
     // The import and the opening and closing tags; the import and the one call.
     expect(code.match(/\bThemeProvider\b/g)).toHaveLength(3)
     expect(code.match(/\bcreateTheme\b/g)).toHaveLength(2)
+    // The theme object is built once and handed to the provider, nowhere else.
+    expect(code.match(/\bOUTER_THEME\b/g)).toHaveLength(2)
   })
 })
 

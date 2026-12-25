@@ -23,6 +23,7 @@ import {
   MOCK_RETURNED_RELEASE_AUTHOR,
   pressMockAdapter,
   setApprovalMockViewer,
+  setPressMockScenario,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
 } from '../../mocks'
@@ -36,7 +37,7 @@ import {
   VERSIONS_UNAVAILABLE,
 } from '../../composer/revise/PreviousVersions'
 import { installReadHarness, mountPress, summaryFrame } from '../readHarness'
-import { breakReads } from './brokenReads'
+import { breakReads, emptyList } from './brokenReads'
 import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { foreignUi, iconAndText, politeRegions } from './a11y'
 import { timestampsIn } from './timestamps'
@@ -96,7 +97,17 @@ const PENDING = MOCK_PENDING_RELEASE_AUTHOR.id
 const SLOW = { timeout: 8000 }
 const only = (path: string) => (url: string) => url === path
 const releaseRead = (url: string) => url.startsWith('/channels/press/content/')
-const loading = () => screen.findByTestId('press-loading')
+/** Holds the matching reads; `held` then waits until one has been asked for. */
+let requested: Promise<void> = Promise.resolve()
+const hang = (matches: (url: string) => boolean) => () => {
+  requested = breakReads(matches, 'hang').hit
+}
+const held = async (marker: () => Promise<unknown>) => {
+  await requested
+  await marker()
+}
+const loading = () => held(() => screen.findByTestId('press-loading'))
+const listOpening = () => held(() => screen.findByText('Opening the wire'))
 const failed = () => screen.findByTestId('press-error', {}, SLOW)
 const said = (words: string) => () => screen.findByText(words, { selector: 'p' }, SLOW)
 const RETURNED = MOCK_RETURNED_RELEASE_AUTHOR.id
@@ -335,7 +346,7 @@ const READ_SURFACES: readonly Surface[] = [
   {
     name: 'wire still opening',
     path: '/press',
-    arrange: () => breakReads(only('/outlets'), 'hang'),
+    arrange: hang(only('/outlets')),
     ready: loading,
     timestamps: [],
     regions: ['press-page-announcer'],
@@ -351,7 +362,7 @@ const READ_SURFACES: readonly Surface[] = [
   {
     name: 'newsroom still opening',
     path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
-    arrange: () => breakReads(only('/outlets'), 'hang'),
+    arrange: hang(only('/outlets')),
     ready: loading,
     timestamps: [],
     regions: ['press-page-announcer'],
@@ -367,7 +378,7 @@ const READ_SURFACES: readonly Surface[] = [
   {
     name: 'release still opening',
     path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
-    arrange: () => breakReads(only('/outlets'), 'hang'),
+    arrange: hang(only('/outlets')),
     ready: loading,
     timestamps: [],
     regions: ['press-page-announcer'],
@@ -383,7 +394,7 @@ const READ_SURFACES: readonly Surface[] = [
   {
     name: 'release whose own read hangs',
     path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
-    arrange: () => breakReads(releaseRead, 'hang'),
+    arrange: hang(releaseRead),
     ready: loading,
     timestamps: [],
     regions: ['press-page-announcer'],
@@ -405,9 +416,17 @@ const READ_SURFACES: readonly Surface[] = [
     regions: ['live-region-announcer'],
   },
   {
+    name: 'newsroom whose list did not load',
+    path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
+    arrange: () => breakReads(only('/channels/press/content'), 500),
+    ready: failed,
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
     name: 'embargoed preview still opening',
     path: MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '',
-    arrange: () => breakReads(only('/press/releases'), 'hang'),
+    arrange: hang(only('/press/releases')),
     ready: loading,
     timestamps: [],
     regions: ['press-page-announcer'],
@@ -437,28 +456,56 @@ const READ_SURFACES: readonly Surface[] = [
     regions: ['review-live'],
   },
   {
+    name: 'wire whose list is still opening',
+    path: '/press',
+    arrange: hang(only('/channels/press/content')),
+    ready: listOpening,
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
+    name: 'empty wire',
+    path: '/press',
+    arrange: () => {
+      setPressMockScenario('noOrgs')
+      emptyList()
+    },
+    ready: () => screen.findByTestId('press-empty'),
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
+    name: 'newsroom whose list is still opening',
+    path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
+    arrange: hang(only('/channels/press/content')),
+    ready: listOpening,
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
+    name: 'empty newsroom',
+    path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
+    arrange: () => {
+      setPressMockScenario('noOrgs')
+      emptyList()
+    },
+    ready: () => screen.findByTestId('press-empty'),
+    timestamps: [],
+    regions: ['live-region-announcer'],
+  },
+  {
     name: 'review still opening',
     path: `/press/approvals/${PENDING}`,
-    arrange: () => {
-      const real = api.get.bind(api)
-      vi.spyOn(api, 'get').mockImplementation((url, config) => (
-        url === `/press/approvals/${PENDING}` ? new Promise<never>(() => {}) : real(url, config)
-      ))
-    },
-    ready: () => screen.findByText('Opening the release.'),
+    arrange: hang(only(`/press/approvals/${PENDING}`)),
+    ready: () => held(() => screen.findByText('Opening the release.')),
     timestamps: [],
     regions: ['review-live'],
   },
   {
     name: 'approvals list still opening',
     path: '/press/approvals',
-    arrange: () => {
-      const real = api.get.bind(api)
-      vi.spyOn(api, 'get').mockImplementation((url, config) => (
-        url === '/press/approvals' ? new Promise<never>(() => {}) : real(url, config)
-      ))
-    },
-    ready: () => screen.findByText('Opening the approval list.'),
+    arrange: hang(only('/press/approvals')),
+    ready: () => held(() => screen.findByText('Opening the approval list.')),
     timestamps: [],
     regions: ['press-page-announcer'],
   },
@@ -653,6 +700,7 @@ async function show({ path, arrange, ready }: Surface) {
   await ready(mountPress(path))
 }
 
+// 50 ms catches a region mounted on the next tick or by an effect, not one behind a slow timer.
 const settle = () => act(async () => { await new Promise(done => setTimeout(done, 50)) })
 
 describe.each(READ_SURFACES)('$name', { timeout: 20_000 }, surface => {

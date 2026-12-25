@@ -47,16 +47,19 @@ are not built.
 scenario time, no MUI element, FontAwesome icons only, and its exact polite regions (one; the
 composer sheet's `composer-live` and `autosave-live`). The two lists are the record of what is
 swept, and include these state pages:
-- wire, newsroom and release page: loading and failed; the release's own read and the wire's list;
-  the embargoed preview loading and failed; withdrawn;
+- wire, newsroom and release page: loading and failed (the outlets read); the release page's own
+  read, loading and failed; withdrawn;
+- wire and newsroom list: loading, failed and empty;
+- the embargoed preview: loading and failed;
 - approvals list: loading, failed, empty; review: loading, failed, nothing waiting;
 - composer: loading, failed, read-only and not-found for the sheet, a draft and revise (as each
   applies), and opened after EndEx.
 
 **Not swept** (no axe, icon or timestamp check): the channel's not-found page (unknown address or
-newsroom), a failed "Older releases", and in-sheet conditions such as a save conflict, a failed
-save, a refused link address or an upload in progress. Their own stories test them, and
-`pressRegions.test.tsx` counts the regions of several.
+newsroom), a failed "Older releases", the embargoed preview's states once its embargo lifts
+(re-reading the public page, that read failing, then not found), and in-sheet conditions such as a
+save conflict, a failed save, a refused link address or an upload in progress. Their own stories
+test them, and `pressRegions.test.tsx` counts the regions of several.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 

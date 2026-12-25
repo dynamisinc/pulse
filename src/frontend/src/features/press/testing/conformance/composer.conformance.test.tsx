@@ -113,9 +113,14 @@ async function confirm(open: string, send: string) {
 const composeOf = (id: string) => `/press/compose/${id}`
 const only = (path: string) => (url: string) => url === path
 
+/** Resolves once the read a loading entry holds has been asked for. */
+let requested: Promise<void> = Promise.resolve()
+
 /** Mounts a composer STATE page. A failed read is retried before the page says so. */
 async function showState(path: string, state: 'loading' | 'error' | 'readOnly' | 'notFound') {
   mountPress(path)
+  // A held read must have been asked for before the loading line counts.
+  if (state === 'loading') await requested
   await screen.findByTestId(`composer-state-${state}`, {}, { timeout: 8000 })
 }
 const deskBadge = () => screen.findByRole('link', { name: /^Approvals \(\d+\)$/ })
@@ -322,7 +327,7 @@ const COMPOSER_SURFACES: readonly Surface[] = [
   {
     name: 'compose still opening',
     arrange: async () => {
-      breakReads(only('/press/orgs'), 'hang')
+      requested = breakReads(only('/press/orgs'), 'hang').hit
       await showState('/press/compose', 'loading')
     },
     timestamps: [],
@@ -357,7 +362,7 @@ const COMPOSER_SURFACES: readonly Surface[] = [
   {
     name: 'draft still opening',
     arrange: async () => {
-      breakReads(only(`/press/releases/${MOCK_PENDING_RELEASE_AUTHOR.id}`), 'hang')
+      requested = breakReads(only(`/press/releases/${MOCK_PENDING_RELEASE_AUTHOR.id}`), 'hang').hit
       await showState(composeOf(MOCK_PENDING_RELEASE_AUTHOR.id), 'loading')
     },
     timestamps: [],
@@ -375,7 +380,7 @@ const COMPOSER_SURFACES: readonly Surface[] = [
   {
     name: 'revise still opening',
     arrange: async () => {
-      breakReads(only(`/press/releases/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}`), 'hang')
+      requested = breakReads(only(`/press/releases/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}`), 'hang').hit
       await showState(revisePath(MOCK_PUBLISHED_RELEASE_AUTHOR.id), 'loading')
     },
     timestamps: [],
@@ -493,7 +498,8 @@ describe.each(COMPOSER_SURFACES)('composer: $name', { timeout: 20_000 }, ({
     await arrange()
     const expected = regions ?? ['autosave-live', 'composer-live']
     expect(politeRegions(document.body)).toEqual(expected)
-    // And still, a moment later: a second region may mount late.
+    // And still, a moment later: a second region may mount late. 50 ms catches a region mounted
+    // on the next tick or by an effect, not one behind a slow timer.
     await act(async () => { await new Promise(done => setTimeout(done, 50)) })
     expect(politeRegions(document.body)).toEqual(expected)
   })
