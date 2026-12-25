@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
@@ -611,6 +611,41 @@ describe('previous versions', () => {
     const regions = document.querySelectorAll('[aria-live], [role="status"], [role="alert"]')
     expect(Array.from(regions, node => node.getAttribute('data-testid')))
       .toEqual(['revise-announcer'])
+  })
+
+  const regionIds = () => Array.from(
+    document.querySelectorAll('[aria-live], [role="status"], [role="alert"]'),
+    node => node.getAttribute('data-testid'),
+  )
+
+  it.each([
+    ['the list', (url: string) => url === `/press/releases/${ID}`],
+    ['a version', (url: string) => url.includes('/revisions/')],
+  ])('adds no region while %s is pending, or after it fails', async (what, matches) => {
+    await reviseAndOpenVersions()
+    const real = api.get.bind(api)
+    let fail = () => {}
+    const held = new Promise<never>((_resolve, reject) => {
+      fail = () => reject(axiosError(404))
+    })
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (
+      matches(url) ? held : real(url, config)
+    ))
+    const pending = what === 'the list' ? 'Opening earlier versions' : 'Opening that version'
+    if (what === 'the list') {
+      // A fresh visit, so the list is read again.
+      cleanup()
+      mountPress(PUBLISHED.permalink)
+      await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: ENTRY }))
+    }
+    expect(await screen.findByText(pending)).toBeTruthy()
+    expect(regionIds()).toEqual(['revise-announcer'])
+    await act(async () => fail())
+    const gone = what === 'the list' ? VERSIONS_UNAVAILABLE : VERSION_UNAVAILABLE
+    expect(await screen.findByText(gone, { selector: 'p' })).toBeTruthy()
+    expect(regionIds()).toEqual(['revise-announcer'])
   })
 
   it('holds "Release updated." before a desk sentence may replace it', async () => {

@@ -13,19 +13,24 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUp } from '@fortawesome/free-solid-svg-icons'
 import {
   ChannelNotFound,
-  LiveRegionAnnouncer,
   useContentList,
   type OutletDto,
   type UseContentListOptions,
 } from '@/features/channels'
-import { useDeskArrivals } from '../approval/deskAnnounce'
-import { PressErrorBody } from '../shared/PressStates'
+import { LOAD_FAILED_SAID, PressErrorBody } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
+import { usePressRegion } from '../shared/usePressRegion'
 import { ReleaseRow } from './ReleaseRow'
 import { useHeldArrivals, useListArrivals } from './useHeldArrivals'
 
@@ -42,13 +47,7 @@ export interface ReleaseListProps {
 
 const NOUN = { one: 'release', other: 'releases' } as const
 
-/** The list's one polite region; the desk's approval arrivals are spoken in it too (story 10). */
-function ListAnnouncer({ arrivals }: { readonly arrivals: number }) {
-  const [desk, setDesk] = useState('')
-  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
-  useDeskArrivals(text => setDesk(said => (said === text ? `${text}\u00a0` : text)))
-  return <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} extra={desk} />
-}
+const OLDER_FAILED = 'Older releases did not load.'
 
 export function ReleaseList({
   outletSlug, outlets, emptyTitle, emptyText, lead, stream,
@@ -57,6 +56,14 @@ export function ReleaseList({
   const ready = list.status === 'ready'
   const { shown, heldCount, firstHeldId, merge } = useHeldArrivals(list.items, ready)
   const arrivals = useListArrivals(list.items, ready)
+  // The list's one polite region, mounted across its states: arrivals, the desk's (story 10)
+  // and a failed read. Older releases are "not failed" while a retry is in flight.
+  const olderFailed = list.isFetchNextPageError && !list.isFetchingNextPage
+  const { region } = usePressRegion({
+    arrivals,
+    noun: NOUN,
+    say: list.status === 'error' ? LOAD_FAILED_SAID : olderFailed ? OLDER_FAILED : '',
+  })
   // After "Show N new releases" the button is gone: focus goes to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -70,12 +77,19 @@ export function ReleaseList({
   }, [focusId, shown])
 
   if (list.status === 'not-found') return <ChannelNotFound />
-  if (list.status === 'error') return <PressErrorBody as="h2" onRetry={() => void list.refetch()} />
+  if (list.status === 'error') {
+    return (
+      <>
+        {region}
+        <PressErrorBody as="h2" onRetry={() => void list.refetch()} />
+      </>
+    )
+  }
 
   const leading = lead?.(new Set(list.items.map(i => i.permalink)))
   return (
     <>
-      <ListAnnouncer arrivals={arrivals} />
+      {region}
       {heldCount === 0
         ? null
         : (
@@ -119,7 +133,7 @@ export function ReleaseList({
                   </ul>
                 )}
               {list.isFetchNextPageError
-                ? <p role="alert" className={styles.loadError}>Older releases did not load.</p>
+                ? <p className={styles.loadError}>{OLDER_FAILED}</p>
                 : null}
               {list.hasNextPage
                 ? (

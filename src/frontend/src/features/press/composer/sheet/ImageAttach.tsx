@@ -203,7 +203,8 @@ export function ImageAttach({
         )
         : null}
       {busy
-        ? <p className={styles.dropHint} role="status">{`Uploading ${Math.round(upload.progress * 100)}%`}</p>
+        // Visual progress only: the start and the outcome are said through `onAnnounce`.
+        ? <p className={styles.dropHint}>{`Uploading ${Math.round(upload.progress * 100)}%`}</p>
         : null}
       {refusal !== null
         ? (

@@ -30,7 +30,7 @@ import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract'
 import { ScheduledChip } from '../composer/sheet/ScheduledChip'
 import { composePath } from '../pages/composePath'
 import { PressFrame } from '../shared/PressFrame'
-import { PressError, PressLoading } from '../shared/PressStates'
+import { PressState } from '../shared/PressStates'
 import { useScheduledReleases } from '../shared/scheduledReleases'
 import { wireRoomOf } from '../shared/outlets'
 import styles from '../shared/press.module.css'
@@ -78,16 +78,16 @@ export function ScheduledPreview(props: ScheduledPreviewProps) {
   }, [left, attempt, refetchPublic])
 
   if (scheduled.status === 'none') return <ChannelNotFound />
-  if (scheduled.status === 'loading') return <PressLoading />
+  if (scheduled.status === 'loading') return <PressState />
   if (scheduled.status === 'error') {
     // Membership itself unknown: the ordinary not-found. A member's failed list: retry.
     return scheduled.orgs.length === 0
       ? <ChannelNotFound />
-      : <PressError onRetry={() => void scheduled.refetch()} />
+      : <PressState onRetry={() => void scheduled.refetch()} />
   }
   if (left && failed) {
     return (
-      <PressError
+      <PressState
         onRetry={() => {
           setFailed(false)
           setAttempt(value => value + 1)
@@ -95,11 +95,11 @@ export function ScheduledPreview(props: ScheduledPreviewProps) {
       />
     )
   }
-  if (left && !gone) return <PressLoading />
+  if (left && !gone) return <PressState />
   // A member's list may be a cached copy that does not hold it yet: wait for the FIRST read only.
   // A later background re-read must not remount the not-found (screen readers would repeat it).
   if (release === undefined && !previewed && !scheduled.isFetchedAfterMount) {
-    return <PressLoading />
+    return <PressState />
   }
   const org = scheduled.orgs.find(o => o.personaId === release?.orgPersonaId)
   if (release === undefined || org === undefined) return <ChannelNotFound />

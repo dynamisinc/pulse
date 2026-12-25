@@ -34,6 +34,9 @@ export function DeskAnnouncer({ arrivals, sink }: DeskAnnouncerProps) {
   const baseline = useRef(arrivals)
   const coalescer = useRef<ArrivalCoalescer | null>(null)
 
+  // While a page speaks for the desk, keep nothing: it would come back stale with the region.
+  if (sink !== null && message !== '') setMessage('')
+
   useEffect(() => {
     let alternate = false
     const created = createArrivalCoalescer(count => {
