@@ -17,7 +17,7 @@ The planner's/controller's screen for everything portal-specific that is not con
 - [x] **Concurrency.** Given a stale `version` (`409`), then the surface shows the "changed by someone else" conflict with a reload-and-reapply option and loses no typed input.
   - Evidence: the 409 tests for the config ("keeps typed input on a 409, then reloads and reapplies", "names a field both people changed") and for a resource (reload and reapply; deleted meanwhile; stale row action).
 - [ ] **Preview-as-participant (COR-041).** Given unsaved or saved settings, then a "Preview as participant" action renders the real participant portal in the staff frame's read-only stage; the preview is never restyled by COBRA and never leaks staff chrome into it.
-  - **NOT MET: follow-up staffShell preview host for portal (shared with 22).** `PreviewAsParticipant` / `PreviewChannelHost` mount Social only, and the portal channel to mount (story 17) and its modules (09-15) are not on this branch. Only the resolved masthead name is shown as text.
+  - **NOT MET: follow-up staffShell preview host for portal (shared with 22).** `PreviewAsParticipant` / `PreviewChannelHost` mount Social only. The portal (17) and its modules (09-15) are now merged, but there is still no portal preview host. Only the resolved masthead name is shown as text. Carried as a follow-up with 22's Participant parity (see 22's Closeout).
 - [x] **Two worlds and roles.** Given the surface, then every control is a `@/theme/styledComponents` COBRA component, it is registered via the staff route registry (orchestrator seam) for `controller` / `planner` only, and a participant or evaluator cannot reach it; a static test forbids participant-world imports.
   - Evidence: `portalSetup.static.test.ts`; `staffRouteRegistry.portalSetup.test.tsx` (controller and planner; evaluator and org admin refused; no entry while Portal is hidden). COBRA has no switch or dialog component: the switches are MUI `Switch` under the COBRA theme (as `PersonaCastToggle`), and the delete confirmation is the shared `ContentDialog`.
 - [x] **A11y.** Given the surface, then every field is labelled, errors are announced, focus order is logical, status chips carry text, and axe is clean (NFR-001; the evaluator/staff-side gate).
@@ -33,8 +33,8 @@ Files: `features/controller/portalSetup/**`. COBRA only; React Query against the
 03, 04, 07 (module ids), F17 (console conventions, preview frame). Can run with 09-15.
 
 ## Build notes (#780)
-- Stacked on story 03 (PR #813, unmerged). Files: `features/controller/portalSetup/**`, plus one conditional entry in `staffRouteRegistry.tsx` (orchestrator-owned).
-- **The route does not exist today.** It is declared only while `isChannelOffered('portal')`; Portal is in `HIDDEN_CHANNELS` for the demo. Turning it on is the owner's call.
+- Built stacked on story 03 (PR #813, since merged). Files: `features/controller/portalSetup/**`, plus one conditional entry in `staffRouteRegistry.tsx` (orchestrator-owned).
+- **Gated with Portal.** The route is declared only while `isChannelOffered('portal')`. Tom turned Portal on for the January training (2026-12-24), so it is offered.
 - **Roles** match the server: 03 and 04 writes are `PlannerOrController`, so both roles edit everything. Evaluators are not offered the surface.
 - Masthead and modules are one form and one `PUT`; `layoutKey` and `skinOverrides` are echoed. Query keys are `['portal-setup', exerciseId, …]`, separate from the participant `GET /api/portal`.
 - No client telemetry; the server emits `portal_config_changed`. No preview is rendered, so no `portal_view` can come from this screen. **For the preview follow-up:** `PreviewTelemetryMute` mutes participant-kind actors only, so the portal preview must be checked to emit `portal_view` / `portal_module_click` / `resource_view` with a participant actor (or not at all).

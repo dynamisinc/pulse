@@ -1,6 +1,6 @@
 # Story: Portal mount, landing and telemetry
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-001, PRT-006, PRT-020, PRT-021, XC-001, XC-004, COR-053, NFR-001, NFR-008  ·  **Design decisions:** D2-001, D2-004, D7-001  ·  **Issue:** #781
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 4  ·  **Effort:** L
 
@@ -25,6 +25,12 @@ Assembles the portal: registers the `portal` channel with F12's router, fetches 
   - **Partly.** Focus and the two-worlds rule are covered; `document.title` can lose to the PWA brand head (build note "Title race"). `PortalChannel.mount.test.tsx` "focus and title" and the unavailable/retry cases. Two worlds: `staffShell/twoWorldsSeparation.test.ts` (COBRA ban already covered `portal/**`; extended with a no-`@mui/*` rule outside tests). The title tests run without `ManifestHead`.
 - [ ] **Mobile-first and isolation.** Given a phone at 320 px, then the portal is a usable home screen in one column; every request goes through the host-scoped API with no exercise id, and a session of exercise B on host A never renders A's data (covered in 23).
   - **Partly.** One column below 1024 px and no fixed widths are 06/07's static rules; the request carries no exercise id (`PortalChannel.mount.test.tsx` "XC-001"). A real 320 px browser pass and the cross-exercise host test are story 23.
+
+## Closeout (2026-12-24)
+Merged (#1030). Three ACs are part-met by design and their remainder is carried by [story 23](23-portal-conformance.md) (#786, Not Started):
+- **Live updates (PRT-006):** the stream-driven proof across all of 09-14 on the real modules.
+- **Focus, title, two worlds:** `document.title` against the PWA brand head ("Title race").
+- **Mobile-first and isolation:** a real 320 px browser pass and the cross-exercise host test.
 
 ## Out of Scope
 The kiosk-lite frame (18; its `KioskGate` is wired by the orchestrator above this channel at `/portal`, `PortalChannel` itself has no `display=1` logic), F12's router internals, the module implementations, console surfaces, the `band` / `grid` layouts.

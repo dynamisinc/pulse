@@ -22,6 +22,7 @@ import {
   type PortalModuleId,
   type PortalModuleSettingDto,
 } from '@/features/portal/contract'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { ContentButton } from '../content/ContentButton'
 import { moved } from './settingsModel'
 
@@ -105,7 +106,11 @@ export function ModuleRows({ modules, channels, onChange }: ModuleRowsProps) {
           const channel = PORTAL_MODULE_CHANNELS[module.id]
           const off = enabledChannels !== null && !enabledChannels.includes(channel)
           const label = MODULE_LABELS[module.id]
-          const reason = `${CHANNEL_LABELS[channel]} channel is off`
+          // A channel the staff UI does not offer yet cannot be switched on, so say so instead of
+          // pointing at a checkbox Exercise Settings does not show (#936).
+          const reason = isChannelOffered(channel)
+            ? `${CHANNEL_LABELS[channel]} channel is off`
+            : 'Not available yet'
           const reasonId = `module-reason-${module.id}`
           const shown = module.enabled && !off
           const locked = off || pending
