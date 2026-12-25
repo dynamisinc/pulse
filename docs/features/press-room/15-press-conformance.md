@@ -57,9 +57,12 @@ swept, and include these state pages:
 
 **Not swept** (no axe, icon or timestamp check): the channel's not-found page (unknown address or
 newsroom), a failed "Older releases", the embargoed preview's states once its embargo lifts
-(re-reading the public page, that read failing, then not found), and in-sheet conditions such as a
+(re-reading the public page, that read failing, then not found), previous versions' loading lines
+("Opening earlier versions", "Opening that version"), the held-arrivals "Show N new releases" pill,
+the "Loading older releases" button while a page is in flight, and in-sheet conditions such as a
 save conflict, a failed save, a refused link address or an upload in progress. Their own stories
-test them, and `pressRegions.test.tsx` counts the regions of several.
+test them, except the "Loading older releases" label, which no test asserts;
+`pressRegions.test.tsx` counts the regions of several.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 

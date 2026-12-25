@@ -2,8 +2,8 @@
  * features/press/testing/conformance/brokenReads.ts
  * ---------------------------------------------------------------------------
  * TEST-ONLY (story 15). Holds a press page in its loading, failed or empty STATE: the matching
- * reads hang, fail or answer nothing; everything else answers from the mock. Call before the page mounts;
- * `vi.restoreAllMocks` undoes it. Never import from app code.
+ * reads hang, fail or answer nothing; everything else answers from the mock. Call before the page
+ * mounts; `vi.restoreAllMocks` undoes it. Never import from app code.
  */
 
 import { vi } from 'vitest'

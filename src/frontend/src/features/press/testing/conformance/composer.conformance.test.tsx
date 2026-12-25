@@ -114,7 +114,11 @@ const composeOf = (id: string) => `/press/compose/${id}`
 const only = (path: string) => (url: string) => url === path
 
 /** Resolves once the read a loading entry holds has been asked for. */
-let requested: Promise<void> = Promise.resolve()
+let requested: Promise<void>
+// Never resolves until an entry arms it, so a loading entry that forgets to times out.
+beforeEach(() => {
+  requested = new Promise<never>(() => {})
+})
 
 /** Mounts a composer STATE page. A failed read is retried before the page says so. */
 async function showState(path: string, state: 'loading' | 'error' | 'readOnly' | 'notFound') {

@@ -98,7 +98,11 @@ const SLOW = { timeout: 8000 }
 const only = (path: string) => (url: string) => url === path
 const releaseRead = (url: string) => url.startsWith('/channels/press/content/')
 /** Holds the matching reads; `held` then waits until one has been asked for. */
-let requested: Promise<void> = Promise.resolve()
+/** Never resolves until an entry arms it, so a loading entry that forgets to times out. */
+let requested: Promise<void>
+beforeEach(() => {
+  requested = new Promise<never>(() => {})
+})
 const hang = (matches: (url: string) => boolean) => () => {
   requested = breakReads(matches, 'hang').hit
 }
