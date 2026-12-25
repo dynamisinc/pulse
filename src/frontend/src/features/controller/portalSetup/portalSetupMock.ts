@@ -6,8 +6,7 @@
  * difference (version check -> 409, title rules and the 25 limit -> 400 with a `detail`, reorder
  * must name the whole shelf). The starter-story seed (story 21) creates 13 the first time (4
  * published, 9 scheduled) and skips all 13 after that. It never sanitizes HTML: the server is the
- * only sanitizer (NFR-004)
- * and this data never reaches a participant. STAFF world, data only.
+ * only sanitizer (NFR-004) and this data never reaches a participant. STAFF world, data only.
  *
  * The mock exercise has News, Social and Weather on and Press Room off, so the console's
  * "channel is off" row is visible on the dev server.
