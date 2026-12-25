@@ -6,7 +6,7 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 | Run | Server | Status |
 |---|---|---|
 | 1 | B1, one instance, build `a6186102` | Run on 24 December. [Failed on one limit](LOAD-TEST-REPORT.md#6-60-users-on-b1-24-december) |
-| 2, the retest | P1v3, one instance | Not run yet. Planned for the week of 28 December. See [Retest on P1v3](#retest-on-p1v3) |
+| 2, the retest | P1v3, one instance | Not run yet. Planned for Monday 28 December. See [Retest on P1v3](#retest-on-p1v3) |
 
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
 The load, the steps and the limits are the same for both. Only the start time is chosen differently.
@@ -126,10 +126,31 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
   their values alone:
   - CNAME `pulse-loadtest2-api` → rename to `pulse-loadtest3-api` (value `app-pulse-api-uat-dynamis.azurewebsites.net`)
   - TXT `asuid.pulse-loadtest2-api` → rename to `asuid.pulse-loadtest3-api` (value unchanged)
+- **Why not the shared API address?** Since [#1041](https://github.com/dynamisinc/pulse/pull/1041) a request can name its exercise
+  with an `X-Pulse-Site` header, with no extra DNS record or certificate. The test keeps its own address for two reasons:
+  - **It is safer.** On the shared address, a request that names no site is answered as the demo exercise. On the test's own
+    address, it can only reach the test exercise.
+  - The test tool and scripts don't send the header. They work unchanged with an address of their own, as in run 1.
 - The plan is still P1v3 with one instance.
 - Nobody is on UAT, and no merge that changes `src/Pulse.WebApi`, `src/Pulse.Core`, `global.json` or `pulse.slnx` lands
   during the window. Such a merge deploys and restarts the API.
 - No App Service or database change is planned beyond the address and its certificate.
+
+**On the morning, recheck** (read-only, before anything is set up):
+
+1. **What has been deployed** since `4fe25783`, the build this plan was checked against. If a change touches sign-in, choosing
+   the exercise, the live feed, posts, reactions, injects, background noise, the AI engine or the ops bootstrap, compare it with
+   the calls the tool and scripts make. No backend deploy may be running or about to start.
+2. **The safeguard.** `/api/exercise-context` on `app-pulse-api-uat-dynamis.azurewebsites.net`, with no header, must give the
+   demo exercise `a72df119-81f2-48e3-acf6-c5d07a7682eb`. The tool refuses that id, and any exercise whose name doesn't start
+   with "Load test".
+3. **The server:** P1v3, one instance, `/health` Healthy, and nobody halfway through the
+   [second-address runbook](../features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md), which restarts the API.
+4. **The renamed records** resolve, and the TXT value matches the app.
+5. **The minute of the CPU rise,** for `$rise` in step 3 below.
+
+If the first check finds a change that matters, the setup script and the `--dry-run` still come before any load, and both stop
+on an answer they don't expect.
 
 ## Sequence
 

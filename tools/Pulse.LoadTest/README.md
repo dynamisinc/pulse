@@ -15,9 +15,11 @@ harness-paced controller-as-persona writes, and writes CSV + JSON results for
 
 ## Before the run: the load-test exercise needs its own host name
 
-Pulse picks the participant's exercise **from the host name** of the request. The code:
+Pulse picks the participant's exercise **from the host name** of the request, unless the request names a site in the
+`X-Pulse-Site` header (#1041). The harness never sends that header, so the host name decides. That is deliberate: on the
+shared API address, a request that forgot the header would reach the demo exercise. The code:
 
-- `JoinLoginService` resolves its scope from the host only.
+- `JoinLoginService` takes its scope from the exercise the request resolved to.
 - `SessionAuthenticationMiddleware` returns 403 when a participant's session and the host name disagree.
 - `ExerciseRealtimeHub` adds each connection to the group of the exercise the host resolves to.
 
