@@ -39,6 +39,13 @@ public static class PressTelemetry
     /// <summary>The target entity type of every E5 event.</summary>
     public const string EntityType = ContentTelemetry.EntityType;
 
+    /// <summary>
+    /// <c>press_crosspost_outcome</c> (story 12, #748): what became of a release's paired Social post. Press-owned, not an
+    /// FC-6b name, so it is declared here rather than in <see cref="ChannelTelemetryEventTypes"/>; the HTTP sink refuses it
+    /// from clients like every server-owned type.
+    /// </summary>
+    public const string CrossPostOutcomeEventType = "press_crosspost_outcome";
+
     /// <summary><c>press_release</c>: F04, a participant release publish.</summary>
     public static PressTelemetryShape Release { get; } = new(
         ContentTelemetry.PressRelease,
@@ -71,9 +78,16 @@ public static class PressTelemetry
     /// <summary><c>press_approval_returned</c>: story 06.</summary>
     public static PressTelemetryShape ApprovalReturned { get; } = ApprovalShape(ChannelTelemetryEventTypes.PressApprovalReturned);
 
+    /// <summary>
+    /// <c>press_crosspost_outcome</c>: story 12, once per publish that asked for a cross-post (or made one), publish-now and the
+    /// embargo runner alike. Staff-only evaluation data; never on a participant surface.
+    /// </summary>
+    public static PressTelemetryShape CrossPostOutcome { get; } =
+        new(CrossPostOutcomeEventType, EmitterServer, ["outcome", "reason", "pairedPostId", "orgPersonaId"]);
+
     /// <summary>Every PC-5 shape, in PC-5 order. <c>press_wire_view</c> is not an event: it reuses <c>article_view</c>.</summary>
     public static IReadOnlyList<PressTelemetryShape> All { get; } =
-        [Release, DraftCreated, EmbargoSet, EmbargoCancelled, ApprovalRequested, ApprovalApproved, ApprovalReturned];
+        [Release, DraftCreated, EmbargoSet, EmbargoCancelled, ApprovalRequested, ApprovalApproved, ApprovalReturned, CrossPostOutcome];
 
     /// <summary>Builds the <c>press_draft_created</c> event.</summary>
     /// <param name="release">The release and its org.</param>
@@ -122,6 +136,37 @@ public static class PressTelemetry
             ["orgPersonaId"] = release.OrgPersonaId.ToString(),
             ["approversNotified"] = approversNotified,
         });
+
+    /// <summary>Builds the <c>press_crosspost_outcome</c> event.</summary>
+    /// <param name="release">The release and its org.</param>
+    /// <param name="outcome"><c>posted</c>, <c>skipped</c> or <c>failed</c>.</param>
+    /// <param name="reason">The funnel's staff-facing reason for a skip or failure; null when posted.</param>
+    /// <param name="pairedPostId">The paired post, when one was made.</param>
+    /// <param name="caller">The human behind the publish.</param>
+    /// <param name="time">The clock read for the event.</param>
+    /// <returns>The telemetry row.</returns>
+    public static TelemetryEvent ForCrossPostOutcome(
+        PressEventTarget release, string outcome, string? reason, Guid? pairedPostId, ContentCaller caller, ContentEventTime time)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(outcome);
+        ArgumentNullException.ThrowIfNull(release);
+        var payload = new JsonObject
+        {
+            ["outcome"] = outcome,
+            ["orgPersonaId"] = release.OrgPersonaId.ToString(),
+        };
+        if (!string.IsNullOrEmpty(reason))
+        {
+            payload["reason"] = reason;
+        }
+
+        if (pairedPostId is { } postId)
+        {
+            payload["pairedPostId"] = postId.ToString();
+        }
+
+        return Build(CrossPostOutcome.EventType, release, caller, time, payload);
+    }
 
     /// <summary>Builds one of the three <c>press_approval_*</c> events.</summary>
     /// <param name="eventType">One of the three approval event types.</param>

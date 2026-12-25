@@ -16,6 +16,7 @@ using Pulse.WebApi.Features.Press;
 using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
 using Pulse.WebApi.Features.Press.Publishing;
@@ -99,8 +100,29 @@ public sealed class PressCompositionRootWiringTests
                 "PUT /api/press/settings",
                 "GET /api/press/staff/releases/{id:guid}/audit",
                 "GET /api/press/releases/{id:guid}/revisions/{number:int}",
+                "GET /api/press/evaluation/releases",
+                "GET /api/press/evaluation/releases/{id:guid}",
+                "GET /api/press/evaluation/releases/{id:guid}/revisions/{number}",
+                "GET /api/press/disclosure",
             ],
-            "stories 04, 05, 06 and 11's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04, 05, 06, 11 and 12's routes are mapped exactly once, and there is no participant retract route (Q6)");
+    }
+
+    [Fact]
+    public void ProgramCs_WiresStory12_TheObserverTheAuditSeamTheDisclosureAndTheReadModel()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+        ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = Guid.NewGuid();
+
+        scope.ServiceProvider.GetServices<IContentPublishedObserver>().OfType<PressReleaseObserver>()
+            .Should().ContainSingle("the reaction observer is registered with the funnel once (PRS-022)");
+        scope.ServiceProvider.GetServices<IReleaseReactionHook>().Should().ContainSingle()
+            .Which.Should().BeOfType<NoOpReleaseReactionHook>("E8 is not a prerequisite: the no-op default is the only hook");
+        scope.ServiceProvider.GetRequiredService<IReleaseAuditReader>().Should().BeOfType<TelemetryReleaseAuditReader>(
+            "the embargo and approval trail is read from the PC-5 events in the telemetry store");
+        scope.ServiceProvider.GetRequiredService<IPressDisclosureSource>().Should().BeOfType<WireRoomPressDisclosureSource>();
+        scope.ServiceProvider.GetRequiredService<ReleaseEvaluationService>().Should().NotBeNull();
     }
 
     [Fact]
@@ -244,6 +266,7 @@ public sealed class PressCompositionRootWiringTests
             typeof(IReleaseApprovalGate), typeof(IReleaseReactionHook), typeof(IOrgNewsroomProvisioner),
             typeof(IReleaseOrgResolver), typeof(ReleaseAuthorService), typeof(IDocumentUploadAuthorizer),
             typeof(ReleasePublishService), typeof(IPressApprovalSettings), typeof(IApprovalNotifier), typeof(IPressAuditTrail),
+            typeof(IReleaseAuditReader), typeof(IPressDisclosureSource), typeof(ReleaseEvaluationService),
             typeof(IReleaseApprovalStates), typeof(PressApprovalService), typeof(PressApprovalSettingsService),
             typeof(PressReleaseTrail), typeof(PressApproverDirectory), typeof(PressApprovalPublishLedger), typeof(PressApprovalClock),
         ];
@@ -255,6 +278,10 @@ public sealed class PressCompositionRootWiringTests
 
         services.Single(d => d.ServiceType == typeof(IDocumentUploadAuthorizer)).ImplementationType
             .Should().Be<PressDocumentUploadAuthorizer>();
+
+        // Story 12: the reaction observer joins the funnel's observers once, however often AddPress() runs.
+        services.Where(d => d.ServiceType == typeof(IContentPublishedObserver) && d.ImplementationType == typeof(PressReleaseObserver))
+            .Should().ContainSingle();
 
         // Story 06: the publish gate and the bypass observer are enumerable registrations, added once however often.
         services.Where(d => d.ServiceType == typeof(IContentPublishGate) && d.ImplementationType == typeof(ReleaseApprovalPublishGate))
