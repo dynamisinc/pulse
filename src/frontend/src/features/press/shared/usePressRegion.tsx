@@ -37,7 +37,11 @@ export function usePressRegion(options: PressRegionOptions = {}): PressRegion {
   const { arrivals = 0, noun, testId, say = '' } = options
   const handle = useRef<LiveRegionHandle>(null)
   const announce = useCallback((text: string) => handle.current?.push(text), [])
-  useDeskArrivals(announce)
+  // A desk sentence is a count: the same words again are another arrival, so never deduped.
+  const announceArrival = useCallback(
+    (text: string) => handle.current?.push(text, { dedupe: false }), [],
+  )
+  useDeskArrivals(announceArrival)
 
   useEffect(() => {
     if (say === '') return

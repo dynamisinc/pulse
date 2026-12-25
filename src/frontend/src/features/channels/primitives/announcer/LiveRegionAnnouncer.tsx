@@ -18,7 +18,8 @@
  *    ones in a short first-in first-out queue (`MAX_QUEUED`, oldest dropped), arrivals
  *    coalesced into one (the newest wins). Arrivals alone are 5 s apart, so the hold never
  *    delays them. A sentence pushed again while it is still shown, or is last in the queue,
- *    is not said twice (a button pressed repeatedly).
+ *    is not said twice (a button pressed repeatedly), unless pushed with `dedupe: false`: a
+ *    coalesced count ("1 new release to approve") repeats its words for a new event.
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
@@ -50,9 +51,14 @@ export interface LiveRegionAnnouncerProps {
   readonly ref?: Ref<LiveRegionHandle>
 }
 
+export interface PushOptions {
+  /** False for a sentence whose repeat is news (a count of new events). Default true. */
+  readonly dedupe?: boolean
+}
+
 export interface LiveRegionHandle {
   /** Say a sentence, after whatever is already waiting. */
-  readonly push: (text: string) => void
+  readonly push: (text: string, options?: PushOptions) => void
   /** The sentence no longer holds: unqueue it, and take it out of the region. */
   readonly retract: (text: string) => void
 }
@@ -94,18 +100,18 @@ export function LiveRegionAnnouncer({
     waitingArrivals.current = null
     if (parts.length > 0) show.current(parts.length > 1 ? `${parts.join('. ')}.` : parts.join(''))
   })
-  const speak = useCallback((source: Source, said: string) => {
+  const speak = useCallback((source: Source, said: string, dedupe = true) => {
     if (hold.current === undefined) show.current(said)
     else if (source === 'arrivals') waitingArrivals.current = said
-    else if (said !== shownRef.current && said !== queued.current.at(-1)) {
+    else if (!dedupe || (said !== shownRef.current && said !== queued.current.at(-1))) {
       queued.current = [...queued.current, said].slice(-MAX_QUEUED)
     }
   }, [])
 
   useImperativeHandle(ref, () => ({
-    push: (text: string) => {
+    push: (text: string, { dedupe }: PushOptions = {}) => {
       const said = text.trim()
-      if (said !== '') speak('sentence', said)
+      if (said !== '') speak('sentence', said, dedupe)
     },
     retract: (text: string) => {
       const said = text.trim()

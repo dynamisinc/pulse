@@ -265,6 +265,40 @@ describe('LiveRegionAnnouncer handle (a page with several sentences)', () => {
     expect(region()).toBe(first)
   })
 
+  it('says a sentence again when another was queued between', () => {
+    const { push } = mount()
+    push('held', 'A.', 'B.', 'A.')
+    const said = ['held']
+    for (let turn = 0; turn < 3; turn += 1) {
+      wait(HOLD_MS)
+      said.push(text() ?? '')
+    }
+    expect(said).toEqual(['held', 'A.', 'B.', 'A.'])
+  })
+
+  it('says a count twice when it is pushed for two arrivals, behind a backed-up queue', () => {
+    const handle = createRef<LiveRegionHandle>()
+    render(<LiveRegionAnnouncer arrivals={0} noun={noun} ref={handle} />)
+    const desk = '1 new release to approve'
+    const arrive = () => act(() => handle.current?.push(desk, { dedupe: false }))
+    act(() => {
+      ['First.', 'Second.', 'Approved.'].forEach(sentence => handle.current?.push(sentence))
+    })
+    const said: string[] = [text() ?? '']
+    const listen = (ms: number) => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 500) {
+        wait(500)
+        const now = screen.getByTestId('live-region-announcer').textContent ?? ''
+        if (said.at(-1) !== now) said.push(now)
+      }
+    }
+    arrive()
+    listen(5_000)
+    arrive()
+    listen(HOLD_MS * 4)
+    expect(said.filter(sentence => sentence.includes(desk))).toHaveLength(2)
+  })
+
   it('never says a queued sentence that was retracted', () => {
     const { push, retract } = mount()
     push('1 new release to approve', 'It failed.', 'Release updated.')
