@@ -9,7 +9,7 @@ E5 is the one channel where participants write content other participants read, 
 `channelConformance()` kit (F20) and adds the E5-specific checks.
 
 ## Acceptance Criteria
-- [~] **Standing isolation suite (XC-001/002).** Given every E5 route (`/api/press/*`, press reads), then the suite proves a second-exercise session gets 404 for ids and listings, no `exerciseId` is accepted in any URL/body, and disabled-press returns the same 404 as unknown. *(Backend met for the routes on main, 12/23, in-memory and on SQL. Proven: every `/api/press/*` route, the press reads and the press link card answer another exercise's id or slug with the bare 404 an unknown one gets, and its listings (also `?outlet={A's newsroom}`) name nothing of it. The author routes are re-probed with every org granted, so the exercise scope alone refuses. The SAME human enrolled as a PIO in both exercises sees none of the other's releases, orgs or uploads (creating with the other world's `documentMediaId` or image id is the bare 404), and the org-grant seam is asserted directly because HTTP masks a leaked grant. With press off, every participant route answers the bare 404 of an unknown id, and a positive control first proves each read's own target answers 2xx with press on, so that 404 is the channel gate and not a missing target (Gate-3 CR-001: an ungated revisions read now fails it). No route binds an exercise id by parameter name, by the bound name of a `[FromQuery]`/`[FromRoute]`/`[FromHeader]`/`[FromForm]` attribute on a handler parameter, an `[AsParameters]` property or a positional record's constructor parameter, or by a body member. Limit: a raw `Request.Query` read inside a handler is beyond the reflective guard; the hostile `?exerciseId=` probe is its behavioral backstop. Story 06's routes are registered (12/24): the approvals, the audits and the approval settings, with the approver routes re-probed in the grant-all pass by an approver of B whose enrollment names A's approver persona, so only the exercise scope refuses; B's controller cannot point B's settings at A's personas. Story 12's routes are registered (12/24): B's evaluator gets the bare 404 for A's releases, and B's evaluator read model ignores a telemetry row of A that names B's release. A's configured capture disclosure never reaches B's participants. The realtime-frame half is F20's.)*
+- [~] **Standing isolation suite (XC-001/002).** Given every E5 route (`/api/press/*`, press reads), then the suite proves a second-exercise session gets 404 for ids and listings, no `exerciseId` is accepted in any URL/body, and disabled-press returns the same 404 as unknown. *(Backend met for the routes on main, 12/23, in-memory and on SQL. Proven: every `/api/press/*` route, the press reads and the press link card answer another exercise's id or slug with the bare 404 an unknown one gets, and its listings (also `?outlet={A's newsroom}`) name nothing of it. The author routes are re-probed with every org granted, so the exercise scope alone refuses. The SAME human enrolled as a PIO in both exercises sees none of the other's releases, orgs or uploads (creating with the other world's `documentMediaId` or image id is the bare 404), and the org-grant seam is asserted directly because HTTP masks a leaked grant. With press off, every participant route answers the bare 404 of an unknown id, and a positive control first proves each read's own target answers 2xx with press on, so that 404 is the channel gate and not a missing target (Gate-3 CR-001: an ungated revisions read now fails it). No route binds an exercise id by parameter name, by the bound name of a `[FromQuery]`/`[FromRoute]`/`[FromHeader]`/`[FromForm]` attribute on a handler parameter, an `[AsParameters]` property or a positional record's constructor parameter, or by a body member. Limit: a raw `Request.Query` read inside a handler is beyond the reflective guard; the hostile `?exerciseId=` probe is its behavioral backstop. Story 06's routes are registered (12/24): the approvals, the audits and the approval settings, with the approver routes re-probed in the grant-all pass by an approver of B whose enrollment names A's approver persona, so only the exercise scope refuses; B's controller cannot point B's settings at A's personas. Story 12's routes are registered (12/24): B's evaluator gets the bare 404 for A's releases, including a soft-deleted one. B's evaluator read model ignores every kind of telemetry row of A that names B's release: the audit trail, publishes, the cross-post and schedule-failure signals, and view counts. The evaluator reads still answer staff with press off. A's configured capture disclosure never reaches B's participants. The realtime-frame half is F20's.)*
 - [~] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes. *(Backend met for the routes on main, 12/24, 12 callers including a routed approver (story 06). The approver is a participant playing the persona the approval settings route to; every other participant gets an empty inbox (asserted by content: no pending, `isApprover` false) and the bare 404 for an approval, staff sessions get 403, and the settings and staff audit are staff-only. Story 12's evaluator reads admit exactly an evaluator or controller; every other session on the exercise, including a planner, gets 403. Any participant may read the disclosure; staff and the read-only view get 403. "Media" is a participant playing a reporter, since Pulse has no media enrollment role.)*
 - [~] **Leak test (XC-002).** Given serialized participant and author JSON for every state, then none contains `origin`, `actingHumanId`, `injectId`, `featuredRank`, `background`, wall-clock fields, `crossPost`/`approval` internals (beyond the author's return note), or absolute URLs. *(Backend met for the routes on main, 12/23: participant and author JSON for draft, scheduled, published (with a PDF and an image), revised (with an image) and retracted, each read status-checked. The scan reads real `ContentMediaDto` objects, so a staff field on media is caught, and also forbids the tenant and identity keys `organizationId`, `tenantId`, `personId`, `staffUserId`, `enrollmentId` and `principalId`; no press DTO carries one. Story 06's approval JSON is scanned too (12/24): the approver's inbox, detail and approve and return results, and the author's pending and returned views, approval audit and notices.)*
 - [~] **Hostile attachments and paste (NFR-004).** Given the story-02 corpus and a paste corpus (Word HTML with scripts, handlers, `javascript:`, data URIs, CSS expressions), then hostile uploads are rejected, bodies are sanitized, and in a browser test a stored payload never executes in another session and an attachment link always downloads (`Content-Disposition: attachment`) and never renders or navigates the page. *(Server half met, 12/23: corpus through the press upload route; the paste corpus in the body AND hostile headline, dateline, contact and image alt text on create, autosave and revise, plus a hostile revision note; the stored row (body, headline, payload, dek, media alt) and every surface (author view, release page, wire, newsroom, link card, author list, and story 11's revisions read of the replaced version) carry no executable markup; download headers. The browser half is the e2e's. Defect D-15-1 (a citizen could not download a published release's PDF) was fixed by #1032; its test now runs and passes, in-memory and on SQL.)*
@@ -39,7 +39,7 @@ This story is the tests. Backend safety suites (12/23), all under `src/Pulse.Web
 - `PressRouteRegistryGuardTests.NoParticipantPressRoute_RetractsCorrectsOrSilentlyRewrites` (AC-2)
 - `PressIsolationConformanceTests.EveryRegisteredRoute_FromAnotherExercise_IsTheBare404ForIds_AndNamesNothingOfThisExercise` (AC-1)
 - `PressIsolationConformanceTests.TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovals` (AC-1, story 06 inbox scope)
-- `PressIsolationConformanceTests.TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsRelease` (AC-1, story 12)
+- `PressIsolationConformanceTests.TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsRelease` (AC-1, story 12)
 - `PressIsolationConformanceTests.AnExerciseIdInTheQueryOrBody_IsIgnored_TheScopeIsTheSessions` (AC-1)
 - `PressIsolationConformanceTests.APressDisabledExercise_AnswersEveryParticipantRoute_WithTheSame404_AsAnUnknownId` (AC-1)
 - `PressAuthorizationConformanceTests.EveryRegisteredRoute_AnswersEveryCaller_AsItsAudienceAllows` (AC-2)
@@ -153,19 +153,38 @@ It has a SQL twin. Both checks are deterministic in-memory: they don't depend on
 What each suite proves for them:
 
 - **Matrix.** The evaluator and the controller get a real 2xx. Every other session on the exercise gets exactly 403:
-  participants, PIOs, the approver, the read-only view and the planner. The org-scope session is refused. Every
-  participant session reads the disclosure with a 2xx; staff and the read-only view get 403.
+  participants, PIOs, the approver, the read-only view and the planner. The org-scope session gets exactly 401, because
+  it has no exercise scope. Every participant session reads the disclosure with a 2xx; staff and the read-only view get
+  exactly 403, and the org-scope session gets 401. Both arms list every caller and throw on an unknown one.
 - **Isolation pass one.** B's evaluator gets the bare 404, identical to unknown, for A's release ids, and B's evaluator
   list names nothing of A. Exercise A configures its disclosure with a marker and A's citizen reads it first, so B's
-  disclosure naming none of A is the exercise scope, not an unconfigured default.
-- **`TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsRelease`** (with a SQL twin). The
-  evaluator read model joins telemetry by the row's target id, so B's evaluator never asks for A's ids and pass one
-  cannot reach that read. Here exercise A carries a hostile embargo row naming B's release, and B's evaluator list,
-  detail and revisions read must not carry it. Positive control: the same row forged in B appears in B's detail.
+  disclosure naming none of A is the exercise scope, not an unconfigured default. Every collection probe must not be
+  refused at the door, and a collection read must answer a real 2xx, so a 401 or 403 cannot pass for "names nothing".
+  A soft-deleted release of A is in the markers. A's evaluator reads it first, as the positive control, and B's evaluator
+  gets the bare 404, identical to unknown, on every evaluator release route. That is the `IncludingSoftDeleted` path
+  (XC-010).
+- **`TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsRelease`** (with a SQL twin).
+  The evaluator read model joins telemetry by the row's target id, so B's evaluator never asks for A's ids, and pass one
+  cannot reach those reads. Both exercises therefore carry hostile rows naming B's release, one for each target-id read
+  of `ReleaseEvaluationService`:
+
+  | Read | Row | Where its marker shows |
+  |---|---|---|
+  | audit reader | `press_embargo_set` | marker human in `embargo[]` |
+  | publish events | `press_release` | marker human in `attribution[]` |
+  | signals | `press_crosspost_outcome` | marker `reason` in `crossPost.reason` |
+  | signals | `content_schedule_failed` | marker `error` in a refused `embargo[]` entry |
+  | views | `article_view` | no marker: `views.sessionViews` must be B's own 2, not 5 |
+
+  B's evaluator list and detail must carry none of A's markers. Each of B's markers must appear, which is the positive
+  control for each read. A's rows are written after B's, so a "latest wins" read would surface A's row if it leaked. The
+  revisions read takes no telemetry, and is checked only for A's markers.
 - **The grant-all pass** covers participant-facing release routes, where an org grant could stand in for the scope. The
   evaluator routes have no org grant, so pass one and the telemetry test are their isolation proof.
-- **Press-disabled.** The disclosure is participant-facing, so it is covered. The evaluator routes are staff, and staff
-  pass the channel gate by design.
+- **Press-disabled.** The disclosure is participant-facing, so it is covered. Before press goes off, every
+  participant-facing read with no target id (the disclosure among them) must answer 2xx, so its 404 afterwards is the
+  gate. With press off, the evaluator reads still answer the evaluator 2xx: staff pass the channel gate by design, for
+  the AAR.
 - **Leak and value scans.** The disclosure is scanned as a citizen and as the author. The evaluator read model is
   staff-world: it carries `actingHumanId` and `approverHumanId` for EVL-010. It is read once, as the evaluator, to prove
   the human-id value scan flags those ids, and is not scanned. That way their absence from every participant, author and
@@ -233,6 +252,17 @@ rows in the shared database. Each now fails in-memory and was reverted:
   because B's evaluator list carries exercise A's forged row.
 - E3, `IgnoreQueryFilters` on the Wire Room read in `WireRoomPressDisclosureSource`: isolation pass one fails, because B's
   disclosure names A's exercise id and "Exercise A".
+
+Review folds of `a939ac08` (12/24). M7 and M8 had survived conformance; now every mutation below fails in-memory, and
+each was reverted:
+
+- M7, `IgnoreQueryFilters` on the `article_view` count: the telemetry test fails on `views.sessionViews`.
+- M8, `IgnoreQueryFilters` on the publish-event read: the telemetry test fails on A's marker human in `attribution[]`.
+- M9, `IgnoreQueryFilters` on the signals read: the telemetry test fails on A's cross-post reason, and on the acting
+  human of A's refused-schedule entry.
+- SD, the evaluator's `Releases()` read moved off `IncludingSoftDeleted` to a bare `IgnoreQueryFilters()` (no exercise
+  predicate): isolation pass one fails, because B's evaluator list names A's releases. The same holds with the predicate
+  removed from `PulseDbContext.IncludingSoftDeleted` itself.
 
 **Mutation checks (Gate-3, 12/23).** The revisions read moved off the channel-gated group (session filter kept): the
 press-disabled pass fails with "press off answered 200 {number:1,…}". A positional `[AsParameters]` record binding

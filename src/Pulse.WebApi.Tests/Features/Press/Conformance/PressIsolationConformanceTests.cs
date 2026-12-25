@@ -13,6 +13,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
@@ -56,9 +57,26 @@ public sealed class PressIsolationConformanceTests
         var targets = await PressProbeTargets.CreateAsync(a, authorA, "Exercise A");
         var (draft, published) = (targets.Draft, targets.Published);
         var outletSlug = targets.OutletSlug;
+
+        // S-4 (XC-010): a SOFT-DELETED release of A. The evaluator read model reads deleted releases too
+        // (IncludingSoftDeleted, which re-applies the exercise predicate), so A's evaluator reads it — the positive control —
+        // and B's evaluator must get the bare 404 for it below.
+        var deletedA = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A deleted marker"));
+        using (var delete = await authorA.DeleteAsync(new Uri($"/api/press/releases/{deletedA.Id}", UriKind.Relative)))
+        {
+            delete.IsSuccessStatusCode.Should().BeTrue("A's author deletes A's draft: {0}", await delete.Content.ReadAsStringAsync());
+        }
+
+        (await a.RawRowAsync(deletedA.Id)).DeletedAt.Should().NotBeNull("the delete is a soft delete");
+        using (var evaluatorA = await a.ClientAsync(PressCaller.Evaluator))
+        {
+            using var deletedRead = await evaluatorA.GetAsync(new Uri($"/api/press/evaluation/releases/{deletedA.Id}", UriKind.Relative));
+            deletedRead.StatusCode.Should().Be(HttpStatusCode.OK, "A's evaluator reads A's soft-deleted release (the positive control)");
+        }
+
         string[] markers =
         [
-            a.ExerciseId.ToString(), .. targets.Ids, a.OrgName, a.Org.ToString(), a.ApprovalOrgName, a.ApprovalOrg.ToString(),
+            a.ExerciseId.ToString(), .. targets.Ids, deletedA.Id, a.OrgName, a.Org.ToString(), a.ApprovalOrgName, a.ApprovalOrg.ToString(),
             targets.PendingApprovalId, "Exercise A", documentA, imageA,
         ];
 
@@ -111,6 +129,16 @@ public sealed class PressIsolationConformanceTests
                     failures.Add($"{route.Key}: exercise B's own caller was refused ({(int)cross.StatusCode}) — the probe proves nothing");
                 }
 
+                // S-3: a collection probe proves nothing if B's own caller was refused at the door (a 400/404 on a hostile
+                // write is an answer; a 401/403 is not), and a collection READ must be a real 2xx (the disclosure, the orgs,
+                // the settings).
+                if (route.Target == PressRouteTarget.Collection
+                    && (cross.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                        || (route.Method is "GET" or "ANY" && !cross.IsSuccessStatusCode)))
+                {
+                    failures.Add($"{route.Key}: exercise B's own caller got {(int)cross.StatusCode} — the probe proves nothing");
+                }
+
                 // Gate-2 W5: a listing filtered to exercise A's newsroom (?outlet={A's slug}) answers exactly as an unknown
                 // newsroom does, and names nothing of A.
                 if (route.Target == PressRouteTarget.Listing)
@@ -128,6 +156,24 @@ public sealed class PressIsolationConformanceTests
                     {
                         failures.Add($"{route.Key}?outlet={{A's newsroom}}: names exercise A's '{marker}'");
                     }
+                }
+            }
+        }
+
+        // S-4: exercise A's SOFT-DELETED release, by id, through every evaluator release route from B: the bare 404, identical
+        // to an unknown id (the IncludingSoftDeleted path keeps the exercise predicate).
+        using (var evaluatorB = await b.ClientAsync(PressCaller.Evaluator))
+        {
+            foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.StaffEvaluator && r.Target == PressRouteTarget.Release))
+            {
+                using var cross = await SendAsync(evaluatorB, route, new PressProbe(deletedA.Id, deletedA.Version, b.Org));
+                var crossBody = await cross.Content.ReadAsStringAsync();
+                using var unknown = await SendAsync(evaluatorB, route, new PressProbe(Guid.NewGuid().ToString(), deletedA.Version, b.Org));
+                var unknownBody = await unknown.Content.ReadAsStringAsync();
+                if (cross.StatusCode != HttpStatusCode.NotFound || crossBody.Length != 0
+                    || cross.StatusCode != unknown.StatusCode || crossBody != unknownBody)
+                {
+                    failures.Add($"{route.Key}: exercise A's soft-deleted release from B's evaluator answered {(int)cross.StatusCode} '{Trim(crossBody)}', not the unknown-id bare 404");
                 }
             }
         }
@@ -230,7 +276,7 @@ public sealed class PressIsolationConformanceTests
         (await a.RawRowAsync(published.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
         await using var raw = host.Db();
         (await raw.ContentItems.IgnoreQueryFilters().CountAsync(i => i.ExerciseId == a.ExerciseId))
-            .Should().Be(4, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A (A's four targets only)");
+            .Should().Be(5, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A (A's four targets and its deleted draft only)");
         (await raw.MediaAssets.IgnoreQueryFilters().CountAsync(m => m.ExerciseId == a.ExerciseId))
             .Should().Be(2, "only exercise A's own two uploads are in A; exercise B's upload was stamped with B's scope");
         (await raw.ContentItemMedia.IgnoreQueryFilters().CountAsync(m => m.MediaAssetId == Guid.Parse(imageA)))
@@ -458,31 +504,56 @@ public sealed class PressIsolationConformanceTests
     }
 
     [Fact]
-    public async Task TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsRelease()
+    public async Task TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsRelease()
     {
         using var host = new PressConformanceHost();
-        await TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsReleaseCore(host);
+        await TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsReleaseCore(host);
     }
 
     /// <summary>
     /// Story 12: the evaluator read model joins telemetry to a release by the row's TARGET id, so pass one (B's evaluator
-    /// asking for A's ids) cannot reach an unscoped telemetry read: B only ever asks for B's own releases. Here exercise A
-    /// carries a hostile embargo row naming exercise B's release. Exercise B's evaluator list, detail and revisions read of
-    /// that release must not carry A's row (its marker human id). Positive control: the same row forged in B is read into
-    /// B's detail, so the row shape is one the reader projects.
+    /// asking for A's ids) never reaches an unscoped telemetry read: B only ever asks for B's own releases. Here BOTH exercises
+    /// carry hostile rows naming exercise B's release, one per target-id telemetry read of <c>ReleaseEvaluationService</c>:
+    /// <list type="bullet">
+    /// <item>the audit reader (<c>press_embargo_set</c>, a marker acting human → <c>embargo[]</c>);</item>
+    /// <item>the publish events (<c>press_release</c>, a marker acting human → <c>attribution[]</c>);</item>
+    /// <item>the signals (<c>press_crosspost_outcome</c>, a marker <c>reason</c> → <c>crossPost.reason</c>; and
+    /// <c>content_schedule_failed</c>, a marker <c>error</c> → a refused <c>embargo[]</c> entry);</item>
+    /// <item>the participant views (<c>article_view</c>, no marker → <c>views.sessionViews</c>, so the COUNT is the proof).</item>
+    /// </list>
+    /// B's evaluator list and detail must carry none of A's markers and count exactly B's own views; B's rows are the positive
+    /// control for each read (each of B's markers appears). A's rows are written AFTER B's, so a "latest wins" read (the
+    /// cross-post outcome) would surface A's row if it leaked.
     /// </summary>
     /// <param name="host">The host (in-memory or SQL).</param>
     /// <returns>A task.</returns>
-    internal static async Task TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsReleaseCore(PressConformanceHost host)
+    internal static async Task TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsReleaseCore(PressConformanceHost host)
     {
         var a = await PressConformanceWorld.SeedAsync(host);
         var b = await PressConformanceWorld.SeedAsync(host);
         using var authorB = await b.ClientAsync(PressCaller.PioGranted);
         var releaseB = await b.RevisedReleaseAsync(authorB, "Exercise B evaluated release");
-        var forgedA = $"human-forged-in-a-{Guid.NewGuid():N}";
-        var forgedB = $"human-forged-in-b-{Guid.NewGuid():N}";
-        await a.ForgeEmbargoTelemetryAsync(releaseB.Id, forgedA);
-        await b.ForgeEmbargoTelemetryAsync(releaseB.Id, forgedB);
+
+        async Task<string[]> ForgeAsync(PressConformanceWorld world, string tag, int views)
+        {
+            var embargoHuman = $"human-forged-embargo-{tag}-{Guid.NewGuid():N}";
+            var publishHuman = $"human-forged-publish-{tag}-{Guid.NewGuid():N}";
+            var crossPostReason = $"forged cross-post reason {tag} {Guid.NewGuid():N}";
+            var refusedError = $"forged schedule refusal {tag} {Guid.NewGuid():N}";
+            await world.ForgeTelemetryAsync(ChannelTelemetryEventTypes.PressEmbargoSet, releaseB.Id, embargoHuman, new { scheduledScenarioTime = PressConformanceWorld.FarFuture });
+            await world.ForgeTelemetryAsync(ContentTelemetry.PressRelease, releaseB.Id, publishHuman, new { crossPost = false });
+            await world.ForgeTelemetryAsync(PressTelemetry.CrossPostOutcomeEventType, releaseB.Id, publishHuman, new { outcome = "failed", reason = crossPostReason });
+            await world.ForgeTelemetryAsync(ChannelTelemetryEventTypes.ContentScheduleFailed, releaseB.Id, publishHuman, new { error = refusedError });
+            for (var i = 0; i < views; i++)
+            {
+                await world.ForgeTelemetryAsync("article_view", releaseB.Id, $"human-forged-reader-{tag}-{Guid.NewGuid():N}", new { surface = "release" });
+            }
+
+            return [embargoHuman, publishHuman, crossPostReason, refusedError];
+        }
+
+        var markersB = await ForgeAsync(b, "b", views: 2);
+        var markersA = await ForgeAsync(a, "a", views: 3);
 
         using var evaluatorB = await b.ClientAsync(PressCaller.Evaluator);
         var failures = new List<string>();
@@ -493,20 +564,34 @@ public sealed class PressIsolationConformanceTests
             if (!read.IsSuccessStatusCode)
             {
                 failures.Add($"{route.Key}: B's evaluator was refused its own release ({(int)read.StatusCode} '{Trim(body)}') — the probe proves nothing");
+                continue;
             }
 
-            if (body.Contains(forgedA, StringComparison.OrdinalIgnoreCase) || body.Contains(a.ExerciseId.ToString(), StringComparison.OrdinalIgnoreCase))
+            failures.AddRange(markersA.Append(a.ExerciseId.ToString()).Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase))
+                .Select(m => $"{route.Key}: B's evaluator read carries exercise A's telemetry '{m}'"));
+
+            if (route.NeedsRevision)
             {
-                failures.Add($"{route.Key}: B's evaluator read carries exercise A's telemetry row: '{Trim(body)}'");
+                continue; // The revision diff reads no telemetry (asserted only for A's markers above).
             }
 
-            if (route.Target == PressRouteTarget.Release && !route.NeedsRevision && !body.Contains(forgedB, StringComparison.Ordinal))
+            // The positive control, per read: each of B's forged rows is projected, so each probe above is meaningful.
+            failures.AddRange(markersB.Where(m => !body.Contains(m, StringComparison.Ordinal))
+                .Select(m => $"{route.Key}: positive control — B's own forged telemetry '{m}' is missing, so the probe proves nothing"));
+
+            // The views carry no marker: the count is the proof (B's 2, never B's 2 + A's 3).
+            using var json = JsonDocument.Parse(body);
+            var release = route.Target == PressRouteTarget.Listing
+                ? json.RootElement.GetProperty("releases").EnumerateArray().Single(r => r.GetProperty("releaseId").GetString() == releaseB.Id)
+                : json.RootElement.GetProperty("release");
+            var sessionViews = release.GetProperty("views").GetProperty("sessionViews").GetInt32();
+            if (sessionViews != 2)
             {
-                failures.Add($"{route.Key}: the positive control failed — B's own forged embargo row is not in B's detail, so the probe proves nothing: '{Trim(body)}'");
+                failures.Add($"{route.Key}: views.sessionViews is {sessionViews}, not exercise B's own 2 (A's 3 views name the same release)");
             }
         }
 
-        failures.Should().BeEmpty("XC-001: the evaluator read model reads only its own exercise's telemetry, whatever a row's target names");
+        failures.Should().BeEmpty("XC-001: every telemetry read of the evaluator read model reads only its own exercise, whatever a row's target names");
     }
 
     [Fact]
@@ -580,6 +665,22 @@ public sealed class PressIsolationConformanceTests
         // revisions read gets a release that HAS a revision 1), so the "off" 404 below can only be the channel gate.
         await targets.AssertLiveAsync();
 
+        // S-3: the same control for every participant-facing READ with no target id (the disclosure, the orgs, the author
+        // list, the inbox, the wire): 2xx with press on, so its "off" 404 below is the gate too.
+        var onFailures = new List<string>();
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Method is "GET" or "ANY"
+            && r.Target is PressRouteTarget.Collection or PressRouteTarget.Listing))
+        {
+            using var caller = await world.ClientAsync(CallerFor(route.Audience));
+            using var response = await SendAsync(caller, route, targets.For(route));
+            if (!response.IsSuccessStatusCode)
+            {
+                onFailures.Add($"{route.Key}: press ON answered {(int)response.StatusCode} '{Trim(await response.Content.ReadAsStringAsync())}'");
+            }
+        }
+
+        onFailures.Should().BeEmpty("the positive control: each participant read answers its allowed caller while press is on");
+
         // The reference: the bare 404 of an unknown id while press is ON.
         using (var on = await world.ClientAsync(PressCaller.PioGranted))
         {
@@ -601,7 +702,19 @@ public sealed class PressIsolationConformanceTests
             }
         }
 
-        failures.Should().BeEmpty("a disabled channel is indistinguishable from an unknown id (F08, XC-001)");
+        // S-5: the evaluator read model stays readable with press off — staff pass the channel gate by design (the AAR reads a
+        // channel that was switched off mid-exercise).
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.StaffEvaluator))
+        {
+            using var evaluator = await world.ClientAsync(PressCaller.Evaluator);
+            using var response = await SendAsync(evaluator, route, targets.For(route));
+            if (!response.IsSuccessStatusCode)
+            {
+                failures.Add($"{route.Key}: with press off the evaluator got {(int)response.StatusCode} '{Trim(await response.Content.ReadAsStringAsync())}' — staff read a disabled channel by design");
+            }
+        }
+
+        failures.Should().BeEmpty("a disabled channel is indistinguishable from an unknown id (F08, XC-001), and staff still read it");
         (await world.RawRowAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft, "nothing ran behind the closed gate");
         (await world.RawRowAsync(published.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
     }

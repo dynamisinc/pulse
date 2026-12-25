@@ -322,29 +322,32 @@ internal sealed class PressConformanceWorld
     }
 
     /// <summary>
-    /// Story 12, a HOSTILE row for the evaluator isolation test: a press embargo-set telemetry event stamped with THIS
-    /// exercise but naming <paramref name="releaseId"/> (possibly another exercise's release) as its target, acted by
-    /// <paramref name="actingHumanId"/>. No pipeline writes this; the evaluator read model must read only its own exercise's
+    /// Story 12, a HOSTILE row for the evaluator isolation test: a press-channel telemetry event of
+    /// <paramref name="eventType"/> stamped with THIS exercise but naming <paramref name="releaseId"/> (possibly another
+    /// exercise's release) as its target, acted by <paramref name="actingHumanId"/> as a participant, with
+    /// <paramref name="payload"/>. No pipeline writes this; the evaluator read model must read only its own exercise's
     /// telemetry whatever a row's target says.
     /// </summary>
+    /// <param name="eventType">The event type (e.g. <c>press_release</c>, <c>press_crosspost_outcome</c>, <c>article_view</c>).</param>
     /// <param name="releaseId">The release the row names.</param>
-    /// <param name="actingHumanId">The marker human id the row carries.</param>
+    /// <param name="actingHumanId">The (marker) human id the row carries.</param>
+    /// <param name="payload">The payload object, serialized as the row's opaque payload.</param>
     /// <returns>A task.</returns>
-    public async Task ForgeEmbargoTelemetryAsync(string releaseId, string actingHumanId)
+    public async Task ForgeTelemetryAsync(string eventType, string releaseId, string actingHumanId, object payload)
     {
         await using var write = _host.Db(ExerciseId);
         write.TelemetryEvents.Add(new TelemetryEvent
         {
             EventId = Guid.NewGuid().ToString(),
             ExerciseId = ExerciseId,
-            EventType = ChannelTelemetryEventTypes.PressEmbargoSet,
+            EventType = eventType,
             Channel = ChannelVocabulary.Press,
             Actor = new TelemetryActor { Kind = "participant", ParticipantId = actingHumanId, ActingHumanId = actingHumanId },
             WallClockTime = DateTimeOffset.UtcNow,
             ScenarioTime = ScenarioNow,
             TimeZone = "UTC",
             Target = new TelemetryTarget { EntityType = "release", EntityId = releaseId },
-            Payload = JsonSerializer.Serialize(new { scheduledScenarioTime = FarFuture }),
+            Payload = JsonSerializer.Serialize(payload),
             EmittedAt = DateTimeOffset.UtcNow,
         });
         await write.SaveChangesAsync();

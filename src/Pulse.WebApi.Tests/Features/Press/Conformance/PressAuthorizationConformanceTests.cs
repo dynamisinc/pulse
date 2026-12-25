@@ -319,22 +319,25 @@ public sealed class PressAuthorizationConformanceTests
 
             // Story 12 (PressEvaluatorRoleFilter): an evaluator or controller enrolled on the exercise. Any other authenticated
             // session on the exercise — a participant, a PIO, the approver, the read-only view, a planner — is exactly 403; the
-            // org-scope session (no exercise) is refused.
+            // org-scope session (no exercise scope) is exactly 401 (story 12: unresolved scope on org scope).
             PressRouteAudience.StaffEvaluator => caller switch
             {
                 PressCaller.Evaluator or PressCaller.Controller => Expect.Ok,
-                PressCaller.OrgAdmin => Expect.Refused,
-                _ => Expect.Forbidden,
+                PressCaller.Citizen or PressCaller.Media or PressCaller.PioGranted or PressCaller.PioUngranted or PressCaller.OtherOrgPio
+                    or PressCaller.Approver or PressCaller.ReadOnly or PressCaller.Planner => Expect.Forbidden,
+                PressCaller.OrgAdmin => Expect.Unauthorized,
+                _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
             },
 
             // Story 12 disclosure: any participant session (participant session filter + press gate, no org grant); staff and
-            // the read-only view are 403 at the session filter; the org-scope session is refused.
+            // the read-only view are exactly 403 at the session filter; the org-scope session (no exercise scope) exactly 401.
             PressRouteAudience.Participant => caller switch
             {
                 PressCaller.Citizen or PressCaller.Media or PressCaller.PioGranted or PressCaller.PioUngranted
                     or PressCaller.OtherOrgPio or PressCaller.Approver => Expect.Ok,
-                PressCaller.OrgAdmin => Expect.Refused,
-                _ => Expect.Forbidden,
+                PressCaller.ReadOnly or PressCaller.Controller or PressCaller.Evaluator or PressCaller.Planner => Expect.Forbidden,
+                PressCaller.OrgAdmin => Expect.Unauthorized,
+                _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
             },
 
             PressRouteAudience.StaffController => caller == PressCaller.Controller ? Expect.Allowed : Expect.Refused,

@@ -58,8 +58,8 @@ public sealed class PressConformanceSqlTests
         RunAsync(PressIsolationConformanceTests.TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovalsCore);
 
     [RequiresDockerFact]
-    public Task Isolation_TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsRelease() =>
-        RunAsync(PressIsolationConformanceTests.TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsReleaseCore);
+    public Task Isolation_TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsRelease() =>
+        RunAsync(PressIsolationConformanceTests.TheEvaluatorReadModel_EveryTelemetryRead_ReadsOnlyItsOwnExercise_EvenForRowsNamingItsReleaseCore);
 
     [RequiresDockerFact]
     public Task Hostile_ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment() =>
