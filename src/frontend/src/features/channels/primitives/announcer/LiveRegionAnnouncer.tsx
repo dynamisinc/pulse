@@ -11,14 +11,14 @@
  *  - Always `aria-live="polite"`; there is deliberately no assertive mode. Emergency
  *    alerts are NOT announced here: the shell's alert bar owns that (assertive) region.
  *  - Text only and visually hidden, so nothing it says depends on colour.
- *  - `extra` is a sentence from elsewhere on the page (the press desk's approval arrivals),
- *    spoken through this region so the page keeps one. It is already rate limited by its source.
- *    A page with several sentences uses the `ref` handle: `push` says each one, `retract` takes
- *    one back (from the queue and, if shown, from the region).
- *    What the region says is HELD for `HOLD_MS`. Sentences arriving meanwhile wait: other
- *    sentences in a short first-in first-out queue (`MAX_QUEUED`, oldest dropped), arrivals
+ *  - Sentences from elsewhere on the page (the press desk's approval arrivals, a failed read)
+ *    are spoken through this region so the page keeps one: the `ref` handle's `push` says one,
+ *    `retract` takes it back (from the queue and, if shown, from the region).
+ *    What the region says is HELD for `HOLD_MS`. Sentences arriving meanwhile wait: pushed
+ *    ones in a short first-in first-out queue (`MAX_QUEUED`, oldest dropped), arrivals
  *    coalesced into one (the newest wins). Arrivals alone are 5 s apart, so the hold never
- *    delays them.
+ *    delays them. A sentence pushed again while it is still shown, or is last in the queue,
+ *    is not said twice (a button pressed repeatedly).
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
@@ -45,8 +45,6 @@ export interface LiveRegionAnnouncerProps {
   readonly arrivals: number
   /** The arriving item's noun. Default "story" / "stories". */
   readonly noun?: { readonly one: string; readonly other: string }
-  /** Another source's sentence; spoken each time the string changes. */
-  readonly extra?: string
   /** For a page whose one region has its own name. */
   readonly testId?: string
   readonly ref?: Ref<LiveRegionHandle>
@@ -66,10 +64,10 @@ export const HOLD_MS = 2_000
 /** Sentences that may wait behind the held one. */
 export const MAX_QUEUED = 5
 
-type Source = 'extra' | 'arrivals'
+type Source = 'sentence' | 'arrivals'
 
 export function LiveRegionAnnouncer({
-  arrivals, noun = DEFAULT_NOUN, extra = '', testId = 'live-region-announcer', ref,
+  arrivals, noun = DEFAULT_NOUN, testId = 'live-region-announcer', ref,
 }: LiveRegionAnnouncerProps) {
   const [message, setMessage] = useState('')
   const baseline = useRef(arrivals)
@@ -99,13 +97,15 @@ export function LiveRegionAnnouncer({
   const speak = useCallback((source: Source, said: string) => {
     if (hold.current === undefined) show.current(said)
     else if (source === 'arrivals') waitingArrivals.current = said
-    else queued.current = [...queued.current, said].slice(-MAX_QUEUED)
+    else if (said !== shownRef.current && said !== queued.current.at(-1)) {
+      queued.current = [...queued.current, said].slice(-MAX_QUEUED)
+    }
   }, [])
 
   useImperativeHandle(ref, () => ({
     push: (text: string) => {
       const said = text.trim()
-      if (said !== '') speak('extra', said)
+      if (said !== '') speak('sentence', said)
     },
     retract: (text: string) => {
       const said = text.trim()
@@ -137,15 +137,6 @@ export function LiveRegionAnnouncer({
       coalescer.current = null
     }
   }, [speak])
-
-  // The sentence there at mount is not news.
-  const heard = useRef(extra)
-  useEffect(() => {
-    if (extra === heard.current) return
-    heard.current = extra
-    const said = extra.trim()
-    if (said !== '') speak('extra', said)
-  }, [extra, speak])
 
   useEffect(() => {
     const delta = arrivals - baseline.current

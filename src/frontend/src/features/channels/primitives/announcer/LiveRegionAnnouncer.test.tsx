@@ -8,7 +8,6 @@ import { ANNOUNCE_WINDOW_MS, arrivalMessage, createArrivalCoalescer } from './ar
 import {
   HOLD_MS,
   LiveRegionAnnouncer,
-  MAX_QUEUED,
   type LiveRegionHandle,
 } from './LiveRegionAnnouncer'
 
@@ -111,26 +110,28 @@ describe('LiveRegionAnnouncer', () => {
     expect(text()).toBe('2 new products')
   })
 
-  it('does not speak the extra sentence it mounted with, speaks a change, ignores empty', () => {
-    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} extra="Old news" />)
-    expect(text()).toBe('')
-    rerender(<LiveRegionAnnouncer arrivals={0} extra="1 new release to approve" />)
-    expect(text()).toBe('1 new release to approve')
-    rerender(<LiveRegionAnnouncer arrivals={0} extra="" />)
-    expect(text()).toBe('1 new release to approve')
-  })
-
   const noun = { one: 'release', other: 'releases' }
   const DESK = '1 new release to approve'
   const wait = (ms: number) => act(() => {
     vi.advanceTimersByTime(ms)
   })
 
+  function mountWithHandle() {
+    const handle = createRef<LiveRegionHandle>()
+    const view = (arrivals: number) =>
+      <LiveRegionAnnouncer arrivals={arrivals} noun={noun} ref={handle} />
+    const { rerender } = render(view(0))
+    return {
+      arrive: (count: number) => rerender(view(count)),
+      push: (sentence: string) => act(() => handle.current?.push(sentence)),
+    }
+  }
+
   it('speaks a second sentence that arrives within the hold alone, after it', () => {
-    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} noun={noun} extra="" />)
-    rerender(<LiveRegionAnnouncer arrivals={1} noun={noun} extra="" />)
+    const { arrive, push } = mountWithHandle()
+    arrive(1)
     wait(500)
-    rerender(<LiveRegionAnnouncer arrivals={1} noun={noun} extra={DESK} />)
+    push(DESK)
     expect(text()).toBe('1 new release')
     wait(HOLD_MS - 501)
     expect(text()).toBe('1 new release')
@@ -138,20 +139,18 @@ describe('LiveRegionAnnouncer', () => {
     expect(text()).toBe(DESK)
   })
 
-  it('speaks two sentences queued during one hold once, together', () => {
-    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} noun={noun} extra="" />)
-    rerender(<LiveRegionAnnouncer arrivals={0} noun={noun} extra="Desk open" />)
-    rerender(<LiveRegionAnnouncer arrivals={3} noun={noun} extra="Desk open" />)
-    rerender(<LiveRegionAnnouncer arrivals={3} noun={noun} extra={DESK} />)
+  it('speaks a sentence and arrivals queued during one hold once, together', () => {
+    const { arrive, push } = mountWithHandle()
+    push('Desk open')
+    arrive(3)
+    push(DESK)
     expect(text()).toBe('Desk open')
     wait(HOLD_MS)
     expect(text()).toBe(`${DESK}. 3 new releases.`)
   })
 
   it('never says a thing twice in a burst, and the counts add up', () => {
-    const view = (arrivals: number, extra: string) =>
-      <LiveRegionAnnouncer arrivals={arrivals} noun={noun} extra={extra} />
-    const { rerender } = render(view(0, ''))
+    const { arrive, push } = mountWithHandle()
     const said: string[] = []
     let last = ''
     const listen = () => {
@@ -161,7 +160,8 @@ describe('LiveRegionAnnouncer', () => {
     }
     // 120 a minute, and one desk sentence on the way.
     for (let count = 1; count <= 120; count += 1) {
-      rerender(view(count, count < 2 ? '' : DESK))
+      arrive(count)
+      if (count === 2) push(DESK)
       listen()
       wait(500)
       listen()
@@ -183,14 +183,12 @@ describe('LiveRegionAnnouncer', () => {
     expect(text()).toBe('2 new releases')
   })
 
-  it('does not repeat an extra sentence once its window has passed', () => {
-    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} extra="" />)
-    rerender(<LiveRegionAnnouncer arrivals={0} extra="1 new release to approve" />)
-    act(() => {
-      vi.advanceTimersByTime(ANNOUNCE_WINDOW_MS)
-    })
-    rerender(<LiveRegionAnnouncer arrivals={2} extra="1 new release to approve" />)
-    expect(text()).toBe('2 new stories')
+  it('does not repeat a pushed sentence once its window has passed', () => {
+    const { arrive, push } = mountWithHandle()
+    push(DESK)
+    wait(ANNOUNCE_WINDOW_MS)
+    arrive(2)
+    expect(text()).toBe('2 new releases')
   })
 })
 
@@ -231,11 +229,40 @@ describe('LiveRegionAnnouncer handle (a page with several sentences)', () => {
     expect(region()).not.toBe(first)
   })
 
-  it('keeps only the newest waiting sentences under a flood', () => {
+  it('lets five sentences wait, dropping the oldest under a flood', () => {
     const { push } = mount()
-    push('held', ...Array.from({ length: MAX_QUEUED + 2 }, (_, i) => `queued ${i}`))
+    push('held', ...Array.from({ length: 7 }, (_, i) => `queued ${i}`))
+    const said: string[] = []
+    for (let turn = 0; turn < 7; turn += 1) {
+      wait(HOLD_MS)
+      const now = text() ?? ''
+      if (said.at(-1) !== now) said.push(now)
+    }
+    expect(said).toEqual(['queued 2', 'queued 3', 'queued 4', 'queued 5', 'queued 6'])
+  })
+
+  it('says a sentence pressed for again and again only once', () => {
+    const { push } = mount()
+    const region = () => screen.getByTestId('live-region-announcer').textContent
+    push('Write a note first.')
+    const first = region()
+    for (let press = 0; press < 3; press += 1) {
+      wait(400)
+      push('Write a note first.')
+    }
+    // One hold on: a queued repeat would show now (with its trailing space).
     wait(HOLD_MS)
-    expect(text()).toBe('queued 2')
+    expect(region()).toBe(first)
+  })
+
+  it('does not queue the same sentence twice in a row behind another', () => {
+    const { push } = mount()
+    const region = () => screen.getByTestId('live-region-announcer').textContent
+    push('held', 'waiting', 'waiting', 'waiting')
+    wait(HOLD_MS)
+    const first = region()
+    wait(HOLD_MS)
+    expect(region()).toBe(first)
   })
 
   it('never says a queued sentence that was retracted', () => {

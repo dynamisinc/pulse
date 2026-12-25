@@ -46,8 +46,15 @@ export function usePressRegion(options: PressRegionOptions = {}): PressRegion {
     return () => region?.retract(say)
   }, [say])
 
+  // Keyed: an element added before it in one branch of a page must not remount it.
   const region = (
-    <LiveRegionAnnouncer ref={handle} arrivals={arrivals} noun={noun} testId={testId} />
+    <LiveRegionAnnouncer
+      key="press-region"
+      ref={handle}
+      arrivals={arrivals}
+      noun={noun}
+      testId={testId}
+    />
   )
   return { announce, region }
 }

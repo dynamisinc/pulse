@@ -388,6 +388,33 @@ describe('failures said again', () => {
   }, 30_000)
 })
 
+describe('after a retry that works', () => {
+  it.each([
+    [
+      'the list', '/press', only('/channels/press/content'),
+      'live-region-announcer', 'The wire did not load',
+    ],
+    [
+      'the review', `/press/approvals/${PENDING}`, only(`/press/approvals/${PENDING}`),
+      'review-live', 'The release did not open.',
+    ],
+  ])('%s: the same region no longer holds the failure', async (
+    _name, path, matches, testId, words,
+  ) => {
+    const get = breakReads(matches, 500)
+    mountPress(path)
+    await waitFor(() => expect(spoken()).toContain(words), SLOW)
+    const node = screen.getByTestId(testId)
+    get.mockRestore()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(
+      () => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull(), SLOW,
+    )
+    await waitFor(() => expect(node.textContent).not.toContain(words))
+    expect(regions()).toEqual([node])
+  }, 20_000)
+})
+
 describe('the scheduled preview', () => {
   const path = MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? ''
 
