@@ -48,17 +48,19 @@ on:
         type: choice
         options:
           - uat
+          - production
 
 concurrency:
   # Never let two backend deploys race the same App Service / database.
   group: deploy-backend-${{ github.event.inputs.environment || 'uat' }}
   cancel-in-progress: false
 
+# A merge deploys UAT only. Production is a manual run (docs/PRODUCTION-LAUNCH.md).
 env:
-  RESOURCE_GROUP: "rg-pulse-uat-centralus"
-  SQL_SERVER_NAME: "sql-pulse-uat"
-  SQL_DB_NAME: "sqldb-pulse-uat"
-  WEBAPP_NAME: "app-pulse-api-uat-dynamis"
+  RESOURCE_GROUP: ${{ github.event.inputs.environment == 'production' && 'rg-pulse-prod-centralus' || 'rg-pulse-uat-centralus' }}
+  SQL_SERVER_NAME: ${{ github.event.inputs.environment == 'production' && 'sql-pulse-prod-dynamis' || 'sql-pulse-uat' }}
+  SQL_DB_NAME: ${{ github.event.inputs.environment == 'production' && 'sqldb-pulse-prod' || 'sqldb-pulse-uat' }}
+  WEBAPP_NAME: ${{ github.event.inputs.environment == 'production' && 'app-pulse-api-prod-dynamis' || 'app-pulse-api-uat-dynamis' }}
 
 jobs:
   build:

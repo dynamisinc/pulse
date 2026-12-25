@@ -1,0 +1,73 @@
+using '../main.bicep'
+
+// ============================================================================
+// Production Environment Parameters
+// Resource Group: rg-pulse-prod-centralus
+// ============================================================================
+// First launch, in order: docs/PRODUCTION-LAUNCH.md. Secrets come from the GitHub environment "production".
+// Production starts the way UAT runs today: one exercise, stored under the API's own host name.
+// ============================================================================
+
+param environment = 'prod'
+param location = 'centralus'
+
+// sql-pulse-prod, stpulseprod and aif-pulse-prod belong to other Azure customers (checked 2026-12-25).
+param globalNameSuffix = '-dynamis'
+
+// --- What gets deployed ---------------------------------------------------------
+param deployMonitoring = true
+param deployStorage = true
+param deployDatabase = true
+param deployBackend = true
+param deployCommunication = true
+param deploySignalR = false // the hub runs inside the API, as on UAT
+param deployAi = true // creates the endpoint only; see generationProviderLive
+
+// --- Size -----------------------------------------------------------------------
+// P1v3 is the size the load-test plan prepares for (#1022). Confirm it against the 28 December result. It needs App
+// Service quota in this subscription and region. One instance only: the engine keeps its state in memory.
+param appServicePlanSkuName = 'P1v3'
+param appServicePlanSkuTier = 'PremiumV3'
+// Never pause: the first person in after a quiet hour would otherwise meet an error.
+param sqlAutoPauseDelay = -1
+param sqlUseFreeLimit = false
+param sqlBackupStorageRedundancy = 'Geo'
+
+// --- AI generation: OFF until signed for production -------------------------------
+// PROVIDER-GOVERNANCE.md section 8 is signed for uat only. The signer sets the first three to true together, in one
+// reviewed commit, after signing for production. The last two are separate authorizations; uat's do not carry over.
+param generationProviderLive = false
+param generationTenantBounded = false
+param generationNoTrainingAttested = false
+param generationAmbientAutonomyAuthorized = false
+param generationTimeoutAutoSendAuthorized = false
+// Turn on in the same commit as generationProviderLive. It needs the PULSE_ALERT_OWNER_EMAIL secret.
+param deployProviderAlerts = false
+param alertOwnerEmail = readEnvironmentVariable('PULSE_ALERT_OWNER_EMAIL', '')
+
+// --- Addresses --------------------------------------------------------------------
+param repositoryUrl = 'https://github.com/dynamisinc/pulse'
+param hostingModel = 'webapi'
+param frontendUrl = 'https://pulse.cobrasoftware.com'
+// Leave empty for the first deployment: the site must exist before DNS can point at it, and a bind without DNS fails the
+// whole deployment. Set to 'pulse.cobrasoftware.com' once the DNS record is in place.
+param staticWebAppCustomDomain = ''
+
+// --- Exercises --------------------------------------------------------------------
+// Add the demo exercise's id once it exists, so a stray End cannot close it (#941). Changing this restarts the API.
+param endLockedExerciseIds = ''
+// #529: production Cadence sends its social media injects here.
+param cadenceLinkEnabled = true
+
+// --- SQL --------------------------------------------------------------------------
+param sqlAdminLogin = 'sqladmin'
+param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')
+param sqlEntraAdminLogin = 'tbull@dynamiscobra.com'
+param sqlEntraAdminObjectId = '2b210ee5-c558-4eef-92ce-79186cae6595'
+
+// --- Secrets ----------------------------------------------------------------------
+param jwtSecretKey = readEnvironmentVariable('JWT_SECRET_KEY', '')
+// The setup routes and the demo reset need this secret. Delete it from the GitHub environment and redeploy to turn those
+// routes off (#911).
+param bootstrapSecret = readEnvironmentVariable('BOOTSTRAP_SECRET', '')
+param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUNTS_JSON', '')

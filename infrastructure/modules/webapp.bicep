@@ -342,8 +342,8 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
           value: '192.168.0.0/16'
         }
         // Per-IP sign-in limits, per minute, sized for 100 people behind one venue address (#934). Everyone behind one
-        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. UAT is the only
-        // environment this module deploys today; revisit per environment before production. The arithmetic, and why the
+        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. Every environment
+        // gets the same values, because the 12 Jan demo runs on production. The arithmetic, and why the
         // three guessable secrets (word, password, view-only code) get no more than 100, is in docs/OPERATE.md (trusted
         // proxy). StaffLoginPerMinute is deliberately NOT set: it stays at the default of 10.
         {

@@ -19,9 +19,11 @@ on:
         type: choice
         options:
           - uat
+          - production
 
 concurrency:
-  group: deploy-frontend-${{ github.ref }}
+  # Per environment, so a merge's UAT deploy never replaces a production deploy that is waiting.
+  group: deploy-frontend-${{ github.event.inputs.environment || 'uat' }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -51,13 +53,14 @@ jobs:
         working-directory: src/frontend
         env:
           # Optional. Blank → same-origin /api (see validateEnv.ts).
-          VITE_API_URL: ${{ vars.VITE_API_URL || '' }}
+          # Production's address is fixed here, so a missing variable can't publish a site that has no API.
+          VITE_API_URL: ${{ github.event.inputs.environment == 'production' && 'https://app-pulse-api-prod-dynamis.azurewebsites.net/api' || vars.VITE_API_URL || '' }}
           # Opt-in mock data for a backend-less environment. Set the
           # VITE_USE_MOCK_DATA variable to 'true' on the target GitHub
           # Environment (uat) to render every surface from canned data. Unset →
           # fail closed (never mock). NEVER set 'true' on a participant-facing
-          # production environment (COR-001). See core/config/mockData.ts.
-          VITE_USE_MOCK_DATA: ${{ vars.VITE_USE_MOCK_DATA || '' }}
+          # production environment (COR-001); production ignores the variable. See core/config/mockData.ts.
+          VITE_USE_MOCK_DATA: ${{ github.event.inputs.environment != 'production' && vars.VITE_USE_MOCK_DATA || '' }}
           # Name the site address on every API call (#322). Unset → not sent, and the API
           # uses its own address as before. Set it to 'true' only at the step the runbook
           # gives (docs/features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md):

@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - uat
+          - prod
       create_resource_group:
         description: "Create resource group if it doesn't exist"
         required: false
@@ -33,13 +34,16 @@ env:
   # Resource group naming convention: rg-pulse-{env}-{region}
   UAT_RESOURCE_GROUP: "rg-pulse-uat-centralus"
   UAT_LOCATION: "centralus"
+  PROD_RESOURCE_GROUP: "rg-pulse-prod-centralus"
+  PROD_LOCATION: "centralus"
 
 jobs:
   deploy:
     name: Deploy to ${{ github.event.inputs.environment }}
     runs-on: ubuntu-latest
     environment:
-      name: ${{ github.event.inputs.environment }}
+      # The GitHub environment is called "production", as in the two deploy workflows, so its secrets are set once.
+      name: ${{ github.event.inputs.environment == 'prod' && 'production' || github.event.inputs.environment }}
 
     steps:
       - name: Checkout code
@@ -53,7 +57,23 @@ jobs:
             echo "resource_group=${{ env.UAT_RESOURCE_GROUP }}" >> $GITHUB_OUTPUT
             echo "location=${{ env.UAT_LOCATION }}" >> $GITHUB_OUTPUT
             echo "param_file=infrastructure/parameters/uat.bicepparam" >> $GITHUB_OUTPUT
+          elif [ "$ENV" = "prod" ]; then
+            echo "resource_group=${{ env.PROD_RESOURCE_GROUP }}" >> $GITHUB_OUTPUT
+            echo "location=${{ env.PROD_LOCATION }}" >> $GITHUB_OUTPUT
+            echo "param_file=infrastructure/parameters/prod.bicepparam" >> $GITHUB_OUTPUT
           fi
+
+      # An unset secret reaches Bicep as an empty string: the deployment succeeds and the app then cannot sign anyone in.
+      - name: Check the production secrets are set
+        if: github.event.inputs.environment == 'prod'
+        env:
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+        run: |
+          MISSING=0
+          [ -n "$SQL_ADMIN_PASSWORD" ] || { echo "::error::SQL_ADMIN_PASSWORD is not set on the production environment"; MISSING=1; }
+          [ "${#JWT_SECRET_KEY}" -ge 32 ] || { echo "::error::JWT_SECRET_KEY is not set on the production environment, or is shorter than 32 characters"; MISSING=1; }
+          exit $MISSING
 
       - name: Azure Login
         uses: azure/login@v3
@@ -164,7 +184,8 @@ jobs:
     needs: deploy
     if: github.event.inputs.deploy_defender == 'true' && github.event.inputs.what_if != 'true'
     environment:
-      name: ${{ github.event.inputs.environment }}
+      # The GitHub environment is called "production", as in the two deploy workflows, so its secrets are set once.
+      name: ${{ github.event.inputs.environment == 'prod' && 'production' || github.event.inputs.environment }}
 
     steps:
       - name: Checkout code
@@ -180,6 +201,7 @@ jobs:
         run: |
           ENV="${{ github.event.inputs.environment }}"
           RG="${{ env.UAT_RESOURCE_GROUP }}"
+          if [ "$ENV" = "prod" ]; then RG="${{ env.PROD_RESOURCE_GROUP }}"; fi
 
           WORKSPACE_ID=$(az monitor log-analytics workspace show \
             --workspace-name "log-pulse-${ENV}" \
@@ -190,6 +212,7 @@ jobs:
       - name: Deploy Defender for Cloud
         run: |
           LOCATION="${{ env.UAT_LOCATION }}"
+          if [ "${{ github.event.inputs.environment }}" = "prod" ]; then LOCATION="${{ env.PROD_LOCATION }}"; fi
 
           az deployment sub create \
             --location "$LOCATION" \

@@ -128,6 +128,10 @@ param staticWebAppCustomDomain = 'pulse-uat.cobrasoftware.com'
 
 // --- Hosting (only used once deployBackend = true) ----------------------------
 param hostingModel = 'webapi'
+// UAT was moved from B1 to P1v3 by hand on 2026-12-24 for the load test and demo (#935). Declared here so an infrastructure
+// run does not put it back. To go back to B1, remove these two lines and redeploy; that restarts the API.
+param appServicePlanSkuName = 'P1v3'
+param appServicePlanSkuTier = 'PremiumV3'
 param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 
 // #941 (JD-16): End is turned off for the demo exercise(s), so a stray End cannot lose them (an ended exercise cannot
