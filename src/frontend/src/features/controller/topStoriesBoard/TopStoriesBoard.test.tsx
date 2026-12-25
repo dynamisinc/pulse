@@ -577,9 +577,20 @@ describe('TopStoriesBoard: the Portal channel', () => {
     await mount()
     const notice = await screen.findByTestId('portal-channel-off')
     expect(notice).toHaveTextContent('Portal is off for this exercise.')
-    expect(notice).toHaveTextContent("Pins still apply now: they choose the lead story on each News outlet's home page.")
+    expect(notice).toHaveTextContent("Pins still apply now: each News outlet's home leads with its newest pinned story.")
+    expect(notice).toHaveTextContent('Pin order only matters on the portal.')
     expect(notice).not.toHaveTextContent('show once Portal is on')
     expect(screen.getByRole('list', { name: 'Pinned stories' })).toBeInTheDocument()
+    const results = await axe.run(screen.getByTestId('top-stories-board'), { rules: { 'color-contrast': { enabled: false } } })
+    expect(results.violations).toEqual([])
+  })
+
+  it('says pins change nothing participants see when News is off too', async () => {
+    setPortalSetupMockChannels(['social'])
+    await mount()
+    const notice = await screen.findByTestId('portal-channel-off')
+    expect(notice).toHaveTextContent('News is off too, so pins change nothing participants see')
+    expect(notice).not.toHaveTextContent('Pins still apply now')
   })
 
   it('shows no notice while Portal is on, once the channel list has been read', async () => {
