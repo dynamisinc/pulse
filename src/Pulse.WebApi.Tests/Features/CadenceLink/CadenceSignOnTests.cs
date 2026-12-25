@@ -12,7 +12,9 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -325,6 +327,36 @@ public sealed class CadenceSignOnTests
         session.RefreshExpiresAt.Should().Be(end);
     }
 
+    [RequiresDockerFact]
+    public async Task AnOpenLiveConnection_IsClosed_WhenItsSessionEnds()
+    {
+        await using var scene = await SceneAsync();
+        var ending = await scene.TokenForAsync(MatrixRole.Planner);
+        var continuing = await scene.TokenForAsync(MatrixRole.Evaluator);
+
+        // Only the end moves: the access token stays valid, so nothing else can be what closes the connection.
+        await using (var db = scene.Db())
+        {
+            await db.Sessions.Where(row => row.StaffUserId == scene.World.PersonOf(MatrixRole.Planner) && row.SignInMethod != null)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.EndsAt, DateTimeOffset.UtcNow.AddSeconds(5)));
+        }
+
+        await using var first = scene.LiveConnection(ending);
+        await using var second = scene.LiveConnection(continuing);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await first.StartAsync();
+        await second.StartAsync();
+
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        second.State.Should().Be(HubConnectionState.Connected);
+    }
+
     // ---- helpers ----
 
     private static SigningCredentials Es256(ECDsa key) => new(new ECDsaSecurityKey(key), SecurityAlgorithms.EcdsaSha256)
@@ -434,6 +466,15 @@ public sealed class CadenceSignOnTests
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             return client;
         }
+
+        public HubConnection LiveConnection(string token) => new HubConnectionBuilder()
+            .WithUrl(new Uri(app.Server.BaseAddress, "hubs/exercise"), options =>
+            {
+                options.HttpMessageHandlerFactory = _ => app.Server.CreateHandler();
+                options.Transports = HttpTransportType.LongPolling;
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
 
         public string Sign(
             Dictionary<string, object> claims,
