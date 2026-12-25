@@ -15,6 +15,7 @@
  */
 
 import { Box } from '@mui/material'
+import { PortalChannelOffNotice } from './PortalChannelOffNotice'
 import { PortalSettingsForm } from './PortalSettingsForm'
 import { ResourcesManager } from './ResourcesManager'
 
@@ -25,6 +26,7 @@ export function PortalSetup() {
       sx={{ display: 'flex', flexDirection: 'column', gap: 3, p: 2, maxWidth: 1000, mx: 'auto', width: '100%' }}
     >
       <Box component="h1" sx={{ m: 0, fontSize: 22, fontWeight: 800 }}>Portal setup</Box>
+      <PortalChannelOffNotice />
       <PortalSettingsForm />
       <ResourcesManager />
     </Box>

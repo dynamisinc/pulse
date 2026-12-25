@@ -34,6 +34,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import type { ChannelContentStaffDto } from '@/features/channels/contract'
 import { useCanControl } from '../access'
+import { PortalChannelOffNotice } from '../portalSetup/PortalChannelOffNotice'
 import { ContentButton } from '../content/ContentButton'
 import { BoardStoryRow } from './BoardStoryRow'
 import { PORTAL_SLOTS, movedIds, type BoardRow, type MoveDirection } from './boardModel'
@@ -136,6 +137,8 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
           </Box>
         ) : null}
       </Box>
+
+      <PortalChannelOffNotice />
 
       <Box role="status" aria-live="polite" data-testid="board-notice" sx={{ fontSize: 13 }}>
         {ignored > 0 ? (

@@ -9,6 +9,7 @@ import { api } from '@/core/services/api'
 import { uploadPickedMedia } from '@/core/media/uploadMedia'
 import { installFakeUploader, type FakeUploader } from '@/test/fakeMediaUploader'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
+import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 import { PortalSetup } from './PortalSetup'
 import {
   editPortalSetupMockConfig,
@@ -16,6 +17,8 @@ import {
   setPortalSetupMockChannels,
 } from './portalSetupMock'
 
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 vi.mock('@/core/media/uploadMedia', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/media/uploadMedia')>()
   return { ...actual, uploadPickedMedia: vi.fn() }
@@ -25,6 +28,7 @@ let uploader: FakeUploader
 
 beforeEach(() => {
   resetPortalSetupMock()
+  resetOfferedFeatures()
   uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
 })
 afterEach(() => vi.restoreAllMocks())
@@ -307,6 +311,30 @@ describe('the modules', () => {
         { id: 'trending', enabled: true },
       ],
     })
+  })
+
+  it('says "Not available yet" for a channel the staff UI does not offer (#936)', async () => {
+    hideChannels('press')
+    await open()
+    const row = await screen.findByTestId('module-row-pressLatest')
+    await within(row).findByText('Not available yet')
+    expect(within(row).queryByText('Press Room channel is off')).not.toBeInTheDocument()
+    expect(within(row).getByRole('switch')).toHaveAccessibleDescription('Not available yet')
+  })
+
+  it('says when the Portal channel itself is off for the exercise', async () => {
+    setPortalSetupMockChannels(['social', 'news', 'weather'])
+    await open()
+    const notice = await screen.findByTestId('portal-channel-off')
+    expect(notice).toHaveTextContent('Portal is off for this exercise.')
+    expect(notice).toHaveTextContent('Exercise Settings')
+  })
+
+  it('shows no Portal-off notice while Portal is on', async () => {
+    await open()
+    await screen.findByTestId('module-row-pressLatest')
+    await waitFor(() => expect(screen.getByText('Press Room channel is off')).toBeInTheDocument())
+    expect(screen.queryByTestId('portal-channel-off')).not.toBeInTheDocument()
   })
 
   it('disables a row whose channel is off and says why, keeping its stored flag', async () => {

@@ -13,6 +13,7 @@ import { ContentApiError } from '../content/types'
 import { clearPublishedNews, publishStory } from './boardTestKit'
 import { reorderFeatured } from './reorderService'
 import { TopStoriesBoard } from './TopStoriesBoard'
+import { resetPortalSetupMock, setPortalSetupMockChannels } from '../portalSetup/portalSetupMock'
 import {
   BOARD_FILTERS,
   BUSY_MESSAGE,
@@ -38,6 +39,7 @@ let charlie: string
 beforeEach(async () => {
   role.canControl = true
   resetContentMock()
+  resetPortalSetupMock()
   vi.mocked(reorderFeatured).mockClear()
   await clearPublishedNews()
   alpha = await publishStory('Alpha story', { rank: 1 })
@@ -558,5 +560,20 @@ describe('roles and accessibility', () => {
     const { container } = await mount()
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations).toEqual([])
+  })
+})
+
+describe('TopStoriesBoard: the Portal channel', () => {
+  it('says when Portal is off for the exercise, and still lets a controller curate', async () => {
+    setPortalSetupMockChannels(['social', 'news'])
+    await mount()
+    const notice = await screen.findByTestId('portal-channel-off')
+    expect(notice).toHaveTextContent('Portal is off for this exercise.')
+    expect(screen.getByRole('list', { name: 'Pinned stories' })).toBeInTheDocument()
+  })
+
+  it('shows no notice while Portal is on', async () => {
+    await mount()
+    await waitFor(() => expect(screen.queryByTestId('portal-channel-off')).not.toBeInTheDocument())
   })
 })
