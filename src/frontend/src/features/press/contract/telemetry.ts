@@ -53,6 +53,10 @@ export const PRESS_TELEMETRY_SHAPES = [
     eventType: 'press_approval_returned', emitter: 'server',
     payloadKeys: ['approvalId', 'approverHumanId', 'noteLength', 'latencySec'],
   },
+  {
+    eventType: 'press_crosspost_outcome', emitter: 'server',
+    payloadKeys: ['outcome', 'reason', 'pairedPostId', 'orgPersonaId'],
+  },
 ] as const satisfies readonly PressTelemetryShape[]
 
 export type PressTelemetryEventType = (typeof PRESS_TELEMETRY_SHAPES)[number]['eventType']

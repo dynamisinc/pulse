@@ -115,6 +115,34 @@ afterEach(() => {
   document.documentElement.style.removeProperty(SHELL_CHROME_BOTTOM_VAR)
 })
 
+describe('ShellLayout kiosk — the emergency stack is listed out (PRT-010)', () => {
+  const band: Alert[] = [
+    { ...ACTIVE_ALERT, id: 'e1', severity: 'emergency', message: 'Evacuate the river district.' },
+    { ...ACTIVE_ALERT, id: 'e2', severity: 'emergency', message: 'Shelter in place downtown.' },
+    { ...ACTIVE_ALERT, id: 'w1', severity: 'advisory', message: 'Boil water advisory.' },
+  ]
+
+  it('shows every emergency (and the rest) with no "+N more"', async () => {
+    mockUseAlerts.mockReturnValue(band)
+    setVariant('kiosk')
+    renderShell(<VariantProbe />)
+    const bar = await screen.findByTestId('pulse-alert-bar')
+    for (const alert of band) {
+      expect(within(bar).getAllByText(alert.message).length).toBeGreaterThan(0)
+    }
+    expect(screen.queryByTestId('pulse-alert-bar-more-chip')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('pulse-alert-bar-stack-item')).toHaveLength(2)
+  })
+
+  it('outside kiosk the others stay behind "+N more"', async () => {
+    mockUseAlerts.mockReturnValue(band)
+    setVariant('full')
+    renderShell(<VariantProbe />)
+    expect(await screen.findByTestId('pulse-alert-bar-more-chip')).toHaveTextContent('+2 more')
+    expect(screen.queryByTestId('pulse-alert-bar-stack')).not.toBeInTheDocument()
+  })
+})
+
 describe('ShellLayout kiosk — chrome stripped (AC1)', () => {
   it('removes the compliance banners, channel nav and sign-out row from the DOM when shell state is kiosk', async () => {
     setVariant('kiosk')

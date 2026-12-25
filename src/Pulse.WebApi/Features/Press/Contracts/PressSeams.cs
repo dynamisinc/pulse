@@ -122,23 +122,60 @@ public sealed record ReleaseApprovalDecision
 /// E5's reaction hook (PC-4): E8/E10 observe a published release through it. Story 12 wires it to the funnel's
 /// published observer; story 01 ships the no-op default.
 /// </summary>
+/// <remarks>
+/// <b>Enqueue and return fast.</b> A hook runs inline, after the publish has committed, inside the publish-now request or the
+/// embargo runner's tick. It must hand its work to a queue or background worker and return; it must not call the engine, the
+/// network or anything slow before returning. Story 12's observer gives each hook a short timeout (5 s): the token is cancelled
+/// then, the observer stops waiting, and the timeout is logged. A hook that runs over loses its work, never the publish.
+/// <para>
+/// <b>Never block synchronously.</b> The timeout can only abandon a hook that has returned its <see cref="Task"/>: a hook that
+/// blocks the calling thread before returning (a <c>.Result</c>, a <c>.Wait()</c>, a <c>Thread.Sleep</c>, synchronous I/O) holds
+/// the publish until it unblocks, and no timeout can stop it.
+/// </para>
+/// <para>
+/// <b>Own scope.</b> Each hook is resolved in its own DI scope, pinned to the release's exercise and that exercise's
+/// organization, never the publish's: its <c>PulseDbContext</c> is its own, and a scoped hook gets a fresh instance per release.
+/// An abandoned hook keeps that scope until it finishes.
+/// </para>
+/// <para>
+/// <b>Register it scoped.</b> A hook whose constructor throws is skipped on its own: the observer then builds each of the
+/// other hooks from its registration, afresh in its scope. Keep anything that must outlive one publish (a queue) in a
+/// separate singleton service the hook depends on, not in the hook. On that path the observer disposes only a hook it built
+/// from a type registration; an instance registration, and whatever a factory returns (which may be a shared singleton), are
+/// never disposed by it.
+/// </para>
+/// </remarks>
 public interface IReleaseReactionHook
 {
     /// <summary>Called once after a release publishes. Best effort: must never be load-bearing for the publish.</summary>
     /// <param name="published">What was published.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="cancellationToken">Cancelled when the observer's per-hook timeout expires.</param>
     /// <returns>A task that completes when the hook is done.</returns>
     Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default);
 }
 
-/// <summary>A published release, as <see cref="IReleaseReactionHook"/> sees it. Ids only; no participant-authored text.</summary>
+/// <summary>
+/// A published release, as <see cref="IReleaseReactionHook"/> sees it (PRS-022). Ids and facts, plus the headline (story 12
+/// adds <see cref="Headline"/>, <see cref="DocumentPresent"/> and <see cref="CrossPosted"/>, additively). Server-side only:
+/// a hook never forwards it to a participant surface.
+/// </summary>
 /// <param name="ContentItemId">The release.</param>
 /// <param name="OrgPersonaId">The organization it was issued as.</param>
 /// <param name="OutletId">The org newsroom it was published under.</param>
 /// <param name="PublishedScenarioTime">When it published, in scenario time.</param>
 /// <param name="ActingHumanId">The human behind the publish (COR-018).</param>
 public sealed record ReleasePublishedEvent(
-    Guid ContentItemId, Guid OrgPersonaId, Guid OutletId, DateTimeOffset PublishedScenarioTime, string ActingHumanId);
+    Guid ContentItemId, Guid OrgPersonaId, Guid OutletId, DateTimeOffset PublishedScenarioTime, string ActingHumanId)
+{
+    /// <summary>The release's headline as published (story 12).</summary>
+    public string Headline { get; init; } = string.Empty;
+
+    /// <summary>Whether the release carries an attached PDF (story 12).</summary>
+    public bool DocumentPresent { get; init; }
+
+    /// <summary>Whether the publish created a cross-post on Social (story 12; the paired post exists).</summary>
+    public bool CrossPosted { get; init; }
+}
 
 /// <summary>
 /// Creates the per-org newsroom outlets under The Wire Room (PRS-012, Q2). Idempotent; runs in the resolved exercise.

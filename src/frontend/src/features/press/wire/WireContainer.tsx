@@ -25,7 +25,7 @@ import { ApprovalsBadge } from '../approval/ApprovalsBadge'
 import { DESK_POLL_MS, useReturnedReleases } from '../approval/useApprovals'
 import { newsroomsOf, wireRoomOf } from '../shared/outlets'
 import { PressFrame } from '../shared/PressFrame'
-import { PressError, PressLoading } from '../shared/PressStates'
+import { PressState } from '../shared/PressStates'
 import { useScheduledReleases } from '../shared/scheduledReleases'
 import styles from '../shared/press.module.css'
 import { NewReleaseLink } from './NewReleaseLink'
@@ -39,8 +39,8 @@ export interface WireContainerProps {
 export function WireContainer({ stream }: WireContainerProps) {
   const lookup = useOutlets('press')
   if (lookup.status === 'not-found') return <ChannelNotFound />
-  if (lookup.status === 'error') return <PressError onRetry={() => void lookup.refetch()} />
-  if (lookup.outlets === undefined) return <PressLoading />
+  if (lookup.status === 'error') return <PressState onRetry={() => void lookup.refetch()} />
+  if (lookup.outlets === undefined) return <PressState />
   return <Wire outlets={lookup.outlets} stream={stream} />
 }
 

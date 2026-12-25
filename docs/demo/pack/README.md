@@ -321,6 +321,18 @@ come five Pulse extension columns: `Pulse Media`, `Pulse Media Alt`, `Pulse Like
   `pack.json`. Placed among the seven seeded items, all pending, `ImportQueuePlacement` gives
   **rs01, rs02, … rs15** in story order.
 
+### EndEx: spoken only
+
+**The Exercise Director says EndEx aloud (13:45, the MSEL's last row). Nobody presses End.** An ended exercise cannot
+be reopened, so End is turned off for the demo exercise: in the console it is greyed out with a lock icon and reads
+"End is turned off for this exercise."
+
+After the call the controller does one of two things:
+
+- **Nothing.** The world keeps running while the room moves to the hotwash. This is fine.
+- **Pause pill → Freeze**, to hold the screens still: participants see the holding page. **Resume** brings the world
+  back. Resume before you leave, or run the reset before the next session: never leave the world frozen.
+
 ### On stage: seed, dry run, import
 
 1. **Seed without the MSEL items:** `pwsh scripts/uat/Seed-DemoContent.ps1 -StaffUsername controller1 -RunSheet

@@ -172,3 +172,24 @@ describe('Two-worlds separation — participant surfaces import no COBRA/Cadence
     expect(violations).toEqual([])
   })
 })
+
+/*
+ * PORTAL (exercise-portal story 17): beyond the COBRA ban above, nothing under `features/portal`
+ * outside tests may import a MUI package either: no default MUI look on the portal. F13's
+ * `SkinScope` (in `features/channels`) is the only MUI theme it sits under.
+ */
+describe('Two-worlds separation: the portal has no default MUI look', () => {
+  const shipped = Object.entries(portalFiles as Record<string, string>)
+    .filter(([path]) => !/\.test\.tsx?$/.test(path))
+
+  it('scans the mount and every folder', () => {
+    expect(shipped.map(([path]) => path)).toEqual(expect.arrayContaining([
+      '../portal/index.ts', '../portal/PortalChannel.tsx', '../portal/hooks/usePortal.ts',
+      '../portal/layout/PortalLayout.tsx', '../portal/masthead/PortalMasthead.tsx',
+    ]))
+  })
+
+  it.each(shipped)('%s imports no MUI package', (_path, source) => {
+    expect(extractImportSpecifiers(source).filter(s => s.startsWith('@mui/'))).toEqual([])
+  })
+})

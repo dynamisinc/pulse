@@ -1,7 +1,7 @@
 namespace Pulse.WebApi.Features.ExerciseResolution;
 
 /// <summary>
-/// Resolves the request <c>Host</c> header to the owning exercise's id (COR-008) — the participant,
+/// Resolves a host name (the site a request names, or its <c>Host</c> header) to the owning exercise's id (COR-008) — the participant,
 /// pre-auth realization of the central exercise scope (COR-001). Returns the exercise id for a provisioned
 /// host, or <c>null</c> for an absent, malformed, or un-provisioned host (fail closed — an unresolved scope
 /// collapses to <see cref="System.Guid.Empty"/> and the <c>PulseDbContext</c> global query filter then

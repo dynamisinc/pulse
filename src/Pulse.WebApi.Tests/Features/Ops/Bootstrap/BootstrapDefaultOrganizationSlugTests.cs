@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.SharedAccess;
@@ -74,7 +75,8 @@ public sealed class BootstrapDefaultOrganizationSlugTests
                     new SharedCredentialHasher(),
                     new ParticipantPasswordHasher(),
                     new OpsPersonaResolver(context),
-                    new PersonaCastSwitch(context, TimeProvider.System))
+                    new PersonaCastSwitch(context, TimeProvider.System),
+                    ExerciseBaseDomain.None)
                 .BootstrapAsync(
                     new BootstrapExerciseRequest { Hostname = $"uat-{Guid.NewGuid():N}.example.com", ExerciseName = "Slug collision" },
                     Secret);

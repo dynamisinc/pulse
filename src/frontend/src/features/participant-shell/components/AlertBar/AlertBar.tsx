@@ -114,6 +114,11 @@
  * re-entering fullscreen with the same alert still active is allowed. It uses
  * `core/dom/fullscreen` only -- the shell imports nothing from a channel.
  *
+ * ## Kiosk (`expandStack`, portal story 18)
+ * On a display nobody can press "+N more", and the emergency band does not rotate, so the shell
+ * passes `expandStack` in its `kiosk` variant: the other active alerts are listed, static, and
+ * the chip is not drawn. Without it the bar is unchanged.
+ *
  * Never user-dismissable (PRT-010) — there is intentionally no close/dismiss
  * affordance anywhere in this component. Alerts here are in-fiction/simulated
  * only; a real-world message is the break-fiction overlay (story 05), never
@@ -419,7 +424,12 @@ function publishAlertHeight(): void {
   root.style.setProperty(SHELL_ALERT_HEIGHT_VAR, `${Math.max(...alertBarHeights.values())}px`)
 }
 
-export function AlertBar() {
+export interface AlertBarProps {
+  /** Kiosk only: list the emergency band's other alerts instead of offering "+N more". */
+  readonly expandStack?: boolean
+}
+
+export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
   const alerts = useAlerts()
   // A fullscreen element paints above this fixed bar: leave it once when a NEW advisory /
   // emergency alert arrives (see the hook's header for the tiers and the once-only rule).
@@ -590,7 +600,7 @@ export function AlertBar() {
               >
                 Details →
               </AlertDetailsLink>
-              {otherAlerts.length > 0 && (
+              {otherAlerts.length > 0 && !expandStack && (
                 <button
                   type="button"
                   onClick={() => setStackExpanded(current => !current)}
@@ -604,7 +614,7 @@ export function AlertBar() {
                 </button>
               )}
             </div>
-            {stackExpanded && (
+            {(stackExpanded || (expandStack && otherAlerts.length > 0)) && (
               <div id="pulse-alert-bar-stack" data-testid="pulse-alert-bar-stack" style={stackListStyle}>
                 {otherAlerts.map(alert => (
                   <div key={alert.id} data-testid="pulse-alert-bar-stack-item" style={rowStyle}>

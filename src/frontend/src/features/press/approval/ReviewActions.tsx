@@ -54,7 +54,6 @@ import {
   releaseAuditKey,
   returnedReleasesKey,
 } from './useApprovals'
-import { useDeskArrivals } from './deskAnnounce'
 import { differsFromShown, shownOf, type Shown } from './reviewedChanges'
 import styles from './approval.module.css'
 
@@ -76,10 +75,12 @@ export interface ReviewActionsProps {
   readonly onDecided: (decision: ApprovalDecisionDto) => void
   /** The page's status line, shown once the request is no longer pending. */
   readonly statusRef: RefObject<HTMLSpanElement | null>
+  /** Speaks in the page's one polite region. */
+  readonly announce: (text: string) => void
 }
 
 export function ReviewActions({
-  detail, unread, decided, onDecided, statusRef,
+  detail, unread, decided, onDecided, statusRef, announce,
 }: ReviewActionsProps) {
   const { approval, release } = detail
   const { exerciseId, timeZone } = useExerciseContext()
@@ -102,7 +103,6 @@ export function ReviewActions({
   const approveOffered = !detail.contentChanged && contentChangedFor !== approval.approvalId
   const [problem, setProblem] = useState<string | null>(null)
   const [offerReload, setOfferReload] = useState(false)
-  const [announcement, setAnnouncement] = useState('')
   const [trigger, setTrigger] = useState<HTMLElement | null>(null)
   const busy = useRef(false)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -112,12 +112,6 @@ export function ReviewActions({
   useEffect(() => {
     if (done !== null && pending === null) resultRef.current?.focus()
   }, [done, pending])
-
-  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
-  const announce = (text: string) =>
-    setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
-
-  useDeskArrivals(announce)
 
   const trimmed = note.trim()
   const noteReason = trimmed === ''
@@ -131,26 +125,33 @@ export function ReviewActions({
     setPending(null)
   }
 
-  // Say why the controls went, once, as they go.
+  // Acknowledged: what was said about the earlier copy is over.
   const [wasUnread, setWasUnread] = useState(unread)
   if (wasUnread !== unread) {
     setWasUnread(unread)
-    if (unread) announce(CHANGED_SINCE_REVIEW_REASON)
-    else {
-      // Acknowledged: what was said about the earlier copy is over.
+    if (!unread) {
       setProblem(null)
       setOfferReload(false)
     }
   }
 
+  // Say why the controls went, once, as they go.
+  const saidUnread = useRef(unread)
+  useEffect(() => {
+    if (saidUnread.current === unread) return
+    saidUnread.current = unread
+    if (unread) announce(CHANGED_SINCE_REVIEW_REASON)
+  }, [unread, announce])
+
   // Someone else decided (or it lapsed) while this page was open: say so.
-  const [wasStatus, setWasStatus] = useState(approval.status)
-  if (wasStatus !== approval.status) {
-    setWasStatus(approval.status)
+  const saidStatus = useRef(approval.status)
+  useEffect(() => {
+    if (saidStatus.current === approval.status) return
+    saidStatus.current = approval.status
     if (approval.status !== 'pending' && done === null && !sending) {
       announce(STATUS_TEXT[approval.status])
     }
-  }
+  }, [approval.status, done, sending, announce])
 
   // A control that was in use is gone: move focus to what says why.
   useEffect(() => {
@@ -296,9 +297,6 @@ export function ReviewActions({
 
   return (
     <div className={styles.actions}>
-      <div role="status" aria-live="polite" aria-atomic="true" className={styles.srOnly} data-testid="review-live">
-        {announcement}
-      </div>
       {done === null
         ? null
         : (

@@ -1,6 +1,6 @@
 # Story: Console: portal setup
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-002, PRT-003, PRT-022, COR-041, XC-004  ·  **Design decisions:** D5 (console conventions via F17)  ·  **Issue:** #780
 **Stack:** frontend (staff)  ·  **World:** staff (COBRA)  ·  **Wave:** 3  ·  **Effort:** L
 

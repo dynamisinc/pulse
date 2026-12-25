@@ -175,6 +175,30 @@ describe('what a conflict lists', () => {
     expect(latest?.textContent).not.toContain('Colleague paragraph')
   }, 15_000)
 
+  it('calls an earlier list "earlier" when the latest round had nothing in it', async () => {
+    await openSheet()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit contact' }))
+    const phone = screen.getByRole('textbox', { name: 'Contact phone' })
+    await userEvent.clear(phone)
+    await userEvent.type(phone, '555-0199')
+    await colleagueRevises({ headline: 'First colleague headline' })
+    await confirmUpdate()
+    await loadTheirs()
+    await retype('Briefly mine')
+    await colleagueRevises({ headline: 'Second colleague headline' })
+    await confirmUpdate()
+    await screen.findByTestId('revise-conflict')
+    // Undone before loading theirs: this round leaves nothing to list.
+    await retype('First colleague headline')
+    await loadTheirs()
+    await waitFor(() => expect(headline().value).toBe('Second colleague headline'))
+    const unsent = within(screen.getByTestId('revise-unsent'))
+    expect(unsent.getAllByTestId('draft-diff')).toHaveLength(1)
+    expect(unsent.getByRole('heading', { name: 'Your earlier changes that were not sent' }))
+      .toBeTruthy()
+    expect(unsent.queryByRole('heading', { name: 'Your changes that were not sent' })).toBeNull()
+  }, 15_000)
+
   it('lists an unsent image and its description when nothing else changed', async () => {
     await openSheet()
     await userEvent.upload(screen.getByTestId('image-input'), png())
@@ -398,6 +422,22 @@ describe('a publish confirm open at EndEx', () => {
     await act(async () => refuse())
     expect((await screen.findByTestId('publish-problem')).textContent)
       .toBe(EXERCISE_ENDED_WRITE_MESSAGE)
+  })
+
+  it('says it has ended when focus is in a shell dialog, not the release confirm', async () => {
+    const shell = document.createElement('div')
+    shell.setAttribute('role', 'dialog')
+    shell.innerHTML = '<button type="button">Paused</button>'
+    document.body.append(shell)
+    try {
+      const { endExercise } = mountPress(DRAFT)
+      await screen.findByTestId('publish-panel')
+      shell.querySelector('button')?.focus()
+      endExercise()
+      await waitFor(() => expect(live()).toContain(ENDED_SHEET_TEXT))
+    } finally {
+      shell.remove()
+    }
   })
 
   it('moves focus to the notice when EndEx lands inside the panel', async () => {

@@ -39,6 +39,12 @@ using Pulse.WebApi.Features.Identity.Staff;
 /// absent scope is a closed door, never a default or an unscoped join.
 /// </para>
 /// <para>
+/// <b>The address is client-chosen, so the session must match it (#322).</b> All exercises can share one API address, and
+/// the connection then names its site in <c>?pulse_site=</c> (<see cref="RequestedSite"/>). A participant or read-only
+/// connection whose session belongs to a different exercise than the resolved one is aborted. "Host-resolved" here means
+/// resolved from the named site, or from <c>Host</c> when none is named.
+/// </para>
+/// <para>
 /// <b>Role-scoped staff group (demo-polish B5, home story social-api/05, XC-002).</b> Participant and staff
 /// connections share this hub, so a staff-only event sent to the exercise-wide group would land in every
 /// participant's browser (unpublished engine drafts in devtools — a two-worlds leak). A connection therefore
@@ -190,6 +196,15 @@ public sealed partial class ExerciseRealtimeHub : Hub
         if (exerciseId is null || exerciseId.Value == Guid.Empty)
         {
             Context.Abort(); // fail closed: never join an ambient/empty exercise group
+            return;
+        }
+
+        // The group comes from the ADDRESS, which the client chooses, so the session must belong to that exercise.
+        // The session middleware already refuses a participant mismatch; a READ-ONLY one is not
+        // checked there when no site is named, and without this check one could listen to any exercise by naming its address (#322, COR-001).
+        if (principal is not null && principal.ExerciseId != exerciseId.Value)
+        {
+            Context.Abort();
             return;
         }
 

@@ -121,6 +121,11 @@
  * module is imported by `core/exerciseContext`, `core/auth`, and every
  * feature; a router dependency here would be a layering violation.
  *
+ * SITE ADDRESS (#322). All exercise sites share one API address, so when the build
+ * enables it every request also names the site it came from (`X-Pulse-Site`, see
+ * `./siteAddress`). The request interceptor sets it on EVERY call, the silent refresh,
+ * its revoke and logout included, whatever auth flags the call carries.
+ *
  * No token is ever logged (console or otherwise) by this module.
  */
 import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
@@ -135,6 +140,7 @@ import {
 import { installCrossTabSessionSync } from '../auth/crossTabSessionSync'
 import { installWorldSync } from '../auth/worldSync'
 import { reportIfWriteRefused } from './writeRefusal'
+import { SITE_HEADER, currentSiteAddress } from './siteAddress'
 
 /**
  * Internal per-request flags this module attaches to a config object. Not
@@ -181,10 +187,13 @@ installCrossTabSessionSync()
 installWorldSync()
 
 // ---------------------------------------------------------------------------
-// Request interceptor — attach the stored access token.
+// Request interceptor — name the site, and attach the stored access token.
 // ---------------------------------------------------------------------------
 
 api.interceptors.request.use(config => {
+  const site = currentSiteAddress()
+  if (site !== null) config.headers.set(SITE_HEADER, site)
+
   const flags = config as InternalAxiosRequestConfig & PulseRequestFlags
   if (!flags._pulseSkipAuthAttach && !config.headers.has('Authorization')) {
     const token = getAccessToken()

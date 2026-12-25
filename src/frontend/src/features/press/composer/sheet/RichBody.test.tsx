@@ -9,7 +9,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Editor } from '@tiptap/react'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
-import { RichBody } from './RichBody'
+import { LINK_ERROR, RichBody } from './RichBody'
 import { installProseMirrorPolyfills } from './testing/proseMirrorPolyfills'
 
 installProseMirrorPolyfills()
@@ -17,11 +17,18 @@ installProseMirrorPolyfills()
 function mount(initialHtml = '', editable = true) {
   const onChange = vi.fn<(html: string) => void>()
   const onBlur = vi.fn()
+  const onAnnounce = vi.fn<(text: string) => void>()
   const view = render(
-    <RichBody initialHtml={initialHtml} editable={editable} onChange={onChange} onBlur={onBlur} />,
+    <RichBody
+      initialHtml={initialHtml}
+      editable={editable}
+      onChange={onChange}
+      onBlur={onBlur}
+      onAnnounce={onAnnounce}
+    />,
   )
   const dom = screen.getByTestId('release-body-editable') as HTMLElement & { editor: Editor }
-  return { ...view, onChange, onBlur, editor: dom.editor, dom }
+  return { ...view, onChange, onBlur, onAnnounce, editor: dom.editor, dom }
 }
 
 const WORD = [
@@ -103,12 +110,16 @@ describe('the toolbar', () => {
   })
 
   it('refuses an unsafe link address with text, and accepts a safe one', async () => {
-    const { onChange } = mount('<p>word</p>')
+    const { onChange, onAnnounce } = mount('<p>word</p>')
     await userEvent.click(screen.getByTestId('release-body-editable'))
     await userEvent.keyboard('{Control>}a{/Control}{Control>}k{/Control}')
     const field = screen.getByLabelText('Link address')
     await userEvent.type(field, 'javascript:alert(1){Enter}')
-    expect(screen.getByRole('alert').textContent).toMatch(/web address/)
+    // Shown beside the field, and said through the page's region (not one of its own).
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText(LINK_ERROR)).toBeTruthy()
+    expect(onAnnounce).toHaveBeenCalledWith(LINK_ERROR)
+    expect(screen.queryByRole('alert')).toBeNull()
     await userEvent.clear(field)
     await userEvent.type(field, 'https://example.com/a{Enter}')
     expect(onChange.mock.lastCall?.[0]).toBe('<p><a href="https://example.com/a">word</a></p>')

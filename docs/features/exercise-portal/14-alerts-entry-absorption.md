@@ -1,6 +1,6 @@
 # Story: Alerts entry and RIP Alerts absorption
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-012, PRT-010, PRT-011, SOC-072 (consumer), NFR-001  ·  **Design decisions:** D2-005 (right-aligned Alerts link), D7-002  ·  **Issue:** #778
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 3  ·  **Effort:** S
 

@@ -6,6 +6,9 @@
  * wire-internal notices of cancelled embargoes (D4-002). Polled. A person nothing is routed to
  * sees an empty list: the server answers the same for both.
  *
+ * ONE POLITE REGION: while the list is not there, `PageAnnouncer` speaks; once it is, the desk's
+ * own announcer is the page's region.
+ *
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
 
@@ -15,6 +18,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan, faHourglassHalf } from '@fortawesome/free-solid-svg-icons'
 import { useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { PageAnnouncer } from '../shared/PageAnnouncer'
 import { approvalPath } from './approvalPath'
 import { ApprovalFrame } from './ApprovalFrame'
 import { describeTime, waitingText } from './approvalText'
@@ -22,6 +26,7 @@ import { useApprovalInbox } from './useApprovals'
 import styles from './approval.module.css'
 
 const WAITING_REFRESH_MS = 15_000
+const NOT_OPENED = 'The approval list did not open.'
 
 export function ApprovalInbox() {
   const { timeZone } = useExerciseContext()
@@ -39,16 +44,19 @@ export function ApprovalInbox() {
       <main>
         <h1 className={styles.title}>Approvals</h1>
         {inbox.data === undefined
+          ? <PageAnnouncer say={inbox.isError ? NOT_OPENED : ''} />
+          : null}
+        {inbox.data === undefined
           ? inbox.isError
             ? (
-              <div role="alert">
-                <p className={styles.notice}>The approval list did not open.</p>
+              <div>
+                <p className={styles.notice}>{NOT_OPENED}</p>
                 <button type="button" className={styles.secondary} onClick={() => void inbox.refetch()}>
                   Try again
                 </button>
               </div>
             )
-            : <p role="status" className={styles.notice}>Opening the approval list.</p>
+            : <p className={styles.notice}>Opening the approval list.</p>
           : (
             <>
               {pending.length === 0

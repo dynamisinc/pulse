@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 
 <#
 .SYNOPSIS
@@ -16,6 +16,9 @@
         process, Reset-DemoState -Restart, poll until the new process serves; its failures;
       - -WhatIf: no request at all, each script's own preview (-CheckOnly / -WhatIf), Test-DemoReady not run;
       - the transcript in the log folder; no secret or token in it, in any output stream or in any argument;
+      - the set-up (#945): channels exactly Social, News and Weather with every other setting kept, scheduled items
+        unscheduled on every channel, customer personas compared before and after, auto-confirm on by default, a
+        second run in a row, and -ExerciseId refusing another exercise before any write;
       - .gitignore lists scripts/uat/logs/, and Reset-DemoState -Restart's help says what a restart no longer clears.
 
 .EXAMPLE
@@ -29,6 +32,18 @@ BeforeAll {
     $script:Secret = 'Sekr1t-' + [guid]::NewGuid().ToString('N')
     $script:SavedSecret = $env:PULSE_STAFF_SECRET
     $env:PULSE_STAFF_SECRET = $script:Secret
+    $script:PlannerSecret = 'Plann3r-' + [guid]::NewGuid().ToString('N')
+    $script:SavedPlannerSecret = $env:PULSE_PLANNER_SECRET
+    $env:PULSE_PLANNER_SECRET = $script:PlannerSecret
+
+    function New-FakePersona {
+        param([string] $Handle, [bool] $ByStaff)
+        [ordered]@{
+            id = [guid]::NewGuid().ToString(); handle = $Handle; displayName = "Name of $Handle"; kind = 'org'; personaType = 'outlet'; verified = $true
+            bio = 'A bio'; location = 'Kestrel'; voiceNotes = 'Calm'; backstory = $null; imitatesPersonaId = $null
+            avatarUrl = 'https://media.fake.test/a.png?sig=one'; bannerUrl = $null; createdByStaff = $ByStaff; archived = $false; castable = $false
+        }
+    }
 
     function New-ResetFake {
         $fake = @{
@@ -48,6 +63,24 @@ BeforeAll {
             Delay       = 0                       # seconds each /health and pause-tier read takes after the restart
             Codes       = @{}                     # script name (or 'Reset-DemoState.ps1 -Restart') -> exit code
             Throws      = @{}                     # script name -> message it throws
+            PlannerToken = 'PLANNER-' + [guid]::NewGuid().ToString('N')
+            PlannerLogin = 200
+            SettingsPut = 200
+            # The whole settings block, as the server answers it: schedule instants, accents and nulls included.
+            Settings    = [ordered]@{
+                exerciseId = '7e1c2f00-1111-4222-8333-444455556666'; name = 'Kestrel Démo "A"'; worldName = 'Kestrel'; participantName = $null; locale = 'en-US'; timeZone = 'America/Chicago'
+                scheduledStartAt = '2027-01-12T18:00:00.0000000+00:00'; scheduledEndAt = $null
+                channels = @(foreach ($id in 'social', 'portal', 'news', 'press', 'weather') { [ordered]@{ id = $id; label = $id; enabled = ($id -in 'social', 'news', 'weather') } })
+                brandName = 'Kestrel'; brandPrimary = '#112233'; brandAccent = $null; brandSurface = $null; brandOnSurface = $null
+                outletNames = [ordered]@{ 'metro-desk-9' = 'Metro Desk 9' }
+            }
+            LosesOnPut  = $null                   # a setting the fake server drops on a PUT
+            Scheduled   = [System.Collections.Generic.List[object]]::new()   # content items with status scheduled
+            Drafts      = [System.Collections.Generic.List[string]]::new()   # ids put back to draft
+            Unschedule  = @{}                     # item id -> the status POST unschedule answers instead of 200
+            Personas    = @((New-FakePersona 'SampleAgency' $true), (New-FakePersona 'SampleOutlet' $true), (New-FakePersona 'tbrandt41' $false))
+            Roster      = @()
+            OnScript    = @{}                     # script name -> what else it does (a scriptblock)
             Log         = [System.Collections.Generic.List[string]]::new()
             Calls       = [System.Collections.Generic.List[object]]::new()
             Scripts     = [System.Collections.Generic.List[object]]::new()
@@ -63,18 +96,49 @@ BeforeAll {
         $h = @{}
         if ($Headers) { foreach ($k in $Headers.Keys) { $h[$k] = [string] $Headers[$k] } }
         $text = if ($Body -is [byte[]]) { [Text.Encoding]::UTF8.GetString($Body) } elseif ($Body) { [string] $Body } else { '' }
-        $fake.Calls.Add([pscustomobject]@{ Method = $Method; Host = $u.Host; Path = $u.AbsolutePath; Headers = $h; Body = $text; TimeoutSec = $TimeoutSec; At = $fake.Clock; AfterRestart = $fake.Restarted })
+        $fake.Calls.Add([pscustomobject]@{ Method = $Method; Host = $u.Host; Path = $u.AbsolutePath; Query = $u.Query; Headers = $h; Body = $text; TimeoutSec = $TimeoutSec; At = $fake.Clock; AfterRestart = $fake.Restarted })
         if ($fake.Restarted -and $fake.Delay -gt 0 -and $Method -eq 'GET' -and $u.AbsolutePath -in '/health', '/api/steering/pause-tier') {
             # A slow answer: it takes Delay seconds, or times out at TimeoutSec (as the real cmdlet would).
             if ($TimeoutSec -and $fake.Delay -gt $TimeoutSec) { $fake.Clock += $TimeoutSec; throw [System.Net.Http.HttpRequestException]::new("The request was canceled due to the configured HttpClient.Timeout of $TimeoutSec seconds elapsing.") }
             $fake.Clock += $fake.Delay
         }
         $fake.Log.Add("$Method $($u.AbsolutePath)")
-        $reply = { param([int] $Status, $Json) [pscustomobject]@{ StatusCode = $Status; Content = $(if ($null -ne $Json) { ConvertTo-Json -InputObject $Json -Compress } else { '' }); Headers = @{} } }
-        $authorized = $h['Authorization'] -ceq "Bearer $($fake.Token)"
+        $reply = { param([int] $Status, $Json) [pscustomobject]@{ StatusCode = $Status; Content = $(if ($null -ne $Json) { ConvertTo-Json -InputObject $Json -Compress -Depth 8 } else { '' }); Headers = @{} } }
+        $isPlanner = $h['Authorization'] -ceq "Bearer $($fake.PlannerToken)"
+        $authorized = $isPlanner -or $h['Authorization'] -ceq "Bearer $($fake.Token)"
+        if ($Method -eq 'POST' -and $u.AbsolutePath -match '^/api/content-items/([^/]+)/unschedule$') {
+            if (-not $authorized) { return & $reply 401 $null }
+            $id = $Matches[1]
+            if ($fake.Unschedule[$id]) { return & $reply $fake.Unschedule[$id] $null }
+            $item = $fake.Scheduled | Where-Object { $_.id -eq $id }
+            if (-not $item) { return & $reply 404 $null }
+            [void] $fake.Scheduled.Remove($item); $fake.Drafts.Add($id)
+            return & $reply 200 ([ordered]@{ id = $id; status = 'draft' })
+        }
         switch ("$Method $($u.AbsolutePath)") {
             'GET /api/exercise-context' { return & $reply 200 ([ordered]@{ exerciseId = $fake.ExerciseId; exerciseName = 'Kestrel Demo' }) }
-            'POST /api/auth/staff/login' { return & $reply 200 ([ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1' } }) }
+            'GET /api/personas' { if (-not $authorized) { return & $reply 401 $null }; return & $reply 200 @($fake.Personas) }
+            'GET /api/staff/roster' { if (-not $authorized) { return & $reply 401 $null }; return & $reply 200 ([ordered]@{ participants = @($fake.Roster); joinLinksAvailable = $true }) }
+            'GET /api/content-items' { if (-not $authorized) { return & $reply 401 $null }; return & $reply 200 @($fake.Scheduled | Select-Object -First 200) }
+            'GET /api/staff/exercise-settings' { if (-not $authorized) { return & $reply 401 $null }; return & $reply 200 $fake.Settings }
+            'PUT /api/staff/exercise-settings' {
+                if (-not $isPlanner) { return & $reply 403 $null }
+                if ($fake.SettingsPut -ne 200) { return & $reply $fake.SettingsPut 'refused' }
+                # A full replace, as the server does it: what the body leaves out is cleared.
+                $sent = [System.Text.Json.Nodes.JsonNode]::Parse($text)
+                foreach ($name in @($fake.Settings.Keys | Where-Object { $_ -notin 'exerciseId', 'channels', 'outletNames' })) { $fake.Settings[$name] = if ($null -eq $sent[$name] -or $name -eq $fake.LosesOnPut) { $null } else { $sent[$name].GetValue[string]() } }
+                $fake.Settings['outletNames'] = if ($sent['outletNames']) { ConvertFrom-Json $sent['outletNames'].ToJsonString() -AsHashtable } else { @{} }
+                $enabled = @($sent['enabledChannels'] | ForEach-Object { $_.GetValue[string]() })
+                foreach ($channel in $fake.Settings['channels']) { $channel['enabled'] = $channel['id'] -in $enabled }
+                return & $reply 200 $fake.Settings
+            }
+            'POST /api/auth/staff/login' {
+                if (($text | ConvertFrom-Json).username -like 'planner*') {
+                    if ($fake.PlannerLogin -ne 200) { return & $reply $fake.PlannerLogin $null }
+                    return & $reply 200 ([ordered]@{ token = $fake.PlannerToken; session = [ordered]@{ actingHumanId = 'human-2' } })
+                }
+                return & $reply 200 ([ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1' } })
+            }
             'POST /api/auth/logout' { return & $reply 204 $null }
             'GET /health' { return & $reply 200 $null }
             'GET /health/ready' { return & $reply $(if ($fake.ReadyCodes.Count) { $fake.ReadyCodes.Dequeue() } else { 200 }) $null }
@@ -116,6 +180,7 @@ BeforeAll {
         $key = if ($Name -eq 'Reset-DemoState.ps1' -and $Arguments['Restart']) { 'Reset-DemoState.ps1 -Restart' } else { $Name }
         $fake.Log.Add("script $key")
         Write-Host "[$key says hello]"
+        if ($fake.OnScript[$key]) { & $fake.OnScript[$key] }
         if ($fake.Throws.ContainsKey($key)) { throw $fake.Throws[$key] }
         if ($key -eq 'Reset-DemoState.ps1 -Restart') { $fake.Restarted = $true }
         if ($fake.Codes.ContainsKey($key)) { return $fake.Codes[$key] }
@@ -139,6 +204,7 @@ BeforeAll {
 
 AfterAll {
     $env:PULSE_STAFF_SECRET = $script:SavedSecret
+    $env:PULSE_PLANNER_SECRET = $script:SavedPlannerSecret
     Remove-Variable -Name ResetFake -Scope Global -ErrorAction SilentlyContinue
 }
 
@@ -204,16 +270,16 @@ Describe 'Invoke-DemoReset.ps1' {
         }
 
         It 'passes each script its arguments: the seed gets -RunSheet exceptMsel, the pre-flight writes its JSON beside the transcript' {
-            $run = Invoke-Reset -Extra @{ AutoConfirmResponses = $true; ReloadFiredRunSheet = $true; ExerciseId = '11111111-2222-4333-8444-555555555555' }
+            $run = Invoke-Reset -Extra @{ ReloadFiredRunSheet = $true; ExerciseId = $global:ResetFake.ExerciseId.ToUpperInvariant() }
             $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
-            $byName['Reset-DemoState.ps1']['AutoConfirmResponses'] | Should -BeTrue
+            $byName['Reset-DemoState.ps1']['AutoConfirmResponses'] | Should -BeTrue -Because 'auto-confirm is on by default (#945)'
             $byName['Reset-DemoState.ps1'].ContainsKey('Restart') | Should -BeFalse
             $byName['Reset-DemoState.ps1']['ApiHost'] | Should -Be 'api.fake.test'
             $byName['Clear-DemoContent.ps1'].ContainsKey('WhatIf') | Should -BeFalse
             $byName['Seed-DemoContent.ps1']['RunSheet'] | Should -Be 'exceptMsel'
             $byName['Seed-DemoContent.ps1']['ReloadFiredRunSheet'] | Should -BeTrue
             $byName['Seed-DemoContent.ps1']['StaffUsername'] | Should -Be 'controller1'
-            $byName['Test-DemoReady.ps1']['ExerciseId'] | Should -Be '11111111-2222-4333-8444-555555555555'
+            $byName['Test-DemoReady.ps1']['ExerciseId'] | Should -Be $global:ResetFake.ExerciseId
             $byName['Test-DemoReady.ps1']['Json'] | Should -BeTrue
             (Split-Path -Parent $byName['Test-DemoReady.ps1']['JsonPath']) | Should -Be $run.LogFile.DirectoryName
         }
@@ -373,7 +439,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.Code | Should -Be 1
             $global:ResetFake.Scripts | Should -BeNullOrEmpty
             $run.Text | Should -Match "\[FAIL\] 1b\. White noise off — PUT /api/staff/noise \{ level: off \} -> $Status"
-            $run.Text | Should -Match 'STOPPED at step 1b\. White noise off\. Not run: 2\. Engine re-seed, 3\. Clear old content, 4\. Seed the demo, 5\. Seed the news, 6\. Pre-flight'
+            $run.Text | Should -Match 'STOPPED at step 1b\. White noise off\. Not run: 1c\. Customer personas noted, 1d\. Scheduled items unscheduled, 1e\. Channels set, 2\. Engine re-seed, 3\. Clear old content, 4\. Seed the demo, 5\. Seed the news, 6\. Pre-flight'
             @($global:ResetFake.Calls | Where-Object { $_.Method -eq 'POST' -and $_.Path -eq '/api/steering/pause-tier' }).Count | Should -Be 1
             $run.Text | Should -Match 'Pause tier after the failure: engine'
         }
@@ -548,6 +614,301 @@ Describe 'Invoke-DemoReset.ps1' {
         }
     }
 
+    Describe 'The exercise''s set-up (#945)' {
+        BeforeAll {
+            function Set-FakeChannels([string[]] $On) { foreach ($channel in $global:ResetFake.Settings['channels']) { $channel['enabled'] = $channel['id'] -in $On } }
+            function Get-FakeChannels { @($global:ResetFake.Settings['channels'] | Where-Object { $_['enabled'] } | ForEach-Object { $_['id'] }) }
+            function Get-Writes { @($global:ResetFake.Calls | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '/api/auth/*' } | ForEach-Object { "$($_.Method) $($_.Path)" }) }
+            function Get-FakePersona([string] $Handle) { $global:ResetFake.Personas | Where-Object { $_['handle'] -eq $Handle } }
+            function Add-Scheduled([string] $Channel, [string] $Kind, [string] $Headline) {
+                $item = [ordered]@{ id = [guid]::NewGuid().ToString(); channelId = $Channel; kind = $Kind; headline = $Headline; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+                $global:ResetFake.Scheduled.Add($item)
+                return $item.id
+            }
+        }
+
+        It 'a clean exercise: every line passes, nothing in the set-up is written, and no planner signs in' {
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            Get-Writes | Should -Be @('POST /api/steering/runtime-state/reset', 'PUT /api/staff/noise')
+            @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/auth/staff/login' } | ForEach-Object { ($_.Body | ConvertFrom-Json).username } | Select-Object -Unique) | Should -Be 'controller1'
+            $run.Text | Should -Match '\[PASS\] 1c\. Customer personas noted — 2 made by staff: @SampleAgency, @SampleOutlet'
+            $run.Text | Should -Match '\[PASS\] 1d\. Scheduled items unscheduled — none left scheduled on any channel'
+            $run.Text | Should -Match '\[PASS\] 1e\. Channels set — already exactly social, news, weather; nothing written'
+            $run.Text | Should -Match '\[PASS\] 5b\. Customer personas unchanged — all 2 unchanged'
+        }
+
+        It 'channels <On> become exactly social, news, weather, as the planner, and every other setting is kept' -ForEach @(
+            @{ On = @('social') }
+            @{ On = @('social', 'portal', 'news', 'press', 'weather') }
+            @{ On = @('social', 'news', 'press') }
+            @{ On = @() }
+        ) {
+            Set-FakeChannels $On
+            $before = $global:ResetFake.Settings | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable -DateKind String
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            Get-FakeChannels | Should -Be @('social', 'news', 'weather')
+            $puts = @($global:ResetFake.Calls | Where-Object { $_.Method -eq 'PUT' -and $_.Path -eq '/api/staff/exercise-settings' })
+            $puts.Count | Should -Be 1
+            $puts[0].Headers['Authorization'] | Should -BeExactly "Bearer $($global:ResetFake.PlannerToken)"
+            $sent = $puts[0].Body | ConvertFrom-Json -AsHashtable -DateKind String
+            $sent.ContainsKey('exerciseId') | Should -BeFalse
+            $sent.ContainsKey('channels') | Should -BeFalse
+            foreach ($name in $before.Keys | Where-Object { $_ -notin 'exerciseId', 'channels' }) {
+                $sent.ContainsKey($name) | Should -BeTrue -Because "the PUT is a full replace: leaving out $name would clear it"
+                ($sent[$name] | ConvertTo-Json) | Should -BeExactly ($before[$name] | ConvertTo-Json) -Because $name
+            }
+            $sent['scheduledStartAt'] | Should -BeExactly '2027-01-12T18:00:00.0000000+00:00'
+            $run.Text | Should -Match 'set by planner1; every other setting unchanged'
+            # Both sessions are closed.
+            @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/auth/logout' -and $_.Headers['Authorization'] -ceq "Bearer $($global:ResetFake.PlannerToken)" }).Count | Should -Be 1
+        }
+
+        It '-SkipNews leaves News as it is (on: <NewsOn>) and still puts the others right' -ForEach @(@{ NewsOn = $true }, @{ NewsOn = $false }) {
+            Set-FakeChannels @('social', 'press'; if ($NewsOn) { 'news' })
+            (Invoke-Reset -Extra @{ SkipNews = $true }).Code | Should -Be 0
+            Get-FakeChannels | Should -Be @('social'; if ($NewsOn) { 'news' }; 'weather')
+        }
+
+        It 'a planner who <What> stops the run at 1e, before anything is cleared, and says what to do' -ForEach @(
+            @{ What = 'cannot sign in'; Login = 403; Put = 200; Expected = 'only a planner can change them\. Planner sign-in: .*not assigned.*Or set the channels in Exercise Settings' }
+            @{ What = 'is not a planner here'; Login = 200; Put = 403; Expected = 'PUT /api/staff/exercise-settings as planner1 -> 403.*The channels are still social' }
+        ) {
+            Set-FakeChannels @('social')
+            $global:ResetFake.PlannerLogin = $Login
+            $global:ResetFake.SettingsPut = $Put
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] 1e\. Channels set — .*$Expected"
+            $run.Text | Should -Match 'STOPPED at step 1e\. Channels set\. Not run: 2\. Engine re-seed'
+            $global:ResetFake.Scripts | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'Pause tier after the failure: engine'
+        }
+
+        It 'another setting changing with the channels fails 1e and names it' {
+            Set-FakeChannels @('social')
+            $global:ResetFake.LosesOnPut = 'brandPrimary'
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match '\[FAIL\] 1e\. Channels set — .*these settings changed with them: brandPrimary'
+        }
+
+        It 'the planner''s secret is never the controller''s: without PULSE_PLANNER_SECRET it is read through az' {
+            Set-FakeChannels @('social')
+            $env:PULSE_PLANNER_SECRET = $null
+            try { $run = Invoke-Reset } finally { $env:PULSE_PLANNER_SECRET = $script:PlannerSecret }
+            $run.Code | Should -Be 1
+            Should -Invoke Invoke-Az -Times 1
+            $run.Text | Should -Match 'Set PULSE_PLANNER_SECRET instead'
+            @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/auth/staff/login' -and ($_.Body | ConvertFrom-Json).username -eq 'planner1' }) | Should -BeNullOrEmpty
+        }
+
+        It 'unschedules every scheduled item on every channel and names each, before the clock restarts' {
+            $ids = @(
+                Add-Scheduled 'news' 'article' 'Bridge reopens'
+                Add-Scheduled 'weather' 'weather.product' 'Flood warning'
+                Add-Scheduled 'press' 'press.release' 'Sample release'
+                Add-Scheduled 'portal' 'notice' 'Sample notice'
+            )
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            $global:ResetFake.Scheduled | Should -BeNullOrEmpty
+            @($global:ResetFake.Drafts) | Should -Be $ids
+            $run.Text | Should -Match "Unscheduled \(now a draft\): weather weather\.product 'Flood warning' for 2027-01-12 19:30 UTC \(scenario time\)"
+            $run.Text | Should -Match 'Scheduled items, before the clock restarts: 4 item\(s\) put back to draft; none left scheduled'
+            # Before the runtime reset: it restarts the clock, and an item due by then would publish itself.
+            $log = $global:ResetFake.Log
+            $log.LastIndexOf("POST /api/content-items/$($ids[3])/unschedule") | Should -BeLessThan $log.IndexOf('POST /api/steering/runtime-state/reset')
+            ($global:ResetFake.Calls | Where-Object Path -eq '/api/content-items' | Select-Object -First 1).Query | Should -Be '?status=scheduled&limit=200'
+        }
+
+        It 'reads the list again until it is empty: 250 items, past the server''s 200' {
+            1..250 | ForEach-Object { Add-Scheduled 'news' 'article' "Story $_" } | Out-Null
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            $global:ResetFake.Drafts.Count | Should -Be 250
+        }
+
+        It 'an item scheduled while the reset runs is caught by the second look (1d)' {
+            Mock Invoke-WebRequest {
+                if (([Uri] [string] $Uri).AbsolutePath -eq '/api/personas' -and -not $global:ResetFake.Drafts.Count) { Add-Scheduled 'news' 'article' 'Late one' | Out-Null }
+                Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body -TimeoutSec $TimeoutSec
+            }
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match '1d\. Scheduled items unscheduled — 1 item\(s\) put back to draft'
+        }
+
+        It 'an item that cannot be unscheduled stops the run before the reset and is named' {
+            $id = Add-Scheduled 'press' 'press.release' 'Sample release'
+            $global:ResetFake.Unschedule[$id] = 409
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] 1\. Runtime reset — before the reset: 1 item\(s\) are still scheduled: press press\.release 'Sample release' for 2027-01-12 19:30 UTC \(scenario time\) \(unschedule -> 409\)"
+            $global:ResetFake.Log | Should -Not -Contain 'POST /api/steering/runtime-state/reset'
+            $global:ResetFake.Scripts | Should -BeNullOrEmpty
+        }
+
+        It 'a customer persona <What> during the run fails 5b, names it, and the pre-flight does not run' -ForEach @(
+            @{ What = 'archived'; Do = { $global:ResetFake.Personas[1]['archived'] = $true }; Expected = "@SampleOutlet changed: archived 'False' -> 'True'" }
+            @{ What = 'overwritten'; Do = { $global:ResetFake.Personas[1]['displayName'] = 'Seeded name'; $global:ResetFake.Personas[1]['bio'] = 'x' }; Expected = "@SampleOutlet changed: displayName 'Name of SampleOutlet' -> 'Seeded name', bio 'A bio' -> 'x'" }
+            @{ What = 'that lost its picture'; Do = { $global:ResetFake.Personas[1]['avatarUrl'] = $null }; Expected = "@SampleOutlet changed: avatarUrl 'https://media.fake.test/a.png' -> ''" }
+            @{ What = 'given another picture'; Do = { $global:ResetFake.Personas[1]['avatarUrl'] = 'https://media.fake.test/b.png?sig=one' }; Expected = "avatarUrl 'https://media.fake.test/a.png' -> 'https://media.fake.test/b.png'" }
+            @{ What = 'unbound from its account'; Do = { $global:ResetFake.Roster[0]['persona'] = $null }; Expected = "@SampleAgency changed: bound accounts 'account-1' -> ''" }
+            @{ What = 'removed'; Do = { $global:ResetFake.Personas = @($global:ResetFake.Personas[0], $global:ResetFake.Personas[2]) }; Expected = '@SampleOutlet is gone' }
+        ) {
+            $global:ResetFake.Roster = @([ordered]@{ id = 'account-1'; name = 'A'; persona = [ordered]@{ id = $global:ResetFake.Personas[0]['id']; handle = 'SampleAgency' } })
+            $global:ResetFake.OnScript['Seed-DemoContent.ps1'] = $Do
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] 5b\. Customer personas unchanged — .*$([regex]::Escape($Expected))"
+            $run.Text | Should -Match 'STOPPED at step 5b\. Customer personas unchanged\. Not run: 6\. Pre-flight'
+            Get-ScriptNames | Should -Not -Contain 'Test-DemoReady.ps1'
+        }
+
+        It 'a failed step that left the personas alone only asks for the cause to be fixed' {
+            $global:ResetFake.Codes['Seed-DemoContent.ps1'] = 1
+            $run = Invoke-Reset
+            $run.Text | Should -Match '\[PASS\] 5b\. '
+            $run.Text | Should -Match 'STOPPED at step 4\..*Fix the cause and run again'
+            $run.Text | Should -Not -Match 'FIRST check'
+        }
+
+        It 'a customer persona on a handle the seeds write (@<Taken>) stops the run at 1c, before any seed (PR #1042 review)' -ForEach @(@{ Taken = 'MetroDesk9' }, @{ Taken = 'newsline7' }) {
+            $global:ResetFake.Personas[1]['handle'] = $Taken
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] 1c\. Customer personas noted — staff made @$Taken, but the demo pack seeds a persona with the same handle"
+            $global:ResetFake.Scripts | Should -BeNullOrEmpty
+        }
+
+        It 'saves the personas'' values beside the transcript, without an image signature' {
+            $run = Invoke-Reset
+            $file = @(Get-ChildItem -LiteralPath $run.LogFile.DirectoryName -Filter 'personas-before-*.json')
+            $file.Count | Should -Be 1
+            $text = Get-Content -LiteralPath $file[0].FullName -Raw
+            $text | Should -Match 'Name of SampleOutlet'
+            $text | Should -Not -Match 'sig=|tbrandt41'
+        }
+
+        It 'a step that changes a persona and then fails is still reported, so the next run cannot hide it' {
+            $global:ResetFake.OnScript['Seed-DemoContent.ps1'] = { $global:ResetFake.Personas[1]['bio'] = 'x' }
+            $global:ResetFake.Codes['Seed-DemoContent.ps1'] = 1
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] 5b\. Customer personas unchanged — .*bio 'A bio' -> 'x'.*BEFORE you run the reset again"
+            $run.Text | Should -Match 'STOPPED at step 4\..*FIRST check the customer personas against .*personas-before-.*Then fix the cause'
+        }
+
+        It 'a picture address signed afresh, and a change to a seeded persona, are not a loss' {
+            $global:ResetFake.OnScript['Seed-DemoContent.ps1'] = { $global:ResetFake.Personas[0]['avatarUrl'] = 'https://media.fake.test/a.png?sig=two'; $global:ResetFake.Personas[2]['bio'] = 'Seeded again' }
+            (Invoke-Reset).Code | Should -Be 0
+        }
+
+        It 'personas that cannot be read stop the run at 1c: a reset never runs without its comparison' {
+            Mock Invoke-WebRequest { if (([Uri] [string] $Uri).AbsolutePath -eq '/api/personas') { return [pscustomobject]@{ StatusCode = 500; Content = ''; Headers = @{} } }; Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body -TimeoutSec $TimeoutSec }
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match '\[FAIL\] 1c\. Customer personas noted — GET /api/personas -> 500'
+            $global:ResetFake.Scripts | Should -BeNullOrEmpty
+        }
+
+        It 'an exercise with no customer persona still resets' {
+            $global:ResetFake.Personas = @($global:ResetFake.Personas[2])
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match '5b\. Customer personas unchanged — there were none to protect'
+        }
+
+        It 'a second run in a row passes and writes nothing more to the set-up' {
+            Set-FakeChannels @('social', 'press')
+            Add-Scheduled 'news' 'article' 'Bridge reopens' | Out-Null
+            (Invoke-Reset).Code | Should -Be 0
+            $first = Get-Writes
+            $settings = $global:ResetFake.Settings | ConvertTo-Json -Depth 8
+            $personas = $global:ResetFake.Personas | ConvertTo-Json -Depth 8
+            $global:ResetFake.Calls.Clear()
+            (Invoke-Reset).Code | Should -Be 0
+            $first | Should -Contain 'PUT /api/staff/exercise-settings'
+            Get-Writes | Should -Be @('POST /api/steering/runtime-state/reset', 'PUT /api/staff/noise')
+            ($global:ResetFake.Settings | ConvertTo-Json -Depth 8) | Should -BeExactly $settings
+            ($global:ResetFake.Personas | ConvertTo-Json -Depth 8) | Should -BeExactly $personas
+        }
+
+        It 'every sign-in, the planner''s too, is for the host''s exercise, and no request names another' {
+            Set-FakeChannels @('social')
+            Add-Scheduled 'news' 'article' 'Bridge reopens' | Out-Null
+            Invoke-Reset | Out-Null
+            $logins = @($global:ResetFake.Calls | Where-Object Path -eq '/api/auth/staff/login')
+            @($logins | ForEach-Object { ($_.Body | ConvertFrom-Json).exerciseId } | Select-Object -Unique) | Should -Be $global:ResetFake.ExerciseId
+            @($global:ResetFake.Calls | Where-Object { $_.Path -ne '/api/auth/staff/login' -and "$($_.Query) $($_.Body)" -match 'exerciseId' }) | Should -BeNullOrEmpty
+        }
+
+        It '-ExerciseId <Value>, when the host is bound to another exercise, is refused before any write or sign-in' -ForEach @(@{ Value = '11111111-2222-4333-8444-555555555555' }, @{ Value = 'the second one' }) {
+            $run = Invoke-Reset -Extra @{ ExerciseId = $Value }
+            $run.Code | Should -Be 1
+            @($global:ResetFake.Calls | Where-Object Method -ne 'GET') | Should -BeNullOrEmpty
+            $global:ResetFake.Scripts | Should -BeNullOrEmpty
+            $run.Text | Should -Match "\[FAIL\] 1\. Runtime reset — -ExerciseId is $Value, but https://api\.fake\.test is bound to exercise $($global:ResetFake.ExerciseId)\. Nothing was changed"
+        }
+
+        It '-WhatIf with -ExerciseId sends one anonymous GET: <Case>' -ForEach @(@{ Case = 'the wrong exercise stops it before any preview'; Right = $false }, @{ Case = 'the right one goes on'; Right = $true }) {
+            $run = Invoke-Reset -Extra @{ WhatIf = $true; ExerciseId = $(if ($Right) { $global:ResetFake.ExerciseId } else { '11111111-2222-4333-8444-555555555555' }) }
+            @($global:ResetFake.Log | Where-Object { $_ -notlike 'script *' }) | Should -Be 'GET /api/exercise-context'
+            $run.Code | Should -Be $(if ($Right) { 0 } else { 1 })
+            @($global:ResetFake.Scripts).Count | Should -Be $(if ($Right) { 4 } else { 0 })
+        }
+
+        It 'a refused planner sign-in names the planner''s own settings' {
+            Set-FakeChannels @('social')
+            $global:ResetFake.PlannerLogin = 401
+            (Invoke-Reset).Text | Should -Match 'Check -PlannerUsername and PULSE_PLANNER_SECRET'
+        }
+
+        It '-AutoConfirmResponses:$false turns auto-confirm off; the script''s own default is on' {
+            Invoke-Reset -Extra @{ AutoConfirmResponses = $false } | Out-Null
+            ($global:ResetFake.Scripts | Where-Object Name -eq 'Reset-DemoState.ps1').Arguments.ContainsKey('AutoConfirmResponses') | Should -BeFalse
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptFile, [ref] $null, [ref] $null)
+            ($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'AutoConfirmResponses' }).DefaultValue.Extent.Text | Should -Be '$true'
+        }
+
+        It '-WhatIf describes the set-up and sends nothing' {
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $global:ResetFake.Calls | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'WhatIf: would unschedule every content item still scheduled'
+            $run.Text | Should -Match 'WhatIf: would then set the channels to exactly Social, News and Weather, as planner1'
+        }
+    }
+
+    Describe 'Reset-DemoState.ps1: auto-confirm asked for (#945)' {
+        It 'the server answering <Answer> gives <Status> and exit <Code>' -ForEach @(
+            @{ Answer = 'applied'; Extra = @{ autoConfirmResponses = $true }; Status = 'PASS'; Code = 0 }
+            @{ Answer = 'not applied'; Extra = @{ autoConfirmResponses = $false }; Status = 'FAIL'; Code = 1 }
+            @{ Answer = 'nothing about it'; Extra = @{}; Status = 'FAIL'; Code = 1 }
+        ) {
+            $global:SeedAnswer = @{ storylineTitle = 'S'; responseWindowMinutes = 3; personasCreated = 0; personasReused = 9 } + $Extra
+            Mock Invoke-WebRequest {
+                $path = ([Uri] [string] $Uri).AbsolutePath
+                $status, $body = switch ($path) {
+                    '/api/exercise-context' { 200, '{"exerciseName":"Kestrel Demo","status":"live"}' }
+                    '/api/ops/seed-engine-content' { $global:SeedBody = "$Body"; 200, ($global:SeedAnswer | ConvertTo-Json) }
+                    { $_ -like '/health*' } { 200, '' }
+                    default { 401, '' }
+                }
+                [pscustomobject]@{ StatusCode = $status; Content = $body; Headers = @{} }
+            }
+            $saved = $env:PULSE_BOOTSTRAP_SECRET
+            $env:PULSE_BOOTSTRAP_SECRET = 'boot-test-value'
+            try { $text = & (Join-Path $PSScriptRoot 'Reset-DemoState.ps1') -ApiHost 'api.fake.test' -AutoConfirmResponses *>&1 | Out-String; $exit = $LASTEXITCODE }
+            finally { $env:PULSE_BOOTSTRAP_SECRET = $saved; Remove-Variable SeedAnswer -Scope Global }
+            ($global:SeedBody | ConvertFrom-Json).autoConfirmResponses | Should -BeTrue
+            Remove-Variable SeedBody -Scope Global
+            $exit | Should -Be $Code
+            $text | Should -Match "\[$Status\] Official posts"
+        }
+    }
+
     Describe 'Transcript and secrets' {
         It 'writes a transcript to the log folder as demo-reset-<timestamp>.log, holding every step''s output' {
             $run = Invoke-Reset
@@ -559,12 +920,13 @@ Describe 'Invoke-DemoReset.ps1' {
         }
 
         It 'never passes or logs a secret or a token: not in an argument, the transcript or any output stream (live, fallback and -WhatIf)' {
+            $global:ResetFake.Settings['channels'][1]['enabled'] = $true      # so the planner signs in too
             $runs = @(Invoke-Reset -Extra @{ Verbose = $true })
             $global:ResetFake.ResetStatus = 404
             'running', 'running' | ForEach-Object { $global:ResetFake.AfterRestart.Enqueue($_) }
             $runs += Invoke-Reset
             $runs += Invoke-Reset -Extra @{ WhatIf = $true }
-            foreach ($needle in $script:Secret, $global:ResetFake.Token) {
+            foreach ($needle in $script:Secret, $script:PlannerSecret, $global:ResetFake.Token, $global:ResetFake.PlannerToken) {
                 foreach ($run in $runs) {
                     $run.Text | Should -Not -Match ([regex]::Escape($needle))
                     $run.LogText | Should -Not -Match ([regex]::Escape($needle))

@@ -1,7 +1,9 @@
 namespace Pulse.WebApi.Features.ExerciseResolution;
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// Composition-root seams for host → exercise resolution (exercise-isolation/08). The orchestrator wires the
@@ -25,13 +27,26 @@ public static class ExerciseResolutionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddSingleton(provider =>
+        {
+            var configured = provider.GetService<IConfiguration>()?[ExerciseBaseDomain.Key];
+            var baseDomain = new ExerciseBaseDomain(configured);
+            if (!baseDomain.IsSet && !string.IsNullOrWhiteSpace(configured))
+            {
+                // Off is the safe answer, but silently off looks like a missing exercise.
+                provider.GetService<ILoggerFactory>()?.CreateLogger<ExerciseBaseDomain>().LogWarning(
+                    "{Key} is not a dotted host name, so it is ignored: slug addresses find no exercise.", ExerciseBaseDomain.Key);
+            }
+
+            return baseDomain;
+        });
         services.AddSingleton<IHostExerciseResolver, HostExerciseResolver>();
 
         return services;
     }
 
     /// <summary>
-    /// Adds <see cref="ExerciseResolutionMiddleware"/> to the pipeline — it resolves the request host to an
+    /// Adds <see cref="ExerciseResolutionMiddleware"/> to the pipeline — it resolves the named site (<see cref="RequestedSite"/>), or else the request host, to an
     /// exercise and sets the request scope (fail closed on an unresolved host).
     /// </summary>
     /// <remarks>

@@ -1,9 +1,11 @@
 namespace Pulse.WebApi.Tests.Telemetry;
 
 using System;
+using System.Linq;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Pulse.WebApi.Features.Identity.Sessions;
+using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Telemetry;
 
 /// <summary>
@@ -464,6 +466,120 @@ public class TelemetryEnvelopeAuthorityTests
 
         result.IsResolved.Should().BeTrue("a missing actor block is a v0 shape error Validate() reports");
         request.Actor.Should().BeNull();
+    }
+
+    // ==========================================================================================
+    // Server-owned event types (press-room story 12, #748, Gate 1 W-1): never accepted over HTTP.
+    // ==========================================================================================
+
+    [Theory]
+    [InlineData("press_release")]
+    [InlineData("press_embargo_set")]
+    [InlineData("press_embargo_cancelled")]
+    [InlineData("press_draft_created")]
+    [InlineData("press_approval_requested")]
+    [InlineData("press_approval_approved")]
+    [InlineData("press_approval_returned")]
+    [InlineData("content_published")]
+    [InlineData("content_scheduled")]
+    [InlineData("content_revised")]
+    [InlineData("content_schedule_failed")]
+    public void AServerOwnedEventType_IsRefusedWith400_ForEverySessionKind(string eventType)
+    {
+        foreach (var identity in new[] { Participant(), Staff(), ReadOnly() })
+        {
+            var request = Envelope();
+            request.EventType = eventType;
+            request.Channel = "press";
+
+            var result = TelemetryEnvelopeAuthority.Apply(request, identity, SessionExercise);
+
+            result.IsResolved.Should().BeFalse(
+                "a {0} session must not be able to write the server's evaluation record over HTTP", identity.Kind);
+            result.RejectionStatusCode.Should().Be(
+                StatusCodes.Status400BadRequest,
+                "the refusal does not depend on the caller, so it is answered as an invalid envelope");
+        }
+    }
+
+    [Theory]
+    [InlineData("PRESS_RELEASE")]
+    [InlineData("Content_Published")]
+    [InlineData("press_embargo_set ")]
+    [InlineData(" press_release")]
+    public void AServerOwnedEventType_IsRefused_InAnyCaseOrWithSurroundingSpaces(string eventType)
+    {
+        // The database collation is case-insensitive and SQL Server's = ignores trailing spaces, so these variants
+        // would match a read model's EventType == "press_release" filter if they were stored.
+        var request = Envelope();
+        request.EventType = eventType;
+
+        var result = TelemetryEnvelopeAuthority.Apply(request, Staff(), SessionExercise);
+
+        result.IsResolved.Should().BeFalse();
+        result.RejectionStatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
+
+    [Theory]
+    [InlineData("\uFF50ress_embargo_set")] // full-width p: CI_AS compares it equal to press_embargo_set
+    [InlineData("press_release\0")] // trailing NUL
+    [InlineData("press_release\u2D00")] // trailing U+2D00, ignored by the collation
+    [InlineData("content_\u200Bscheduled")] // zero-width space
+    [InlineData("press_release\t")] // a tab
+    [InlineData("content_scheduled\n")] // a newline ($ would let this through; \z does not)
+    [InlineData("press_r\u00E9lease")] // a non-ASCII letter
+    [InlineData("press release")] // a space
+    public void ALookalikeEventType_IsRefusedWith400_ByTheAsciiGrammar_BeforeTheSetCheck(string eventType)
+    {
+        // Cold review C-1: SQL_Latin1_General_CP1_CI_AS treats these as equal to the real server-owned type in = and IN
+        // (verified on LocalDB), so an in-memory set check alone would let a session forge press_release / press_embargo_*
+        // / content_scheduled rows. Refused for every session kind, staff included.
+        ServerOwnedTelemetryEventTypes.IsWellFormed(eventType).Should().BeFalse();
+        foreach (var identity in new[] { Participant(), Staff(), ReadOnly() })
+        {
+            var request = Envelope();
+            request.EventType = eventType;
+
+            var result = TelemetryEnvelopeAuthority.Apply(request, identity, SessionExercise);
+
+            result.IsResolved.Should().BeFalse();
+            result.RejectionStatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        }
+    }
+
+    [Theory]
+    [InlineData("article_view")]
+    [InlineData("engine.reviewed")]
+    [InlineData("staff-action")]
+    [InlineData("steering_action")]
+    [InlineData("Login2")]
+    public void EveryShapeOfClientEventType_FitsTheGrammar(string eventType)
+    {
+        ServerOwnedTelemetryEventTypes.IsWellFormed(eventType).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("article_view", "press")]
+    [InlineData("article_view", "news")]
+    [InlineData("content_dwell", "news")]
+    [InlineData("post", "social")]
+    public void AClientEventType_IsStillAccepted(string eventType, string channel)
+    {
+        var request = Envelope(actor: new ActorRequest { Kind = "participant" });
+        request.EventType = eventType;
+        request.Channel = channel;
+
+        var result = TelemetryEnvelopeAuthority.Apply(request, Participant(), SessionExercise);
+
+        result.IsResolved.Should().BeTrue("{0} is a client event the participant surfaces emit", eventType);
+    }
+
+    [Fact]
+    public void TheServerOwnedSet_CoversEveryPressTelemetryType()
+    {
+        // A new PC-5 type must be added to the refusal list in the same change, or it is forgeable over HTTP.
+        PressTelemetry.All.Select(shape => shape.EventType)
+            .Should().OnlyContain(type => ServerOwnedTelemetryEventTypes.Contains(type));
     }
 
     [Fact]

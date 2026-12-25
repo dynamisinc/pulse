@@ -44,7 +44,7 @@ describe('ModuleFrame', () => {
     expect(link.getAttribute('href')).toBe('/news')
   })
 
-  it('social modules go to Social\'s home at /', () => {
+  it('social modules go to Social\'s home, never the landing entry', () => {
     render(
       <MemoryRouter>
         <PortalFrameEnvironmentProvider value={environment(['social'])}>
@@ -52,7 +52,7 @@ describe('ModuleFrame', () => {
         </PortalFrameEnvironmentProvider>
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: 'See all Trending' }).getAttribute('href')).toBe('/')
+    expect(screen.getByRole('link', { name: 'See all Trending' }).getAttribute('href')).toBe('/home')
   })
 
   it('shows no "See all" when the channel is off, when asked not to, or outside any environment', () => {

@@ -31,7 +31,9 @@
         un-archives only rows of this exercise, the news channel and that run's stamp, and an older manifest
         runs no news statement; the restore first counts the live news (a pinned SELECT in the transaction) and
         refuses the news part when any is live, leaving the rest of the restore as it is, unless
-        -RestoreNewsOverLive.
+        -RestoreNewsOverLive;
+      - weather (the third Describe, #945): products and weather alerts, scoped to this exercise and the weather
+        channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement.
 
 .EXAMPLE
     Invoke-Pester scripts/uat/Clear-DemoContent.Tests.ps1 -Output Detailed
@@ -87,6 +89,12 @@ BeforeAll {
             NewNews       = 0
             NewsRestored  = 0        # rows the news restore UPDATE reports
             LiveNews      = 0        # the restore guard's count: news articles live in the exercise now
+            # Weather (#945): none by default, for the same reason.
+            Weather       = @()      # the preview's products { Status; Headline; CreatedBefore }
+            WeatherAlerts = 0        # alerts to archive
+            WeatherActive = 0        # ... of them not cleared yet
+            WeatherBack   = @()      # the restore UPDATE's OUTPUT rows { Status }
+            AlertsBack    = 0
             Restore       = @{}      # item id -> the status the restore UPDATE outputs (absent: it changes nothing)
             TakenBy       = @{}      # item id -> the live item holding its Inject #
             Fail          = $null    # a regex: the statement that throws
@@ -141,10 +149,15 @@ BeforeAll {
             }
             '^SELECT TOP 1 live\.Id' { return $fake.TakenBy["$($Parameters['@id'])"] }
             '^UPDATE InjectQueueStates' { return 1 }
+            '^SELECT Status, Headline,' { return $fake.Weather }
+            '^SELECT COUNT\(\*\) AS Alerts' { return [pscustomobject]@{ Alerts = $fake.WeatherAlerts; NotCleared = $fake.WeatherActive } }
+            '^UPDATE a SET DeletedAt = @stamp' { return $fake.WeatherAlerts }
+            '^UPDATE ChannelAlerts SET DeletedAt = NULL' { return $fake.AlertsBack }
+            '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 OUTPUT' { return $fake.WeatherBack }
+            '^UPDATE ContentItems SET DeletedAt = @stamp' { if ($Parameters['@channel'] -ceq 'weather') { return @($fake.Weather | Where-Object CreatedBefore -eq 1).Count }; return [int] (($fake.News | Measure-Object -Property Items -Sum).Sum) }
             '^SELECT Status, COUNT\(\*\) AS Items\s+FROM ContentItems' { return $fake.News }
             '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
-            '^UPDATE ContentItems SET DeletedAt = @stamp' { return [int] (($fake.News | Measure-Object -Property Items -Sum).Sum) }
-            '^UPDATE ContentItems SET DeletedAt = NULL' { return $fake.NewsRestored }
+            '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
             default { throw "Unexpected SQL: $Sql" }
         }
@@ -176,7 +189,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -185,6 +198,8 @@ BeforeAll {
         $manifest['vetoedDrafts'] = @([ordered]@{ id = "$script:DraftQueued"; from = 0 })
         if ($null -ne $Items) { $manifest['importedItems'] = $Items }
         if ($News -ge 0) { $manifest['newsArchived'] = $News }
+        if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
+        if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path
         return $path
     }
@@ -475,7 +490,7 @@ WHERE i.Id = @id AND i.ExerciseId = @ex AND i.DeletedAt = @stamp AND i.ExternalR
 
             $run.Text | Should -Match 'Restored 3 post\(s\), 1 draft\(s\) and 2 imported run-sheet item\(s\)'
             $warnings = @($run.Records | Where-Object { $_ -is [System.Management.Automation.InformationRecord] -and $_.MessageData.ForegroundColor -eq 'Yellow' } | ForEach-Object { "$($_.MessageData)" })
-            $warnings | Should -Be @('  Inject # INJ-001 was firing when archived: it publishes its remaining posts now, unless PAUSE INJECTS or FREEZE is on.')
+            $warnings | Should -Be @('  Inject # INJ-001 was firing when archived: Hold, then Release it in the console to resume its remaining posts (a SQL restore does not wake the burst runner).')
         }
 
         It 'refuses a manifest from another database and writes nothing' {
@@ -631,8 +646,8 @@ Describe 'Clear-DemoContent.ps1: news articles' {
         It 'soft-deletes as the staff page''s Delete does (DeletedAt, Version + 1), whatever the status' {
             Invoke-Clear | Out-Null
 
-            # The whole statement, pinned. It has NOT been run against a real SQL Server yet (see README-seed.md,
-            # News): the first -WhatIf and the first clear on UAT are that check.
+            # The whole statement, pinned. Checked by hand against a real SQL Server (a scratch LocalDB with the EF
+            # schema, #945; that harness is not committed), so a change here needs that check again.
             $sql = (Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp')[0].Sql
             Format-Sql $sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
             $sql | Should -Not -Match 'Status' -Because 'every status is archived: drafts, scheduled, published and retracted'
@@ -643,7 +658,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             $global:ClearFake.NewsRestored = 9
             Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
 
-            $onContent = @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b')
+            $onContent = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' })
             $onContent.Count | Should -Be 5      # counts by status, kept, archive; then the restore's guard read and the restore
             foreach ($call in $onContent) {
                 $call.Sql | Should -Match 'ExerciseId = @ex AND ChannelId = @channel' -Because $call.Sql
@@ -689,7 +704,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
         It '-KeepNews runs no statement on ContentItems at all, and says news was left alone' {
             $run = Invoke-Clear -Arguments @{ KeepNews = $true }
 
-            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
             $run.Text | Should -Match 'News articles: left alone \(-KeepNews\)'
             $run.Text | Should -Not -Match 'Archived \d+ news article'
             (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).newsArchived | Should -Be 0
@@ -737,13 +752,13 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) } | Out-Null
             Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) } | Out-Null
 
-            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
         }
 
         It '-KeepNews on a restore leaves the news archived and says so' {
             $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); KeepNews = $true }
 
-            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
             $run.Text | Should -Match 'left archived \(-KeepNews\)'
         }
     }
@@ -846,7 +861,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
 
             $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) }
 
-            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
             $run.Text | Should -Not -Match 'News:'
         }
 
@@ -868,5 +883,129 @@ Describe 'Clear-DemoContent.ps1: news articles' {
 
             Get-Call 'DeletedAt IS NULL$' | Where-Object Sql -Match '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' | Should -BeNullOrEmpty
         }
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: weather (#945)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        $global:ClearFake.Weather = @(
+            [pscustomobject]@{ Status = 'draft'; Headline = 'Prepared draft'; CreatedBefore = 1 }
+            [pscustomobject]@{ Status = 'published'; Headline = "Test`nwarning"; CreatedBefore = 1 }
+            [pscustomobject]@{ Status = 'published'; Headline = 'Made since'; CreatedBefore = 0 }
+        )
+        $global:ClearFake.WeatherAlerts = 3
+        $global:ClearFake.WeatherActive = 1
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll { Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue }
+
+    It '-WhatIf names every product to archive and counts the alerts, and writes nothing' {
+        $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+        $run.Text | Should -Match 'Weather products to archive \(any status, drafts too\):\s+2\s+\(kept, created since: 1\)'
+        $run.Text | Should -Match '(?m)^    draft: Prepared draft$'
+        $run.Text | Should -Match '(?m)^    published: Test warning$' -Because 'control characters in a headline never reach the console'
+        $run.Text | Should -Match 'Weather alerts to archive:\s+3\s+\(not cleared yet: 1\)'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'archives products and alerts with pinned statements, in the posts'' transaction and with their stamp' {
+        $run = Invoke-Clear
+
+        $fake = $global:ClearFake
+        $products = @(Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp')
+        $alerts = @(Get-Call '^UPDATE a SET DeletedAt = @stamp')
+        $products.Count | Should -Be 1
+        $alerts.Count | Should -Be 1
+        Format-Sql $products[0].Sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+        # Pinned whole: an alert goes unless a live product created since -Before raised it.
+        Format-Sql $alerts[0].Sql | Should -BeExactly (Format-Sql @'
+UPDATE a SET DeletedAt = @stamp, Version = a.Version + 1
+FROM ChannelAlerts AS a
+WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ContentItems AS c
+                  WHERE c.Id = a.SourceContentId AND c.ExerciseId = a.ExerciseId AND c.DeletedAt IS NULL AND c.CreatedWallClock >= @before)
+'@)
+        $stamp = (Get-Call '^UPDATE Posts SET DeletedAt = @stamp')[0].Parameters['@stamp']
+        foreach ($write in $products[0], $alerts[0]) {
+            $write.Parameters['@ex'] | Should -Be $script:ExerciseId
+            $write.Parameters['@channel'] | Should -BeExactly 'weather'
+            $write.Parameters['@stamp'] | Should -Be $stamp
+            $write.Parameters['@before'] | Should -Be $script:Before
+            [object]::ReferenceEquals($write.Transaction, $fake.Transaction) | Should -BeTrue
+        }
+        $manifest = Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json
+        $manifest.weatherArchived | Should -Be 2
+        $manifest.weatherAlertsArchived | Should -Be 3
+        $run.Text | Should -Match 'Archived 2 weather product\(s\) and 3 weather alert\(s\)\.'
+    }
+
+    It 'every statement of a clear and a restore names this exercise, and none touches a persona, account, outlet or zone' {
+        Invoke-Clear | Out-Null
+        Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3) } | Out-Null
+
+        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' }) {
+            $call.Sql | Should -Match 'ExerciseId = @ex' -Because $call.Sql
+            $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
+        }
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\b(Personas|Accounts|Enrollments|Outlets|WeatherZones|MediaAssets)\b') | Should -BeNullOrEmpty
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty
+        @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bChannelAlerts\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
+    }
+
+    It '<What> alone is enough to clear, and a second run then finds nothing' -ForEach @(@{ What = 'a weather product'; Products = 1; Alerts = 0 }, @{ What = 'a weather alert'; Products = 0; Alerts = 1 }) {
+        $fake = $global:ClearFake
+        $fake.OldPosts = 0; $fake.Drafts = @(); $fake.VetoedDrafts = @(); $fake.ImportedItems = @(); $fake.ArchivedItems = @()
+        $fake.Weather = @(if ($Products) { $fake.Weather[0] })
+        $fake.WeatherAlerts = $Alerts
+
+        (Invoke-Clear).Text | Should -Match "Archived $Products weather product\(s\) and $Alerts weather alert\(s\)"
+        $fake.Weather = @(); $fake.WeatherAlerts = 0; $fake.Calls.Clear()
+        (Invoke-Clear).Text | Should -Match 'Nothing to clear\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+    }
+
+    It 'a failing alert archive rolls the whole clear back and leaves no manifest' {
+        $global:ClearFake.Fail = '^UPDATE a SET DeletedAt = @stamp'
+
+        (Invoke-Clear -AllowError).Error | Should -Not -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Contain 'rollback'
+        $global:ClearFake.Log | Should -Not -Contain 'commit'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'a restore brings back that run''s products and alerts, and warns about a scheduled one' {
+        $global:ClearFake.WeatherBack = @([pscustomobject]@{ Status = 'draft' }, [pscustomobject]@{ Status = 'scheduled' })
+        $global:ClearFake.AlertsBack = 3
+
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Weather 2 -WeatherAlerts 3) }
+
+        foreach ($pattern in '^UPDATE ContentItems SET DeletedAt = NULL', '^UPDATE ChannelAlerts SET DeletedAt = NULL') {
+            $call = @(Get-Call $pattern)
+            $call.Count | Should -Be 1
+            $call[0].Sql | Should -Match '(ChannelId|SourceChannel) = @channel AND DeletedAt = @stamp$'
+            $call[0].Parameters['@channel'] | Should -BeExactly 'weather'
+            $call[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+            [object]::ReferenceEquals($call[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        }
+        $run.Text | Should -Match 'Restored 2 of 2 weather product\(s\) and 3 of 3 weather alert\(s\)\.'
+        $run.Text | Should -Match '1 restored weather product\(s\) are SCHEDULED'
+    }
+
+    It 'an older manifest without weather counts runs no weather statement' {
+        Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) } | Out-Null
+
+        @($global:ClearFake.Calls | Where-Object { $_.Parameters['@channel'] -ceq 'weather' }) | Should -BeNullOrEmpty
     }
 }

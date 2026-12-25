@@ -46,7 +46,7 @@ screenshot, in the results table at the end. Times are scenario time unless a st
 
 | # | Do | Expect |
 |---|---|---|
-| 0.1 | Run the reset script | `READY`. Note the storyline title and the silence window it prints |
+| 0.1 | Run the reset: `pwsh scripts/uat/Invoke-DemoReset.ps1` (what it does: [README-seed.md](../../scripts/uat/README-seed.md)) | `DEMO RESET DONE` and `READY`. Note the storyline title and the silence window it prints |
 
 ## 1. Participant view (demo beat 1)
 
@@ -79,7 +79,7 @@ screenshot, in the results table at the end. Times are scenario time unless a st
 
 | # | Do | Expect |
 |---|---|---|
-| 4.0 | Check step 0's output, and that beat 3 has run | `Official posts … auto-confirm ON`. If it says anything else, re-run the reset with `-AutoConfirmResponses`; without it a statement only slows the escalation, because the console has no confirm button yet. **Only answer once the storyline is Escalating and silence drafts have arrived.** An answer before the silence window opens addresses the storyline straight away: on 2026-10-07 it went Addressed then Resolved in 35 s, and beat 3 never happened. A Resolved storyline needs a re-seed |
+| 4.0 | Check step 0's output, and that beat 3 has run | `Official posts … auto-confirm ON`. The reset asks for auto-confirm and fails without it. If you ran `Reset-DemoState.ps1` by hand, it needs `-AutoConfirmResponses`; without it a statement only slows the escalation, because the console has no confirm button yet. **Only answer once the storyline is Escalating and silence drafts have arrived.** An answer before the silence window opens addresses the storyline straight away: on 2026-10-07 it went Addressed then Resolved in 35 s, and beat 3 never happened. A Resolved storyline needs a re-seed |
 | 4.1 | As the participant (on @KestrelCoEM), post an official statement that **carries `#WaterIssues`** | It appears in the feed. Matching is keyword-based: without the hashtag, the post must use the storyline's wording (Kestrel County Emergency Management, water, safety, official statement) |
 | 4.2 | Watch the console for a tick or two | The storyline turns **Addressed**, and the silence drafts stop |
 | 4.3 | Watch the review queue | One new burst of 3 voices reacts to the statement. With the live provider it reads as mostly gratitude and follow-up questions, plus one skeptic. **On `Fake` the wording is canned** (it ignores the tone mix), so it reads as more worry; the engine still decided a gratitude burst |
@@ -104,6 +104,10 @@ screenshot, in the results table at the end. Times are scenario time unless a st
 | 6.3 | Refresh the participant tab while frozen | Still the holding page |
 | 6.4 | Watch the review queue for 2+ wall-clock minutes | **No** new drafts while frozen |
 | 6.5 | Resume | The holding page clears without a refresh; scenario time continues from the minute noted in 6.1 |
+
+**EndEx is spoken only.** End is turned off for the demo exercise (greyed out, with a lock icon: "End is turned off for
+this exercise."), because an ended exercise cannot be reopened. When EndEx is called the controller does nothing, or
+freezes the world (6.1) and resumes it afterwards (6.5).
 
 ## 7. Usage panel (beat 7) — #401
 

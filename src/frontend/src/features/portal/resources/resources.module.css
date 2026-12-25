@@ -140,16 +140,22 @@
   text-align: center;
 }
 
+/* The entry link sits on the portal page, so it follows the skin's link colour (an exercise may
+ * override the palette, dark included). The green is the fallback outside a skin scope. */
 .entryLink {
-  color: #155e3b;
+  color: var(--pulse-skin-link, #155e3b);
   text-decoration: underline;
 }
 
 .back:focus-visible,
 .itemLink:focus-visible,
-.entryLink:focus-visible,
 .button:focus-visible,
 .title:focus-visible {
   outline: 3px solid #155e3b;
+  outline-offset: 2px;
+}
+
+.entryLink:focus-visible {
+  outline: 3px solid var(--pulse-skin-link, #155e3b);
   outline-offset: 2px;
 }

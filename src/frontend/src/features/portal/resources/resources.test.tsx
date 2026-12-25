@@ -492,3 +492,14 @@ describe('mobile and accessibility (NFR-001)', () => {
     expect(css).not.toMatch(/grid-template-columns|column-count|\b\d{3,}px\b/)
   })
 })
+
+describe('entry link colour under a portal skin', () => {
+  it('takes the skin link token for text and focus ring, green only as the fallback', () => {
+    const css = readSrcFile('features/portal/resources/resources.module.css')
+    expect(css).toMatch(/\n\.entryLink \{\s*color: var\(--pulse-skin-link, #155e3b\);/)
+    expect(css).toMatch(
+      /\n\.entryLink:focus-visible \{\s*outline: 3px solid var\(--pulse-skin-link, #155e3b\);/,
+    )
+    expect(css).not.toMatch(/\.entryLink:focus-visible,/)
+  })
+})

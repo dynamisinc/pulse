@@ -66,7 +66,8 @@ public sealed class TelemetryController : ControllerBase
     /// <c>eventId</c>, and persists the sanitized envelope as one <see cref="Data.Entities.TelemetryEvent"/> row.
     /// Returns <c>202 Accepted</c> for both a freshly-stored event and a duplicate (idempotent — a retry after
     /// the client swallowed a failure is indistinguishable), <c>400</c> for anything malformed, schema-invalid,
-    /// oversized, or naming an exercise other than the caller's own, <c>403</c> for an actor claim the caller
+    /// oversized, naming an exercise other than the caller's own, or naming a server-owned <c>eventType</c>
+    /// (<see cref="ServerOwnedTelemetryEventTypes"/>), <c>403</c> for an actor claim the caller
     /// cannot hold, and <c>401</c> when no session is identified (never persisting in any of those cases).
     /// </summary>
     [HttpPost]

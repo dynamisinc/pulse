@@ -19,8 +19,9 @@ using Microsoft.Extensions.Logging;
 /// <remarks>
 /// <para>
 /// <b>What is honored.</b> Only <c>X-Forwarded-For</c> (the client IP) and <c>X-Forwarded-Proto</c> (the
-/// original scheme). <c>X-Forwarded-Host</c> is deliberately NOT honored: <c>UseExerciseResolution()</c> maps the
-/// request Host to an exercise, so a forwarded host would be a client-controlled scope input (COR-001).
+/// original scheme). <c>X-Forwarded-Host</c> is deliberately NOT honored: it would silently rewrite the
+/// Host that <c>UseExerciseResolution()</c> falls back to. A site that needs to name itself does so explicitly, in
+/// <c>X-Pulse-Site</c> (#322), which fails closed and is held to the session's exercise (COR-001).
 /// </para>
 /// <para>
 /// <b>Who is trusted.</b> Only the peers configured in <see cref="PulseForwardedHeadersOptions"/>. The framework's

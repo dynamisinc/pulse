@@ -5,7 +5,7 @@
     Demo pre-flight: a read-only yes/no on whether Pulse UAT is ready for the show (story 26, #544).
 
 .DESCRIPTION
-    Signs in as a staff controller the way Import-Roster.ps1 does, runs twelve checks, signs out, and prints PASS /
+    Signs in as a staff controller the way Import-Roster.ps1 does, runs sixteen checks, signs out, and prints PASS /
     WARN / FAIL (or SKIP, with the reason) per check, each with the value it expected. It exits 1 on any FAIL and 0
     otherwise. It writes nothing to Pulse: every request is a GET, apart from the sign-in and the sign-out.
 
@@ -67,6 +67,24 @@
              correction, its update (both with an Updated time) and its breaking text;
            - the pack's retracted article (found in the staff list by slug and the seed's mark) answers that
              read with a retraction notice (state retracted).
+     13. Channels (GET /api/staff/exercise-settings, #945): exactly Social, News and Weather are on. FAIL when one of
+         them is off, or when another (Portal, Press) is on. With -SkipNews, News may be on or off.
+     14. Weather, for this exercise:
+           - at least one weather zone (GET /api/weather/zones/staff). FAIL when there is none: a warning cannot be
+             issued without one, and the message says how to add it. The reset does not add zones: which areas
+             the demo needs is the customer's set-up;
+           - no leftover product (GET /api/content-items?channel=weather): FAIL on a published one, WARN on a draft
+             or a retracted one (a scheduled one is check 15's);
+           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN;
+           - no post by the weather outlet's account in the feed: FAIL.
+     15. Scheduled items (GET /api/content-items?status=scheduled), every channel: FAIL on any, naming each one's
+         channel, kind, headline and scheduled scenario time. It would publish itself during the demo.
+     16. Customer personas (GET /api/personas?includeArchived=true): the ones staff made in the console
+         (createdByStaff), with their handles. Nothing in the data tells a customer's persona from a test one that
+         staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
+         as one (castable).
+     Auto-confirm is a SKIP: no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not
+     apply it; a restart or a deploy after the reset turns it off, along with the engine.
 
     SECRETS. The staff secret comes from $env:PULSE_STAFF_SECRET if set, otherwise from the API's App Service
     settings through YOUR az login (as Import-Roster.ps1 and Copy-StaffSecret.ps1 do). The secret and the session
@@ -94,7 +112,7 @@
     The news pack check 12 compares against. Default: docs/demo/pack/news-pack.json.
 
 .PARAMETER SkipNews
-    Skip check 12, for a demo that does not use the news channel.
+    Skip check 12, for a demo that does not use the news channel; check 13 then accepts News on or off.
 
 .PARAMETER Json
     Also write the results as JSON for the run-of-show log: to -JsonPath, or by default to
@@ -930,6 +948,100 @@ function Test-NewsChannel {
     }
 }
 
+function Format-ContentItem {
+    <# "news article 'Headline'", printable. #>
+    param([System.Collections.IDictionary] $Item)
+    return "$(Get-PrintableText $Item['channelId'] -Max 20) $(Get-PrintableText $Item['kind'] -Max 30) '$(Get-PrintableText $Item['headline'] -Max 80)'"
+}
+
+function Test-DemoChannels {
+    <# Check 13 (#945): exactly Social, News and Weather. #>
+    param([string] $BaseUrl, [string] $Token, [switch] $SkipNews)
+    $expected = "expected exactly social, $(if ($SkipNews) { '(news not checked: -SkipNews) ' } else { 'news, ' })weather"
+    $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-settings' -Token $Token
+    $channels = if ($r.Status -eq 200 -and $r.Json -is [System.Collections.IDictionary]) { @(Get-JsonList $r.Json['channels'] | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
+    if (-not $channels.Count) { Add-ReadyResult 13 'Channels' FAIL "$expected; GET /api/staff/exercise-settings answered $($r.Status) without a channel list"; return }
+    $on = @($channels | Where-Object { $_['enabled'] -eq $true } | ForEach-Object { Get-PrintableText $_['id'] -Max 20 })
+    $wanted = @('social', 'news', 'weather' | Where-Object { $_ -ne 'news' -or -not $SkipNews })
+    $off = @($wanted | Where-Object { $_ -notin $on })
+    $extra = @($on | Where-Object { $_ -notin 'social', 'news', 'weather' })
+    if (-not $off.Count -and -not $extra.Count) { Add-ReadyResult 13 'Channels' PASS "$expected; got $($on -join ', ')"; return }
+    $problems = @(if ($off.Count) { "OFF: $($off -join ', ')" }; if ($extra.Count) { "ON but not in this demo: $($extra -join ', ')" })
+    Add-ReadyResult 13 'Channels' FAIL "$expected; $($problems -join '; '). Run Invoke-DemoReset.ps1, or a PLANNER sets them in Exercise Settings, Channels"
+}
+
+function Test-Weather {
+    <# Check 14 (#945): a zone to forecast for, and nothing left over from a test. Each line fails on its own. #>
+    param([string] $BaseUrl, [string] $Token, [AllowNull()] [AllowEmptyCollection()] [object[]] $Feed)
+    $zones = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/weather/zones/staff' -Token $Token
+    if ($zones.Status -ne 200 -or $zones.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Weather zones' FAIL "expected at least one; GET /api/weather/zones/staff answered $($zones.Status)" }
+    else {
+        $names = @(Get-JsonList $zones.Json['zones'] | Where-Object { $_ -is [System.Collections.IDictionary] } | ForEach-Object { Get-PrintableText $_['name'] -Max 60 })
+        if ($names.Count) { Add-ReadyResult 14 'Weather zones' PASS "expected at least one; got $($names.Count): $($names -join ', ')" }
+        else { Add-ReadyResult 14 'Weather zones' FAIL 'expected at least one; got none, so no forecast or warning can be issued. A CONTROLLER adds one: sign in at /staff/login, open /staff/weather-zones, add a zone (a name and a kind), Save. The reset keeps zones, so this is done once' }
+    }
+
+    $items = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=weather&limit=200' -Token $Token
+    if ($items.Status -ne 200) { Add-ReadyResult 14 'Weather products' FAIL "expected none left over; GET /api/content-items?channel=weather answered $($items.Status)" }
+    else {
+        # Scheduled ones are check 15's.
+        $left = @(Get-JsonList $items.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['status'] -ne 'scheduled' })
+        $live = @($left | Where-Object { $_['status'] -eq 'published' })
+        $list = ($left | ForEach-Object { "$(Format-ContentItem $_) ($(Get-PrintableText $_['status'] -Max 20))" }) -join '; '
+        if (-not $left.Count) { Add-ReadyResult 14 'Weather products' PASS 'expected none left over; got none' }
+        elseif ($live.Count) { Add-ReadyResult 14 'Weather products' FAIL "expected none left over; participants can see $($live.Count) of $($left.Count): $list. Run Clear-DemoContent.ps1, or retract it in the console" }
+        else { Add-ReadyResult 14 'Weather products' WARN "expected none left over; got $($left.Count) not published: $list. Fine if prepared for this demo; the next reset archives them" }
+    }
+
+    $alerts = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/alerts' -Token $Token
+    if ($alerts.Status -ne 200 -or $alerts.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; GET /api/alerts answered $($alerts.Status)" }
+    else {
+        $active = @(Get-JsonList $alerts.Json['alerts'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+        $list = ($active | ForEach-Object { "'$(Get-PrintableText $_['message'] -Max 80)' ($(if ($_['sourceChannel']) { Get-PrintableText $_['sourceChannel'] -Max 20 } else { 'raised by hand' }))" }) -join '; '
+        if (-not $active.Count) { Add-ReadyResult 14 'Weather alerts' PASS 'expected no active alert; got none' }
+        elseif (@($active | Where-Object { $_['sourceChannel'] -eq 'weather' }).Count) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; participants see $list. Run Clear-DemoContent.ps1, or clear it in the console" }
+        else { Add-ReadyResult 14 'Weather alerts' WARN "expected no active alert; none is from Weather, but participants see $list. The reset does not clear these: clear it in the console if it is left over" }
+    }
+
+    if ($null -eq $Feed) { Add-ReadyResult 14 'Weather posts' FAIL 'expected no post by the weather outlet in the feed; the feed could not be read (GET /api/feed, above)'; return }
+    $outlets = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/outlets/staff?channel=weather' -Token $Token
+    if ($outlets.Status -ne 200) { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; GET /api/outlets/staff?channel=weather answered $($outlets.Status)"; return }
+    $authors = @(Get-JsonList $outlets.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['pairedPersonaId'] } | ForEach-Object { [string] $_['pairedPersonaId'] })
+    $posts = @($Feed | Where-Object { [string] $_['authorPersonaId'] -in $authors })
+    if (-not $posts.Count) { Add-ReadyResult 14 'Weather posts' PASS 'expected no post by the weather outlet in the feed; got none' }
+    else { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; got $($posts.Count), the newest '$(Get-PrintableText $posts[0]['text'] -Max 80)'. Run Clear-DemoContent.ps1" }
+}
+
+function Test-ScheduledItems {
+    <# Check 15 (#945): nothing waiting to publish itself, on any channel. #>
+    param([string] $BaseUrl, [string] $Token)
+    $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?status=scheduled&limit=200' -Token $Token
+    if ($r.Status -ne 200) { Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; GET /api/content-items?status=scheduled answered $($r.Status)"; return }
+    $items = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    if (-not $items.Count) { Add-ReadyResult 15 'Scheduled items' PASS 'expected none on any channel; got none'; return }
+    $list = ($items | ForEach-Object {
+            $at = ConvertTo-Instant $_['scheduledScenarioTime']
+            "$(Format-ContentItem $_) at scenario time $(if ($at) { $at.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC' } else { 'unknown' })"
+        }) -join '; '
+    Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; got $($items.Count)$(if ($items.Count -ge 200) { ' or more' }): $list. Each would publish itself during the demo: run Invoke-DemoReset.ps1, or unschedule it in the console"
+}
+
+function Test-CustomerPersonas {
+    <# Check 16 (#945): the personas staff made in the console, for a person to read. #>
+    param([string] $BaseUrl, [string] $Token)
+    $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/personas?includeArchived=true' -Token $Token
+    if ($r.Status -ne 200) { Add-ReadyResult 16 'Customer personas' FAIL "expected the personas staff made for the customer; GET /api/personas answered $($r.Status)"; return }
+    $made = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['createdByStaff'] -eq $true })
+    if (-not $made.Count) { Add-ReadyResult 16 'Customer personas' WARN 'expected the personas staff made for the customer; got none. Fine only if this exercise never had any'; return }
+    $name = { param($Persona) "@$(Get-PrintableText $Persona['handle'] -Max 40)" }
+    $archived = @($made | Where-Object { $_['archived'] -eq $true } | ForEach-Object { & $name $_ })
+    $castable = @($made | Where-Object { $_['archived'] -ne $true -and $_['castable'] -eq $true } | ForEach-Object { & $name $_ })
+    $got = "expected the personas staff made for the customer; got $($made.Count): $(($made | ForEach-Object { & $name $_ }) -join ', ')"
+    $problems = @(if ($archived.Count) { "archived: $($archived -join ', ')" }; if ($castable.Count) { "the AI may post as $($castable -join ', '): take it out of the AI cast" })
+    if ($problems.Count) { Add-ReadyResult 16 'Customer personas' WARN "$got. $($problems -join '; ')" }
+    else { Add-ReadyResult 16 'Customer personas' PASS "$got. Check the list: a test persona made in the console would be on it too" }
+}
+
 function Invoke-ReadyStep {
     <# Runs one check; a thrown error (no answer from the API) becomes that check's FAIL, and the run goes on. #>
     param([string] $Number, [string] $Name, [scriptblock] $Body)
@@ -1042,18 +1154,24 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 11 'Exercise lifecycle' { Test-ExerciseLifecycle -BaseUrl $baseUrl -Token $token }
 
             $feed = @()
+            $feedRead = $false
             try {
                 $feedResponse = Invoke-PulseApi -BaseUrl $baseUrl -Method GET -Path '/api/feed?includeReplies=true' -Token $token
-                if ($feedResponse.Status -eq 200) { $feed = @(Get-JsonList $feedResponse.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) }
-                else { Write-Host "  GET /api/feed answered $($feedResponse.Status): checks 8 to 10 see an empty feed." -ForegroundColor Yellow }
+                if ($feedResponse.Status -eq 200) { $feedRead = $true; $feed = @(Get-JsonList $feedResponse.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) }
+                else { Write-Host "  GET /api/feed answered $($feedResponse.Status): checks 8 to 10 see an empty feed, and check 14 fails." -ForegroundColor Yellow }
             }
-            catch { Write-Host "  $($_.Exception.Message): checks 8 to 10 see an empty feed." -ForegroundColor Yellow }
+            catch { Write-Host "  $($_.Exception.Message): checks 8 to 10 see an empty feed, and check 14 fails." -ForegroundColor Yellow }
             $found = @(Find-PackPostsInFeed -Feed $feed -Pack $pack)
             Invoke-ReadyStep 8 'Media' { Test-Media -BaseUrl $baseUrl -Feed $feed -Pack $pack }
             Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -Found $found -TierState $tierState }
             Invoke-ReadyStep 10 'Wave 3/4 routes' { Test-NewRoutes -BaseUrl $baseUrl -Token $token -PinnedStatus ([int] $pinnedStatus) -Found $found }
             if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
             else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }
+            Invoke-ReadyStep 13 'Channels' { Test-DemoChannels -BaseUrl $baseUrl -Token $token -SkipNews:$SkipNews }
+            Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $(if ($feedRead) { , $feed } else { $null }) }
+            Invoke-ReadyStep 15 'Scheduled items' { Test-ScheduledItems -BaseUrl $baseUrl -Token $token }
+            Invoke-ReadyStep 16 'Customer personas' { Test-CustomerPersonas -BaseUrl $baseUrl -Token $token }
+            Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again'
         }
     }
     catch { Add-ReadyResult 0 'Sign-in' FAIL $_.Exception.Message }

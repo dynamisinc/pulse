@@ -116,6 +116,8 @@ function Dialog({
       <div
         ref={ref}
         role="dialog"
+        // The composer tells this confirm from the shell's own dialogs by it.
+        data-release-confirm
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={bodyId}

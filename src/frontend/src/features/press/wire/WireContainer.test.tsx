@@ -207,11 +207,16 @@ describe('the wire', () => {
       await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE))
       setScroll(600)
       await userEvent.click(screen.getByRole('button', { name: 'Older releases' }))
-      expect((await screen.findByRole('alert')).textContent).toBe('Older releases did not load.')
+      // Shown, and said by the list's one region (not a second one of its own).
+      await waitFor(() => expect(screen.getByTestId('live-region-announcer').textContent)
+        .toBe('Older releases did not load.'))
+      expect(screen.queryByRole('alert')).toBeNull()
       expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE)
       await userEvent.click(screen.getByRole('button', { name: 'Retry older releases' }))
       await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE + 2))
-      expect(screen.queryByRole('alert')).toBeNull()
+      // Gone from the page, and from the region a virtual cursor would still read.
+      expect(screen.queryByText('Older releases did not load.', { selector: 'p' })).toBeNull()
+      expect(screen.getByTestId('live-region-announcer').textContent).toBe('')
       expect(screen.queryByRole('button', { name: /older releases/i })).toBeNull()
     } finally {
       unregister()
@@ -539,7 +544,9 @@ describe('the approval gate on the wire (story 10)', () => {
 
   it('speaks arrivals on the release page, and leaves the newsroom to its list', async () => {
     const release = mountPress(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
-    expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
+    // The page's own region takes them: no desk region beside it.
+    expect(await screen.findByTestId('revise-announcer')).toBeTruthy()
+    expect(screen.queryByTestId('desk-announcer')).toBeNull()
     release.unmount()
     mountPress('/press/kestrel-county-em')
     await screen.findByTestId('approvals-desk')

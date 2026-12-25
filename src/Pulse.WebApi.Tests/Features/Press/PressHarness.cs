@@ -28,7 +28,8 @@ internal sealed class PressHarness : IDisposable
 
     /// <summary>Builds the harness.</summary>
     /// <param name="realPairedPoster">Use the REAL F18 paired poster instead of the funnel harness's recording fake.</param>
-    public PressHarness(bool realPairedPoster = false)
+    /// <param name="configure">Story 12: extra registrations applied after <c>AddPress()</c> (for example a reaction hook).</param>
+    public PressHarness(bool realPairedPoster = false, Action<IServiceCollection>? configure = null)
     {
         Funnel = FunnelHarness.Create(
             services =>
@@ -48,6 +49,7 @@ internal sealed class PressHarness : IDisposable
                 services.RemoveAll<ICurrentStaffSessionAccessor>();
                 services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(
                     _staff.StaffUserId is { } staff ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff } : null));
+                configure?.Invoke(services);
             },
             realPairedPoster: realPairedPoster);
     }

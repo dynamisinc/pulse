@@ -333,6 +333,8 @@ export const KNOWN_TELEMETRY_EVENT_TYPES = [
   'portal_config_changed',
   'display_command',
   'display_session_started',
+  // press-room story 12 (#748): server-only, the paired post's outcome per release publish
+  'press_crosspost_outcome',
 ] as const
 
 /**

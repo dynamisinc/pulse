@@ -189,6 +189,33 @@ public sealed class ExerciseCreationEndpointTests
     }
 
     /// <summary>
+    /// #322: another customer's exercise answers to this address through its <c>BrandedDomain</c>, which the unique index on
+    /// <c>Hostname</c> cannot see. Creating it anyway would leave the address resolving to neither exercise.
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task Create_WithAnotherExercisesSiteAddress_Conflicts_AndCreatesNothing()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var site = $"site-{Guid.NewGuid():N}.pulse.test";
+        await using (var seed = _fixture.CreateContext())
+        {
+            (await seed.Exercises.SingleAsync(e => e.Id == world.OtherExercise.Id)).BrandedDomain = site;
+            await seed.SaveChangesAsync();
+        }
+
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var response = await client.PostAsJsonAsync(
+            ExerciseLifecycleAdminEndpoints.ExercisesRoute,
+            new { name = "Site Thief", hostname = site.ToUpperInvariant() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.CountAsync(e => e.Hostname == site)).Should().Be(0);
+    }
+
+    /// <summary>
     /// AC2 + the task's "duplicate hostname fails cleanly": a colliding hostname is a <c>409</c> that persists
     /// NOTHING — no exercise, no assignment, no telemetry. Uniqueness is global across organizations.
     /// </summary>

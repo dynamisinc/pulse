@@ -135,7 +135,27 @@ public class HostExerciseResolverTests
         (await resolver.ResolveExerciseIdAsync(string.Empty, CancellationToken.None)).Should().BeNull();
     }
 
-    private HostExerciseResolver CreateResolver()
+    [RequiresDockerFact]
+    public async Task ABareLabel_IsFoundUnderTheBaseDomain_AndIsTakenInEitherForm()
+    {
+        var id = Guid.NewGuid();
+        var label = $"flood-{id:N}";
+        const string baseDomain = "pulse.example.com";
+        await SeedExerciseAsync(id, hostname: label, brandedDomain: null);
+
+        (await CreateResolver(baseDomain).ResolveExerciseIdAsync($"{label}.{baseDomain}", CancellationToken.None))
+            .Should().Be(id);
+        (await CreateResolver().ResolveExerciseIdAsync($"{label}.{baseDomain}", CancellationToken.None))
+            .Should().BeNull("off by default");
+
+        await using var db = _fixture.CreateContext();
+        (await db.IsAddressTakenAsync(new ExerciseBaseDomain(baseDomain), $"{label}.{baseDomain}", CancellationToken.None))
+            .Should().BeTrue();
+        (await db.IsAddressTakenAsync(ExerciseBaseDomain.None, $"{label}.{baseDomain}", CancellationToken.None))
+            .Should().BeFalse();
+    }
+
+    private HostExerciseResolver CreateResolver(string? baseDomain = null)
     {
         _fixture.ConnectionString.Should().NotBeNull(
             "the Docker-gated MsSql fixture must have started before these tests run");
@@ -147,7 +167,8 @@ public class HostExerciseResolverTests
 
         return new HostExerciseResolver(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<HostExerciseResolver>.Instance);
+            NullLogger<HostExerciseResolver>.Instance,
+            new ExerciseBaseDomain(baseDomain));
     }
 
     private async Task SeedExerciseAsync(Guid id, string hostname, string? brandedDomain)

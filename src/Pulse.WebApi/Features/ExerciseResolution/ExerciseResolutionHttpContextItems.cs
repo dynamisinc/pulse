@@ -13,7 +13,8 @@ using Microsoft.AspNetCore.Http;
 /// <remarks>
 /// This story owns only the WRITE (populating the stash on a resolved host). The session-mismatch comparison
 /// and its fail-closed response are identity-auth-roles/03's to build — this seam merely exposes the value
-/// it needs. <see cref="GetHostResolvedExerciseId"/> returns <c>null</c> when no host resolved; the session
+/// it needs. Since #322 "host" here means the address that resolved the exercise: the site the request names
+/// (<see cref="RequestedSite"/>), or the <c>Host</c> header when it names none. <see cref="GetHostResolvedExerciseId"/> returns <c>null</c> when no host resolved; the session
 /// layer must treat "no host resolved" for a participant session as a fail-closed case (it cannot confirm
 /// the session belongs to this host).
 /// </remarks>

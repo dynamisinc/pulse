@@ -1,0 +1,96 @@
+/*
+ * features/portal/PortalChannel.module.css
+ * The portal's loading skeleton and unavailable screen (story 17). Mobile-first; colours and
+ * type come from the portal skin's variables (F13 `SKIN_CSS_VARS`) with neutral fallbacks.
+ * The skeleton is static (no shimmer), so there is nothing to switch off for reduced motion.
+ */
+
+.page {
+  box-sizing: border-box;
+  min-height: 60vh;
+  background-color: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1f2328);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+.band,
+.lead,
+.line,
+.lineShort {
+  background-color: var(--pulse-skin-rule, #d8dce0);
+  border-radius: var(--pulse-skin-radius, 4px);
+}
+
+.band {
+  height: 64px;
+  border-radius: 0;
+  background-color: var(--pulse-skin-accent, #1f4f8b);
+}
+
+.lead {
+  height: 180px;
+  margin: 0 16px;
+}
+
+.line,
+.lineShort {
+  height: 16px;
+  margin: 0 16px;
+}
+
+.lineShort {
+  width: 55%;
+}
+
+.message {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px 16px;
+  text-align: center;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-family: var(--pulse-skin-font-hed, system-ui, sans-serif);
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.text {
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+
+.retry {
+  min-height: 44px;
+  padding: 8px 20px;
+  border: 2px solid currentcolor;
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: 3px solid currentcolor;
+  outline-offset: 2px;
+}

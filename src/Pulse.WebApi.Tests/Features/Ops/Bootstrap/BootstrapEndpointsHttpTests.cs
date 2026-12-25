@@ -14,6 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 
 /// <summary>
@@ -50,6 +51,7 @@ public sealed class BootstrapEndpointsHttpTests
 
                     // The slice under test + the DbContext its service ctor needs. The DbContext uses a
                     // never-connecting string — every path asserted here fails closed BEFORE any query.
+                    services.AddExerciseResolution();
                     services.AddOpsBootstrap(configuration);
                     services.AddDbContext<PulseDbContext>(options =>
                         options.UseSqlServer("Server=nonexistent;Database=pulse;Trusted_Connection=False;Connect Timeout=1;"));

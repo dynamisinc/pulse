@@ -45,12 +45,19 @@ using Pulse.WebApi.Features.ExerciseResolution;
 /// (or on a host that resolves to nothing) is exactly the cross-exercise vector COR-001/COR-008 forbid. STAFF
 /// and READ-ONLY sessions are NOT host-bound: a staff console is served from a staff host that does not map to
 /// a participant exercise, so its scope comes wholly from the selected active exercise carried on the session;
-/// a shared read-only session likewise carries its own bound exercise. Only <c>participant</c> is checked.
+/// a shared read-only session likewise carries its own bound exercise.
+/// </para>
+/// <para>
+/// <b>A named site also binds read-only sessions (#322).</b> When the request names its site
+/// (<see cref="RequestedSite"/>), every session kind except staff must belong to that site's exercise, or it is refused
+/// with 403. A read-only session used without a named site behaves as before. "Host" above means the address that
+/// resolved the exercise: the named site, or else the <c>Host</c> header.
 /// </para>
 /// </remarks>
 public sealed partial class SessionAuthenticationMiddleware
 {
     private const string ParticipantKind = "participant";
+    private const string StaffKind = "staff";
 
     private readonly RequestDelegate _next;
     private readonly ILogger<SessionAuthenticationMiddleware> _logger;
@@ -102,13 +109,17 @@ public sealed partial class SessionAuthenticationMiddleware
         }
 
         // A participant session is host-bound: its exercise MUST equal the host's resolved exercise, else the
-        // request fails closed and is never honored (COR-001/COR-008).
-        if (string.Equals(authenticated.Kind, ParticipantKind, StringComparison.Ordinal))
+        // request fails closed and is never honored (COR-001/COR-008). When the request names its site, so is every
+        // other kind except staff (#322): written as "not staff" so a future kind fails closed.
+        var isHostBound = string.Equals(authenticated.Kind, ParticipantKind, StringComparison.Ordinal)
+            || (!string.Equals(authenticated.Kind, StaffKind, StringComparison.Ordinal)
+                && RequestedSite.Read(context.Request).IsNamed);
+        if (isHostBound)
         {
             var hostResolvedExerciseId = context.GetHostResolvedExerciseId();
             if (hostResolvedExerciseId is null || hostResolvedExerciseId.Value != authenticated.ExerciseId)
             {
-                LogParticipantHostMismatch(authenticated.ExerciseId, hostResolvedExerciseId);
+                LogSessionHostMismatch(authenticated.ExerciseId, hostResolvedExerciseId);
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return; // Short-circuit — the scope is NOT set and the pipeline does not continue.
             }
@@ -144,8 +155,8 @@ public sealed partial class SessionAuthenticationMiddleware
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Rejecting a participant session bound to exercise {SessionExerciseId} presented on a host that resolved to {HostExerciseId} — a participant session is host-bound; failing closed (403).")]
-    private partial void LogParticipantHostMismatch(Guid? sessionExerciseId, Guid? hostExerciseId);
+        Message = "Rejecting a session bound to exercise {SessionExerciseId} presented on an address that resolved to {HostExerciseId} — the session is bound to its own exercise's address; failing closed (403).")]
+    private partial void LogSessionHostMismatch(Guid? sessionExerciseId, Guid? hostExerciseId);
 
     [LoggerMessage(
         EventId = 2,
