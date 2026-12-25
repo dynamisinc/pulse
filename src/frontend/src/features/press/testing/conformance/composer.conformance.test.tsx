@@ -298,8 +298,7 @@ const COMPOSER_SURFACES: readonly Surface[] = [
       expect(state.textContent).toContain('The exercise has ended')
     },
     timestamps: [],
-    // KNOWN GAP (fix: claude/press-fix-desk-regions): target ['press-page-announcer']
-    regions: ['composer-state-ended', 'desk-announcer'],
+    regions: ['press-page-announcer'],
   },
   {
     name: 'revise opened after EndEx',
@@ -309,8 +308,7 @@ const COMPOSER_SURFACES: readonly Surface[] = [
       expect(state.textContent).toContain('The exercise has ended')
     },
     timestamps: [],
-    // KNOWN GAP (fix: claude/press-fix-desk-regions): target ['press-page-announcer']
-    regions: ['composer-state-ended', 'desk-announcer'],
+    regions: ['press-page-announcer'],
   },
   {
     name: 'revise sheet',

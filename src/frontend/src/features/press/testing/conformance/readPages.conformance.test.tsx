@@ -321,9 +321,20 @@ const READ_SURFACES: readonly Surface[] = [
     path: '/press/approvals/9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4fff',
     ready: () => screen.findByText('That release is not waiting for your approval.'),
     timestamps: [],
-    // Today also the notice's role="status".
-    // KNOWN GAP (fix: claude/press-fix-desk-regions): target ['press-page-announcer']
-    regions: ['desk-announcer', 'p'],
+    regions: ['review-live'],
+  },
+  {
+    name: 'review still opening',
+    path: `/press/approvals/${PENDING}`,
+    arrange: () => {
+      const real = api.get.bind(api)
+      vi.spyOn(api, 'get').mockImplementation((url, config) => (
+        url === `/press/approvals/${PENDING}` ? new Promise<never>(() => {}) : real(url, config)
+      ))
+    },
+    ready: () => screen.findByText('Opening the release.'),
+    timestamps: [],
+    regions: ['review-live'],
   },
   {
     name: 'approvals list still opening',
@@ -336,8 +347,7 @@ const READ_SURFACES: readonly Surface[] = [
     },
     ready: () => screen.findByText('Opening the approval list.'),
     timestamps: [],
-    // KNOWN GAP (fix: claude/press-fix-desk-regions): target ['press-page-announcer']
-    regions: ['desk-announcer', 'p'],
+    regions: ['press-page-announcer'],
   },
   {
     name: 'empty approvals list',
@@ -546,7 +556,7 @@ describe.each(READ_SURFACES)('$name', surface => {
     expect(foreignUi(document.body)).toEqual([])
   })
 
-  it('has one polite region', async () => {
+  it('has only its accepted polite regions', async () => {
     await show(surface)
     await waitFor(() => expect(politeRegions(document.body)).toEqual(surface.regions))
   })
