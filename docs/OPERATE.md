@@ -321,6 +321,10 @@ warning: "@{handle} was taken out of the AI cast because a participant now posts
 the AI cast**. That is intended: the PIO posts as it, and the starter storyline's silence test still waits for its
 official statement. The reset output's `personasCastableClosed` is always 0 now; the seed no longer closes anything.
 
+The reset also sets the channels, unschedules scheduled items, clears Weather leftovers and checks that personas made
+in the console are unchanged (#945): see
+[`scripts/uat/README-seed.md`](../scripts/uat/README-seed.md#the-exercises-set-up-945).
+
 ## Timeout auto-send (swamped mode): single instance only
 
 `uat` authorizes timeout auto-send (`generationTimeoutAutoSendAuthorized = true` in
@@ -359,7 +363,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   side, so the host does **not** refuse to start: it removes that framework middleware, honors only the trust list
   above, and logs a critical warning naming the key. (An earlier version refused to start; that took UAT down with a
   503 on 2026-10-17.)
-- `X-Forwarded-Host` is never honored: the request host selects the exercise, so it must not be client-settable.
+- `X-Forwarded-Host` is never honored. The exercise comes from the site a request names (`X-Pulse-Site`, #322), or from
+  `Host` when it names none. Both are the client's choice; the session check, not the address, keeps exercises apart.
 - **Check it worked:** after a deploy, two people on different networks should each get their own staff-login
   limit (10 failed attempts per minute). If one person's failures lock out the other, the networks are not
   configured.

@@ -304,7 +304,8 @@ the [Controller guide](controller-guide.md).
 The demo environment has two maintenance scripts in the Pulse repository under `scripts/uat`:
 
 - **Invoke-DemoReset** puts the demo exercise back to its opening state. It resets the pause tier and
-  clock, turns white noise off, re-seeds the engine, archives old posts and MSEL-imported run-sheet
+  clock, turns white noise off, sets the channels to Social, News and Weather, unschedules scheduled items,
+  re-seeds the engine, archives old posts, news, weather products and MSEL-imported run-sheet
   items, re-seeds the opening content, and then runs the readiness check. **It is destructive:** it
   removes the demo's posts. Run it with `-WhatIf` first to see the plan without changing anything.
   **It does not change the exercise state:** a demo exercise that someone has ended stays ended, and

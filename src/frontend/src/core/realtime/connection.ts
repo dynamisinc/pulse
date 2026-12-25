@@ -83,6 +83,7 @@ import type { HubConnection } from '@microsoft/signalr'
 import { getAccessToken } from '@/core/auth/tokenStore'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import type { HotModule } from '@/core/auth/sessionReset'
+import { SITE_QUERY_PARAM, currentSiteAddress } from '@/core/services/siteAddress'
 
 export { HubConnectionState } from '@microsoft/signalr'
 
@@ -197,8 +198,19 @@ const HUB_PATH = '/hubs/exercise'
  * origin (a split-host deploy) the hub shares that origin; a relative base
  * (e.g. `/api` behind a dev proxy) or an unset base falls through to the
  * current window origin.
+ *
+ * When the build enables it, the URL also names the site this page was opened at
+ * (`?pulse_site=`, #322). It is in the URL because a browser cannot set a header on a
+ * WebSocket upgrade; SignalR keeps the query on negotiate, on every transport and on
+ * every reconnect.
  */
-function resolveHubUrl(): string {
+export function resolveHubUrl(): string {
+  const hubUrl = resolveBareHubUrl()
+  const site = currentSiteAddress()
+  return site === null ? hubUrl : `${hubUrl}?${SITE_QUERY_PARAM}=${encodeURIComponent(site)}`
+}
+
+function resolveBareHubUrl(): string {
   const apiBase = import.meta.env.VITE_API_URL
   if (typeof apiBase === 'string' && apiBase.length > 0) {
     try {

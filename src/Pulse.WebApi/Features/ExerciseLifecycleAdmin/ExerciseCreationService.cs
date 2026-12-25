@@ -39,7 +39,8 @@ using Pulse.WebApi.Features.Social;
 /// the insert. The filtered unique index on <c>Exercises.Hostname</c> is already the authority
 /// (<c>HostExerciseResolver</c> fails closed on an ambiguous host, so a collision is a correctness break, not a
 /// cosmetic one), so a collision surfaces as a unique-key violation on the single <c>SaveChangesAsync</c> and
-/// is mapped to <c>409</c>. Because everything is staged in ONE unit of work, a refused create leaves NO
+/// is mapped to <c>409</c>. The index cannot see another exercise's <c>BrandedDomain</c>, or a label under the base
+/// domain, so those alone are read first (<see cref="ExerciseAddressConflicts"/>, #322). Because everything is staged in ONE unit of work, a refused create leaves NO
 /// exercise, NO assignment and NO telemetry behind — never a half-created exercise.
 /// </para>
 /// <para>
@@ -67,17 +68,23 @@ public sealed class ExerciseCreationService
 
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
+    private readonly ExerciseBaseDomain _baseDomain;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seam.</summary>
     /// <param name="dbContext">The persistence context every row is written through in one unit of work.</param>
     /// <param name="staffCaller">Resolves the caller's identity, role and tenant from the server-issued session.</param>
-    public ExerciseCreationService(PulseDbContext dbContext, StaffCallerContext staffCaller)
+    /// <param name="baseDomain">The base domain rule the address-conflict check uses.</param>
+    public ExerciseCreationService(
+        PulseDbContext dbContext,
+        StaffCallerContext staffCaller,
+        ExerciseBaseDomain baseDomain)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
 
         _dbContext = dbContext;
         _staffCaller = staffCaller;
+        _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
     }
 
     /// <summary>
@@ -130,6 +137,13 @@ public sealed class ExerciseCreationService
             // this endpoint accepts is exactly one that middleware could later resolve.
             return CreateExerciseResult.Invalid(
                 "hostname must be a valid DNS hostname (lower-case letters, digits, hyphens and dots).");
+        }
+
+        // #322: the unique index below cannot see another exercise's BrandedDomain, or a label under the base domain. An
+        // address two exercises share resolves to neither, so this insert would take the other one's site offline.
+        if (await _dbContext.IsAddressTakenAsync(_baseDomain, hostname, cancellationToken))
+        {
+            return CreateExerciseResult.HostnameTaken(hostname);
         }
 
         var now = DateTimeOffset.UtcNow;

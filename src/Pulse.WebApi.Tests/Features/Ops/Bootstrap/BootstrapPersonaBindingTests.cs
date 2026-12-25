@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.SharedAccess;
@@ -55,7 +56,8 @@ public sealed class BootstrapPersonaBindingTests
             _sharedHasher,
             _participantHasher,
             new OpsPersonaResolver(context),
-            new PersonaCastSwitch(context, TimeProvider.System, loops));
+            new PersonaCastSwitch(context, TimeProvider.System, loops),
+            ExerciseBaseDomain.None);
 
     /// <summary>
     /// Seeds a host-bound exercise with one persona directly (standing in for
