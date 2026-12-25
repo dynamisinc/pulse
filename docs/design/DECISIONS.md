@@ -141,14 +141,26 @@ time (COR-053 kept everywhere else; the fiction is never annotated inside the fi
 Hero photo placeholder reserves a bottom-right "EXERCISE" corner chip — the in-content mark slot,
 designed now per D0 §4.7.
 
-### D2-009 — Latency on sessions with no live stream (pending PO)
+### D2-009 — Latency on sessions with no live stream (accepted, Tom 2026-12-24)
 Portal 10, 2026-12-22. Passive participants, kiosk and preview open no hub (D1-011), so the
 Pulse rail and Trending re-read the newest page every 30 s and on window focus. Takedowns and
-new posts are therefore up to 30 s late for these sessions. **Pending PO acknowledgement.**
+new posts are therefore up to 30 s late for these sessions. **Accepted as built for the January
+training (Tom, 2026-12-24, "30 s takedown")**, including on the kiosk board (portal 19).
+
+### D2-010 — Kiosk sign-in renews after expiry, not before (accepted, Tom 2026-12-24)
+Portal 18. The kiosk's view-only session refreshes on the first 401 after access expiry (within a
+minute), not ahead of it; refreshing early needs `core/services/api.ts`. Accepted as built for
+the January training ("Renew after expiry"). Story 18's AC5 is amended to match.
+
+### D2-011 — Kiosk board shows the newest Pulse post and press release (accepted, Tom 2026-12-24)
+Portal 19. Beyond the story's list, the board adds the newest Pulse post and the newest press
+release (the latter only where Press is on). Accepted as built for the January training
+("Extra board blocks").
 
 ### D2 open / deferred
 - Alerts history page (PRT-012) — stub only; content pass later.
-- Kiosk/TTX mode (PRT-040/041) — not this session (user scope).
+- Kiosk/TTX mode (PRT-040/041) — not this session (user scope). Kiosk-lite shipped in portal 18/19
+  (D2-009..011); per-display credentials and display control are deferred (Q-35).
 - Mobile pass — portal is many participants' phone home; own frame later, like D1.
 - VERIFY-desk story cards tease the SOC-052 impersonation arc (advisory/emergency sets) — kept,
   flag for story-agent review.

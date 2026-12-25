@@ -15,12 +15,15 @@ PRT-004 and E3 §3: "controllers use featured-story pinning (E7) to steer what t
 - [x] **Reorder.** Given the featured list, then rows reorder with Move up / Move down (keyboard-operable, drag optional) and the change persists through F07's atomic `POST /api/content-items/feature/reorder { ids[] }` (FU-8 resolved); a `409` (an item was retracted or re-ranked by another controller) applies nothing, refetches and shows a visible message.
   - Evidence: `TopStoriesBoard.test.tsx` "reorder" (Enter / Space, disabled ends, focus kept, 409 applies nothing + refetch + visible polite message); `reorderService.test.ts` (live route, body, 409). See the build note on what the server 409 does not cover.
 - [ ] **Participant parity.** Given any change, then "Preview as participant" shows the real portal's Top Stories module via preview-as-participant (COR-041) and its order matches the board; the board itself never renders participant styling.
-  - NOT MET. The only COR-041 mechanism on main (`features/staffShell/components/PreviewAsParticipant`) stages the Social channel only; it cannot be pointed at `/portal`. The portal module (09) is merged; the mount (17) is not. No preview button is offered. The board's order rule is tested against the F06 ordering it mirrors, not against the module. Follow-up: staffShell preview host for portal, after 17 merges (09 has); pending PO split.
+  - NOT MET. The only COR-041 mechanism on main (`features/staffShell/components/PreviewAsParticipant`) stages the Social channel only; it cannot be pointed at `/portal`. The portal module (09) and the mount (17) are merged. No preview button is offered. The board's order rule is tested against the F06 ordering it mirrors, not against the module. Follow-up: a staffShell preview host for the portal (see Closeout).
 - [x] **Staff-only fields.** Given the board, then rank and `background` are shown to staff (the `background` tag is read-only here; F17 owns editing); neither is ever sent to a participant.
   - Evidence: `TopStoriesBoard.test.tsx` "shows rank and background"; `topStoriesBoard.static.test.ts` (no participant content key list, portal / news / channel-data module reads `featuredRank` or `background`).
 - [x] **Roles, two worlds, a11y.** Given the surface, then it is COBRA components only, controller/planner only, status shown as text + icon, labelled controls, announced results, clean axe (NFR-001); each pin/unpin is a server-audited command (F07).
   - Evidence: `features/staff/staffRouteRegistry.topStories.test.tsx` (controller and planner only); `topStoriesBoard.static.test.ts` (only MUI `Box`, no MUI icons, no participant imports); `TopStoriesBoard.test.tsx` "roles and accessibility" (axe, colour contrast off under jsdom). The audit event is emitted by F07 on the server (not re-tested here).
 
+
+## Closeout (2026-12-24)
+Merged (#1017). **Participant parity** stays unticked: staff cannot preview the portal as a participant, because the preview host (`staffShell/components/PreviewAsParticipant`) stages Social only. Carried as a follow-up (a portal preview host for 16 and 22), not part of story 23. Until then, staff check the portal from a participant or view-only session.
 ## Out of Scope
 Authoring and the `background` toggle (F17), scheduling a pin for a scenario time, pinning press/weather items (Q-E3-9), the participant module (09).
 
