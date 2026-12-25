@@ -19,7 +19,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 /// Cadence only says who the person is. They must already be staff in the exercise, and their role is the one they hold
 /// here. The session stays in that exercise and never reaches organization scope, even for an org admin (see
 /// <see cref="Session.SignInMethod"/>). Every attempt that names an exercise is a <c>login</c> event there, with the
-/// statement's id as the reference that Cadence records too.
+/// statement's id as the reference that Cadence records too, once the statement has been believed.
 /// </remarks>
 public sealed partial class CadenceSignOnService
 {
@@ -145,6 +145,25 @@ public sealed partial class CadenceSignOnService
         }
     }
 
+    /// <summary>
+    /// Records an attempt refused before its statement could be believed. Nothing the statement claims is recorded.
+    /// </summary>
+    /// <param name="exerciseId">The exercise of the Cadence key.</param>
+    /// <param name="reason">The <see cref="CadenceSignOnRefusals"/> code.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that ends when the event is saved.</returns>
+    public async Task RecordRefusalAsync(Guid exerciseId, string reason, CancellationToken cancellationToken = default)
+    {
+        if (await _facts.GetAsync(exerciseId, cancellationToken) is not { } facts)
+        {
+            return;
+        }
+
+        AddEvent(
+            exerciseId, facts, _timeProvider.GetUtcNow(), role: null, personId: null, statementId: null, cadenceUserId: null, reason);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>Uses a code up and signs its person in.</summary>
     /// <param name="code">The code from the page's address.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -261,8 +280,8 @@ public sealed partial class CadenceSignOnService
         DateTimeOffset now,
         string? role,
         Guid? personId,
-        Guid statementId,
-        string cadenceUserId,
+        Guid? statementId,
+        string? cadenceUserId,
         string? refusal)
     {
         var payload = JsonSerializer.Serialize(new

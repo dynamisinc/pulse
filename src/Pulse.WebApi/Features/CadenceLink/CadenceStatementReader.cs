@@ -91,7 +91,7 @@ public sealed partial class CadenceStatementReader
                 TryAllIssuerSigningKeys = true,
                 RequireSignedTokens = true,
                 RequireExpirationTime = true,
-                LifetimeValidator = (_, expires, _, _) => IsCurrent(expires),
+                LifetimeValidator = (notBefore, expires, token, _) => IsCurrent(notBefore, expires, token),
             });
 
             if (!result.IsValid || result.SecurityToken is not JsonWebToken token)
@@ -151,10 +151,17 @@ public sealed partial class CadenceStatementReader
         return null;
     }
 
-    private bool IsCurrent(DateTime? expires)
+    // The whole lifetime is bounded, not just what is left of it. A token without an issue time reads as issued at
+    // DateTime.MinValue, so it is refused too.
+    private bool IsCurrent(DateTime? notBefore, DateTime? expires, SecurityToken token)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        return expires is { } end && end > now - ClockSkew && end <= now + MaxLifetime + ClockSkew;
+        return token is JsonWebToken { IssuedAt: var issued }
+            && expires is { } end
+            && end > now - ClockSkew
+            && issued <= now + ClockSkew
+            && end - issued <= MaxLifetime
+            && (notBefore is not { } start || start <= now + ClockSkew);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Refused a Cadence sign-on statement: {Reason}.")]

@@ -146,18 +146,21 @@ public static class CadenceLinkEndpoints
         IOptionsSnapshot<CadenceSignOnOptions> options,
         CancellationToken cancellationToken)
     {
+        var exerciseId = exerciseContext.CurrentExerciseId ?? Guid.Empty;
         if (!options.Value.Enabled)
         {
+            await service.RecordRefusalAsync(exerciseId, CadenceSignOnRefusals.Off, cancellationToken);
             return Refuse(CadenceSignOnRefusals.Off);
         }
 
         var key = context.Request.Headers[CadenceLinkMiddleware.KeyHeaderName].ToString().Trim();
         if (await reader.ReadAsync(request?.Statement, key) is not { } statement)
         {
+            await service.RecordRefusalAsync(exerciseId, CadenceSignOnRefusals.BadStatement, cancellationToken);
             return Refuse(CadenceSignOnRefusals.BadStatement);
         }
 
-        var outcome = await service.IssueAsync(exerciseContext.CurrentExerciseId ?? Guid.Empty, statement, cancellationToken);
+        var outcome = await service.IssueAsync(exerciseId, statement, cancellationToken);
         return outcome.Url is { } url
             ? Results.Json(new CadenceSignOnDto { Url = url })
             : Refuse(outcome.Refusal ?? CadenceSignOnRefusals.BadStatement);

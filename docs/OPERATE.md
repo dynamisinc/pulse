@@ -370,7 +370,7 @@ on top of `CadenceLink__Enabled`:
 - **Who gets in:** a person who is already staff on that exercise in Pulse, under the same email address as their Cadence
   account, which Cadence must have verified. Their role is the one they hold in Pulse. No account is ever created.
 - **What the session can do:** everything their role allows in that one exercise. It cannot switch exercise or manage the
-  organization; for that, sign in to Pulse directly. It ends after 12 hours at most.
+  organization, its exercise list or its persona library; for that, sign in to Pulse directly. It ends after 12 hours at most.
 - **Make a key pair** on your own computer. The private key goes to Cadence only (`Pulse__SignOn__PrivateKey`):
 
   ```bash
@@ -384,7 +384,8 @@ on top of `CadenceLink__Enabled`:
   Sessions already open continue until they end; disable a person to end theirs.
 - **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
 - **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
-  Cadence writes to its own audit log. A refusal carries the real reason, which the person is not shown.
+  Cadence writes to its own audit log. A refusal carries the real reason, which the person is not shown. When the statement
+  itself was not valid, or the setting is off, the event has the reason only, because nothing in the statement can be trusted.
 
 ## Trusted proxy (forwarded headers, #480)
 

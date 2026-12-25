@@ -143,13 +143,21 @@ public sealed class CadenceSignOnTests
             ["another issuer"] = scene.Sign(Claims(email, scene.Key), issuer: "someone"),
             ["another audience"] = scene.Sign(Claims(email, scene.Key), audience: "elsewhere"),
             ["expired"] = scene.Sign(Claims(email, scene.Key), expiresIn: TimeSpan.FromMinutes(-2)),
-            ["valid for too long"] = scene.Sign(Claims(email, scene.Key), expiresIn: TimeSpan.FromHours(1)),
+            ["not issued yet"] = scene.Sign(Claims(email, scene.Key), expiresIn: TimeSpan.FromHours(1)),
+            ["issued long ago"] = scene.Sign(Claims(email, scene.Key), lifetime: TimeSpan.FromDays(1)),
+            ["no issue time"] = scene.Sign(Claims(email, scene.Key), lifetime: TimeSpan.Zero),
+            ["not valid yet"] = scene.Sign(Claims(email, scene.Key), notBefore: DateTime.UtcNow.AddMinutes(5)),
         };
 
         foreach (var (name, statement) in bad)
         {
             (await RefusalOfAsync(await scene.IssueAsync(statement))).Should().Be(CadenceSignOnRefusals.BadStatement, name);
         }
+
+        // Each refusal is on the exercise's record, with nothing from a statement that could not be believed.
+        var logins = await scene.LoginEventsAsync();
+        logins.Should().HaveCount(bad.Count).And.OnlyContain(login => login.Contains("\"reason\":\"bad-statement\""));
+        logins.Should().NotContain(login => login.Contains("cadence-user-1") || login.Contains(email));
 
         (await scene.IssueAsync(good)).StatusCode.Should().Be(HttpStatusCode.OK, "the control is accepted");
     }
@@ -228,6 +236,7 @@ public sealed class CadenceSignOnTests
         await using var off = await SceneAsync(enabled: false, on);
 
         (await RefusalOfAsync(await off.IssueAsync(on.Statement("a@example.com")))).Should().Be(CadenceSignOnRefusals.Off);
+        (await on.LoginEventsAsync()).Should().Contain(login => login.Contains("\"reason\":\"sign-on-off\""));
         (await off.RedeemAsync(unused)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await off.ClientWithToken(token).GetAsync("/api/injects")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -254,7 +263,7 @@ public sealed class CadenceSignOnTests
                 Id = Guid.NewGuid(),
                 ExerciseId = other.ExerciseId,
                 PersonId = person,
-                Role = EnrollmentRoles.Controller,
+                Role = EnrollmentRoles.Planner,
                 CreatedAt = DateTimeOffset.UtcNow,
             });
             await db.SaveChangesAsync();
@@ -269,9 +278,29 @@ public sealed class CadenceSignOnTests
             .Should().Be(HttpStatusCode.Forbidden);
         (await client.PostAsync("/api/staff/org-scope", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // The same person with an ordinary sign-in can still do both.
+        // Being a planner of the other exercise too gives this session nothing there, nor in the organization.
+        var otherExercise = $"/api/org/exercises/{other.ExerciseId}";
+        foreach (var refused in new[]
+        {
+            await client.GetAsync("/api/org/exercises"),
+            await client.PostAsJsonAsync("/api/org/exercises", new { name = "Another" }),
+            await client.PatchAsJsonAsync(otherExercise, new { name = "Renamed" }),
+            await client.PostAsync($"{otherExercise}/archive", null),
+            await client.PostAsync($"/api/staff/persona-templates/{Guid.NewGuid()}/archive", null),
+        })
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, refused.RequestMessage!.RequestUri!.ToString());
+        }
+
+        (await client.GetAsync($"{otherExercise}/enrollments")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/org/exercises/{scene.World.ExerciseId}/enrollments")).StatusCode
+            .Should().Be(HttpStatusCode.OK, "its own exercise is still the planner's to run");
+
+        // The same person with an ordinary sign-in can still do all of it.
         var (_, ordinary) = await scene.World.StaffTokenAsync(person, scene.World.ExerciseId, EnrollmentRoles.Planner);
         (await scene.ClientWithToken(ordinary).GetStringAsync("/api/staff/assignments")).Should().Contain(other.ExerciseId.ToString());
+        (await scene.ClientWithToken(ordinary).PatchAsJsonAsync(otherExercise, new { name = "Renamed" })).StatusCode
+            .Should().Be(HttpStatusCode.OK);
     }
 
     [RequiresDockerFact]
@@ -321,7 +350,9 @@ public sealed class CadenceSignOnTests
         Dictionary<string, object> claims,
         string issuer = "cadence",
         string audience = "pulse-sign-on",
-        TimeSpan? expiresIn = null)
+        TimeSpan? expiresIn = null,
+        TimeSpan? lifetime = null,
+        DateTime? notBefore = null)
     {
         var expires = DateTime.UtcNow + (expiresIn ?? TimeSpan.FromMinutes(1));
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(new SecurityTokenDescriptor
@@ -329,7 +360,8 @@ public sealed class CadenceSignOnTests
             Issuer = issuer,
             Audience = audience,
             Expires = expires,
-            IssuedAt = expires.AddMinutes(-1),
+            IssuedAt = lifetime == TimeSpan.Zero ? null : expires - (lifetime ?? TimeSpan.FromMinutes(1)),
+            NotBefore = notBefore,
             Claims = claims,
             SigningCredentials = credentials,
         });
@@ -404,8 +436,13 @@ public sealed class CadenceSignOnTests
         }
 
         public string Sign(
-            Dictionary<string, object> claims, string issuer = "cadence", string audience = "pulse-sign-on", TimeSpan? expiresIn = null) =>
-            CadenceSignOnTests.Sign(Es256(signer), claims, issuer, audience, expiresIn);
+            Dictionary<string, object> claims,
+            string issuer = "cadence",
+            string audience = "pulse-sign-on",
+            TimeSpan? expiresIn = null,
+            TimeSpan? lifetime = null,
+            DateTime? notBefore = null) =>
+            CadenceSignOnTests.Sign(Es256(signer), claims, issuer, audience, expiresIn, lifetime, notBefore);
 
         public string Statement(string email) => Statement(email, out _);
 
