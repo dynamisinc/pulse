@@ -7,6 +7,7 @@
  *   GET | POST              /portal/resources          (story 04; a staff session gets staff rows)
  *   PUT | DELETE            /portal/resources/{id}
  *   POST                    /portal/resources/reorder
+ *   POST                    /portal/filler/seed        (story 21; the starter stories, no body)
  *   GET                     /channel-nav-config        (which source channels are enabled)
  *
  * Every read is checked by a PC-3 runtime guard and fails closed. Nothing sends an exercise id:
@@ -29,7 +30,12 @@ import {
   type PortalResourceWriteRequest,
 } from '@/features/portal/contract'
 import { portalSetupMockAdapter } from './portalSetupMock'
-import { PortalSetupError, type PortalSetupErrorKind, type StaffResource } from './types'
+import {
+  PortalSetupError,
+  type FillerSeedResult,
+  type PortalSetupErrorKind,
+  type StaffResource,
+} from './types'
 
 const CONFIG = '/portal/config'
 const RESOURCES = '/portal/resources'
@@ -140,6 +146,34 @@ export function reorderResources(
     () => api.post<unknown>(`${RESOURCES}/reorder`, { orderedIds }, transport()),
     isStaffResourceList,
   )
+}
+
+const SEED_FAILED = 'The starter stories could not be added. Try again.'
+
+function isFillerSeedResult(value: unknown): value is FillerSeedResult {
+  if (typeof value !== 'object' || value === null) return false
+  const row = value as Record<string, unknown>
+  return ['created', 'skipped', 'published', 'scheduled'].every(key => {
+    const count = row[key]
+    return typeof count === 'number' && Number.isInteger(count) && count >= 0
+  })
+}
+
+/**
+ * Seeds the starter stories; safe to repeat. A rejection's message is what staff should read:
+ * the server's `detail` for a 409 (no news outlet), otherwise a generic retry message.
+ */
+export async function seedStarterStories(): Promise<FillerSeedResult> {
+  try {
+    return await call(
+      () => api.post<unknown>('/portal/filler/seed', undefined, transport()),
+      isFillerSeedResult,
+    )
+  } catch (error) {
+    const { kind, message } = toError(error)
+    const hasDetail = kind === 'conflict' && message !== FALLBACK.conflict
+    throw new PortalSetupError(kind, hasDetail ? message : SEED_FAILED)
+  }
 }
 
 interface ChannelFlags {

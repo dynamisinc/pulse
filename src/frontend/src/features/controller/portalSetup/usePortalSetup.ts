@@ -11,10 +11,22 @@
  * older data back over a command's result or over a later read.
  */
 
-import { useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { PortalConfigStaffDto } from '@/features/portal/contract'
-import { getEnabledChannelIds, getPortalConfig, listResources } from './portalSetupService'
+import { contentKeys } from '../content/useContentData'
+import {
+  getEnabledChannelIds,
+  getPortalConfig,
+  listResources,
+  seedStarterStories,
+} from './portalSetupService'
 import type { StaffResource } from './types'
 
 export const portalSetupKeys = {
@@ -95,5 +107,20 @@ export function useEnabledChannelIds() {
     queryKey: portalSetupKeys.channels(exerciseId),
     queryFn: getEnabledChannelIds,
     staleTime: 0,
+  })
+}
+
+/**
+ * The starter-story seed (story 21). Afterwards, success or not (a failed call may still have
+ * created some), the content lists and the Top Stories board are re-read.
+ */
+export function useSeedStarterStories() {
+  const { exerciseId } = useExerciseContext()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: seedStarterStories,
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: contentKeys.all(exerciseId) })
+    },
   })
 }

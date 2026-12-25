@@ -42,3 +42,11 @@ export function messageOf(error: unknown): string {
 export function isConflict(error: unknown): boolean {
   return error instanceof PortalSetupError && error.kind === 'conflict'
 }
+
+/** The answer of `POST /portal/filler/seed` (story 21); `published + scheduled = created`. */
+export interface FillerSeedResult {
+  readonly created: number
+  readonly skipped: number
+  readonly published: number
+  readonly scheduled: number
+}

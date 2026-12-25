@@ -15,6 +15,11 @@ PRT-030: planners seed evergreen filler (human-interest, business features, "Get
 - [ ] **Staged-state normalcy.** Given an exercise in Staged with the pack seeded, when a participant opens the portal, then Top Stories shows the published filler with a calm lead (verified in 23's "normal day" fixture-to-live check).
 - [ ] **Isolation and telemetry.** Given a seed in exercise A, then nothing appears in exercise B; each publish emits the funnel's `content_published` (FC-6) with the staff actor, and the action itself is a staff-audited command.
 - [ ] **Retire.** Given the pack items later retracted or soft-deleted by a controller, then re-seeding does not resurrect them (the `ExternalRef` stays claimed).
+- [x] **Staff trigger.** Given a controller or planner on Portal setup (`/staff/portal-setup`), when they press "Add starter stories", then `POST /api/portal/filler/seed` is called once, the control is disabled and labelled busy while it runs, and the outcome is text in a polite live region (added / already there / both counts; the server's `detail` for a 409; a retry message otherwise).
+  - Evidence: `PortalSetup.starter.test.tsx` ("says what the first press added, in a polite live region that was already there", "says a second press skipped everything", "says both counts when only some were new", "shows the server's detail for a 409", "shows a retry message for %s, and a retry works", "does not report success for an answer of the wrong shape", "is disabled and busy while running, sends once, and gives focus back", "marks this exercise's content lists stale afterwards", "has no serious axe violation, before and after a press").
+
+## Staff trigger (frontend)
+`features/controller/portalSetup/StarterStories.tsx` ("Starter stories" section of Portal setup), `seedStarterStories` in `portalSetupService.ts`, and a mock handler (first call creates 13: 4 published, 9 scheduled; then skips 13). Afterwards the content list and Top Stories board queries are invalidated. No client telemetry. Built against the contract with the mock only; not run against the server endpoint.
 
 ## Out of Scope
 Authoring UI and the background tag control (F17), the news article editor (E4 17), crisis content, a media library for filler hero images (items ship without hero or with the existing demo media only), localization.
