@@ -34,6 +34,10 @@
  * NO hub connection is opened (the social feed's rule), so the shell and its
  * tests need no backend.
  *
+ * ONE SUBSCRIBER. The alert bar (always mounted by `ShellLayout`) calls this. Any
+ * other reader of the active set uses `useActiveAlerts()`, which has no effect of
+ * its own, so one reconnect stays one read.
+ *
  * Signature unchanged from story 02: `useAlerts(): readonly Alert[]`.
  *
  * World: participant. No COBRA, no UI — a pure data hook.
@@ -58,10 +62,10 @@ import { sortAlertsBySeverityThenRecency } from './sortAlerts'
 export const ALERTS_CHANGED_EVENT = 'AlertsChanged'
 
 /** Shared empty result, so an empty bar never sees a fresh array per render. */
-const NO_ALERTS: readonly Alert[] = []
+export const NO_ALERTS: readonly Alert[] = []
 
 /** Module-level so React Query memoizes the sorted result per cached array. */
-function selectSorted(alerts: readonly Alert[]): readonly Alert[] {
+export function selectSortedAlerts(alerts: readonly Alert[]): readonly Alert[] {
   return alerts.length === 0 ? NO_ALERTS : sortAlertsBySeverityThenRecency(alerts)
 }
 
@@ -75,8 +79,8 @@ export function useAlerts(): readonly Alert[] {
 
   const { data } = useQuery({
     queryKey,
-    queryFn: fetchAlerts,
-    select: selectSorted,
+    queryFn: ({ signal }) => fetchAlerts(signal),
+    select: selectSortedAlerts,
   })
 
   useEffect(() => {
@@ -93,12 +97,24 @@ export function useAlerts(): readonly Alert[] {
 
     // Queued behind any frame still being applied, so a read it starts can never be
     // overtaken by (and then overwrite) an earlier frame's set.
+    // Invalidating a read that is in flight with no data yet only JOINS it, and its older
+    // answer then clears the stale mark. So every read is cancelled before it is invalidated.
+    const cancel = (key: readonly unknown[]) =>
+      queryClient.cancelQueries({ queryKey: key, exact: true })
+
+    const invalidateBoth = (): void => {
+      void queryClient.invalidateQueries({ queryKey, exact: true })
+      void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
+    }
+
     const refetch = (): void => {
-      applying = applying.then(() => {
-        if (disposed) return
-        void queryClient.invalidateQueries({ queryKey, exact: true })
-        void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
-      })
+      applying = applying
+        .then(async () => {
+          if (disposed) return
+          await Promise.all([cancel(queryKey), cancel(historyKey)])
+          // Even if disposed meanwhile: a cancelled read must be read again.
+          invalidateBoth()
+        })
     }
 
     const offChanged = connection.subscribe(ALERTS_CHANGED_EVENT, payload => {
@@ -109,18 +125,19 @@ export function useAlerts(): readonly Alert[] {
         return
       }
       applying = applying
-        .then(() => queryClient.cancelQueries({ queryKey, exact: true }))
-        .then(() => {
+        .then(async () => {
           if (disposed) return
+          await Promise.all([cancel(queryKey), cancel(historyKey)])
+          // Disposed while cancelling: this frame is not applied, so read again.
+          if (disposed) {
+            invalidateBoth()
+            return
+          }
           queryClient.setQueryData<readonly Alert[]>(queryKey, payload.alerts)
           void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
         })
-        .catch(() => {
-          // A cancel never rejects in practice; if it did, converge by reading again.
-          if (disposed) return
-          void queryClient.invalidateQueries({ queryKey, exact: true })
-          void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
-        })
+        // A cancel never rejects in practice; if it did, converge by reading again.
+        .catch(invalidateBoth)
     })
 
     const offState = connection.onStateChange((state, reason) => {

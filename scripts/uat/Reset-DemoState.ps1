@@ -79,7 +79,7 @@
     console has no confirm button yet, so without it a PIO's statement only SLOWS the escalation. Matching
     is keyword-based: the post should carry #WaterIssues or the expectation's wording (water, safety, an
     official statement). Needs the engine-runtime/06 build (#415); an older server ignores the field, and
-    the script then reports WARN.
+    the script then reports FAIL.
 
 .PARAMETER ParticipantUsername
     With -PersonaHandle: bind this participant account to that persona (idempotent; re-binding a
@@ -279,7 +279,11 @@ if (-not $CheckOnly) {
                 # A server older than engine-runtime/06 (#415) silently ignores the field and omits it from
                 # the response, so report what the SERVER says it applied, not what was asked for.
                 $applied = $s.PSObject.Properties['autoConfirmResponses']
-                if ($null -eq $applied) {
+                if ($AutoConfirmResponses -and -not ($applied -and $applied.Value)) {
+                    # Asked for and not applied: the crowd would not calm down, so this is not a ready state (#945).
+                    Add-Result 'Official posts' FAIL 'auto-confirm was asked for, but the server did not apply it: an official post would not calm the crowd'
+                }
+                elseif ($null -eq $applied) {
                     Add-Result 'Official posts' WARN 'server predates #415: participant posts never reach the engine, so a PIO statement cannot address the storyline'
                 }
                 elseif ($applied.Value) {

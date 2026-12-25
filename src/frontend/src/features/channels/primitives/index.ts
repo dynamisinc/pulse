@@ -35,5 +35,8 @@ export {
 } from './body/sanitizeBody'
 
 export { LiveRegionAnnouncer } from './announcer/LiveRegionAnnouncer'
-export type { LiveRegionAnnouncerProps } from './announcer/LiveRegionAnnouncer'
+export type {
+  LiveRegionAnnouncerProps,
+  LiveRegionHandle,
+} from './announcer/LiveRegionAnnouncer'
 export { ANNOUNCE_WINDOW_MS } from './announcer/arrivalCoalescer'

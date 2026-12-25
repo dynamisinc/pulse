@@ -300,6 +300,16 @@ internal sealed class TestKindDescriptor : IContentKindDescriptor
     public Func<ContentItem, PublishTelemetryFacts, JsonObject?>? TelemetryPayload { get; set; }
 
     public JsonObject? PublishTelemetryPayload(ContentItem item, PublishTelemetryFacts facts) => TelemetryPayload?.Invoke(item, facts);
+
+    /// <summary>
+    /// D-15-1's payload-derived document (null, the interface default, unless a test sets it). Deliberately does NO
+    /// validation of the id, so the funnel's own resolution guard is what a test exercises.
+    /// </summary>
+    public Func<JsonObject, Guid?>? PayloadDocument { get; set; }
+
+    public bool DerivesPayloadDocument => PayloadDocument is not null;
+
+    public Guid? PayloadDocumentMediaId(JsonObject payload) => PayloadDocument?.Invoke(payload);
 }
 
 internal sealed class RecordingBroadcaster : IFeedBroadcaster

@@ -5,7 +5,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 
 /// <summary>
-/// The whole run: preflight and refusal, controller sign-in, then each step (ramp joins at ≤ 25/min, noise High, the
+/// The whole run: preflight and refusal, controller sign-in, then each step (ramp joins at the configured pace, noise High, the
 /// 20-post burst item, 2 minutes of harness-paced 120/min controller-as-persona writes, the participant mix), with the
 /// stop rules checked every few seconds. Always ends by turning noise off, closing every connection, signing out and
 /// writing the (possibly partial) results.

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
 
@@ -51,6 +52,24 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
     private static readonly IReadOnlySet<string> AllowedKinds =
         new HashSet<string>(StringComparer.Ordinal) { ChannelVocabulary.MediaKindImage, ChannelVocabulary.MediaKindDocument };
 
+    private readonly PressApprovalPublishLedger? _ledger;
+    private readonly ReleaseCrossPostRequests? _crossPostRequests;
+
+    /// <summary>Creates the descriptor.</summary>
+    /// <param name="ledger">
+    /// Story 06: what the publish-time approval gate allowed in this request scope, so a publish that rode an approval reports
+    /// <c>approvalRequired: true</c>. Optional: without it (a bare descriptor) the payload reads the stored flag only.
+    /// </param>
+    /// <param name="crossPostRequests">
+    /// Story 12's per-scope note of whether each release publish asked for a cross-post (read by its observer to record the
+    /// outcome for staff publishes too); optional.
+    /// </param>
+    public ReleaseKindDescriptor(PressApprovalPublishLedger? ledger = null, ReleaseCrossPostRequests? crossPostRequests = null)
+    {
+        _ledger = ledger;
+        _crossPostRequests = crossPostRequests;
+    }
+
     /// <inheritdoc />
     public string Kind => ChannelVocabulary.KindRelease;
 
@@ -84,7 +103,11 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(facts);
 
-        return facts.Caller.Origin == ChannelVocabulary.OriginParticipant ? ReleasePublishTelemetry.Payload(item, facts) : null;
+        // Story 12 (cold review W-1): every release publish, participant or staff, notes what the funnel resolved.
+        _crossPostRequests?.Note(item.Id, facts.PairedPostRequested);
+        return facts.Caller.Origin == ChannelVocabulary.OriginParticipant
+            ? ReleasePublishTelemetry.Payload(item, facts, _ledger?.IsApproved(item.Id) == true)
+            : null;
     }
 
     /// <inheritdoc />
@@ -162,6 +185,21 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
         };
         ReplaceContent(payload, ReleasePayloadReader.ToStored(release));
         return PayloadValidationResult.Valid;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Press defect D-15-1 (Tom, 2026-12-23): the release's PDF is the funnel's <c>attachment</c> media row, derived from
+    /// <c>payload.document</c> for every writer (PIO, staff console, inject), so the participant permalink signs it.
+    /// </remarks>
+    public bool DerivesPayloadDocument => true;
+
+    /// <inheritdoc />
+    public Guid? PayloadDocumentMediaId(JsonObject payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        return ReleasePayloadReader.Read(payload, fromStore: true, [])?.DocumentMediaId;
     }
 
     /// <inheritdoc />

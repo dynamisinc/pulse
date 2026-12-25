@@ -11,49 +11,28 @@
  * re-order per 4 s, never while the pointer or focus is on them, and not at all while
  * paused (its own Pause/Resume, shared with the stream: WCAG 2.2.2).
  *
- * TAKEDOWN. A tag carried only by taken-down posts (`useRemovedOnlyHashtags`) is blanked
- * at once; a change of rank, however far, waits its turn. Chips stack one per row, so
- * blanking one moves nothing.
+ * TAKEDOWN. The data wiring is `useTrendingExcerpt.ts`: a taken-down tag is blanked at
+ * once. Chips stack one per row, so blanking one moves nothing.
  *
  * Participant world: CSS Module, no COBRA, no MUI.
  */
 
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
-import { useExerciseContext } from '@/core/exerciseContext'
-import {
-  SocialBrandScope,
-  socialPaths,
-  useRemovedOnlyHashtags,
-  useTrending,
-  type TrendingTopic,
-} from '@/features/social'
+import { useSyncExternalStore } from 'react'
+import { SocialBrandScope, socialPaths, type TrendingTopic } from '@/features/social'
 import { ModuleFrame, ModuleLink, type PortalModuleProps } from '@/features/portal/layout'
-import { createCoalescer, type Coalescer } from './coalescer'
+import type { Coalescer } from './coalescer'
 import { PauseButton } from './PauseButton'
 import { useSharedPause } from './pauseStore'
 import { useHoldHandlers } from './useHoldHandlers'
 import { excerptStatus } from './useSocialExcerpt'
+import { useTrendingFeed, useTrendingStore } from './useTrendingExcerpt'
 import styles from './SocialStream.module.css'
 
 export const TRENDING_TITLE = 'Trending'
 const TRENDING_SIZE = 5
 
 function TrendingFeed({ store }: { readonly store: Coalescer<TrendingTopic> }) {
-  const { topics, loading, failed } = useTrending(TRENDING_SIZE)
-  const shownTags = useCallback(
-    () => store.getSnapshot().slots.flatMap(topic => (topic ? [topic.tag] : [])),
-    [store],
-  )
-  const gone = useRemovedOnlyHashtags(shownTags)
-  useEffect(() => {
-    store.push({
-      // A re-read can know of a removal the ranking has not heard of: filter it out too.
-      items: topics.filter(topic => !gone.has(topic.tag)),
-      settled: !loading,
-      failed,
-      isGone: topic => gone.has(topic.tag),
-    })
-  }, [store, topics, loading, failed, gone])
+  useTrendingFeed(store, TRENDING_SIZE)
   return null
 }
 
@@ -105,12 +84,7 @@ function TrendingView(props: PortalModuleProps & { readonly store: Coalescer<Tre
 }
 
 export function TrendingModule(props: PortalModuleProps) {
-  const { exerciseId } = useExerciseContext()
-  const store = useMemo(() => {
-    void exerciseId // the store's lifetime is the exercise's
-    return createCoalescer<TrendingTopic>({ size: TRENDING_SIZE, key: topic => topic.tag })
-  }, [exerciseId])
-  useEffect(() => () => store.dispose(), [store])
+  const store = useTrendingStore(TRENDING_SIZE)
   return (
     <>
       <TrendingFeed store={store} />

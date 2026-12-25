@@ -115,6 +115,8 @@ public sealed class ReleaseAuthorUnprojectedTests
             services.GetRequiredService<IExerciseClock>(),
             services.GetRequiredService<ExerciseFactsReader>(),
             services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IReleaseApprovalStates>(),
+            services.GetRequiredService<IPressApprovalSettings>(),
             services.GetRequiredService<ILogger<ReleaseAuthorService>>());
     }
 

@@ -6,8 +6,10 @@ using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Media.Documents;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
 using Pulse.WebApi.Features.Press.Publishing;
@@ -24,6 +26,9 @@ public static class PressServiceCollectionExtensions
     public static IServiceCollection AddPress(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        // --- Story 06 (#742): the approval gate. FIRST, so the story 01/05 seam defaults below (TryAdd) become no-ops. ---
+        services.AddPressApproval();
 
         // Story 01: the `release` kind (FC-7). Scoped, so validation reads the exercise's own personas and media; TryAdd
         // keeps a second call from registering it twice.
@@ -67,6 +72,12 @@ public static class PressServiceCollectionExtensions
         services.TryAddScoped<IApprovalNotifier, NoOpApprovalNotifier>();
         services.TryAddScoped<IPressAuditTrail, NoOpPressAuditTrail>();
         services.TryAddScoped<ReleasePublishService>();
+
+        // ---- Story 12 (#748) BEGIN: release telemetry, evaluation and the reaction hook (Features/Press/Evaluation). ----
+        // The PressReleaseObserver (F04 observer -> every IReleaseReactionHook), the IReleaseAuditReader (the embargo and
+        // approval events from the telemetry store), the disclosure source and the evaluator read model.
+        services.AddPressEvaluation();
+        // ---- Story 12 END. ----
 
         return services;
     }

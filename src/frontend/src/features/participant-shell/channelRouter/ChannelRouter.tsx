@@ -18,6 +18,9 @@
  *    (Social, which sends `/` on to its home exactly as in pilot mode). A
  *    read-only session is no different here; its feed default is still the
  *    guard's `landingSelection`.
+ *  - `/alerts`: the shell's own alerts history (`AlertsPage`, PRT-012), under the
+ *    exercise brand like the not-found, whichever channels are enabled: the alert
+ *    bar's "Details →" and the portal's Alerts link must never lead nowhere.
  *  - `/{channelId}/…`: that channel, which owns every path below its prefix
  *    and renders its own not-found on a final 404 (press FU-6). A catalogued
  *    channel that is not registered renders the participant `ChannelNotFound`.
@@ -63,6 +66,7 @@ import {
   type ChannelRegistration,
   type EnabledChannels,
 } from '@/features/channels/routing'
+import { AlertsPage } from './AlertsPage'
 import { resolveChannelPath } from './resolveChannelPath'
 import { useChannelSwitchFocus } from './useChannelSwitchFocus'
 
@@ -75,6 +79,7 @@ type RouterView =
   | { readonly kind: 'redirect'; readonly to: string }
   | { readonly kind: 'pending' }
   | { readonly kind: 'not-found' }
+  | { readonly kind: 'alerts' }
 
 /**
  * The landing entry (PRT-001): the portal when it is registered and enabled,
@@ -122,6 +127,7 @@ export function ChannelRouter() {
     <ChannelSwitchScope switchKey={switchKey}>
       {view.kind === 'pending' && <ChannelPending />}
       {view.kind === 'not-found' && <ChannelNotFound />}
+      {view.kind === 'alerts' && <AlertsPage />}
       {view.kind === 'channel' && <MountedChannel key={view.channel.id} channel={view.channel} />}
     </ChannelSwitchScope>
   )

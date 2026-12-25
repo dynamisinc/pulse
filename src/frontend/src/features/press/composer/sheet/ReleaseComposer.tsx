@@ -4,12 +4,14 @@
  * `<ReleaseComposer>`: THE COMPOSER (press-room story 07, #743; D4-001, D4-005, D4-006,
  * PRS-001, PRS-002, PRS-004, NFR-007). It mounts the `wire-room` skin, owns the draft's
  * fields and its ambient autosave, and renders the letterhead sheet. Stories 08, 10 and 11
- * plug into two declared SLOTS; this story renders nothing in them:
+ * plug into declared SLOTS; this story renders nothing in them:
  *
  *   publishPanel    release timing, cross-post, the confirmation sheet (story 08). On a
  *                   phone it is the sticky bottom bar, from 960px the right-hand column.
  *   returnedBanner  the approver's return note (story 10), above the sheet, shown only for
- *                   a `returned` release.
+ *                   a `returned` release (and, with `returnedBannerOnDraft`, the draft it
+ *                   becomes on the first saved edit, until it is resubmitted).
+ *   wireRecord      the release's approval trail (story 10), below the sheet.
  *
  * A slot is a node or a function of `ComposerSlotContext`: the release as last saved, the
  * sheet's fields, the org, the publish blockers (`blockedReason`: null when the headline is
@@ -33,14 +35,25 @@
  * LOCKED. A release that is scheduled, pending approval, published or retracted is not edited
  * here: the sheet is read-only, nothing is saved.
  *
+ * REVISE MODE (story 11, `mode="revise"`, a PUBLISHED release). The sheet is editable except
+ * the dateline, and nothing is autosaved (the autosave engine never writes a published release);
+ * the caller's `wireRecord` slot holds the one confirmed write. Leaving with changes prompts.
+ *
+ * EXERCISE ENDED WHILE OPEN (story 11). The sheet keeps its text, read-only (still selectable),
+ * a polite notice says it cannot be sent, the options panel is disabled and autosave writes
+ * nothing. Opening a sheet after EndEx is refused by the containers, not here.
+ *
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI components.
  */
 
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+} from 'react'
 import { UNSAFE_DataRouterContext } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { OutletSkinScope } from '@/features/channels/skin'
+import { useExerciseEndedFlag } from '@/features/participant-shell/writeGate'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { AutosaveStatus } from './AutosaveStatus'
 import { autosaveText, useSavedTime } from './autosaveText'
@@ -48,6 +61,7 @@ import { ReleasingAsChip } from './ReleasingAsChip'
 import { ReleaseSheet } from './ReleaseSheet'
 import { ScheduledChip } from './ScheduledChip'
 import { UnsavedGuard } from './UnsavedGuard'
+import { ENDED_SHEET_TEXT } from './endedText'
 import {
   CHANGED_FIELD_LABEL,
   blankFields,
@@ -60,6 +74,7 @@ import {
   isEditableState,
   type DraftFields,
 } from './draftModel'
+import { useDeskArrivals } from '../../approval/deskAnnounce'
 import { useUploadGate } from './useUploadGate'
 import { useReleaseAutosave, type AutosaveState, type FlushResult } from './useReleaseAutosave'
 import styles from './sheet.module.css'
@@ -100,6 +115,8 @@ export interface ComposerSlotContext {
   adoptRelease(release: ReleaseAuthorDto): void
   /** Says `text` once in the composer's polite activity region (NFR-001). */
   announce(text: string): void
+  /** Moves focus to the ended notice (EndEx disabled what had it). */
+  focusEndedNotice(): void
   /** The embargo being chosen (scenario-time ISO), or null: the sheet's release line follows. */
   setEmbargoTime(scenarioTime: string | null): void
   /** A publish was refused as stale: opens the conflict prompt on the server's copy. */
@@ -111,10 +128,17 @@ export type ComposerSlot = ReactNode | ((context: ComposerSlotContext) => ReactN
 export interface ReleaseComposerProps {
   /** The orgs this human may release as (never empty). */
   readonly orgs: readonly ReleaseOrgDto[]
+  /** `revise`: update a published release (story 11). Default `compose`. */
+  readonly mode?: 'compose' | 'revise'
+  /** Revise: unsent work the sheet does not hold (the note), for the leave guard. */
+  readonly unsavedExtra?: boolean
   /** The release being edited, or null for a new one. Read at mount; remount to replace. */
   readonly initialRelease: ReleaseAuthorDto | null
   readonly publishPanel?: ComposerSlot
   readonly returnedBanner?: ComposerSlot
+  readonly wireRecord?: ComposerSlot
+  /** The return still stands on a draft (the server clears it on the first saved edit). */
+  readonly returnedBannerOnDraft?: boolean
   /** Called once with the id when the first save creates the draft. */
   readonly onCreated?: (id: string) => void
   /** Hide the PDF control when the document kind is unavailable (story 02 cut). Default true. */
@@ -141,10 +165,14 @@ function resolve(slot: ComposerSlot | undefined, context: ComposerSlotContext): 
 }
 
 export function ReleaseComposer({
+  mode = 'compose',
+  unsavedExtra = false,
   orgs,
   initialRelease: initialReleaseProp,
   publishPanel,
   returnedBanner,
+  wireRecord,
+  returnedBannerOnDraft = false,
   onCreated,
   documentsAvailable = true,
   disclosure = CAPTURE_DISCLOSURE_DEFAULT,
@@ -177,7 +205,9 @@ export function ReleaseComposer({
   const uploads = useUploadGate()
   const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const release = autosave.release
-  const locked = release !== null && !isEditableState(release.state)
+  const ended = useExerciseEndedFlag()
+  const revising = mode === 'revise' && release?.state === 'published'
+  const locked = release !== null && !isEditableState(release.state) && !revising
   const savedTime = useSavedTime(autosave.savedAt)
   const conflictRef = useRef(autosave.conflict)
   useEffect(() => {
@@ -199,6 +229,36 @@ export function ReleaseComposer({
     // (No ref: the slot context carries this, and is built during render.)
     setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
   }, [])
+
+  // Story 10: the desk's arrivals are spoken here, so the page keeps one activity region.
+  useDeskArrivals(announce)
+
+  const endedNoticeRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLFieldSetElement>(null)
+  // A request, not a ref read: this callback is handed out during render (the slot context).
+  const [noticeFocus, setNoticeFocus] = useState(0)
+  const focusEndedNotice = useCallback(() => setNoticeFocus(n => n + 1), [])
+  useEffect(() => {
+    if (noticeFocus > 0) endedNoticeRef.current?.focus()
+  }, [noticeFocus])
+
+  // EndEx disables the panel: a keyboard user inside it is moved to what says why.
+  const saidByFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!ended) {
+      saidByFocus.current = false
+      return
+    }
+    const inPanel = panelRef.current?.contains(document.activeElement) === true
+    // With a confirm open, focus moves (and the words are read) when it closes.
+    saidByFocus.current = inPanel || document.activeElement?.closest('[data-release-confirm]') != null
+    if (inPanel) endedNoticeRef.current?.focus()
+  }, [ended])
+
+  // Said once: by focus (above, or when the confirm closes), else by the page's one region.
+  useEffect(() => {
+    if (ended && !saidByFocus.current) announce(ENDED_SHEET_TEXT)
+  }, [ended, announce])
 
   const announceSave = useCallback((text: string) => {
     saveAlternate.current = !saveAlternate.current
@@ -284,6 +344,7 @@ export function ReleaseComposer({
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
     announce,
+    focusEndedNotice,
     setEmbargoTime,
     // The rendered `fields` are only a fallback: the hook compares its own LIVE copy of anything
     // typed since (reading `fieldsRef` here would be a ref read during render, which lint bars).
@@ -294,14 +355,23 @@ export function ReleaseComposer({
     ? release.scheduledScenarioTime
     : locked ? null : chosenEmbargo
   const panel = resolve(publishPanel, slotContext)
-  const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
+  const banner = release?.state === 'returned'
+    || (release?.state === 'draft' && returnedBannerOnDraft)
+    ? resolve(returnedBanner, slotContext)
+    : null
   const theirs = autosave.conflict
   // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
-  const guardActive = stuck || held > 0
-  const guardMessage = stuck
-    ? 'Your latest changes have not been saved. If you leave, they will be lost.'
-    : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
+  const unsent = revising
+    && (unsavedExtra || describeChanges(fields, release, org).length > 0)
+  // A debounced edit that EndEx stopped from saving is still unsaved.
+  const guardActive = stuck || held > 0 || unsent || (ended && autosave.state === 'saving')
+  const guardMessage = revising
+    ? 'Your changes have not been posted. If you leave, they will be lost.'
+    // After EndEx nothing more saves; and never name an image when none is held.
+    : stuck || ended || held === 0
+      ? 'Your latest changes have not been saved. If you leave, they will be lost.'
+      : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
   const changed = theirs === null ? [] : describeChanges(fields, theirs, org)
   const theirsLocked = theirs !== null && !isEditableState(theirs.state)
 
@@ -326,7 +396,7 @@ export function ReleaseComposer({
                 orgs={orgs}
                 current={org}
                 disabled={
-                  locked || release !== null || lockedOrgId !== null || autosave.creating
+                  ended || locked || release !== null || lockedOrgId !== null || autosave.creating
                   || autosave.state === 'reload'
                 }
                 fixedReason={
@@ -338,7 +408,7 @@ export function ReleaseComposer({
                 }
                 onSelect={next => update({ orgPersonaId: next.personaId, contactOverride: null })}
               />
-              {locked ? null : <AutosaveStatus
+              {ended || locked || revising ? null : <AutosaveStatus
                 state={autosave.state}
                 savedAt={autosave.savedAt}
                 note={autosave.note}
@@ -346,6 +416,32 @@ export function ReleaseComposer({
               />}
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
+            {/* Spoken through `composer-live`: the page keeps one activity region. */}
+            <div
+              ref={endedNoticeRef}
+              tabIndex={-1}
+              role={ended ? 'note' : undefined}
+              data-testid="ended-notice"
+            >
+              {ended
+                ? (
+                  <div className={styles.note}>
+                    <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+                    <span>{ENDED_SHEET_TEXT}</span>
+                  </div>
+                )
+                : null}
+            </div>
+            {revising
+              ? (
+                <div className={styles.note} data-testid="revise-note">
+                  <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />
+                  <span>
+                    You are updating a published release. Nothing changes until you confirm.
+                  </span>
+                </div>
+              )
+              : null}
 
             {locked
               ? (
@@ -435,7 +531,7 @@ export function ReleaseComposer({
               org={org}
               fields={fields}
               embargoTime={embargoTime}
-              locked={locked || autosave.state === 'reload'}
+              locked={ended || locked || autosave.state === 'reload'}
               bodyKey={`${body.epoch}`}
               initialBodyHtml={body.html}
               headlineOnlyNote={note}
@@ -449,13 +545,22 @@ export function ReleaseComposer({
               onBlurSave={blur}
               onAnnounce={announce}
               onUploading={uploads.report}
-              isLocked={() => !autosave.isOpenForEdit()}
+              datelineLocked={revising}
+              isLocked={() => ended || (!revising && !autosave.isOpenForEdit())}
               documentsAvailable={documentsAvailable}
             />
+            {resolve(wireRecord, slotContext)}
           </div>
 
           {panel !== null && panel !== undefined && panel !== false
-            ? <aside className={styles.panel} aria-label="Release options" data-testid="publish-panel-slot">{panel}</aside>
+            ? (
+              <aside className={styles.panel} aria-label="Release options" data-testid="publish-panel-slot">
+                {/* Always present, so the panel is never remounted. Disables its Send controls. */}
+                <fieldset ref={panelRef} className={styles.plainGroup} disabled={ended}>
+                  {panel}
+                </fieldset>
+              </aside>
+            )
             : null}
         </div>
       </div>

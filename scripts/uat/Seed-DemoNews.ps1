@@ -39,8 +39,10 @@
 
     SCENARIO TIME AND ORDER. The server stamps a publish with the scenario clock's time when the clock runs;
     with the clock stopped it uses the exercise's stored scenario time, the SAME instant for every article
-    (wall-clock UTC only when the exercise has none). A demo reset leaves the clock stopped. The client cannot
-    backdate an article. So nothing here relies on time:
+    (wall-clock UTC only when the exercise has none). A demo reset clears the clock, and the engine loop
+    starts it again within seconds, from the moment of the reset or the exercise's stored scenario time (#1018),
+    so in the reset's own order the clock is running by the time this script seeds. The client cannot backdate
+    an article. So nothing here relies on time:
       - The LEAD of each outlet's page is its newest FEATURED story, else its newest story. The pack features
         exactly one article per outlet (the pack check enforces it), so the lead is the same whatever the clock.
       - The order of the OTHER stories is newest first. With the clock stopped they all carry one time and the
