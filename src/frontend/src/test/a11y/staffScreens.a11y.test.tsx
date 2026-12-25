@@ -107,7 +107,8 @@ describe('staff screens: no serious or critical axe violation', () => {
 
   it('planner exercise settings', async () => {
     renderStaff(<PlannerWorkspaceRoute />, 'planner')
-    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    // The form, not the page heading, which is there while the settings load too.
+    expect(await screen.findByRole('textbox', { name: /^exercise name/i })).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
@@ -126,6 +127,7 @@ describe('staff screens: no serious or critical axe violation', () => {
     const user = userEvent.setup({ delay: null })
     await user.click(await screen.findByRole('button', { name: 'REPLAY' }))
     const slider = screen.getByRole('slider', { name: 'Replay position' })
+    expect(slider).toHaveAccessibleDescription(/no exercise time passed here/i)
     slider.focus()
     await user.keyboard('{Home}')
     expect(slider).toHaveAttribute('aria-valuenow', '0')

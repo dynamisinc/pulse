@@ -172,8 +172,8 @@ for (const [label, viewport] of [
 
         if (viewport.width === 320) {
           await expectNoHorizontalScroll(page)
-          // The staff shell scrolls inside itself, so the page alone would hide an overflow.
-          const wide = await page.evaluate(() => [...document.querySelectorAll('main, main *')]
+          // The staff frame scrolls inside itself, header included, so check every scroller.
+          const wide = await page.evaluate(() => [...document.querySelectorAll('body *')]
             .filter(el => el.scrollWidth > el.clientWidth + 2
               && /auto|scroll/.test(getComputedStyle(el).overflowX)
               // Only a table's own wrapper may scroll (1.4.10), not a page that has a table in it.

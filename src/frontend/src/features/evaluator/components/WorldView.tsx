@@ -49,6 +49,8 @@ export function WorldView() {
                   borderRadius: '999px !important',
                   px: 1.375,
                   color: 'text.primary',
+                  // MUI's own hover fill is too dark for this ink on the selected button.
+                  '&:hover': { bgcolor: 'primary.light' },
                 }}
               >
                 {c.label}

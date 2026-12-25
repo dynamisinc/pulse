@@ -7,23 +7,29 @@
  *
  * What this cannot see: `test/axe.ts`.
  */
-import { screen, waitFor, render } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { ReactElement } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock } from '@/core/clock'
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { renderChannel } from '@/features/social/layout/renderChannel.testUtils'
+import { postStore } from '@/features/social/services/postStore'
 import { seriousAxeViolations } from '../axe'
 
 // Whole-screen renders plus axe are slow on a loaded box.
 vi.setConfig({ testTimeout: 60_000 })
 
+beforeEach(() => {
+  postStore.resetForTests({ withDemoFixtures: true })
+})
+
 afterEach(() => {
+  postStore.resetForTests()
   resetExerciseClock()
   resetTelemetryBuffer()
 })
@@ -65,12 +71,13 @@ describe('participant screens: no serious or critical axe violation', () => {
   })
 
   it.each([
-    ['explore', '/explore'],
-    ['notifications', '/notifications'],
-    ['a post and its replies', '/i/status/post-seed-fw-advisory'],
-  ])('%s', async (_name, path) => {
+    ['explore', '/explore', /#waterissues/i],
+    ['notifications', '/notifications', /@dreyes_fh/],
+    ['a post and its replies', '/i/status/post-fx-thread-root', /@/],
+  ])('%s, once its content has loaded', async (_name, path, content) => {
     renderChannel({ entries: [path] })
-    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    const main = await screen.findByTestId('social-main')
+    await waitFor(() => expect(within(main).getAllByText(content).length).toBeGreaterThan(0))
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 })

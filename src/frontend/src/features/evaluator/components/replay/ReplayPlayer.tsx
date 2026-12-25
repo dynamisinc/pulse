@@ -109,7 +109,14 @@ export function ReplayPlayer() {
                 aria-pressed={replayChannel === tab.value}
                 onClick={() => setReplayChannel(tab.value)}
                 variant={replayChannel === tab.value ? 'contained' : 'outlined'}
-                sx={{ font: '700 10.5px ui-monospace,Menlo,monospace', borderRadius: '999px !important', px: 1.5, color: 'text.primary' }}
+                sx={{
+                  font: '700 10.5px ui-monospace,Menlo,monospace',
+                  borderRadius: '999px !important',
+                  px: 1.5,
+                  color: 'text.primary',
+                  // MUI's own hover fill is too dark for this ink on the selected button.
+                  '&:hover': { bgcolor: 'primary.light' },
+                }}
               >
                 {tab.label}
               </Button>

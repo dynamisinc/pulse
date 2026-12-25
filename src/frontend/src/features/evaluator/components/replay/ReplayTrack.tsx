@@ -10,17 +10,21 @@
  */
 
 import { Box, Stack, Tooltip, Typography } from '@mui/material'
-import type { MouseEvent, KeyboardEvent } from 'react'
+import { useId, type MouseEvent, type KeyboardEvent } from 'react'
 import { useEvaluatorState } from '../../contexts/EvaluatorStateContext'
 import { useReplayTrack } from '../../hooks/useReplayTrack'
 import { ARC_DURATION_MINUTES } from '../../services/scenarioTime'
 
 const HAZARD_STRIPE = 'repeating-linear-gradient(135deg,#0c1420 0 3px,#f5c56b 3px 6px)'
 
+const SEAM_NOTE = 'Scenario-time discontinuity: controller advanced the clock +4 hr. '
+  + 'No exercise time passed here.'
+
 export function ReplayTrack() {
   const { playhead, scrubTo, replayMode } = useEvaluatorState()
   const { ridge, staffMarks, bookmarkMarks, seamLeftPct } = useReplayTrack()
   const showStaffLane = replayMode === 'eval'
+  const seamNoteId = useId()
   const playLeftPct = (playhead / ARC_DURATION_MINUTES) * 100
 
   const handleTrackClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -87,6 +91,7 @@ export function ReplayTrack() {
         role="slider"
         tabIndex={0}
         aria-label="Replay position"
+        aria-describedby={seamNoteId}
         aria-valuemin={0}
         aria-valuemax={ARC_DURATION_MINUTES}
         aria-valuenow={Math.round(playhead)}
@@ -101,9 +106,9 @@ export function ReplayTrack() {
             <Box key={i} sx={{ flex: 1, bgcolor: '#b9c7d8', height: `${point.heightPct}%` }} />
           ))}
         </Box>
-        <Tooltip title="Scenario-time discontinuity: controller advanced the clock +4 hr. No exercise time passed here.">
+        <Tooltip title={SEAM_NOTE}>
           <Box
-            role="img"
+            aria-hidden="true"
             sx={{
               position: 'absolute',
               top: 0,
@@ -130,6 +135,9 @@ export function ReplayTrack() {
           }}
         />
       </Box>
+
+      {/* Outside the slider: a slider's children are hidden from screen readers. */}
+      <span id={seamNoteId} hidden>{SEAM_NOTE}</span>
 
       <Box sx={{ position: 'relative', height: 14, mx: 0.25 }}>
         <Box
