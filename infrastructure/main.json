@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "2085749734341035883"
+      "templateHash": "3430624843487035728"
     }
   },
   "parameters": {
@@ -270,6 +270,60 @@
         "description": "Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended."
       }
     },
+    "cadenceLinkEnabled": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "CadenceLink:Enabled (#529): lets Cadence send its social media injects to an exercise and fire them, with a key a controller makes. False by default: every key is refused."
+      }
+    },
+    "globalNameSuffix": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Appended to the names that must be unique across all of Azure (SQL server, storage, AI account, Communication Service). Empty by default, which keeps UAT's names. Production sets it: the plain sql-pulse-prod, stpulseprod and aif-pulse-prod are taken by other Azure customers. Cannot change after the first deployment without creating new resources."
+      }
+    },
+    "appServicePlanSkuName": {
+      "type": "string",
+      "defaultValue": "B1",
+      "metadata": {
+        "description": "App Service plan size, e.g. B1, P1v3. ONE instance only, whatever the size: the engine keeps its state in memory (docs/OPERATE.md)."
+      }
+    },
+    "appServicePlanSkuTier": {
+      "type": "string",
+      "defaultValue": "Basic",
+      "metadata": {
+        "description": "App Service plan tier matching appServicePlanSkuName, e.g. Basic, PremiumV3."
+      }
+    },
+    "sqlAutoPauseDelay": {
+      "type": "int",
+      "defaultValue": 60,
+      "metadata": {
+        "description": "Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes."
+      }
+    },
+    "sqlUseFreeLimit": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Use the subscription's Azure SQL free monthly allowance for this database."
+      }
+    },
+    "sqlBackupStorageRedundancy": {
+      "type": "string",
+      "defaultValue": "Local",
+      "allowedValues": [
+        "Local",
+        "Zone",
+        "Geo"
+      ],
+      "metadata": {
+        "description": "Where database backups are kept. Local = one datacenter; Geo = also the paired region."
+      }
+    },
     "emailCustomDomain": {
       "type": "string",
       "defaultValue": "",
@@ -329,17 +383,17 @@
   },
   "variables": {
     "resourceSuffix": "[format('{0}-{1}', parameters('appName'), parameters('environment'))]",
-    "storageName": "[format('st{0}{1}', parameters('appName'), parameters('environment'))]",
+    "storageName": "[format('st{0}{1}{2}', parameters('appName'), parameters('environment'), replace(parameters('globalNameSuffix'), '-', ''))]",
     "logAnalyticsName": "[format('log-{0}', variables('resourceSuffix'))]",
     "appInsightsName": "[format('appi-{0}', variables('resourceSuffix'))]",
-    "sqlServerName": "[format('sql-{0}', variables('resourceSuffix'))]",
+    "sqlServerName": "[format('sql-{0}{1}', variables('resourceSuffix'), parameters('globalNameSuffix'))]",
     "appServicePlanName": "[format('asp-{0}', variables('resourceSuffix'))]",
     "webAppName": "[format('app-{0}-api-{1}-dynamis', parameters('appName'), parameters('environment'))]",
     "signalRName": "[format('sigr-{0}', variables('resourceSuffix'))]",
     "functionAppName": "[format('func-{0}', variables('resourceSuffix'))]",
-    "acsName": "[format('acs-{0}', variables('resourceSuffix'))]",
+    "acsName": "[format('acs-{0}{1}', variables('resourceSuffix'), parameters('globalNameSuffix'))]",
     "emailServiceName": "[format('email-{0}', variables('resourceSuffix'))]",
-    "aiFoundryName": "[format('aif-{0}', variables('resourceSuffix'))]",
+    "aiFoundryName": "[format('aif-{0}{1}', variables('resourceSuffix'), parameters('globalNameSuffix'))]",
     "tags": {
       "Environment": "[parameters('environment')]",
       "Application": "[parameters('appName')]",
@@ -1066,6 +1120,15 @@
           "entraAdminObjectId": {
             "value": "[parameters('sqlEntraAdminObjectId')]"
           },
+          "autoPauseDelay": {
+            "value": "[parameters('sqlAutoPauseDelay')]"
+          },
+          "useFreeLimit": {
+            "value": "[parameters('sqlUseFreeLimit')]"
+          },
+          "backupStorageRedundancy": {
+            "value": "[parameters('sqlBackupStorageRedundancy')]"
+          },
           "tags": {
             "value": "[variables('tags')]"
           }
@@ -1077,7 +1140,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "2550716366246340240"
+              "templateHash": "7342451173314454591"
             }
           },
           "parameters": {
@@ -1111,6 +1174,19 @@
             "maxSizeBytes": {
               "type": "int",
               "defaultValue": 34359738368
+            },
+            "useFreeLimit": {
+              "type": "bool",
+              "defaultValue": true
+            },
+            "backupStorageRedundancy": {
+              "type": "string",
+              "defaultValue": "Local",
+              "allowedValues": [
+                "Local",
+                "Zone",
+                "Geo"
+              ]
             },
             "tags": {
               "type": "object",
@@ -1162,9 +1238,9 @@
                 "maxSizeBytes": "[parameters('maxSizeBytes')]",
                 "autoPauseDelay": "[parameters('autoPauseDelay')]",
                 "minCapacity": "[json('0.5')]",
-                "useFreeLimit": true,
-                "freeLimitExhaustionBehavior": "BillOverUsage",
-                "requestedBackupStorageRedundancy": "Local",
+                "useFreeLimit": "[parameters('useFreeLimit')]",
+                "freeLimitExhaustionBehavior": "[if(parameters('useFreeLimit'), 'BillOverUsage', null())]",
+                "requestedBackupStorageRedundancy": "[parameters('backupStorageRedundancy')]",
                 "zoneRedundant": false
               },
               "tags": "[parameters('tags')]",
@@ -1222,6 +1298,12 @@
           },
           "planName": {
             "value": "[variables('appServicePlanName')]"
+          },
+          "skuName": {
+            "value": "[parameters('appServicePlanSkuName')]"
+          },
+          "skuTier": {
+            "value": "[parameters('appServicePlanSkuTier')]"
           },
           "tags": {
             "value": "[variables('tags')]"
@@ -1451,6 +1533,9 @@
           "endLockedExerciseIds": {
             "value": "[parameters('endLockedExerciseIds')]"
           },
+          "cadenceLinkEnabled": {
+            "value": "[parameters('cadenceLinkEnabled')]"
+          },
           "emailEndpoint": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.emailEndpoint.value), createObject('value', ''))]",
           "emailSenderAddress": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.managedDomainSenderAddress.value), createObject('value', parameters('emailSenderAddress')))]",
           "jwtSecretKey": {
@@ -1494,7 +1579,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "6932513808918958113"
+              "templateHash": "17333087716759224512"
             }
           },
           "parameters": {
@@ -1554,6 +1639,13 @@
               "defaultValue": "",
               "metadata": {
                 "description": "Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none."
+              }
+            },
+            "cadenceLinkEnabled": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "CadenceLink:Enabled (#529): whether controllers can make a Cadence key and Cadence can use it. False by default: every key is refused."
               }
             },
             "blobStorageProvider": {
@@ -1820,7 +1912,7 @@
                   "http20Enabled": false,
                   "webSocketsEnabled": true,
                   "cors": "[if(parameters('appOwnsCors'), createObject('allowedOrigins', createArray(), 'supportCredentials', false()), if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null()))]",
-                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
+                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'CadenceLink__Enabled', 'value', if(parameters('cadenceLinkEnabled'), 'true', 'false')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
                 }
               },
               "tags": "[parameters('tags')]"

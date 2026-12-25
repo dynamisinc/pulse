@@ -21,6 +21,9 @@ param exerciseBaseDomain string = ''
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
 
+@description('CadenceLink:Enabled (#529): whether controllers can make a Cadence key and Cadence can use it. False by default: every key is refused.')
+param cadenceLinkEnabled bool = false
+
 // Post media (demo-polish/01, story I1). KEYLESS: the API reaches the private container with its
 // system-assigned identity (below) through DefaultAzureCredential, which holds Storage Blob Data
 // Contributor on the account (modules/storage.bicep). No connection string or account key exists.
@@ -339,8 +342,8 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
           value: '192.168.0.0/16'
         }
         // Per-IP sign-in limits, per minute, sized for 100 people behind one venue address (#934). Everyone behind one
-        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. UAT is the only
-        // environment this module deploys today; revisit per environment before production. The arithmetic, and why the
+        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. Every environment
+        // gets the same values, because the 12 Jan demo runs on production. The arithmetic, and why the
         // three guessable secrets (word, password, view-only code) get no more than 100, is in docs/OPERATE.md (trusted
         // proxy). StaffLoginPerMinute is deliberately NOT set: it stays at the default of 10.
         {
@@ -387,6 +390,12 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Lifecycle__EndLockedExerciseIds'
           value: endLockedExerciseIds
+        }
+        // Cadence connection (#529). Kept here, not set by hand only, because a deployment replaces the whole
+        // app-settings list. Changing it restarts the app.
+        {
+          name: 'CadenceLink__Enabled'
+          value: cadenceLinkEnabled ? 'true' : 'false'
         }
         {
           name: 'Authentication__Jwt__AccessTokenMinutes'

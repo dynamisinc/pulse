@@ -131,6 +131,12 @@
 .PARAMETER PollSeconds
     How often the fallback polls (step 1c). Default 20.
 
+.PARAMETER SqlServer
+    The database server Clear-DemoContent.ps1 (step 3) writes to. Leave it out for UAT; scripts/prod sets it.
+
+.PARAMETER Database
+    The database on that server. Leave it out for UAT; scripts/prod sets it.
+
 .PARAMETER LogDirectory
     Where the transcript and the pre-flight's JSON go. Default scripts/uat/logs.
 
@@ -166,7 +172,9 @@ param(
     [string] $LogDirectory = (Join-Path $PSScriptRoot 'logs'),
     [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b',
     [string] $ResourceGroup = 'rg-pulse-uat-centralus',
-    [string] $WebAppName = 'app-pulse-api-uat-dynamis'
+    [string] $WebAppName = 'app-pulse-api-uat-dynamis',
+    [string] $SqlServer,
+    [string] $Database
 )
 
 $ErrorActionPreference = 'Stop'
@@ -810,7 +818,7 @@ function Get-DemoResetPlan {
     param(
         [string] $ApiHost, [string] $SiteUrl, [string] $StaffUsername, [string] $ExerciseId, [switch] $AutoConfirmResponses,
         [switch] $ReloadFiredRunSheet, [switch] $AllowLiveProvider, [switch] $WhatIf, [string] $Subscription, [string] $ResourceGroup,
-        [string] $WebAppName, [string] $ReadyJsonPath, [switch] $SkipNews
+        [string] $WebAppName, [string] $ReadyJsonPath, [switch] $SkipNews, [string] $SqlServer, [string] $Database
     )
     $resetArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName }
     if ($WhatIf) { $resetArguments['CheckOnly'] = $true }
@@ -819,6 +827,8 @@ function Get-DemoResetPlan {
     $clearArguments = @{ ApiHost = $ApiHost; Subscription = $Subscription }
     if ($WhatIf) { $clearArguments['WhatIf'] = $true }
     if ($SkipNews) { $clearArguments['KeepNews'] = $true }
+    if ($SqlServer) { $clearArguments['SqlServer'] = $SqlServer }
+    if ($Database) { $clearArguments['Database'] = $Database }
 
     $seedArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; RunSheet = 'exceptMsel' }
     if ($ReloadFiredRunSheet) { $seedArguments['ReloadFiredRunSheet'] = $true }
@@ -862,7 +872,9 @@ function Invoke-DemoReset {
         [Parameter(Mandatory)] [string] $LogDirectory,
         [string] $Subscription,
         [string] $ResourceGroup,
-        [string] $WebAppName
+        [string] $WebAppName,
+        [string] $SqlServer,
+        [string] $Database
     )
     $ProgressPreference = 'SilentlyContinue'
     # Normalized once, before any network call; only the bare host goes to the other scripts.
@@ -888,6 +900,7 @@ function Invoke-DemoReset {
             AutoConfirmResponses = $AutoConfirmResponses; ReloadFiredRunSheet = $ReloadFiredRunSheet
             AllowLiveProvider = $AllowLiveProvider; WhatIf = $WhatIf; SkipNews = $SkipNews
             Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; ReadyJsonPath = $readyJson
+            SqlServer = $SqlServer; Database = $Database
         }
         $plan = @(Get-DemoResetPlan @planArguments)
 
@@ -1007,6 +1020,7 @@ $runArguments = @{
     SkipNews = $SkipNews
     RestartTimeoutMinutes = $RestartTimeoutMinutes; PollSeconds = $PollSeconds; LogDirectory = $LogDirectory
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
+    SqlServer = $SqlServer; Database = $Database
 }
 $exitCode = Invoke-DemoReset @runArguments | Select-Object -Last 1
 exit ([int] $exitCode)

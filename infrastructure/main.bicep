@@ -141,6 +141,32 @@ param exerciseBaseDomain string = ''
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
 
+@description('CadenceLink:Enabled (#529): lets Cadence send its social media injects to an exercise and fire them, with a key a controller makes. False by default: every key is refused.')
+param cadenceLinkEnabled bool = false
+
+// ============================================================================
+// Size and naming, per environment (defaults are UAT's)
+// ============================================================================
+
+@description('Appended to the names that must be unique across all of Azure (SQL server, storage, AI account, Communication Service). Empty by default, which keeps UAT\'s names. Production sets it: the plain sql-pulse-prod, stpulseprod and aif-pulse-prod are taken by other Azure customers. Cannot change after the first deployment without creating new resources.')
+param globalNameSuffix string = ''
+
+@description('App Service plan size, e.g. B1, P1v3. ONE instance only, whatever the size: the engine keeps its state in memory (docs/OPERATE.md).')
+param appServicePlanSkuName string = 'B1'
+
+@description('App Service plan tier matching appServicePlanSkuName, e.g. Basic, PremiumV3.')
+param appServicePlanSkuTier string = 'Basic'
+
+@description('Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes.')
+param sqlAutoPauseDelay int = 60
+
+@description('Use the subscription\'s Azure SQL free monthly allowance for this database.')
+param sqlUseFreeLimit bool = true
+
+@allowed(['Local', 'Zone', 'Geo'])
+@description('Where database backups are kept. Local = one datacenter; Geo = also the paired region.')
+param sqlBackupStorageRedundancy string = 'Local'
+
 // ============================================================================
 // Communication / Email Parameters
 // ============================================================================
@@ -202,10 +228,10 @@ param staffIdentityAccountsJson string = ''
 // ============================================================================
 
 var resourceSuffix = '${appName}-${environment}'
-var storageName = 'st${appName}${environment}'
+var storageName = 'st${appName}${environment}${replace(globalNameSuffix, '-', '')}'
 var logAnalyticsName = 'log-${resourceSuffix}'
 var appInsightsName = 'appi-${resourceSuffix}'
-var sqlServerName = 'sql-${resourceSuffix}'
+var sqlServerName = 'sql-${resourceSuffix}${globalNameSuffix}'
 var appServicePlanName = 'asp-${resourceSuffix}'
 // App Service names are GLOBALLY unique (they become <name>.azurewebsites.net). The plain
 // 'app-pulse-api-uat' is already registered in another Azure tenant, so a create in this RG 409s
@@ -214,9 +240,9 @@ var appServicePlanName = 'asp-${resourceSuffix}'
 var webAppName = 'app-${appName}-api-${environment}-dynamis'
 var signalRName = 'sigr-${resourceSuffix}'
 var functionAppName = 'func-${resourceSuffix}'
-var acsName = 'acs-${resourceSuffix}'
+var acsName = 'acs-${resourceSuffix}${globalNameSuffix}'
 var emailServiceName = 'email-${resourceSuffix}'
-var aiFoundryName = 'aif-${resourceSuffix}'
+var aiFoundryName = 'aif-${resourceSuffix}${globalNameSuffix}'
 
 var tags = {
   Environment: environment
@@ -381,6 +407,9 @@ module database 'modules/database.bicep' = if (deployDatabase) {
     adminPassword: sqlAdminPassword
     entraAdminLogin: sqlEntraAdminLogin
     entraAdminObjectId: sqlEntraAdminObjectId
+    autoPauseDelay: sqlAutoPauseDelay
+    useFreeLimit: sqlUseFreeLimit
+    backupStorageRedundancy: sqlBackupStorageRedundancy
     tags: tags
   }
 }
@@ -390,6 +419,8 @@ module appServicePlan 'modules/appserviceplan.bicep' = if (deployWebApp) {
   params: {
     location: location
     planName: appServicePlanName
+    skuName: appServicePlanSkuName
+    skuTier: appServicePlanSkuTier
     tags: tags
   }
 }
@@ -439,6 +470,7 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     appOwnsCors: appOwnsCors
     exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
+    cadenceLinkEnabled: cadenceLinkEnabled
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what

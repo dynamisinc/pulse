@@ -8,6 +8,9 @@ param entraAdminLogin string = ''
 param entraAdminObjectId string = ''
 param autoPauseDelay int = 60
 param maxSizeBytes int = 34359738368 // 32 GB
+param useFreeLimit bool = true
+@allowed(['Local', 'Zone', 'Geo'])
+param backupStorageRedundancy string = 'Local'
 param tags object = {}
 
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01-preview' = {
@@ -71,9 +74,9 @@ resource sqlDatabase 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
     maxSizeBytes: maxSizeBytes
     autoPauseDelay: autoPauseDelay
     minCapacity: json('0.5')
-    useFreeLimit: true
-    freeLimitExhaustionBehavior: 'BillOverUsage'
-    requestedBackupStorageRedundancy: 'Local'
+    useFreeLimit: useFreeLimit
+    freeLimitExhaustionBehavior: useFreeLimit ? 'BillOverUsage' : null
+    requestedBackupStorageRedundancy: backupStorageRedundancy
     zoneRedundant: false
   }
   tags: tags
