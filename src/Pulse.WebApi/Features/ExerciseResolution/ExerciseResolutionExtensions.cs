@@ -58,8 +58,8 @@ public static class ExerciseResolutionExtensions
     /// This is a GLOBAL middleware, so it runs before every endpoint — including the DB-independent liveness
     /// probe. To keep liveness free of any DB coupling (a resolver lookup could hang on a DB outage), the
     /// orchestrator scopes this middleware OFF the <c>/health</c> path (via <c>UseWhen</c>) rather than relying
-    /// on mapping order, which does NOT govern middleware-vs-endpoint execution. The resolver additionally
-    /// fails closed on any lookup error as a second line of defense. In Wave 1 there is no session layer yet,
+    /// on mapping order, which does NOT govern middleware-vs-endpoint execution. A failed lookup leaves the
+    /// scope unset and marks the request (<see cref="ScopeLookupUnavailable"/>), so it never throws. In Wave 1 there is no session layer yet,
     /// so host resolution is the only populator — expected.
     /// </para>
     /// <para>

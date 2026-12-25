@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Identity.Sessions;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
@@ -53,6 +54,12 @@ using Pulse.WebApi.Features.ExerciseResolution;
 /// with 403. A read-only session used without a named site behaves as before. "Host" above means the address that
 /// resolved the exercise: the named site, or else the <c>Host</c> header.
 /// </para>
+/// <para>
+/// <b>A lookup that failed is not a refusal (#1020).</b> When the session lookup, or the host lookup a host-bound session
+/// depends on, could not be completed, the request is still not honored, but it is answered 503: a 403 on the session
+/// request sends a signed-in participant to the login page. 403 is kept for a comparison that was really made. A pre-auth
+/// route goes on as an anonymous request when the session lookup failed, so sign-out, health and refresh still work.
+/// </para>
 /// </remarks>
 public sealed partial class SessionAuthenticationMiddleware
 {
@@ -99,7 +106,25 @@ public sealed partial class SessionAuthenticationMiddleware
             return;
         }
 
-        var authenticated = await authenticator.AuthenticateAsync(rawToken, context.RequestAborted);
+        AuthenticatedSession? authenticated;
+        try
+        {
+            authenticated = await authenticator.AuthenticateAsync(rawToken, context.RequestAborted);
+        }
+        catch (ScopeLookupUnavailableException)
+        {
+            // Already logged by the authenticator. Nobody is authenticated either way; the only question is which answer.
+            context.SetScopeLookupFailed();
+            if (context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is null)
+            {
+                ScopeLookupUnavailable.Reject(context);
+                return;
+            }
+
+            await _next(context);
+            return;
+        }
+
         if (authenticated is null)
         {
             // Unknown / expired / revoked token → never honored. Do NOT upgrade the scope; the endpoint
@@ -116,6 +141,13 @@ public sealed partial class SessionAuthenticationMiddleware
                 && RequestedSite.Read(context.Request).IsNamed);
         if (isHostBound)
         {
+            if (context.HasScopeLookupFailed())
+            {
+                // The host's exercise is unknown, so the comparison below cannot be made. Not honored, and not a refusal.
+                ScopeLookupUnavailable.Reject(context);
+                return;
+            }
+
             var hostResolvedExerciseId = context.GetHostResolvedExerciseId();
             if (hostResolvedExerciseId is null || hostResolvedExerciseId.Value != authenticated.ExerciseId)
             {

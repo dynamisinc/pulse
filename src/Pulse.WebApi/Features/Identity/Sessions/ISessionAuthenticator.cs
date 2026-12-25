@@ -1,5 +1,7 @@
 namespace Pulse.WebApi.Features.Identity.Sessions;
 
+using Pulse.WebApi.Features.ExerciseResolution;
+
 /// <summary>
 /// Resolves the LIVE session a presented opaque token authenticates, for the request-scope session middleware
 /// (<see cref="SessionAuthenticationMiddleware"/>). This is the session analogue of
@@ -8,8 +10,9 @@ namespace Pulse.WebApi.Features.Identity.Sessions;
 /// written the scope (the always-Critical precedence-correctness point — see the middleware remarks).
 /// </summary>
 /// <remarks>
-/// Fail closed: returns <c>null</c> for an absent/unknown token, a revoked or expired session, or any lookup
-/// error. A <c>null</c> result means "this request presents no live session"; the middleware then leaves the
+/// Fail closed: returns <c>null</c> for an absent/unknown token or a revoked or expired session. A lookup that could not be
+/// completed throws <see cref="ScopeLookupUnavailableException"/> instead, because it is not evidence that the person is
+/// signed out (#1020). A <c>null</c> result means "this request presents no live session"; the middleware then leaves the
 /// scope at whatever host resolution set (or unset), never honoring the token.
 /// </remarks>
 public interface ISessionAuthenticator
@@ -18,6 +21,7 @@ public interface ISessionAuthenticator
     /// <param name="rawToken">The raw opaque token presented on the request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authenticated session's scope-relevant facts, or <c>null</c>.</returns>
+    /// <exception cref="ScopeLookupUnavailableException">The lookup could not be completed, so there is no answer.</exception>
     Task<AuthenticatedSession?> AuthenticateAsync(string rawToken, CancellationToken cancellationToken);
 }
 

@@ -129,6 +129,7 @@ public static class StaffAuthEndpoints
         // identity-auth-roles/15: both sign-in routes answer Cache-Control: no-store (the 200s carry session tokens or a
         // choice token), and the org choice shares the login's per-IP limiter and body limit.
         endpoints.MapPost("/api/auth/staff/login", StaffLoginAsync)
+            .RequireScopeLookup()
             .AddEndpointFilter<NoStoreEndpointFilter>()
             .RequireRateLimiting(StaffLoginRateLimitPolicy)
             .WithLoginBodyLimit()
