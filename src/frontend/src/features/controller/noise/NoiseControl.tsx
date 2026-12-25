@@ -188,12 +188,13 @@ export function NoiseControl({ onLevelChange }: NoiseControlProps = {}) {
                   fontSize: 11,
                   fontWeight: checked ? 800 : 600,
                   letterSpacing: '0.03em',
-                  color: checked ? chrome.ink : chrome.inkMuted,
+                  // Dark ink on the checked blue fill (6.1:1); light ink there is 2.7:1.
+                  color: checked ? chrome.bg : chrome.inkMuted,
                   bgcolor: checked ? chrome.blue : 'transparent',
                   border: 'none',
                   borderLeft: level === NOISE_LEVELS[0] ? 'none' : `1px solid ${chrome.line}`,
                   cursor: 'pointer',
-                  '&:hover': { color: chrome.ink },
+                  '&:hover': { color: checked ? chrome.bg : chrome.ink },
                   // The ring sits INSIDE the segment, so it must contrast with the segment's
                   // own fill: amber on the dark panel (8.8:1), but amber on the checked blue
                   // fill is 1.6:1, so the checked segment takes the console's darkest ink

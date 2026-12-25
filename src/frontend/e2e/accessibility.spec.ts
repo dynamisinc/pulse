@@ -1,0 +1,151 @@
+/**
+ * e2e/accessibility.spec.ts
+ * ---------------------------------------------------------------------------
+ * The browser half of the accessibility gate (NFR-001, #680). For each key screen, on mock data:
+ *
+ *  - 1280x900: no serious or critical axe violation, WCAG 2.x A and AA rules, contrast included;
+ *  - 320x640: the same, and no sideways scroll. 320 CSS px is what a 1280px window has at 400%
+ *    zoom (WCAG 1.4.10 Reflow).
+ *
+ * The Vitest twin (`src/test/a11y`) runs on every PR; this runs nightly (MT-D1). Neither replaces
+ * a manual test with a screen reader. Audit record: docs/compliance/ACCESSIBILITY-AUDIT.md.
+ *
+ * BASELINE: to accept a known issue, add it to `BASELINE` with the issue that tracks it. It is
+ * empty. A stale entry fails too, so the list can only shrink.
+ *
+ * axe-core is injected from node_modules, so this needs no extra package.
+ */
+import { createRequire } from 'node:module'
+import { test, expect, type Page } from '@playwright/test'
+import type { AxeResults } from 'axe-core'
+import { expectNoHorizontalScroll, seedChannels, signInAs, type MockRole } from './kit'
+
+const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
+
+interface Screen {
+  readonly name: string
+  readonly role: MockRole
+  readonly path: string
+  /** Something only the loaded screen shows. */
+  readonly ready: (page: Page) => Promise<void>
+}
+
+const heading = (page: Page) => expect(page.locator('h1').first()).toBeAttached()
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name }).first().click()
+
+const SCREENS: readonly Screen[] = [
+  { name: 'sign in', role: 'participant', path: '/sign-in', ready: heading },
+  { name: 'join', role: 'participant', path: '/join', ready: heading },
+  {
+    name: 'feed',
+    role: 'participant',
+    path: '/home',
+    ready: page => expect(page.getByTestId('post-card').first()).toBeVisible(),
+  },
+  { name: 'explore', role: 'participant', path: '/explore', ready: heading },
+  { name: 'notifications', role: 'participant', path: '/notifications', ready: heading },
+  { name: 'portal', role: 'participant', path: '/portal', ready: heading },
+  { name: 'news', role: 'participant', path: '/news', ready: heading },
+  { name: 'weather', role: 'participant', path: '/weather', ready: heading },
+  { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: heading },
+  {
+    name: 'controller console',
+    role: 'controller',
+    path: '/staff/console',
+    ready: page => expect(page.getByTestId('live-world-row').first()).toBeVisible(),
+  },
+  {
+    name: 'persona picker',
+    role: 'controller',
+    path: '/staff/console',
+    ready: async page => {
+      await expect(page.getByTestId('live-world-row').first()).toBeVisible()
+      await page.keyboard.press('Control+k')
+      await expect(page.getByRole('row').first()).toBeVisible()
+    },
+  },
+  {
+    name: 'run sheet editor',
+    role: 'controller',
+    path: '/staff/console',
+    ready: async page => {
+      await expect(page.getByTestId('live-world-row').first()).toBeVisible()
+      // Below the desktop width the run sheet is a tab.
+      const tab = page.getByRole('tab', { name: /run sheet/i })
+      if (await tab.count() > 0) await tab.click()
+      await button(page, 'Add item')
+      await expect(page.getByRole('heading', { name: /new scripted item/i })).toBeVisible()
+    },
+  },
+  {
+    name: 'exercise report',
+    role: 'controller',
+    path: '/staff/console/report',
+    ready: page => expect(page.getByRole('heading', { name: /at a glance/i })).toBeVisible(),
+  },
+  { name: 'exercise management', role: 'controller', path: '/staff/exercises', ready: heading },
+  { name: 'participants', role: 'controller', path: '/staff/participant-admin', ready: heading },
+  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: heading },
+  ...['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'].map((tab): Screen => ({
+    name: `evaluator ${tab.toLowerCase()}`,
+    role: 'evaluator',
+    path: '/staff/evaluate',
+    ready: page => button(page, tab),
+  })),
+]
+
+/** Accepted violations: `"<screen name>: <axe rule id>"` to the issue that tracks it. */
+const BASELINE: Readonly<Record<string, string>> = {}
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  await page.addScriptTag({ path: AXE_PATH })
+  const results = await page.evaluate(() =>
+    (window as unknown as { axe: { run: (o: object) => Promise<AxeResults> } }).axe.run({
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+      // Experimental in axe, and reviewed by hand (audit section 4): it fires on names that hold
+      // more than the visible count, such as "Like, 1 thousand (1,000)".
+      rules: { 'label-content-name-mismatch': { enabled: false } },
+    }))
+  return results.violations
+    .filter(v => v.impact === 'serious' || v.impact === 'critical')
+    .map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)
+}
+
+for (const [label, viewport] of [
+  ['1280x900', { width: 1280, height: 900 }],
+  ['320x640', { width: 320, height: 640 }],
+] as const) {
+  test.describe(label, () => {
+    test.use({ viewport })
+
+    for (const screen of SCREENS) {
+      test(`${screen.name}: axe${label.startsWith('320') ? ' and reflow' : ''}`, async ({ page }) => {
+        await signInAs(page, screen.role)
+        await seedChannels(page)
+        await page.goto(screen.path)
+        await screen.ready(page)
+
+        const found = await seriousViolations(page)
+        const accepted = Object.keys(BASELINE)
+          .filter(key => key.startsWith(`${screen.name}: `))
+          .map(key => key.slice(screen.name.length + 2))
+        expect(found.filter(v => !accepted.some(rule => v.startsWith(`${rule}:`)))).toEqual([])
+        for (const rule of accepted) {
+          expect(found.some(v => v.startsWith(`${rule}:`)), `stale baseline entry: ${rule}`).toBe(true)
+        }
+
+        if (viewport.width === 320) {
+          await expectNoHorizontalScroll(page)
+          // The staff shell scrolls inside itself, so the page alone would hide an overflow.
+          const wide = await page.evaluate(() => [...document.querySelectorAll('main, main *')]
+            .filter(el => el.scrollWidth > el.clientWidth + 2
+              && /auto|scroll/.test(getComputedStyle(el).overflowX)
+              && !el.querySelector('table') && el.getAttribute('role') !== 'tablist')
+            .map(el => `${el.tagName} ${el.className.toString().slice(0, 60)} ${el.scrollWidth}/${el.clientWidth}`))
+          expect(wide).toEqual([])
+        }
+      })
+    }
+  })
+}

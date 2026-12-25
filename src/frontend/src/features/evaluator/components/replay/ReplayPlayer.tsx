@@ -57,9 +57,9 @@ export function ReplayPlayer() {
               border: 'none',
               borderLeft: '1.5px solid #1e3a5f',
               borderRadius: 0,
-              bgcolor: !isEval ? '#b26a00' : '#fff',
+              bgcolor: !isEval ? '#955800' : '#fff',
               color: !isEval ? '#fff' : '#8a5300',
-              '&:hover': { bgcolor: !isEval ? '#b26a00' : '#f4f7fa' },
+              '&:hover': { bgcolor: !isEval ? '#955800' : '#f4f7fa' },
             }}
           >
             HOTWASH · PARTICIPANT-VISIBLE
@@ -106,9 +106,10 @@ export function ReplayPlayer() {
             {tabs.map(tab => (
               <Button
                 key={tab.value}
+                aria-pressed={replayChannel === tab.value}
                 onClick={() => setReplayChannel(tab.value)}
                 variant={replayChannel === tab.value ? 'contained' : 'outlined'}
-                sx={{ font: '700 10.5px ui-monospace,Menlo,monospace', borderRadius: '999px !important', px: 1.5 }}
+                sx={{ font: '700 10.5px ui-monospace,Menlo,monospace', borderRadius: '999px !important', px: 1.5, color: 'text.primary' }}
               >
                 {tab.label}
               </Button>

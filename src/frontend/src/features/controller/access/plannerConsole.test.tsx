@@ -212,7 +212,7 @@ describe('a planner in the controller console (story 17)', () => {
     await renderConsole('planner')
     await user.click(screen.getByTestId('toolstrip-tool-personas'))
     const palette = await screen.findByRole('dialog', { name: /command palette/i })
-    const options = within(palette).getAllByRole('option')
+    const options = within(palette).getAllByRole('row')
     expect(options.length).toBeGreaterThan(0)
     await user.click(options[0] as HTMLElement)
     expect(await screen.findByTestId('persona-edit-button')).toBeEnabled()

@@ -83,11 +83,12 @@ describe('portal skin + masthead: static rules', () => {
     expect(code(CSS)).not.toMatch(/100vw/)
   })
 
-  it('the name line truncates instead of scrolling, and the tagline drops on phones (AC6)', () => {
+  it('the name line wraps instead of scrolling or cutting text off, and the tagline drops on phones (AC6)', () => {
     const body = code(CSS)
     const rule = (selector: string) => new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`).exec(body)?.[1] ?? ''
-    expect(rule('name')).toMatch(/white-space:\s*nowrap/)
-    expect(rule('name')).toMatch(/text-overflow:\s*ellipsis/)
+    // Wide text spacing (WCAG 1.4.12) must not hide part of the name (#680).
+    expect(rule('name')).toMatch(/overflow-wrap:\s*anywhere/)
+    expect(rule('name')).not.toMatch(/white-space:\s*nowrap|text-overflow/)
     expect(rule('name')).toMatch(/min-width:\s*0/)
     expect(rule('brand')).toMatch(/min-width:\s*0/)
     expect(rule('masthead')).toMatch(/max-width:\s*100%/)

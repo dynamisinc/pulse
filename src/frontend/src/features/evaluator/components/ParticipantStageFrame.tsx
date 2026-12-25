@@ -109,7 +109,8 @@ export function ParticipantStageFrame({ stage, activeChannel, showOrigins, size 
           alignItems: 'center',
           gap: 0.25,
           px: 1.25,
-          height: lg ? 32 : 28,
+          flexWrap: 'wrap',
+          minHeight: lg ? 32 : 28,
           bgcolor: '#fbfcfd',
           borderBottom: '1px solid #e3e7ea',
           font: `600 ${lg ? 11 : 10}px Figtree,sans-serif`,
@@ -142,7 +143,7 @@ export function ParticipantStageFrame({ stage, activeChannel, showOrigins, size 
         </Box>
         {isChannelOffered('press') ? <Box sx={{ px: 0.875, py: 0.5 }}>The Wire Room</Box> : null}
         {isChannelOffered('weather') ? <Box sx={{ px: 0.875, py: 0.5 }}>Weather Desk</Box> : null}
-        <Box sx={{ ml: 'auto', font: `500 ${lg ? 10 : 9.5}px Figtree,sans-serif`, color: '#8a97a1' }}>
+        <Box sx={{ ml: 'auto', font: `500 ${lg ? 10 : 9.5}px Figtree,sans-serif`, color: '#5a6a76' }}>
           {stage.dateline}
         </Box>
       </Stack>

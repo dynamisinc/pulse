@@ -70,8 +70,8 @@ export function PaneBadge(
         fontSize: 11,
         fontWeight: 700,
         textDecorationLine: 'none',
-        color: attention ? staffShellTokens.accent.cadenceRed : MUTED,
-        border: `1px solid ${attention ? staffShellTokens.accent.cadenceRed : LINE}`,
+        color: attention ? staffShellTokens.accent.alertText : MUTED,
+        border: `1px solid ${attention ? staffShellTokens.accent.alertText : LINE}`,
         borderRadius: '20px',
       }}
     >

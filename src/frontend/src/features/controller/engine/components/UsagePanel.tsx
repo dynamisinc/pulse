@@ -222,7 +222,7 @@ function guardResultVisual(result: string): { icon: FontAwesomeIconProps['icon']
     case 'pass':
       return { icon: faCircleCheck, color: chrome.green, label: 'Pass' }
     case 'drop':
-      return { icon: faCircleXmark, color: chrome.red, label: 'Drop' }
+      return { icon: faCircleXmark, color: chrome.redText, label: 'Drop' }
     case 're-roll':
       return { icon: faArrowRotateRight, color: chrome.amber, label: 'Re-roll' }
     case 'unknown':

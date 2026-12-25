@@ -142,7 +142,11 @@ Never import from `@mui/icons-material`.
 
 ## Design non-negotiables (from D0 §4)
 
-1. **Accessibility (NFR-001):** WCAG 2.1 AA on participant + evaluator surfaces.
+1. **Accessibility (NFR-001):** WCAG 2.1 AA on participant + evaluator surfaces. We must be able to
+   attest to Section 508 (#680), so staff surfaces count too. A new screen joins the gate in
+   `src/frontend/src/test/a11y/` (every PR) and `e2e/accessibility.spec.ts` (nightly). What was
+   tested, and what still needs a person: `docs/compliance/ACCESSIBILITY-AUDIT.md`. Never claim
+   conformance from the automated gate alone.
    Severity/alert states **never color-only**.
 2. **Scenario time only (COR-053):** every timestamp participants see is scenario
    time — never wall-clock.

@@ -28,8 +28,8 @@ export function WorldView() {
 
   return (
     <Stack sx={{ gap: 1.25 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-        <Typography sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
+      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+        <Typography component="h2" sx={{ font: '800 11px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.14em', color: '#4a4f55' }}>
           WORLD VIEW
         </Typography>
         <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted }}>
@@ -41,12 +41,14 @@ export function WorldView() {
             {tabs.map(c => (
               <Button
                 key={c.value}
+                aria-pressed={worldChannel === c.value}
                 onClick={() => setWorldChannel(c.value)}
                 variant={worldChannel === c.value ? 'contained' : 'outlined'}
                 sx={{
                   font: '700 10.5px ui-monospace,Menlo,monospace',
                   borderRadius: '999px !important',
                   px: 1.375,
+                  color: 'text.primary',
                 }}
               >
                 {c.label}

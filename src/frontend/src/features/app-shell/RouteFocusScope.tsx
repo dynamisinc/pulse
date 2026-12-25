@@ -42,6 +42,7 @@ export function RouteFocusScope({ focusKey, label, children }: RouteFocusScopePr
     <div
       ref={ref}
       tabIndex={-1}
+      role="group" // A label on a div without a role is not announced
       aria-label={label}
       data-app-shell-focus-scope={focusKey}
       style={{ outline: 'none' }}

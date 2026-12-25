@@ -90,7 +90,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 function optionIds(): string[] {
   return within(screen.getByTestId('persona-picker-list'))
-    .queryAllByRole('option')
+    .queryAllByRole('row')
     .map(option => option.id.replace('persona-picker-option-', ''))
 }
 

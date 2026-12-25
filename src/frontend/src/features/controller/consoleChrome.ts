@@ -47,6 +47,8 @@ export const consoleChrome = {
   blue: '#4d97d1',
   /** Stop / destructive tone. */
   red: '#e42217',
+  /** `red` for TEXT: `red` itself is under 4.5:1 on these dark surfaces. 7:1 on `panel`. */
+  redText: '#ff7b72',
   /** Caution tone. */
   amber: '#f5a623',
   /** Go / healthy tone. */

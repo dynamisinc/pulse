@@ -373,7 +373,7 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
             {timersUnder60sCount} timer{timersUnder60sCount === 1 ? '' : 's'} under 60s
           </Box>
           <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
-          <Box component="span" data-testid="held-count" sx={{ color: chrome.red }}>
+          <Box component="span" data-testid="held-count" sx={{ color: chrome.redText }}>
             {heldCount} held
           </Box>
         </Typography>
@@ -606,7 +606,7 @@ interface CountdownRowProps {
 
 function CountdownRow({ countdown, isHeld }: CountdownRowProps) {
   const tone =
-    countdown.kind === 'held' ? chrome.red
+    countdown.kind === 'held' ? chrome.redText
       : countdown.kind === 'holds' ? chrome.amber
         : countdown.kind === 'review' ? chrome.blue
           : chrome.inkFaint
