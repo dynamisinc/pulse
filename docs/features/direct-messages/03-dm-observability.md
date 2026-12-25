@@ -1,32 +1,41 @@
-# Story: DM observability (evaluators/controllers)
+# Story: DM observability: staff read API (controller and evaluator)
 
 **Feature:** Direct messages  ·  **Epic:** E2  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** SOC-062 (NFR-007)  ·  **Design decisions:** none  ·  **Issue:** #116
+**Requirements:** SOC-062 (NFR-007, COR-013, XC-002, COR-001)   ·  **Design decisions:** none   ·  **Issue:** #116
+**Release scope:** Demo core (Wave 2)
 
 ## Context
-DMs are visible to evaluators/controllers in staff surfaces — participants are told observability
-applies to the whole environment via exercise ground rules (product-supplied boilerplate, NFR-007)
-(SOC-062).
+DMs are visible to controllers and evaluators (SOC-062). This is the read that the staff console page (05)
+and later E7 monitoring (CTL-030) and E10 consume. It is also where staff see DMs addressed to personas.
+Staff world (API).
 
 ## Acceptance Criteria
-- [ ] DMs are visible to controllers/evaluators in staff surfaces (E7 monitoring / E10), read-only for
-      evaluators (COR-013).
-- [ ] The platform ships **exercise ground-rules boilerplate** (NFR-007) disclosing DM observability;
-      no covert monitoring.
-- [ ] DM observability is staff-only (XC-002) and exercise-scoped (COR-001); participants never see who
-      is observing.
-- [ ] DM events feed telemetry (XC-004) for E10.
+- [ ] Given a controller or evaluator assigned to the exercise, when they list
+      `GET /api/staff/dms/conversations`, then they see every conversation in that exercise, newest first,
+      with both personas, whether each is held by a participant, the last message, and a `needsReply` flag
+      (the last message is from a participant-held persona to a persona no participant holds). The list
+      filters by `needsReply` and by persona.
+- [ ] Opening a conversation returns the messages with origin, acting human, scenario time and wall-clock
+      time (staff only).
+- [ ] The read changes nothing: no read marker, no participant-visible trace; participants never learn who
+      looked (XC-002).
+- [ ] Participant, read-only, planner and anonymous callers are refused; an evaluator has no write route
+      here (COR-013, CTL-033).
+- [ ] Isolation (COR-001): the list holds only the session exercise's rows; another exercise's conversation
+      id is 404.
+- [ ] With the server switch off the routes answer 404.
 
 ## Out of Scope
-The E7 monitoring board UI (live-monitoring CTL-030); the E10 DM review; the ground-rules content
-authoring beyond the supplied boilerplate.
+The console page (05); the monitoring board (CTL-030); export and AAR review (10, E10); live push (07).
 
 ## Technical Notes
-Backend/telemetry + staff surface consumption. DMs are part of the observable environment. See
-implementation.md (story 03).
+Backend, `Features/DirectMessages/Staff/StaffDmReadEndpoints.cs`. Paginate both routes. Needs a
+"controller or evaluator" set in `ExerciseRoleFilter` (none exists; a few lines).
 
 ## Dependencies
-story 01 (DMs); E7 monitoring (CTL-030), E10; NFR-007 boilerplate.
+Story 01.
 
 ## Tests
-- Integration: DMs surface in staff monitoring (evaluator read-only); disclosure boilerplate is present.
+`DmStaffReadTests`: `Evaluator_ReadsAllConversations`, `CrossExerciseConversation_Returns404`,
+`ParticipantAndPlanner_AreRefused`, `NeedsReply_ReflectsLastSender`,
+`StaffRead_DoesNotChangeParticipantUnread`.
