@@ -328,6 +328,8 @@ describe('the modules', () => {
     const notice = await screen.findByTestId('portal-channel-off')
     expect(notice).toHaveTextContent('Portal is off for this exercise.')
     expect(notice).toHaveTextContent('Exercise Settings')
+    expect(notice).toHaveTextContent('Changes here are saved and show once Portal is on.')
+    expect(notice).not.toHaveTextContent('Pins')
   })
 
   it('shows no Portal-off notice while Portal is on', async () => {

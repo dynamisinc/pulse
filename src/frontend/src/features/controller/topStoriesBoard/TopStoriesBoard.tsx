@@ -138,7 +138,7 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
         ) : null}
       </Box>
 
-      <PortalChannelOffNotice />
+      <PortalChannelOffNotice surface="board" />
 
       <Box role="status" aria-live="polite" data-testid="board-notice" sx={{ fontSize: 13 }}>
         {ignored > 0 ? (

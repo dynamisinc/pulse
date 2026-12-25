@@ -3,9 +3,10 @@
  */
 import { screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 import axe from 'axe-core'
 import { FakeConnection, manualFrames } from '@/features/channels/data/dataTestUtils'
+import { api } from '@/core/services/api'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { contentMock, contentMockControls, resetContentMock } from '../content/contentMock'
 import { CONTENT_LIST_LIMIT } from '../content/contentService'
@@ -564,16 +565,27 @@ describe('roles and accessibility', () => {
 })
 
 describe('TopStoriesBoard: the Portal channel', () => {
-  it('says when Portal is off for the exercise, and still lets a controller curate', async () => {
+  /** Resolves once the board's channel list has been read, so an absence check is not vacuous. */
+  async function channelListRead(get: MockInstance<typeof api.get>): Promise<void> {
+    await waitFor(() => expect(get.mock.calls.some(call => call[0] === '/channel-nav-config')).toBe(true))
+    const index = get.mock.calls.findIndex(call => call[0] === '/channel-nav-config')
+    await act(async () => { await get.mock.results[index]?.value })
+  }
+
+  it('says when Portal is off, that pins still lead News homes, and still lets a controller curate', async () => {
     setPortalSetupMockChannels(['social', 'news'])
     await mount()
     const notice = await screen.findByTestId('portal-channel-off')
     expect(notice).toHaveTextContent('Portal is off for this exercise.')
+    expect(notice).toHaveTextContent("Pins still apply now: they choose the lead story on each News outlet's home page.")
+    expect(notice).not.toHaveTextContent('show once Portal is on')
     expect(screen.getByRole('list', { name: 'Pinned stories' })).toBeInTheDocument()
   })
 
-  it('shows no notice while Portal is on', async () => {
+  it('shows no notice while Portal is on, once the channel list has been read', async () => {
+    const get = vi.spyOn(api, 'get')
     await mount()
-    await waitFor(() => expect(screen.queryByTestId('portal-channel-off')).not.toBeInTheDocument())
+    await channelListRead(get)
+    expect(screen.queryByTestId('portal-channel-off')).not.toBeInTheDocument()
   })
 })

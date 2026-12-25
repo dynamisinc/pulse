@@ -21,9 +21,9 @@ PRT-004 and E3 §3: "controllers use featured-story pinning (E7) to steer what t
 - [x] **Roles, two worlds, a11y.** Given the surface, then it is COBRA components only, controller/planner only, status shown as text + icon, labelled controls, announced results, clean axe (NFR-001); each pin/unpin is a server-audited command (F07).
   - Evidence: `features/staff/staffRouteRegistry.topStories.test.tsx` (controller and planner only); `topStoriesBoard.static.test.ts` (only MUI `Box`, no MUI icons, no participant imports); `TopStoriesBoard.test.tsx` "roles and accessibility" (axe, colour contrast off under jsdom). The audit event is emitted by F07 on the server (not re-tested here).
 
-
 ## Closeout (2026-12-24)
 Merged (#1017). **Participant parity** stays unticked: staff cannot preview the portal as a participant, because the preview host (`staffShell/components/PreviewAsParticipant`) stages Social only. Carried as a follow-up (a portal preview host for 16 and 22), not part of story 23. Until then, staff check the portal from a participant or view-only session.
+
 ## Out of Scope
 Authoring and the `background` toggle (F17), scheduling a pin for a scenario time, pinning press/weather items (Q-E3-9), the participant module (09).
 

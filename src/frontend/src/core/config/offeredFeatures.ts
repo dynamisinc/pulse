@@ -11,8 +11,8 @@
  *    offers no Press release kind, and the Evaluator World view shows no Press label.
  *    Participants were already kept out of a switched-off channel by the server and the
  *    participant router. The portal's Press Room module belongs to this channel, so the portal
- *    shows it only in an exercise that already has Press on; Portal setup lists it as not
- *    available.
+ *    shows it only in an exercise that already has Press on; in an exercise with Press off,
+ *    Portal setup lists it as not available.
  *  - Portal: offered (Tom, 24 Dec 2026, for the January training). Its December stories are merged
  *    except 21 (evergreen filler) and 23 (conformance). Exercise Settings offers its checkbox; the
  *    console offers Portal setup and the Top Stories board; the Evaluator World view (a mock-only
