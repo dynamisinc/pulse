@@ -20,8 +20,8 @@ the GitHub environment named `production`.
 ## 1. Prepare Azure and GitHub
 
 1. **Choose the subscription.** UAT is in Shared SandBox. If production goes elsewhere, ask for App Service quota there first
-   (one P1v3 for Pulse, one B1 for Cadence, Central US). In Shared SandBox, check that the P1v3 quota covers UAT **and**
-   production at the same time. Then pass `-Subscription` to the production scripts.
+   (one P1v3 for Pulse, one B1 for Cadence, Central US). In Shared SandBox, ask for a P1v3 limit of 2: the limit
+   there is 1 ([load test report](demo/LOAD-TEST-REPORT.md)) and UAT uses it. Then pass `-Subscription` to the production scripts.
 2. **Create both resource groups** and give the deployment service principal **Contributor** and **User Access Administrator**
    on the Pulse one, and **Contributor** on the Cadence one. Without the second role on Pulse the whole deployment fails.
    ```powershell
@@ -59,10 +59,12 @@ Pulse first, then Cadence, whose settings point at Pulse.
 
 ## 3. Deploy the apps
 
-1. Run **Deploy Backend** with `production` in each repository. Both check their own health at the end.
-2. **Cadence: do the first-account step now**, before step 4. It is in `docs/deployment/PRODUCTION_LAUNCH.md` in the Cadence
+1. Check that [#1046](https://github.com/dynamisinc/pulse/pull/1046) is merged. Without it a brief database fault can send
+   players to the login page.
+2. Run **Deploy Backend** with `production` in each repository. Both check their own health at the end.
+3. **Cadence: do the first-account step now**, before step 4. It is in `docs/deployment/PRODUCTION_LAUNCH.md` in the Cadence
    repository.
-3. Run **Deploy Frontend** with `production` in each repository.
+4. Run **Deploy Frontend** with `production` in each repository.
 
 ## 4. Point the addresses at production
 
