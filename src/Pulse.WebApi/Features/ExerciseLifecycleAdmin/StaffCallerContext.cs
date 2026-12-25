@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Staff;
 
 /// <summary>
@@ -95,7 +96,7 @@ public sealed class StaffCallerContext
             .Where(session => session.Id == current.SessionId
                 && session.StaffUserId == current.StaffUserId
                 && session.Kind == StaffSessionKind)
-            .Select(session => new { session.Role, session.ExerciseId })
+            .Select(session => new { session.Role, session.ExerciseId, session.SignInMethod })
             .FirstOrDefaultAsync(cancellationToken);
 
         var role = row?.Role;
@@ -120,6 +121,7 @@ public sealed class StaffCallerContext
             Role = role,
             OrganizationId = tenant,
             IsOrgScope = row!.ExerciseId is null,
+            IsFixedToExercise = row.SignInMethod == Session.CadenceSignInMethod,
         };
 
         return _resolved;
@@ -149,4 +151,10 @@ public sealed class StaffCaller
     /// additionally recorded as <c>OrgAuditEvent</c>s (ADMIN-IDENTITY-MODEL §7.5).
     /// </summary>
     public bool IsOrgScope { get; init; }
+
+    /// <summary>
+    /// Whether the session stays in its one exercise because it was opened from Cadence (see
+    /// <see cref="Session.SignInMethod"/>). It administers nothing beyond that exercise, whatever else the person holds.
+    /// </summary>
+    public bool IsFixedToExercise { get; init; }
 }

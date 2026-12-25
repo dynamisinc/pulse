@@ -45,6 +45,9 @@ export const JOIN_PATH = '/join'
  */
 export const STAFF_LOGIN_PATH = '/staff/login'
 
+/** Pre-auth landing of "Open in Pulse" in Cadence (`#<one-time code>`). */
+export const STAFF_SIGN_ON_PATH = '/staff/sign-on'
+
 /** Pre-auth set-password landing for a copied reset/invite link (`#token=...`; #576). */
 export const STAFF_RESET_PATH = '/staff/reset'
 

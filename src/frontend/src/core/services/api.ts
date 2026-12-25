@@ -226,6 +226,7 @@ const NO_REFRESH_RETRY_PATHS = new Set([
   '/auth/login',
   '/auth/staff/login',
   '/auth/staff/login/choose', // #835: an expired choice is a refused sign-in, never an expired session
+  '/auth/staff/cadence', // a one-time code from Cadence
   '/auth/shared',
   '/auth/join',
   '/auth/word',

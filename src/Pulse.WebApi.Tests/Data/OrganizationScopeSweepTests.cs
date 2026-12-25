@@ -424,7 +424,9 @@ public sealed class OrganizationScopeSweepTests
         // enrollments, inner-joined to exercises of the caller's own InOrganization-bounded organization (1).
         // persona-management 01 (#53): PersonaLibraryAccess's template write gate — does the caller hold an active planner
         // enrollment on ANY exercise of their organization (own-only, Contains over InOrganization-bounded exercise ids) (1).
-        ["TenantChecked"] = 21,
+        // Open in Pulse: CadenceSignOnService.FindStaffRoleAsync - the named person's own enrollment in the exercise of the
+        // link key or the code, joined to InOrganization-bounded staff (1).
+        ["TenantChecked"] = 22,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own

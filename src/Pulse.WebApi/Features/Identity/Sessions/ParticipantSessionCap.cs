@@ -123,4 +123,12 @@ public static partial class ParticipantSessionCap
 /// <summary>The access-token expiry and refresh-window end stamped on a session at issue or refresh.</summary>
 /// <param name="ExpiresAt">When the access token stops authenticating.</param>
 /// <param name="RefreshExpiresAt">When the refresh token stops renewing the session (a full sign-in is needed).</param>
-public readonly record struct SessionWindows(DateTimeOffset ExpiresAt, DateTimeOffset RefreshExpiresAt);
+public readonly record struct SessionWindows(DateTimeOffset ExpiresAt, DateTimeOffset RefreshExpiresAt)
+{
+    /// <summary>The same windows, cut short at a fixed end (<see cref="Data.Entities.Session.EndsAt"/>) if there is one.</summary>
+    /// <param name="end">The end, or <c>null</c>.</param>
+    /// <returns>The windows.</returns>
+    public SessionWindows EndingBy(DateTimeOffset? end) => end is not { } limit
+        ? this
+        : new SessionWindows(ExpiresAt < limit ? ExpiresAt : limit, RefreshExpiresAt < limit ? RefreshExpiresAt : limit);
+}

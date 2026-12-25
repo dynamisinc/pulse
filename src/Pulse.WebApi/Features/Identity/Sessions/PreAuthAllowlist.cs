@@ -59,6 +59,8 @@ using Microsoft.AspNetCore.Routing;
 ///   (a link goes only to the address itself, and only when a mailer is configured). The participant route takes the
 ///   exercise only from the Host-resolved scope.
 ///   </description></item>
+///   <item><description><c>/api/auth/staff/cadence</c> — opens Pulse from Cadence. The one-time code in the body IS the
+///   credential; every refusal is the same bodyless 401, behind the staff-login rate limiter.</description></item>
 ///   <item><description><c>/api/build</c> (#617) — the running build's commit, polled credential-less by the
 ///   Deploy Backend smoke to prove the NEW build is serving. Returns only <c>{"commit":"…"}</c>, no-store.
 ///   </description></item>
@@ -79,7 +81,7 @@ public static class PreAuthAllowlist
 
     /// <summary>
     /// The allowlist, as <c>"{METHOD} {routePattern}"</c> keys matching
-    /// <see cref="RoutePattern.RawText"/>. Exactly twenty routes.
+    /// <see cref="RoutePattern.RawText"/>. Exactly twenty-one routes.
     /// </summary>
     public static IReadOnlySet<string> Routes { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -87,6 +89,7 @@ public static class PreAuthAllowlist
         "POST /api/auth/login",
         "POST /api/auth/staff/login",
         "POST /api/auth/staff/login/choose",
+        "POST /api/auth/staff/cadence",
         "POST /api/auth/password/reset",
         "POST /api/auth/password/forgot",
         "POST /api/auth/participant/password/forgot",
