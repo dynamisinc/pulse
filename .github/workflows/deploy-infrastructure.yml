@@ -69,10 +69,15 @@ jobs:
         env:
           SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          STAFF_IDENTITY_ACCOUNTS_JSON: ${{ secrets.STAFF_IDENTITY_ACCOUNTS_JSON }}
         run: |
           MISSING=0
           [ -n "$SQL_ADMIN_PASSWORD" ] || { echo "::error::SQL_ADMIN_PASSWORD is not set on the production environment"; MISSING=1; }
           [ "${#JWT_SECRET_KEY}" -ge 32 ] || { echo "::error::JWT_SECRET_KEY is not set on the production environment, or is shorter than 32 characters"; MISSING=1; }
+          # jq's own message can quote the input, so it is discarded.
+          printf '%s' "$STAFF_IDENTITY_ACCOUNTS_JSON" | jq -se 'length == 1 and (.[0] | type == "array" and length > 0)' >/dev/null 2>&1 \
+            || { echo "::error::STAFF_IDENTITY_ACCOUNTS_JSON is not set on the production environment, or is not a JSON array with at least one account"; MISSING=1; }
+          # BOOTSTRAP_SECRET is not checked: removing it after launch is how the setup routes are turned off.
           exit $MISSING
 
       - name: Azure Login
