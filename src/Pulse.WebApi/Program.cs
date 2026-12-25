@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.CadenceLink;
+using Pulse.WebApi.Features.Diagnostics;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
@@ -61,6 +62,9 @@ using Pulse.WebApi.Features.TrustedProxy; // identity-auth-roles/18 (#480)
 const string FrontendCorsPolicy = "FrontendCors";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// #1013: a console nobody is reading must never stop a request.
+builder.Services.AddNonBlockingConsoleLogging();
 
 // The engine's existing composition root (Pulse.Core, unmodified) — prompt assembler, tier policy,
 // and the config-selected generation provider. The committed default is Fake (see appsettings.json),

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Features.ExerciseResolution;
 
 /// <summary>
 /// Default <see cref="ISessionAuthenticator"/> — hashes the presented token and looks the <c>Session</c> up by
@@ -24,8 +25,9 @@ using Pulse.WebApi.Data;
 /// filter the lookup — that is exactly what lets the token that RESOLVES the scope be found pre-resolution.
 /// </para>
 /// <para>
-/// <b>Fail closed on any lookup error.</b> A transient failure is caught and treated as "no live session"
-/// (returns <c>null</c>) rather than 500-ing every authenticated request. No token or hash is ever logged.
+/// <b>Fail closed on any lookup error, without calling it a sign-out.</b> A failure is logged and rethrown as
+/// <see cref="ScopeLookupUnavailableException"/>; the middleware honors no session and answers a retryable 503 (#1020).
+/// No token or hash is ever logged.
 /// </para>
 /// </remarks>
 public sealed partial class SessionAuthenticator : ISessionAuthenticator
@@ -35,7 +37,7 @@ public sealed partial class SessionAuthenticator : ISessionAuthenticator
 
     /// <summary>Creates the authenticator over the root scope factory it opens isolated lookup scopes from.</summary>
     /// <param name="scopeFactory">Factory for the short-lived DI scope each lookup runs in (see remarks).</param>
-    /// <param name="logger">Diagnostics logger (a swallowed lookup failure is logged — never with token material).</param>
+    /// <param name="logger">Diagnostics logger (a failed lookup is logged — never with token material).</param>
     public SessionAuthenticator(IServiceScopeFactory scopeFactory, ILogger<SessionAuthenticator> logger)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -99,13 +101,13 @@ public sealed partial class SessionAuthenticator : ISessionAuthenticator
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogAuthenticationFailed(ex);
-            return null;
+            throw new ScopeLookupUnavailableException("The session lookup could not be completed.", ex);
         }
     }
 
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Session token authentication failed to complete its lookup; treating the request as unauthenticated (fail closed).")]
+        Message = "Session token authentication failed to complete its lookup; no session is honored for this request (fail closed).")]
     private partial void LogAuthenticationFailed(Exception exception);
 }
