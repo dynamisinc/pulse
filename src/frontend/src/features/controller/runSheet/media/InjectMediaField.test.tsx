@@ -273,8 +273,12 @@ describe('InjectMediaField: "Use media id" (paste an id)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use media id' }))
     fireEvent.change(screen.getByLabelText('Add media id'), { target: { value: PLANT } })
     fireEvent.click(screen.getByRole('button', { name: 'Add media' }))
-    expect(screen.getByTestId('media-name')).toHaveTextContent('water-plant.svg')
-    expect(screen.getByTestId('media-kind')).toHaveTextContent('Image')
+    // The name and kind come from the library lookup, which resolves asynchronously: until it
+    // lands the row shows the raw id. Await both (flaky under a loaded CI runner otherwise).
+    await waitFor(() => {
+      expect(screen.getByTestId('media-name')).toHaveTextContent('water-plant.svg')
+      expect(screen.getByTestId('media-kind')).toHaveTextContent('Image')
+    })
   })
 
   it('an empty id cannot be added; a duplicate is refused with a message', async () => {

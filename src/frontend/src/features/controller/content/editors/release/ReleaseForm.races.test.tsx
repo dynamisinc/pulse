@@ -198,10 +198,18 @@ describe('a finished await while the form is locked (W-4)', () => {
       version: item.version,
     })
     fireEvent.change(screen.getByRole('textbox', { name: /Headline/ }), { target: { value: 'Mine' } })
+    // Wait for the conflict itself, not only a disabled select (which also means "outlets not
+    // loaded"), then flush React's passive effects: the form's `editableRef` is updated in a
+    // useEffect, and an await that resolves before it runs still sees an editable form. Under a
+    // loaded CI runner that gap made the locked-form tests flaky.
     await waitFor(
-      () => expect(orgSelect().disabled).toBe(true),
+      () => {
+        expect(screen.getByTestId('conflict-banner')).toBeTruthy()
+        expect(orgSelect().disabled).toBe(true)
+      },
       { timeout: AUTOSAVE_DELAY_MS + 3000 },
     )
+    await act(async () => {})
   }
 
   it('says so when a PDF upload ends after the form was locked', async () => {
@@ -217,7 +225,7 @@ describe('a finished await while the form is locked (W-4)', () => {
     await lockByConflict(item)
     await act(async () => { upload.resolve({ mediaId: 'm2', fileName: 'p.pdf', sizeBytes: 4, url: '' }) })
     expect((await screen.findByTestId('release-pdf-error')).textContent).toMatch(/locked/)
-  })
+  }, 15_000)
 
   it('says the newsroom was created when the form was locked before it finished', async () => {
     const { outlets, bare, item } = await setup()
@@ -237,7 +245,7 @@ describe('a finished await while the form is locked (W-4)', () => {
     await act(async () => { create.resolve(room) })
     expect((await screen.findByTestId('release-newsroom-error')).textContent)
       .toMatch(/was created.*choose the organization again/i)
-  })
+  }, 15_000)
 })
 
 describe('a reopened org without a newsroom (W-3) and the re-file notice (S-1)', () => {
