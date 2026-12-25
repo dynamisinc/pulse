@@ -45,6 +45,7 @@ settings, evaluator dashboard (four tabs).
 | Evaluator dashboard | No page heading, bars without a name, text under 4.5:1, content cut off at 320px | 1.3.1, 4.1.2, 1.4.3, 1.4.10 |
 | Report, people, exercises and import tables | Scrolled sideways, but the keyboard could not scroll them | 2.1.1 |
 | Weather zones, staff sign in | No page heading; no main landmark | 1.3.1 |
+| Evaluator replay | Space on any button started playback and did not press the button | 2.1.1 |
 | Planner, switcher and account pages | Loading spinners without a name | 4.1.2 |
 | Portal masthead | A long name was cut off with wide text spacing | 1.4.12 |
 
@@ -84,6 +85,7 @@ Still open, minor or moderate:
 
 - **Screen readers.** No test with NVDA, JAWS or VoiceOver (macOS and iOS) has been done. The most
   important cases are the live feed, the alert bar, the review queue timers and the persona picker.
+- Eight of the nine sections of exercise settings. Only Identity & schedule was opened in the browser.
 - Real browser zoom, Windows high contrast, voice control, and any browser but Chromium.
 - A keyboard-only run through a whole exercise by a person.
 - Each exercise brand skin. Contrast was measured with the default brand only.

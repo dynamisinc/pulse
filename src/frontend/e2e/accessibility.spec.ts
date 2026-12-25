@@ -117,7 +117,7 @@ const SCREENS: readonly Screen[] = [
     path: '/staff/participant-admin',
     ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
   },
-  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: headings(/^identity$/i, /^warnings/i) },
+  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: headings(/^identity$/i, /^time and schedule$/i) },
   ...(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'] as const).map((tab): Screen => ({
     name: `evaluator ${tab.toLowerCase()}`,
     role: 'evaluator',
