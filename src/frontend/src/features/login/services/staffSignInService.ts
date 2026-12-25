@@ -39,14 +39,15 @@
  * participant-visible timestamps.
  */
 
-import axios from 'axios'
-import { api } from '@/core/services/api'
+import axios, { type AxiosRequestConfig } from 'axios'
+import { api, type PulseRequestFlags } from '@/core/services/api'
 
 /** The single endpoint this seam consumes, relative to the shared client's `/api` base URL. */
 const STAFF_LOGIN_ENDPOINT = '/auth/staff/login'
 
 /** The org-choice follow-up endpoint (story 15): `{ choiceToken, orgSlug }`. */
 const STAFF_CHOOSE_ENDPOINT = '/auth/staff/login/choose'
+const STAFF_CADENCE_ENDPOINT = '/auth/staff/cadence'
 
 /** The credentials this seam sends. `exerciseId` is HOST-resolved, never user-entered. */
 export interface StaffSignInCredentials {
@@ -236,6 +237,25 @@ export async function staffOrgChoose(
   request: StaffOrgChooseRequest,
 ): Promise<StaffOrgLoginResponse> {
   return postOrgLogin(STAFF_CHOOSE_ENDPOINT, request, 'staffOrgChoose')
+}
+
+/**
+ * Opens the session for a one-time code from Cadence: `POST /auth/staff/cadence { code }`. Sent
+ * without any stored token. Throws `StaffSignInError` (401 for every refused code).
+ */
+export async function staffCadenceSignOn(code: string): Promise<StaffLoginEnvelope> {
+  const config: AxiosRequestConfig & PulseRequestFlags = { _pulseSkipAuthAttach: true }
+  let data: unknown
+  try {
+    const response = await api.post<StaffLoginEnvelope>(STAFF_CADENCE_ENDPOINT, { code }, config)
+    data = response.data
+  } catch (error) {
+    throw toStaffSignInError(error, 'Could not reach the sign-in service.')
+  }
+  if (!isStaffLoginEnvelope(data)) {
+    throw new StaffSignInError('staffCadenceSignOn: response was empty or malformed.')
+  }
+  return data
 }
 
 /** Shared POST + response-shape check for the two org-level endpoints. */

@@ -140,3 +140,27 @@ public static class CadenceFireRefusals
     /// <summary>The inject cannot be a post as written, for example because its persona is unknown.</summary>
     public const string Invalid = "invalid";
 }
+
+/// <summary>Cadence asks to open Pulse for one of its users.</summary>
+public sealed class CadenceSignOnRequest
+{
+    /// <summary>The signed statement that names the user.</summary>
+    [JsonPropertyName("statement")]
+    public string? Statement { get; init; }
+}
+
+/// <summary>Where to send the user's browser.</summary>
+public sealed class CadenceSignOnDto
+{
+    /// <summary>The address, with its one-time code. A credential: never log it.</summary>
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
+}
+
+/// <summary>A browser exchanges its one-time code for a session.</summary>
+public sealed class CadenceSignOnCodeRequest
+{
+    /// <summary>The code.</summary>
+    [JsonPropertyName("code")]
+    public string? Code { get; init; }
+}

@@ -230,6 +230,9 @@ public class PulseDbContext : DbContext
     /// <summary>The key that lets Cadence send and fire injects, one per exercise (#529). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<CadenceLinkKey> CadenceLinkKeys => Set<CadenceLinkKey>();
 
+    /// <summary>One-time codes that sign staff in from Cadence. Unscoped: looked up by code hash before any exercise is known.</summary>
+    public DbSet<CadenceSignOnCode> CadenceSignOnCodes => Set<CadenceSignOnCode>();
+
     /// <summary>The white-noise post pool (demo-feedback/01, DF-12). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<NoisePost> NoisePosts => Set<NoisePost>();
 
@@ -853,6 +856,7 @@ public class PulseDbContext : DbContext
             // enrollment whenever the session is projected (a lead change revokes nothing).
             entity.HasIndex(e => e.PersonId);
             entity.Property(e => e.Origin).HasMaxLength(Session.MaxOriginLength);
+            entity.Property(e => e.SignInMethod).HasMaxLength(Session.MaxSignInMethodLength);
 
             // M-6: no exercise (org scope) is an orgAdmin-only shape. One direction only — legacy revoked orgAdmin rows
             // keep their exercise; "orgAdmin => no exercise" is the session issuer's guard.
@@ -1155,6 +1159,17 @@ public class PulseDbContext : DbContext
             entity.HasIndex(e => e.ExerciseId).IsUnique();
             entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(CadenceLinkKey.KeyHashLength);
             entity.HasIndex(e => e.KeyHash).IsUnique();
+        });
+
+        modelBuilder.Entity<CadenceSignOnCode>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CodeHash).IsRequired().HasMaxLength(CadenceSignOnCode.CodeHashLength);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.HasIndex(e => e.StatementId).IsUnique();
+            entity.HasIndex(e => e.ExpiresAt);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(Person.MaxEmailLength);
+            entity.Property(e => e.CadenceUserId).IsRequired().HasMaxLength(CadenceSignOnCode.MaxCadenceUserIdLength);
         });
 
         modelBuilder.Entity<ExerciseDayWord>(entity =>

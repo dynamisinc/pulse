@@ -120,7 +120,7 @@ public sealed partial class SessionIssuer : ISessionIssuer
         var windows = ParticipantSessionCap.Windows(
             now,
             await EndOfExerciseDayAsync(request, now, cancellationToken),
-            _options);
+            _options).EndingBy(request.EndsAt);
 
         var session = new Session
         {
@@ -138,6 +138,8 @@ public sealed partial class SessionIssuer : ISessionIssuer
             IsReadOnly = request.IsReadOnly,
             PersonId = request.PersonId,
             Origin = ReadOrigin(),
+            SignInMethod = request.SignInMethod,
+            EndsAt = request.EndsAt,
             IssuedAt = now,
             ExpiresAt = windows.ExpiresAt,
             RefreshExpiresAt = windows.RefreshExpiresAt,

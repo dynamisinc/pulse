@@ -85,6 +85,12 @@ public sealed class SessionIssueRequest
     /// grant-revoke rule and the cross-world revocation backstop.
     /// </summary>
     public Guid? PersonId { get; init; }
+
+    /// <summary>How the person signed in, when that limits the session (<see cref="Session.SignInMethod"/>).</summary>
+    public string? SignInMethod { get; init; }
+
+    /// <summary>When the session ends however often it is renewed (<see cref="Session.EndsAt"/>).</summary>
+    public DateTimeOffset? EndsAt { get; init; }
 }
 
 /// <summary>
