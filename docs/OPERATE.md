@@ -127,9 +127,17 @@ only for the window between them — but a tab holding the old bundle stays blan
 
 Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 
-- **Join links are built from `Authentication__FrontendBaseUrl`.** Infra sets it from `frontendUrl` in
+- **Join links are built from `Authentication__FrontendBaseUrl`**, unless the exercise has its own site (next bullet). Infra sets it from `frontendUrl` in
   `infrastructure/parameters/uat.bicepparam` (`https://pulse-uat.cobrasoftware.com`); the 2026-10-09
   infra deploy applied it. Without it, the roster reports `joinLinksAvailable: false` and shows no links.
+- **An exercise with its own site address (#938)** is listed in `Authentication__ExerciseSites`, as comma-separated
+  `<exercise id>=https://<site>` pairs (`exerciseSites` in `uat.bicepparam`). Its participants' join, card, email and
+  password-reset links then open that site. Empty by default; staff links never change. A listed exercise with a bad
+  address has **no** participant links, and the API logs a warning at startup. A mistyped exercise **id** is worse: the
+  intended exercise keeps links to the shared site, with a warning only if the id is not a GUID. So always copy a join
+  link from the roster and check where it points. The setting never decides which exercise
+  a request belongs to. Changing it restarts the API. Steps:
+  [`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md).
 - **The reprint keys** (ASP.NET DataProtection, under `/home/ASP.NET/DataProtection-Keys` on the App
   Service) are stored unencrypted. That is accepted for UAT. Post-demo, protect them with Key Vault.
 - **If that key ring is lost** (the app is recreated, or moved to another region), printed cards and
@@ -313,6 +321,10 @@ warning: "@{handle} was taken out of the AI cast because a participant now posts
 the AI cast**. That is intended: the PIO posts as it, and the starter storyline's silence test still waits for its
 official statement. The reset output's `personasCastableClosed` is always 0 now; the seed no longer closes anything.
 
+The reset also sets the channels, unschedules scheduled items, clears Weather leftovers and checks that personas made
+in the console are unchanged (#945): see
+[`scripts/uat/README-seed.md`](../scripts/uat/README-seed.md#the-exercises-set-up-945).
+
 ## Timeout auto-send (swamped mode): single instance only
 
 `uat` authorizes timeout auto-send (`generationTimeoutAutoSendAuthorized = true` in
@@ -369,7 +381,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   side, so the host does **not** refuse to start: it removes that framework middleware, honors only the trust list
   above, and logs a critical warning naming the key. (An earlier version refused to start; that took UAT down with a
   503 on 2026-10-17.)
-- `X-Forwarded-Host` is never honored: the request host selects the exercise, so it must not be client-settable.
+- `X-Forwarded-Host` is never honored. The exercise comes from the site a request names (`X-Pulse-Site`, #322), or from
+  `Host` when it names none. Both are the client's choice; the session check, not the address, keeps exercises apart.
 - **Check it worked:** after a deploy, two people on different networks should each get their own staff-login
   limit (10 failed attempts per minute). If one person's failures lock out the other, the networks are not
   configured.
@@ -709,6 +722,29 @@ head-and-shoulders portraits. The API reads the folder once, at startup.
   citizen/x.png skipped: …"). An unknown folder is skipped the same way. A missing `AvatarLibrary` folder is an empty
   library, with a warning. The location can be changed with the `AvatarLibrary__Path` app setting (relative to the app
   folder); the default is `AvatarLibrary`.
+
+## Warm SQL pool and load metrics (#1013)
+
+SqlClient opens connections one at a time, so a pool that must grow under load makes requests queue. When 10 or more live
+connections are open, the API opens 50 SQL connections in the background and only then uses them. It closes them about 5
+minutes after the crowd leaves, so the serverless database can still auto-pause.
+
+- **Check it.** The log line `SQL pool warmed: 50 connections opened in … ms` should appear shortly after the tenth person
+  connects. Let it appear before starting a burst.
+- **Change or turn it off.** App setting `Database__WarmPool__Size`; `0` turns it off. Changing it restarts the API.
+- **Close the tabs afterwards.** What counts is open connections, not activity: ten or more tabs left open overnight keep
+  the database awake, and billing, until fewer than ten remain.
+- **After a database failover or resize.** Those cut the open connections, and the API does not warm the pool again by
+  itself: it refills under load, slowly. If that happens before a burst, restart the API and wait for the log line.
+- **Metrics.** While anyone is connected the API sends these to Application Insights (`customMetrics`) every 10 s. Sampling
+  does not drop them:
+
+| Metric | Points to a problem when |
+|---|---|
+| `pulse.sql.hard-connects` | above 0 during load, after the pool is warm: the pool is growing. Do not add readings up; one can repeat |
+| `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
+| `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
+| `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
 
 ## Incident log
 

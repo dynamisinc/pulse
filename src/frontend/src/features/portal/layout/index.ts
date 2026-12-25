@@ -22,6 +22,7 @@ export {
   registerPortalModule,
 } from './registry'
 export type { PortalModuleRegistry } from './registry'
+export { usePortalLinkClickTelemetry } from './moduleClickTelemetry'
 export { LivePortalFrameEnvironment, PortalFrameEnvironmentProvider } from './frameEnvironment'
 export type { PortalFrameEnvironmentProviderProps } from './frameEnvironment'
 export { usePortalFrameEnvironment } from './frameEnvironmentContext'

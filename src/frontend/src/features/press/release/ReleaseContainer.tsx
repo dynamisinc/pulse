@@ -26,10 +26,11 @@ import {
   type UseContentItemOptions,
 } from '@/features/channels'
 import { useChannelTitle } from '@/features/channels/routing'
+import { ReleaseOwnerTools } from '../composer/revise/ReleaseOwnerTools'
 import { isReleaseParticipantPayload } from '../contract'
 import { letterheadAddressOf, skinnedOutletFor } from '../shared/outlets'
 import { PressFrame } from '../shared/PressFrame'
-import { PressError, PressLoading } from '../shared/PressStates'
+import { PressState } from '../shared/PressStates'
 import { ReleasePaper } from './ReleasePaper'
 import { ReleaseTombstone } from './ReleaseTombstone'
 import { RevisionMarkers } from './RevisionMarkers'
@@ -46,9 +47,9 @@ export function ReleaseContainer({ outletSlug, contentSlug, stream }: ReleaseCon
   const read = useContentItem('press', outletSlug, contentSlug, { stream })
 
   if (lookup.status === 'not-found') return <ChannelNotFound />
-  if (lookup.status === 'error') return <PressError onRetry={() => void lookup.refetch()} />
-  if (read.status === 'error') return <PressError onRetry={() => void read.refetch()} />
-  if (lookup.outlets === undefined || read.status === 'loading') return <PressLoading />
+  if (lookup.status === 'error') return <PressState onRetry={() => void lookup.refetch()} />
+  if (read.status === 'error') return <PressState onRetry={() => void read.refetch()} />
+  if (lookup.outlets === undefined || read.status === 'loading') return <PressState />
 
   if (read.item !== undefined) return <Published item={read.item} outlets={lookup.outlets} />
   if (read.tombstone !== undefined) {
@@ -107,6 +108,7 @@ function Published({ item, outlets }: {
           document={payload?.document ?? null}
           pairedPostId={item.pairedPostId}
         />
+        <ReleaseOwnerTools item={item} />
       </main>
     </PressFrame>
   )

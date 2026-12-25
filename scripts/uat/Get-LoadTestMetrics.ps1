@@ -3,8 +3,8 @@
 <#
 .SYNOPSIS
     Pulls Azure Monitor metrics for the load-test window (post-demo-feedback/01, #547) into one CSV: the App Service
-    plan's CPU and memory, the web app's HTTP 5xx, requests, connections and response time, and the SQL database's
-    CPU, workers and data IO.
+    plan's CPU and memory, the web app's HTTP 5xx, requests and response time, the SQL database's CPU, workers and data
+    IO, and the app's own runtime metrics (SQL connection pool, thread pool, garbage collection; #1021).
 
 .DESCRIPTION
     Read-only: `az monitor metrics list` through YOUR az login (Reader on the resource group is enough). One az call per
@@ -12,6 +12,9 @@
     time grain:
 
         timestamp,resource,metric,unit,average,maximum,total
+
+    The runtime metrics (pulse.*) come from Application Insights every 10 s while anyone is connected, whatever
+    -Interval says. They arrive a few minutes late, so run this again if the last minutes are missing.
 
     to -OutFile (default scripts/uat/logs/loadtest-metrics-<start>.csv, git-ignored). Nothing secret is read or
     written.
@@ -50,7 +53,8 @@ param(
     [string] $AppServicePlan = 'asp-pulse-uat',
     [string] $WebAppName = 'app-pulse-api-uat-dynamis',
     [string] $SqlServer = 'sql-pulse-uat',
-    [string] $SqlDatabase = 'sqldb-pulse-uat'
+    [string] $SqlDatabase = 'sqldb-pulse-uat',
+    [string] $AppInsights = 'appi-pulse-uat'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,7 +73,6 @@ function Get-MetricPlan {
         [pscustomobject]@{ Resource = $AppServicePlan; Id = $plan; Metric = 'MemoryPercentage' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'Http5xx' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'Requests' }
-        [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'AppConnections' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'HttpResponseTime' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'MemoryWorkingSet' }
         [pscustomobject]@{ Resource = $SqlDatabase; Id = $sql; Metric = 'cpu_percent' }
@@ -160,12 +163,35 @@ function ConvertTo-MetricRows {
     }
 }
 
+function Get-RuntimeMetricRows {
+    <# The app's pulse.* metrics (RuntimePressureReporter, #1021) from Application Insights, as rows. Through az rest: no az extension needed. #>
+    param([Parameter(Mandatory)] [string] $ComponentId, [Parameter(Mandatory)] [string] $Resource, [Parameter(Mandatory)] [DateTimeOffset] $From, [Parameter(Mandatory)] [DateTimeOffset] $To)
+    $body = [ordered]@{
+        query = "customMetrics | where name startswith 'pulse.' | project timestamp, name, valueSum, valueCount, valueMax | order by timestamp asc"
+        timespan = '{0:yyyy-MM-ddTHH:mm:ssZ}/{1:yyyy-MM-ddTHH:mm:ssZ}' -f $From.UtcDateTime, $To.UtcDateTime
+    }
+    $file = Join-Path ([IO.Path]::GetTempPath()) ('loadtest-query-{0}.json' -f [guid]::NewGuid().ToString('N'))
+    try {
+        $body | ConvertTo-Json | Set-Content -LiteralPath $file -Encoding utf8
+        $json = Invoke-Az rest --method post --url "https://management.azure.com$ComponentId/query?api-version=2018-04-20" --body "@$file" -o json
+    }
+    finally { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
+    $table = @(($json | ConvertFrom-Json -AsHashtable)['tables'])[0]
+    foreach ($row in @($table['rows'])) {
+        if ($null -eq $row) { continue }
+        [pscustomobject][ordered]@{
+            timestamp = (ConvertTo-UtcInstant $row[0]).ToString('yyyy-MM-ddTHH:mm:ssZ'); resource = $Resource; metric = [string] $row[1]; unit = ''
+            average = [double] $row[2] / [Math]::Max(1, [double] $row[3]); maximum = [double] $row[4]; total = [double] $row[2]
+        }
+    }
+}
+
 function Invoke-LoadTestMetrics {
     [CmdletBinding()]
     param([string] $Start, [string] $End, [string] $SummaryPath, [int] $PadMinutes = 5, [string] $Interval = 'PT1M', [string] $OutFile,
         [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b', [string] $ResourceGroup = 'rg-pulse-uat-centralus',
         [string] $AppServicePlan = 'asp-pulse-uat', [string] $WebAppName = 'app-pulse-api-uat-dynamis',
-        [string] $SqlServer = 'sql-pulse-uat', [string] $SqlDatabase = 'sqldb-pulse-uat')
+        [string] $SqlServer = 'sql-pulse-uat', [string] $SqlDatabase = 'sqldb-pulse-uat', [string] $AppInsights = 'appi-pulse-uat')
     try { $window = Resolve-MetricWindow -Start $Start -End $End -SummaryPath $SummaryPath -PadMinutes $PadMinutes }
     catch { Write-Host "  [FAIL] $($_.Exception.Message)" -ForegroundColor Red; return 1 }
 
@@ -187,8 +213,25 @@ function Invoke-LoadTestMetrics {
         }
         catch {
             $failed++
-            Write-Host "  [WARN] $($item.Resource) $($item.Metric): $((($_.Exception.Message) -replace '[\r\n]+', ' ').Substring(0, [Math]::Min(200, $_.Exception.Message.Length)))" -ForegroundColor Yellow
+            Write-Host "  [WARN] $($item.Resource) $($item.Metric): $(($_.Exception.Message -replace '[\r\n]+', ' ') -replace '^(.{200}).*$', '$1')" -ForegroundColor Yellow
         }
+    }
+
+    try {
+        $component = "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Insights/components/$AppInsights"
+        $runtime = @(Get-RuntimeMetricRows -ComponentId $component -Resource $AppInsights -From $window.From -To $window.To)
+        if ($runtime.Count -eq 0) { Write-Host "  [WARN] $AppInsights pulse.*: no readings (nobody was connected, or they have not arrived yet: try again in a few minutes)" -ForegroundColor Yellow }
+        else {
+            $rows.AddRange([object[]] $runtime)
+            foreach ($group in $runtime | Group-Object metric | Sort-Object Name) {
+                $stats = $group.Group | Measure-Object -Property maximum -Minimum -Maximum
+                Write-Host ('  [PASS] {0} {1}: {2} points, lowest {3:0.##}, highest {4:0.##}' -f $AppInsights, $group.Name, $group.Count, $stats.Minimum, $stats.Maximum) -ForegroundColor Green
+            }
+        }
+    }
+    catch {
+        $failed++
+        Write-Host "  [WARN] $AppInsights pulse.*: $(($_.Exception.Message -replace '[\r\n]+', ' ') -replace '^(.{200}).*$', '$1')" -ForegroundColor Yellow
     }
 
     $folder = Split-Path -Parent $path
@@ -206,7 +249,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 $runArguments = @{
     Start = $Start; End = $End; SummaryPath = $SummaryPath; PadMinutes = $PadMinutes; Interval = $Interval; OutFile = $OutFile
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; AppServicePlan = $AppServicePlan; WebAppName = $WebAppName
-    SqlServer = $SqlServer; SqlDatabase = $SqlDatabase
+    SqlServer = $SqlServer; SqlDatabase = $SqlDatabase; AppInsights = $AppInsights
 }
 $exitCode = Invoke-LoadTestMetrics @runArguments | Select-Object -Last 1
 exit ([int] $exitCode)

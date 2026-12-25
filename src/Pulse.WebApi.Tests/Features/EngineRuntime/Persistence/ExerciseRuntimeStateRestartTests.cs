@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Pulse.Core.Core.Extensions;
 using Pulse.Core.Features.Autonomy.Models;
@@ -27,10 +28,13 @@ using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
 using Pulse.WebApi.Features.Identity.Staff;
+using Pulse.WebApi.Features.Ops.Bootstrap;
+using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.WhiteNoise;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Xunit;
 
@@ -344,6 +348,104 @@ public sealed class ExerciseRuntimeStateRestartTests
             "with the tier Running and the clock running again, white noise can run (DF-13)");
     }
 
+    /// <summary>
+    /// The demo-reset fault (#654): the loop restarted a cleared clock at the time the engine had been SET UP, so a reset
+    /// two hours later came back two hours behind. The reset is the start, by the rule Start and Freeze use: the stored
+    /// scenario time when the exercise has one, otherwise now.
+    /// </summary>
+    [RequiresDockerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetOfALiveExercise_WithNoNewSetup_RestartsTheClockAtTheReset_NotAtTheEarlierSetup(bool storedScenarioTime)
+    {
+        var stored = new DateTimeOffset(2033, 6, 1, 9, 0, 0, TimeSpan.Zero);
+        var time = new FakeTimeProvider(WallStart);
+        var exerciseId = await SeedExerciseAsync(currentScenarioTime: storedScenarioTime ? stored : null);
+        var other = await SeedExerciseAsync();
+        await using var process = StartProcess(time, withReactionLoop: true);
+        var clock = process.GetRequiredService<IExerciseClock>();
+        var loops = process.GetRequiredService<IReactionLoopRegistry>();
+        var registration = Registration(exerciseId);
+        var storyline = registration.Storylines.Single();
+        loops.Register(registration);
+        loops.Register(Registration(other));
+
+        var host = process.GetServices<IHostedService>().OfType<ReactionLoopHost>().Single();
+        await host.StartAsync(CancellationToken.None);
+        try
+        {
+            await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId) && clock.IsRunning(other)));
+            time.Advance(TimeSpan.FromHours(2));
+            await NudgeUntilAsync(time, () => Task.FromResult(storyline.MinutesSinceLastOfficialResponse >= 120));
+            var otherBefore = clock.CurrentScenarioTime(other)!.Value;
+            var resetAt = time.GetUtcNow();
+
+            await ResetAsync(process, exerciseId);
+            await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId)));
+
+            // A tick must MEASURE the storyline on the restarted clock before time moves on, or that time is not counted.
+            await NudgeUntilAsync(time, () => Task.FromResult(storyline.LastTickScenarioMinute < 10));
+
+            clock.CurrentScenarioTime(exerciseId).Should().BeCloseTo(storedScenarioTime ? stored : resetAt, TimeSpan.FromMinutes(1));
+            (clock.CurrentScenarioTime(other)!.Value - otherBefore).Should().Be(
+                time.GetUtcNow() - resetAt, "a reset of A never moves B's clock (COR-001)");
+            loops.Active.Single(loop => loop.ExerciseId == other).ScenarioStart.Should().Be(ScenarioStart);
+
+            // The storyline carries on from the silence it had: the clock going back to minute 0 adds none.
+            time.Advance(TimeSpan.FromMinutes(10));
+            await NudgeUntilAsync(time, () => Task.FromResult(storyline.MinutesSinceLastOfficialResponse >= 130));
+            storyline.MinutesSinceLastOfficialResponse.Should().BeLessThan(133);
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The scripted demo reset: clear, then set the engine up again, over an exercise set up two hours earlier in the same
+    /// process. The new setup can land before or after the loop has restarted the clock; neither may leave it behind.
+    /// </summary>
+    [RequiresDockerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResetThenSetupAgain_RunsTheClockFromTheReset_AndCountsNoSilenceFromTheEarlierRun(bool loopTicksFirst)
+    {
+        var time = new FakeTimeProvider(WallStart);
+        var hostname = $"reset-{Guid.NewGuid():N}.example.com";
+        var exerciseId = await SeedExerciseAsync(hostname);
+        await using var process = StartProcess(time, withReactionLoop: true);
+        var clock = process.GetRequiredService<IExerciseClock>();
+        var loops = process.GetRequiredService<IReactionLoopRegistry>();
+        await SetUpEngineAsync(process, hostname);
+
+        var host = process.GetServices<IHostedService>().OfType<ReactionLoopHost>().Single();
+        await host.StartAsync(CancellationToken.None);
+        try
+        {
+            await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId)));
+            time.Advance(TimeSpan.FromHours(2));
+            var resetAt = time.GetUtcNow();
+
+            await ResetAsync(process, exerciseId);
+            if (loopTicksFirst)
+            {
+                await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId)));
+            }
+
+            await SetUpEngineAsync(process, hostname);
+            await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId)));
+
+            clock.CurrentScenarioTime(exerciseId).Should().BeCloseTo(resetAt, TimeSpan.FromMinutes(1));
+            var storyline = loops.Active.Single().Storylines.Single();
+            storyline.MinutesSinceLastOfficialResponse.Should().BeLessThan(3, "the new storyline starts with no silence");
+        }
+        finally
+        {
+            await host.StopAsync(CancellationToken.None);
+        }
+    }
+
     [RequiresDockerFact]
     public async Task TheLoop_NeverStartsAFrozenClock_NorRestartsARunningOne_AcrossManyTicks()
     {
@@ -401,6 +503,7 @@ public sealed class ExerciseRuntimeStateRestartTests
             services.AddEngineGeneration(new ConfigurationBuilder().Build()); // Fake provider
             services.AddEngineRuntimeSeams();
             services.AddReactionLoopHost();
+            services.AddSingleton<EngineAutonomyRegistry>();
             services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(null));
         }
 
@@ -413,7 +516,28 @@ public sealed class ExerciseRuntimeStateRestartTests
         await rehydrator.StartAsync(CancellationToken.None);
     }
 
-    private async Task<Guid> SeedExerciseAsync()
+    /// <summary>The body of POST /api/steering/runtime-state/reset, in the route's scope shape.</summary>
+    private static async Task ResetAsync(ServiceProvider process, Guid exerciseId)
+    {
+        await using var scope = process.CreateAsyncScope();
+        ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
+        (await scope.ServiceProvider.GetRequiredService<RuntimeStateResetService>().ResetAsync())!.Tier.Should().Be("running");
+    }
+
+    /// <summary>The engine content seed the demo reset runs, over this process's own clock and loop registry.</summary>
+    private static async Task SetUpEngineAsync(ServiceProvider process, string hostname)
+    {
+        const string secret = "test-only-seed-gate";
+        await using var scope = process.CreateAsyncScope();
+        var service = ActivatorUtilities.CreateInstance<EngineContentSeedService>(
+            scope.ServiceProvider,
+            Options.Create(new BootstrapOptions { Secret = secret }),
+            ActivatorUtilities.CreateInstance<PersonaCastSeeder>(scope.ServiceProvider));
+        (await service.SeedAsync(new EngineContentSeedRequest { Hostname = hostname }, secret))
+            .Outcome.Should().Be(EngineContentSeedOutcome.Provisioned);
+    }
+
+    private async Task<Guid> SeedExerciseAsync(string? hostname = null, DateTimeOffset? currentScenarioTime = null)
     {
         var exerciseId = Guid.NewGuid();
         await using var context = _fixture.CreateContext();
@@ -422,6 +546,8 @@ public sealed class ExerciseRuntimeStateRestartTests
             OrganizationId = Organization.DefaultOrganizationId,
             Id = exerciseId,
             Name = "Runtime State Restart Test",
+            Hostname = hostname,
+            CurrentScenarioTime = currentScenarioTime,
             TimeZone = "UTC",
             Status = "live",
         });

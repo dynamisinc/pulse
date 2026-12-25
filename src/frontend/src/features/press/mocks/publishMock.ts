@@ -12,11 +12,19 @@
 
 import { scenarioNow } from '@/core/clock'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract/types'
+import { holdForApproval, recordEmbargoCancel, standingApprovalCovers } from './approvalMock'
 
 export interface PublishMockStore {
   readonly orgs: readonly ReleaseOrgDto[]
   read(id: string): ReleaseAuthorDto | undefined
   write(release: ReleaseAuthorDto): void
+}
+
+/** As the server: the author's text, or the headline when they gave none. */
+function askedPost(value: unknown, headline: string) {
+  if (typeof value !== 'object' || value === null) return { crossPost: false, crossPostText: null }
+  const text = 'text' in value && typeof value.text === 'string' ? value.text.trim() : ''
+  return { crossPost: true, crossPostText: text || headline }
 }
 
 export type PublishMockVerb = 'publish' | 'schedule' | 'unschedule' | 'crosspost-preview'
@@ -96,6 +104,15 @@ export function routePublishMock(
   const embargo = typeof body.scenarioTime === 'string' ? Date.parse(body.scenarioTime) : Number.NaN
   if (verb === 'schedule' && !(embargo >= scenarioNow().getTime())) return refusal(MOCK_EMBARGO_PAST)
 
+  // Story 06: confirming again while pending is the same 202 on the same approval.
+  if (release.state === 'pending_approval' && verb !== 'unschedule'
+    && body.version === release.version) {
+    const approvalId = holdForApproval(release, {
+      action: 'publish', scheduledScenarioTime: null, crossPost: false, crossPostText: null,
+    })
+    return [202, { release, pairedPost: null, approvalId, approversNotified: null }]
+  }
+
   const legal = verb === 'unschedule'
     ? release.state === 'scheduled'
     : release.state === 'draft' || release.state === 'returned'
@@ -122,13 +139,20 @@ export function routePublishMock(
   }
 
   if (verb === 'unschedule') {
+    recordEmbargoCancel(release)
     return answer(200, { ...next, state: 'draft', scheduledScenarioTime: null }, {
       approversNotified: org?.approvalRequired ? 1 : 0,
     })
   }
-  if (org?.approvalRequired) {
+  const requested = {
+    action: verb === 'schedule' ? 'schedule' as const : 'publish' as const,
+    scheduledScenarioTime: verb === 'schedule' ? body.scenarioTime as string : null,
+    ...askedPost(body.crossPost, release.headline),
+  }
+  if (org?.approvalRequired && !standingApprovalCovers(release, requested)) {
     // A hold is not a write: the server's gate returns before it bumps the version.
-    return answer(202, { ...release, state: 'pending_approval' }, { approvalId: crypto.randomUUID() })
+    const approvalId = holdForApproval(release, requested)
+    return answer(202, { ...release, state: 'pending_approval' }, { approvalId })
   }
   const asked = typeof body.crossPost === 'object' && body.crossPost !== null
   if (verb === 'schedule') {

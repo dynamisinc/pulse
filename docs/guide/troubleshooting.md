@@ -12,6 +12,7 @@ exactly what Pulse shows on screen.
 - [The app looks out of date on a phone](#the-app-looks-out-of-date-on-a-phone)
 - [Staff cannot sign in](#staff-cannot-sign-in)
 - [Cards, email and import problems](#cards-email-and-import-problems)
+- [Persona problems](#persona-problems)
 - [After a server restart](#after-a-server-restart)
 - [Resetting a demo exercise (Dynamis staff only)](#resetting-a-demo-exercise-dynamis-staff-only)
 - [I got a provider alert](#i-got-a-provider-alert)
@@ -131,8 +132,10 @@ sign in to read.
    or AI content is held on purpose. Players can still post.
 5. **Check white noise.** If background chatter is missing, **White noise** may be **Off** in the
    Controller Console. If a level is set in a staged or live exercise and its status line reads
-   **Stopped: the clock is not running**, the scenario clock is not running for this exercise.
-   **Start exercise** does not start it; contact Dynamis support. See
+   **Stopped: the clock is not running**, the scenario clock is not running for this exercise. In a
+   **STAGED** exercise, **Start exercise** runs it. In a **LIVE** one, select **Freeze world** and
+   then **Resume**. Players see the holding page until you resume. If that does not help, contact
+   Dynamis support. See
    [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 6. **For staff using Preview as participant:** the preview shows the feed as it was when you opened
    it. Select **Exit preview** and open it again to refresh it.
@@ -246,6 +249,30 @@ See [Importing a Cadence MSEL](planner-guide.md#importing-a-cadence-msel-run-she
 
 ---
 
+## Persona problems
+
+**"handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @."**
+The handle has a space, a dot or an **@** in the middle. Use underscores instead, such as
+`ops_KestrelWater`.
+
+**"@KestrelWater is already used in this exercise."** Another persona has that handle, and archived
+personas keep theirs. Choose another handle, or turn on **Show archived** and restore the old persona.
+
+**"This handle can no longer change: the persona has already been used."** Keep the handle and change
+the MSEL or roster to match. See [To edit a persona](planner-guide.md#to-edit-a-persona) for what
+counts as use.
+
+**"This persona has no voice notes yet. Add voice notes before saving it to the library."** Select
+**Edit**, add voice notes, then select **Save to library** again.
+
+**"Uploads are not available right now."** The server cannot store images at the moment. Create the
+persona without an avatar and add one later. If it keeps happening, contact Dynamis support.
+
+**Seed from cast is greyed out.** Casts can be seeded only while the exercise is in build or staged.
+Once it is live, add personas one at a time with **New persona**.
+
+---
+
 ## After a server restart
 
 The Pulse server is sometimes restarted, for example for an update. Players see "Reconnecting…"
@@ -277,7 +304,8 @@ the [Controller guide](controller-guide.md).
 The demo environment has two maintenance scripts in the Pulse repository under `scripts/uat`:
 
 - **Invoke-DemoReset** puts the demo exercise back to its opening state. It resets the pause tier and
-  clock, turns white noise off, re-seeds the engine, archives old posts and MSEL-imported run-sheet
+  clock, turns white noise off, sets the channels to Social, News and Weather, unschedules scheduled items,
+  re-seeds the engine, archives old posts, news, weather products and MSEL-imported run-sheet
   items, re-seeds the opening content, and then runs the readiness check. **It is destructive:** it
   removes the demo's posts. Run it with `-WhatIf` first to see the plan without changing anything.
   **It does not change the exercise state:** a demo exercise that someone has ended stays ended, and

@@ -113,6 +113,7 @@ public sealed class BootstrapService
     private readonly ParticipantPasswordHasher _participantPasswordHasher;
     private readonly OpsPersonaResolver _personaResolver;
     private readonly PersonaCastSwitch _castSwitch;
+    private readonly ExerciseBaseDomain _baseDomain;
 
     /// <summary>Creates the bootstrap service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context every seed row is written through in one unit of work.</param>
@@ -122,6 +123,7 @@ public sealed class BootstrapService
     /// <param name="participantPasswordHasher">The slow-KDF hasher an optional participant password is hashed with (NFR-009).</param>
     /// <param name="personaResolver">The shared, exercise-confined persona resolver an optional account persona binding is resolved through (story identity-auth-roles/10, COR-001).</param>
     /// <param name="castSwitch">Takes a newly bound persona out of the AI cast (persona-management 07, #971).</param>
+    /// <param name="baseDomain">The base domain rule the address-conflict check uses.</param>
     public BootstrapService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
@@ -129,7 +131,8 @@ public sealed class BootstrapService
         ISharedCredentialHasher sharedCredentialHasher,
         ParticipantPasswordHasher participantPasswordHasher,
         OpsPersonaResolver personaResolver,
-        PersonaCastSwitch castSwitch)
+        PersonaCastSwitch castSwitch,
+        ExerciseBaseDomain baseDomain)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -146,6 +149,7 @@ public sealed class BootstrapService
         _participantPasswordHasher = participantPasswordHasher;
         _personaResolver = personaResolver;
         _castSwitch = castSwitch;
+        _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
     }
 
     /// <summary>
@@ -195,6 +199,14 @@ public sealed class BootstrapService
         var timeZone = NormalizeTimeZone(request.TimeZone);
         if (exerciseCreated)
         {
+            // #322: another exercise may answer to this host without having it as its Hostname (its BrandedDomain, or a label
+            // under the base domain). A second exercise on it would make it resolve to neither.
+            if (await _dbContext.IsAddressTakenAsync(_baseDomain, host, cancellationToken))
+            {
+                return BootstrapResult.Invalid(
+                    "another exercise already answers to this address; use that exercise's own hostname.");
+            }
+
             if (!AccountFieldRules.TryNormalizeDisplayName(request.ExerciseName, out exerciseName, out var nameError))
             {
                 return BootstrapResult.Invalid($"exerciseName {nameError}");

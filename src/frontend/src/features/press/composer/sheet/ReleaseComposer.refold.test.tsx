@@ -28,6 +28,11 @@ vi.mock('@/core/auth/tokenStore', async importOriginal => ({
   getPageSessionMarker: () => markers.page,
   isPageIdentityCurrent: () => markers.session === markers.page,
 }))
+// The write gate (`useCanWrite`) reads the session.
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth/session')>(),
+  useSession: () => ({ isReadOnly: false }),
+}))
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
 }))
@@ -594,7 +599,9 @@ describe('S-3: copyable in reload', () => {
     expect(field.disabled).toBe(false)
     field.focus()
     expect(document.activeElement).toBe(field)
-    expect(screen.getByTestId('release-body-editable').getAttribute('tabindex')).toBe('0')
+    // Set by the editor's own effect, a tick after the sheet locks.
+    await waitFor(() => expect(screen.getByTestId('release-body-editable').getAttribute('tabindex'))
+      .toBe('0'))
   })
 })
 

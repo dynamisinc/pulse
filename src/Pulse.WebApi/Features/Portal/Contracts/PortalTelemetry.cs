@@ -33,6 +33,19 @@ public static class PortalTelemetry
     /// <summary>The <c>display</c> telemetry target entity type (Deferred).</summary>
     public const string EntityDisplay = "display";
 
+    /// <summary>The <c>portal_link</c> telemetry target entity type: a portal link that belongs to no module.</summary>
+    public const string EntityPortalLink = "portal_link";
+
+    /// <summary>The <c>portal_link</c> entity id of the masthead's Alerts link (story 14).</summary>
+    public const string LinkAlerts = "alerts";
+
+    /// <summary>
+    /// The non-module links <c>portal_module_click</c> also reports: an alternative to its <c>portal_module</c>
+    /// target, which is unchanged. No payload.
+    /// </summary>
+    public static IReadOnlyList<PortalLinkTarget> LinkTargets { get; } =
+        [new(ChannelTelemetryEventTypes.PortalModuleClick, EntityPortalLink, EntityIds: [LinkAlerts], PayloadKeys: [])];
+
     /// <summary><c>portal_view</c>: client (17), once per mount per session; no entity id, no payload.</summary>
     public static PortalTelemetryShape PortalView { get; } =
         new(ChannelTelemetryEventTypes.PortalView, EmitterClient, EntityPortal, HasEntityId: false, PayloadKeys: [], Deferred: false);
@@ -78,3 +91,11 @@ public static class PortalTelemetry
 /// <param name="Deferred">Registered but not emitted in December (Q-35).</param>
 public sealed record PortalTelemetryShape(
     string EventType, string Emitter, string EntityType, bool HasEntityId, IReadOnlyList<string> PayloadKeys, bool Deferred);
+
+/// <summary>An alternative, non-module target of a portal client event.</summary>
+/// <param name="EventType">The FC-6b event type that carries it.</param>
+/// <param name="EntityType">The <c>target.entityType</c>.</param>
+/// <param name="EntityIds">The allowed <c>target.entityId</c> values.</param>
+/// <param name="PayloadKeys">The keys <c>payload</c> may carry (none when empty).</param>
+public sealed record PortalLinkTarget(
+    string EventType, string EntityType, IReadOnlyList<string> EntityIds, IReadOnlyList<string> PayloadKeys);

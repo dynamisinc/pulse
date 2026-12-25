@@ -11,7 +11,7 @@
  *  - a REFRESH that gets a 404 fails closed even for an org session (it never enters `org`).
  */
 import { render, screen, waitFor } from '@testing-library/react'
-import { act, useEffect } from 'react'
+import { act, useLayoutEffect } from 'react'
 import axios, { type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../services/api'
@@ -88,7 +88,8 @@ function Probe() {
 const grabbed: { refresh?: ExerciseScopeRefresh } = {}
 function RefreshGrabber() {
   const refresh = useExerciseScopeRefresh()
-  useEffect(() => {
+  // A layout effect: a passive one can still be pending when findByTestId resolves.
+  useLayoutEffect(() => {
     grabbed.refresh = refresh
   }, [refresh])
   return null
@@ -156,6 +157,8 @@ describe('ExerciseContextProvider org scope (#967)', () => {
       </ExerciseContextProvider>,
     )
     await screen.findByTestId('probe')
+    // Captured in an effect, which can run after the probe is on screen (a loaded machine).
+    await waitFor(() => expect(grabbed.refresh).toBeDefined())
 
     // The server now answers 404 and calls the session org scope; a refresh must not follow it.
     exerciseContext = config => reject(config, 404)

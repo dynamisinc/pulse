@@ -309,6 +309,7 @@ function publishNow(item: MutableItem): void {
   item.publishedScenarioTime = nowIso()
   item.publishedWallClock = new Date().toISOString()
   item.scheduledScenarioTime = null
+  item.lastError = null
   item.featured = item.featuredRank !== null
   item.version += 1
 }
@@ -371,6 +372,7 @@ export const contentMock: ContentService = {
     if (at.getTime() < scenarioNow().getTime()) throw invalid(SCHEDULE_PAST_MESSAGE)
     item.status = 'scheduled'
     item.scheduledScenarioTime = at.toISOString()
+    item.lastError = null
     item.version += 1
     return item
   }),
@@ -423,6 +425,34 @@ export const contentMock: ContentService = {
   }),
 }
 
+/**
+ * Mock of the staff `POST /api/content-items/feature/reorder` (portal story 22): the listed items
+ * get ranks 1..n, every other featured published or retracted item of the channel leaves the slot,
+ * and nothing is applied unless every id is a published item of the channel. Mock mode only.
+ */
+export function mockReorderFeatured(ids: readonly string[], channelId: string): Promise<void> {
+  return run(() => {
+    if (ids.length > 50) throw invalid('ids may list at most 50 items.')
+    const listed = ids.map(find)
+    const stale = listed.find(item => item.status !== 'published')
+    if (stale) throw illegal(stale, 'feature')
+    if (listed.some(item => item.channelId !== channelId)) {
+      throw invalid(`ids must all be items of the ${channelId} channel.`)
+    }
+    for (const item of items) {
+      if (item.channelId !== channelId) continue
+      if (item.status !== 'published' && item.status !== 'retracted') continue
+      const position = ids.indexOf(item.id)
+      const rank = position < 0 ? null : position + 1
+      if (rank === null && item.featuredRank === null) continue
+      item.featuredRank = rank
+      item.featured = rank !== null
+      item.version += 1
+    }
+    return undefined
+  })
+}
+
 /** TEST / DEV controls over the mock "server". Not part of the product surface. */
 export const contentMockControls = {
   /** Queues ONE failure for the next call (any method), then clears. */
@@ -435,6 +465,19 @@ export const contentMockControls = {
   touchBehindBack(id: string): void {
     const item = items.find(candidate => candidate.id === id)
     if (item) item.version += 1
+  },
+  /**
+   * What the scheduled-publish runner does to an item it can't publish: back to draft, the schedule
+   * cleared, and the reason in `lastError` in the server's exact wording (#1008).
+   */
+  failSchedule(id: string, reason: string): void {
+    const item = items.find(candidate => candidate.id === id)
+    if (!item?.scheduledScenarioTime) throw new Error(`no scheduled item ${id}`)
+    const due = new Date(item.scheduledScenarioTime).toISOString().replace('.000Z', 'Z')
+    item.status = 'draft'
+    item.scheduledScenarioTime = null
+    item.lastError = `Scheduled publish for ${due} was refused: ${reason}`
+    item.version += 1
   },
   /** A snapshot of the stored items, for assertions. */
   snapshot(): readonly MutableItem[] {

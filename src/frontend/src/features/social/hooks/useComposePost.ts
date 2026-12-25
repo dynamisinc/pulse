@@ -45,6 +45,16 @@
  *   Either way, on success `onPosted(view)` fires with the participant-safe view
  *   (also in LIVE mode — it used to be mock-only) and the draft clears.
  *
+ * A KEPT DRAFT (`keepDraft`, the Home composer). Leaving Social (`/alerts`, another
+ * channel) unmounts the composer, so its TEXT is mirrored in `homeDraftStore` (memory
+ * only, keyed by the whole identity, cleared on every sign-out and sign-in) and
+ * restored on remount. Attachments are not kept. A publish still in flight is
+ * recorded there too: a composer mounting meanwhile starts locked and unlocks when
+ * it settles, so one draft cannot be sent twice across a remount. If it fails, that
+ * composer shows the same banner until an edit or a new publish. A kept-draft publish
+ * also has a deadline ({@link HOME_PUBLISH_TIMEOUT_MS}), so a hung request cannot
+ * hold the lock until sign-out; reaching it counts as 'unconfirmed'.
+ *
  * A FAILED PUBLISH KEEPS THE DRAFT. `publishPost` rejections are no longer
  * swallowed: the text and the tray stay exactly as they were and `publishError`
  * carries an in-fiction message. What the UI may OFFER depends on what the failure
@@ -93,7 +103,14 @@
  * this path).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { isAxiosError } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useSession } from '@/core/auth'
@@ -114,6 +131,7 @@ import {
   type CreatePostMedia,
   type ParticipantPostView,
 } from '@/features/social'
+import { homeDraftStore, type HomeDraftOutcome } from '../services/homeDraftStore'
 import { publishPost } from '../services/livePostActions'
 import { postStore } from '../services/postStore'
 import { narrowCreatedPost, ownPostStore } from '../services/ownPostStore'
@@ -364,6 +382,8 @@ export interface UseComposePostOptions {
    * permalink). Read once, on mount; the draft is the author's after that. Default empty.
    */
   readonly initialText?: string
+  /** Keep the draft's text across remounts (the Home composer). Default off. */
+  readonly keepDraft?: boolean
 }
 
 /** The full compose surface the composers bind to. */
@@ -388,6 +408,11 @@ export interface UseComposePostResult {
   readonly isPublishing: boolean
   /** In-fiction reason the last publish failed, or `undefined`. */
   readonly publishError: string | undefined
+  /**
+   * Set when the last publish failed with attachments this composer does not hold (it
+   * was sent from an earlier mount), to how it failed. Lasts until the next publish.
+   */
+  readonly lostAttachments: PublishErrorKind | undefined
   /**
    * What the last failure proves (see the module header): only 'failed' may offer
    * Retry (`publish()` again); 'refused' and 'unconfirmed' must not, or a Retry could
@@ -429,6 +454,18 @@ export interface UseComposePostResult {
   readonly publish: () => void
 }
 
+/**
+ * The deadline for a kept-draft publish: just past the 230 s the gateway can hold a
+ * request, so the gateway's own answer still wins when it comes.
+ */
+export const HOME_PUBLISH_TIMEOUT_MS = 240_000
+
+/** Our own deadline passed: the request went out, so the post may exist. */
+function isDeadlineFailure(failure: unknown): boolean {
+  return isAxiosError(failure) && failure.response === undefined
+    && (failure.code === 'ECONNABORTED' || failure.code === 'ETIMEDOUT')
+}
+
 /** Monotonic local key source for tray items. */
 let attachmentSeq = 0
 
@@ -437,7 +474,9 @@ let attachmentSeq = 0
  * contract; `<Composer>` and `<ReplyComposer>` are its intended consumers.
  */
 export function useComposePost(options: UseComposePostOptions = {}): UseComposePostResult {
-  const { charLimit = DEFAULT_CHAR_LIMIT, parentPostId, onPosted, initialText = '' } = options
+  const {
+    charLimit = DEFAULT_CHAR_LIMIT, parentPostId, onPosted, initialText = '', keepDraft = false,
+  } = options
   const { exerciseId, timeZone } = useExerciseContext()
   const session = useSession()
   // Read-only session OR exercise ended: every write is off (personal READ views are unaffected).
@@ -448,10 +487,55 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     endedRef.current = ended
   }, [ended])
 
-  const [text, setTextState] = useState(initialText)
+  // The kept draft's owner: none without `keepDraft` or a persona.
+  const { personaId: ownPersonaId, accountId, actingHumanId } = session
+  const draftOwner = useMemo(
+    () => (keepDraft && ownPersonaId !== undefined
+      ? { exerciseId, personaId: ownPersonaId, accountId, actingHumanId }
+      : undefined),
+    [keepDraft, exerciseId, ownPersonaId, accountId, actingHumanId],
+  )
+
+  const [text, setTextState] = useState(
+    () => (draftOwner === undefined ? undefined : homeDraftStore.get(draftOwner)) ?? initialText,
+  )
   const [items, setItems] = useState<readonly ComposerAttachment[]>([])
   const [mediaError, setMediaError] = useState<string | undefined>(undefined)
-  const [isPublishing, setIsPublishing] = useState(false)
+  const [isSending, setIsPublishing] = useState(false)
+  // A publish this owner started from an earlier mount of the composer.
+  const subscribeStore = useCallback(
+    (onChange: () => void) => (draftOwner === undefined
+      ? () => {}
+      : homeDraftStore.subscribe(draftOwner, onChange)),
+    [draftOwner],
+  )
+  const ownerPublishing = useSyncExternalStore(
+    subscribeStore,
+    () => draftOwner !== undefined && homeDraftStore.isPublishing(draftOwner),
+  )
+  const isPublishing = isSending || ownerPublishing
+  const keptOutcome = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? undefined : homeDraftStore.getOutcome(draftOwner)),
+  )
+  // A publish from before this mount may use up the restored draft, even before this
+  // composer has subscribed: React re-reads the count once it has.
+  const postedCount = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? 0 : homeDraftStore.postedCount(draftOwner)),
+  )
+  const keptLost = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? undefined : homeDraftStore.getLostAttachments(draftOwner)),
+  )
+  // Once this composer has sent something, its own tray is what it holds.
+  const [hasSent, setHasSent] = useState(false)
+  const [seenPostedCount, setSeenPostedCount] = useState(postedCount)
+  if (postedCount !== seenPostedCount) {
+    setSeenPostedCount(postedCount)
+    // Defensive: anything typed since the post landed is in the store, so leave it.
+    if (draftOwner !== undefined && homeDraftStore.get(draftOwner) === undefined) setTextState('')
+  }
   const [publishFailure, setPublishFailure] = useState<PublishFailure | undefined>(undefined)
   const [posted, setPosted] = useState(false)
 
@@ -536,12 +620,14 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
   const noteEdit = useCallback(() => {
     setPublishFailure(undefined)
     setPosted(false)
-  }, [])
+    if (draftOwner !== undefined) homeDraftStore.clearOutcome(draftOwner)
+  }, [draftOwner])
 
   const setText = useCallback((value: string) => {
     setTextState(value)
+    if (draftOwner !== undefined) homeDraftStore.set(draftOwner, value)
     noteEdit()
-  }, [noteEdit])
+  }, [draftOwner, noteEdit])
 
   const startUpload = useCallback((item: ComposerAttachment) => {
     const controller = new AbortController()
@@ -613,6 +699,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     const personaId = session.personaId
     if (!canWrite || personaId === undefined) return
     if (publishingRef.current) return
+    if (draftOwner !== undefined && homeDraftStore.isPublishing(draftOwner)) return
     if ([...text].length > charLimit) return
 
     const body = sanitizeText(text).trim()
@@ -642,6 +729,8 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       // A top-level post is the viewer's own (merged at the top of the feed, its
       // echo kept off the pill). A reply is not a feed item: the thread appends it.
       if (!isReply) ownPostStore.add(view, generation)
+      // Before the mounted check: a post that lands late still uses up its draft.
+      if (draftOwner !== undefined) homeDraftStore.clearPosted(draftOwner, text)
       onPostedRef.current?.(view)
       if (!mountedRef.current) return
       setTextState('')
@@ -672,19 +761,32 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     }
 
     publishingRef.current = true
+    const endPublish = draftOwner === undefined
+      ? undefined
+      : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
+    setHasSent(true)
     setPublishFailure(undefined)
-    publishPost(input)
+    let failed: HomeDraftOutcome | undefined
+    const request = draftOwner === undefined
+      ? publishPost(input)
+      : publishPost(input, { timeoutMs: HOME_PUBLISH_TIMEOUT_MS })
+    request
       .then(created => {
         finish(narrowCreatedPost(created))
       })
       .catch((failure: unknown) => {
-        if (!mountedRef.current) return
+        const outcome: PublishFailure = draftOwner !== undefined && isDeadlineFailure(failure)
+          ? { kind: 'unconfirmed', message: publishUnconfirmedMessage(isReply) }
+          : classifyPublishFailure(failure, isReply, endedRef.current)
+        // Kept even if this composer is gone: the next one must say so too.
+        failed = { ...outcome, hadMedia: media.length > 0 }
         // The draft is untouched: this is what makes Retry safe and lossless.
-        setPublishFailure(classifyPublishFailure(failure, isReply, endedRef.current))
+        if (mountedRef.current) setPublishFailure(outcome)
       })
       .finally(() => {
         publishingRef.current = false
+        endPublish?.(failed)
         if (mountedRef.current) setIsPublishing(false)
       })
   }, [
@@ -697,6 +799,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     charLimit,
     parentPostId,
     commit,
+    draftOwner,
   ])
 
   return {
@@ -710,8 +813,9 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     mediaError,
     isUploading,
     isPublishing,
-    publishError: publishFailure?.message,
-    publishErrorKind: publishFailure?.kind,
+    publishError: publishFailure?.message ?? keptOutcome?.message,
+    publishErrorKind: publishFailure?.kind ?? keptOutcome?.kind,
+    lostAttachments: hasSent ? undefined : keptLost,
     posted,
     hashtags,
     mentions,

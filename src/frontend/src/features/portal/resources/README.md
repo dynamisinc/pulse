@@ -5,13 +5,15 @@ exercise green, an "EXERCISE MATERIALS" badge; not the portal skin, not COBRA, n
 
 ## Mounting (story 17)
 
+Done in `../PortalChannel.tsx`. The contract it follows:
+
 1. In the portal channel's element, route the shelf **before** the portal skin / world-state /
    masthead / layout wrapping, and register nothing extra (it is not a channel):
 
    ```tsx
    <Routes>
-     <Route index element={<PortalHome />} />              {/* skin > masthead > layout */}
-     <Route path="resources/*" element={<ResourcesPage />} />  {/* no skin */}
+     <Route path="/portal" element={<PortalHome />} />      {/* skin > masthead > layout */}
+     <Route path="/portal/resources/*" element={<ResourcesPage />} />  {/* no skin */}
      <Route path="*" element={<ChannelNotFound />} />
    </Routes>
    ```

@@ -6,7 +6,8 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// <summary>
 /// Fails host start when the registered content kinds are inconsistent (channels-foundation story 04; news FU-8,
 /// press FU-5): a descriptor naming an unregistered <see cref="IContentKindDescriptor.BodyPolicy"/>, a kind registered
-/// twice, or a kind filed under a channel that owns no content. Better a deploy that refuses to start than a body
+/// twice, a kind filed under a channel that owns no content, or a kind that derives its attachment from its payload
+/// (<see cref="IContentKindDescriptor.DerivesPayloadDocument"/>, D-15-1) without allowing <c>document</c> media. Better a deploy that refuses to start than a body
 /// sanitized by the wrong profile.
 /// </summary>
 /// <remarks>
@@ -68,6 +69,14 @@ public sealed class ContentKindStartupCheck : IHostedService
             {
                 throw new InvalidOperationException(
                     $"Content kind '{descriptor.Kind}' names the sanitizer profile '{descriptor.BodyPolicy}', which is not registered.");
+            }
+
+            if (descriptor.DerivesPayloadDocument
+                && !descriptor.AllowedMediaKinds.Contains(ChannelVocabulary.MediaKindDocument))
+            {
+                throw new InvalidOperationException(
+                    $"Content kind '{descriptor.Kind}' derives its attachment from its payload document but does not allow "
+                    + $"'{ChannelVocabulary.MediaKindDocument}' media.");
             }
         }
     }

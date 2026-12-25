@@ -77,11 +77,29 @@ public class ConfigTests
     }
 
     [Theory]
-    [InlineData("26")]
-    [InlineData("30")]
+    [InlineData("101")]
+    [InlineData("200")]
     [InlineData("0")]
-    public void AJoinPaceAboveTwentyFive_IsRefused(string pace) =>
+    public void AJoinPaceOutsideOneToOneHundred_IsRefused(string pace) =>
         Valid("--joins-per-minute", pace).Validate().Should().Contain(p => p.StartsWith("joinsPerMinute", StringComparison.Ordinal));
+
+    [Fact]
+    public void TheSixtyUserConfig_IsValid_AndRunsTwoStepsWithTheEngineOn()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "pulse.slnx")))
+        {
+            folder = folder.Parent!;
+        }
+
+        var config = Valid("--config", Path.Combine(folder.FullName, "tools", "Pulse.LoadTest", "loadtest.60-users.json"));
+        config.Validate().Should().BeEmpty();
+        config.Steps.Should().Equal(60, 60);
+        config.StepMinutes.Should().Be(30);
+        config.JoinsPerMinute.Should().Be(60);
+        config.EngineOn.Should().BeTrue();
+        config.Burst.PostsPerMinute.Should().Be(120);
+    }
 
     [Fact]
     public void DecreasingSteps_AreRefused() =>
@@ -192,9 +210,9 @@ public class ResultWriterTests
             ["post"] = new("post", 10, 1, 0.1, 100, 200, 300, 400),
         };
         var fan = new FanOutSummary(5, 1, 0, 0, 0, 0, 10, 20, 30, 40, 50, 60);
-        var step = new StepSummary(1, 20, 20, 20, null, null, null, "error rate \"x\"", true, true, 240, series, fan, 2, 0, 0, []);
-        var summary = new RunSummary("https://h/", "id", "Load test", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, false, "s", false, 0,
-            new ConfigEcho([20], 10, 25, new(), new(), new(), new()), [step]);
+        var step = new StepSummary(1, 20, 20, 20, null, null, null, "error rate \"x\"", true, true, 240, 0, 0, series, new Dictionary<string, SeriesSummary>(), fan, 2, 0, 0, []);
+        var summary = new RunSummary("https://h/", "id", "Load test", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, false, "s", false, 0, null,
+            new ConfigEcho([20], 10, 25, new(), new(), new(), new(), false), [step]);
 
         var lines = ResultWriter.StepsCsv(summary).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 

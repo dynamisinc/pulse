@@ -407,8 +407,27 @@ your organization's [persona library](#the-persona-library), and choose one. Pul
 including the voice notes. Change anything you like, then select **Create persona**. The persona is a **copy**:
 editing the template later never changes a persona that already exists.
 
-The persona appears in the list and in the console's persona search straight away. It is never voiced by the
-AI; a controller posts as it.
+The persona appears in the list and in the console's persona search straight away. It starts **Not in AI
+cast**, so only controllers post as it until you switch it on (see
+[To include a persona in the AI cast](#to-include-a-persona-in-the-ai-cast)).
+
+**Tips for a believable persona:**
+
+- **Handle:** short and close to what the real-world account would use, such as `KestrelCoEM` for a
+  county emergency office. Use an underscore where an address would have **@** or a dot:
+  `ops_KestrelWater`, not `ops@KestrelWater`.
+- **Verified:** tick it for agencies and established outlets; leave it off for citizens and bad actors.
+  A lookalike account without the seal is part of what players learn to spot.
+- **Voice notes:** say how the account writes: tone, vocabulary, habits, and what it would never say.
+  For example: "Calm, factual, short sentences. Leads with what residents should do, then why. Never
+  speculates on cause or blames another agency." Controllers read them before posting, and the AI
+  writes from them if the persona joins the AI cast.
+- **Avatar:** use the avatar library or an image you have the right to use. Do not use a real
+  organization's seal or logo unless it has given it to you for the exercise.
+- **Real organizations:** keep their personas out of the AI cast unless the exercise director agrees,
+  so that only staff speak for them.
+- **News outlet** personas are social accounts. They post in the social feed; they do not create an
+  outlet on the News channel.
 
 ### To edit a persona
 
@@ -417,6 +436,15 @@ seal and images. The
 handle is read-only for seeded personas. For a persona that **staff created**, it is editable, but only until
 the persona is first used. After that, Pulse says "This handle can no longer change: the persona has already
 been used." and keeps the handle as it is, so check handles before the exercise starts.
+
+A persona counts as used once any of these happens:
+
+- it posts, reacts, follows or is followed, or a white-noise post uses it;
+- a run-sheet item uses it (the MSEL import's **Preview** does not count; **Import** does);
+- a participant is enrolled as it, or signs in as it;
+- a news byline or an outlet is linked to it, or a lookalike account names it.
+
+So confirm handles with the MSEL author before you import the MSEL or the roster.
 
 ### To archive or restore a persona
 
@@ -521,7 +549,9 @@ feed by their date too.
 ### To save a persona to the library
 
 Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template
-from the persona's name, handle, type, audience size, verified seal, bio, voice notes and backstory. If the
+from the persona's name, handle, type, audience size, verified seal, bio, voice notes and backstory. The
+library needs voice notes: if the persona has none, Pulse says "This persona has no voice notes yet. Add voice
+notes before saving it to the library." Add them under **Edit**, then save again. If the
 library already uses that handle, Pulse says "@handle is already used in this organization's library." Saving to
 the library needs the same permission as editing the library (see below). Later changes to the persona do not
 change the template, and the reverse.
@@ -948,10 +978,10 @@ Directly under the checklist, while the exercise is still being built, you will 
 > (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
 >
-> **Known gap:** the confirmation's line about the clock is not accurate today. The scenario clock is driven by
-> the AI engine, not by staging or by **Start exercise**. It runs from the moment Dynamis operations set the
-> engine up for the exercise, so it can already be running while the exercise is staged, and a controller's
-> **Start exercise** does not start it. See
+> **Known gap:** the confirmation's line about the clock is not always accurate. A controller's **Start
+> exercise** runs the scenario clock, but so does setting up the AI engine, which Dynamis operations do. If the
+> engine is set up first, the clock is already running while the exercise is staged, and Start leaves it as it
+> is. See
 > [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 ---

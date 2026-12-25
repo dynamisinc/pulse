@@ -339,6 +339,9 @@ builder.Services.AddCors(options =>
         }
     });
 });
+// #322: when Cors:AppOwned is true, also allow each provisioned exercise's own https site address (a request that names
+// it), so a new exercise needs no deploy. Off by default: the fixed policy above is then the whole answer.
+builder.Services.AddExerciseSiteCors(builder.Configuration);
 
 // Reads APPLICATIONINSIGHTS_CONNECTION_STRING from configuration; a missing/absent connection string
 // (local development) is a documented no-throw no-op here, never a startup failure.
@@ -357,9 +360,10 @@ app.UseCors(FrontendCorsPolicy);
 
 // Exercise scope resolution (exercise-isolation/08) — MUST run BEFORE any auth/session middleware
 // (Phase B2 Wave 2, story 03) so an authenticated session's scope write takes precedence over the host's
-// provisional one (the precedence model: session > host > unset → fail-closed zero rows). Maps the
-// request Host to an Exercise and sets ExerciseContext.CurrentExerciseId for anonymous/pre-auth
-// participant requests; an unknown/spoofed/omitted host leaves the scope unset (fail-closed).
+// provisional one (the precedence model: session > host > unset → fail-closed zero rows). Maps the site
+// the request names (X-Pulse-Site, #322), or the request Host when it names none, to an Exercise and sets
+// ExerciseContext.CurrentExerciseId for anonymous/pre-auth participant requests; an unknown, malformed or
+// omitted address leaves the scope unset (fail-closed), and a bad named site never falls back to Host.
 // Scoped OFF the /health path (UseWhen): resolution runs a DB lookup, and the liveness probe
 // (/health) is deliberately DB-independent — a DB hang must never delay the liveness 200 into an
 // instance recycle. (Middleware-vs-endpoint order is not governed by map order, so excluding the

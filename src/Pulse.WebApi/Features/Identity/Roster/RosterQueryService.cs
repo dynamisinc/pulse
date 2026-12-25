@@ -136,7 +136,7 @@ public sealed class RosterQueryService
         return new RosterListDto
         {
             Participants = participants,
-            JoinLinksAvailable = _joinUrlBuilder.IsAvailable,
+            JoinLinksAvailable = _joinUrlBuilder.IsAvailableFor(exerciseId),
             Capabilities = new RosterCapabilitiesDto
             {
                 EmailLinks = _linkMailer?.IsConfigured ?? false,

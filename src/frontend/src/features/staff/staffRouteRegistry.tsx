@@ -60,7 +60,9 @@ import {
   faIdCard,
   faMapLocationDot, // weather 13
   faNewspaper,
+  faRankingStar, // portal 22
   faSliders,
+  faTableCellsLarge, // portal 16
   faStamp, // press 14
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
@@ -68,6 +70,8 @@ import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
 import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
+import { PortalSetupRoute } from '@/features/controller/portalSetup' // portal 16
+import { TopStoriesBoardRoute } from '@/features/controller/topStoriesBoard' // portal 22
 import { PressApprovalRoute } from '@/features/controller/pressSettings' // press 14
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
@@ -277,6 +281,39 @@ const REGISTRY_TABLE = [
     group: 'administer',
     description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
   },
+  // SURFACE (exercise-portal 16, #780): the portal's masthead, modules and Resources shelf.
+  // Declared only while the Portal channel is offered (`core/config/offeredFeatures`, #936): the
+  // launcher is built from this table, so a hidden Portal means no nav item. `allowedRoles` mirrors
+  // the server's write gate (`ExerciseRoleFilter.PlannerOrController` on 03 and 04). Nobody's home
+  // page.
+  ...(isChannelOffered('portal')
+    ? [{
+      id: 'portal-setup',
+      path: '/staff/portal-setup',
+      label: 'Portal Setup',
+      icon: faTableCellsLarge,
+      element: <PortalSetupRoute />,
+      allowedRoles: ['controller', 'planner'],
+      group: 'plan',
+      description: 'Set the portal\'s masthead, modules and resources.',
+    } as const]
+    : []),
+  // SURFACE #10 (exercise-portal 22, #785): order the portal's Top Stories. Declared only while the
+  // Portal channel is offered (`core/config/offeredFeatures`, #936): the launcher is built from
+  // this table, so a hidden Portal means no nav item. `featured` writes are controller-only on the
+  // server; a planner gets the board read-only (`useCanControl()`). Nobody's home page.
+  ...(isChannelOffered('portal')
+    ? [{
+      id: 'top-stories-board',
+      path: '/staff/top-stories',
+      label: 'Top Stories',
+      icon: faRankingStar,
+      element: <TopStoriesBoardRoute />,
+      allowedRoles: ['controller', 'planner'],
+      group: 'conduct',
+      description: 'See what the portal leads with, and pin or reorder news stories.',
+    } as const]
+    : []),
 ] as const satisfies StaffRouteRegistry
 
 /** The literal ids in the registry — usable as a telemetry/launcher key type. */

@@ -44,7 +44,7 @@ describe('ModuleFrame', () => {
     expect(link.getAttribute('href')).toBe('/news')
   })
 
-  it('social modules go to Social\'s home at /', () => {
+  it('social modules go to Social\'s home, never the landing entry', () => {
     render(
       <MemoryRouter>
         <PortalFrameEnvironmentProvider value={environment(['social'])}>
@@ -52,7 +52,7 @@ describe('ModuleFrame', () => {
         </PortalFrameEnvironmentProvider>
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: 'See all Trending' }).getAttribute('href')).toBe('/')
+    expect(screen.getByRole('link', { name: 'See all Trending' }).getAttribute('href')).toBe('/home')
   })
 
   it('shows no "See all" when the channel is off, when asked not to, or outside any environment', () => {
@@ -142,5 +142,28 @@ describe('PortalLayout + registry', () => {
       </MemoryRouter>,
     )
     expect(screen.getAllByRole('heading', { name: 'Weather' })).toHaveLength(1)
+  })
+})
+
+describe('ModuleFrame: seeAllTo and keepMounted (story 12)', () => {
+  it('sends "See all" to the given path, still gated on the channel', () => {
+    const { unmount } = renderFrame({ seeAllTo: '/news/outlet-a' })
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/news/outlet-a')
+    unmount()
+    renderFrame({ seeAllTo: '/news/outlet-a' }, [])
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it.each(['loading', 'empty', 'error'] as const)(
+    'keepMounted keeps the children in the DOM but hidden while %s',
+    status => {
+      renderFrame({ keepMounted: true, status })
+      expect(screen.getByText('Body').closest('[hidden]')).not.toBeNull()
+    },
+  )
+
+  it('keepMounted shows the children when ready', () => {
+    renderFrame({ keepMounted: true })
+    expect(screen.getByText('Body').closest('[hidden]')).toBeNull()
   })
 })

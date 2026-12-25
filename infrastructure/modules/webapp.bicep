@@ -9,6 +9,15 @@ param signalRConnectionString string = ''
 param frontendUrl string = ''
 param aspnetcoreEnvironment string = 'Production'
 
+@description('Authentication:ExerciseSites (#938): comma-separated <exercise id>=<https site address> pairs. Empty = every participant link uses frontendUrl.')
+param exerciseSites string = ''
+
+@description('#322: true empties the App Service CORS list and sets Cors:AppOwned, so the API answers CORS itself and allows every provisioned exercise site. While that list is not empty it overrides the app.')
+param appOwnsCors bool = false
+
+@description('ExerciseAddresses:BaseDomain (#322, #679): the domain bare stored labels sit under. Empty = only full stored names match.')
+param exerciseBaseDomain string = ''
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
 
@@ -249,7 +258,11 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
       // (platform CORS below sets supportCredentials); the WS transport was the missing piece. Only relevant
       // while the hub is self-hosted (signalRConnectionString empty); Azure SignalR Service would offload it.
       webSocketsEnabled: true
-      cors: frontendUrl != '' ? {
+      // appOwnsCors (#322) sends an EMPTY list rather than null: null could leave the previous list in place.
+      cors: appOwnsCors ? {
+        allowedOrigins: []
+        supportCredentials: false
+      } : frontendUrl != '' ? {
         allowedOrigins: [frontendUrl]
         supportCredentials: true
       } : null
@@ -354,6 +367,20 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Authentication__FrontendBaseUrl'
           value: frontendUrl
+        }
+        // Participant links for an exercise with its own site address (#938). Kept here, not set by hand only, because a
+        // deployment replaces the whole app-settings list. Changing it restarts the app.
+        {
+          name: 'Authentication__ExerciseSites'
+          value: exerciseSites
+        }
+        {
+          name: 'Cors__AppOwned'
+          value: appOwnsCors ? 'true' : 'false'
+        }
+        {
+          name: 'ExerciseAddresses__BaseDomain'
+          value: exerciseBaseDomain
         }
         // Exercise lifecycle (#941): exercises whose End is turned off. Kept here, not set by hand only, because a
         // deployment replaces the whole app-settings list. Changing it restarts the app.

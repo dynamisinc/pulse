@@ -340,12 +340,23 @@ describe('host status and cleanup', () => {
     await screen.findByTestId(IDS.warning)
     answer = 'error'
     view.emit('ContentPublished', weatherItem)
-    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('error'))
+    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('error', undefined))
     const reported = onStatus.mock.calls.map(call => call[0] as string)
     // StrictMode re-runs the mount effect; after that, changes only.
     expect(reported.filter((status, i) => status !== reported[i - 1]))
       .toEqual(['loading', 'ready', 'error'])
     expect(reported.filter(status => status !== 'loading')).toEqual(['ready', 'error'])
+  })
+
+  it('onStatus names the zone shown, only while ready', async () => {
+    const onStatus = vi.fn()
+    const view = mount({ onStatus })
+    await waitFor(() => expect(onStatus)
+      .toHaveBeenLastCalledWith('ready', WEATHER_SUMMARY_FIXTURE.zone.slug))
+    expect(onStatus).toHaveBeenNthCalledWith(1, 'loading', undefined)
+    answer = 'error'
+    view.emit('ContentPublished', weatherItem)
+    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('error', undefined))
   })
 
   it('an inconsistent body is an error with an Error', async () => {

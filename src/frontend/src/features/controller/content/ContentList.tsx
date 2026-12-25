@@ -10,6 +10,7 @@
  *    draft" flag for `origin: engine` drafts (published only by a controller action, NWS-022), the
  *    kind, headline, channel / outlet, a scenario / wall time pair where there is one, and
  *    "Featured #n" / "Background" tags (staff only, XC-002).
+ *  - DIDN'T PUBLISH: a draft whose scheduled publish failed says when it was due and why (#1008).
  *  - ACTIONS: Preview for everyone. A controller also gets Edit (draft / scheduled), Revise
  *    (published) or Open (retracted) on EVERY row. A kind with no registered editor says "No editor
  *    for this kind" on the row and opens as "Manage": the item view still offers Publish, Schedule,
@@ -49,6 +50,7 @@ import { ContentButton } from './ContentButton'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { ContentStatusChip } from './ContentStatusChip'
 import { ScenarioWallPair } from './ScenarioWallPair'
+import { ScheduleFailureNotice } from './ScheduleFailureNotice'
 import type { ContentListFilters, StaffOutletDto } from './types'
 
 export interface ContentListProps {
@@ -290,6 +292,8 @@ export function ContentList({
                     {owner ? `Last changed by ${owner}${item.actingHumanId === me ? ' (you)' : ''}` : item.origin === 'controller' ? '' : `Origin: ${item.origin}`}
                   </span>
                 </Box>
+
+                <ScheduleFailureNotice item={item} />
 
                 {engine ? (
                   <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="engine-draft-note">

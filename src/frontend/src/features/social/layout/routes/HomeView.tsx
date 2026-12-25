@@ -135,7 +135,7 @@ export function HomeView() {
 
   return (
     <div className={styles.home}>
-      {canCompose && <Composer />}
+      {canCompose && <Composer keepDraft />}
 
       {/* All Posts <-> Following <-> Pinned (SOC-081, story 07). Absent entirely for an observer /
           read-only / no-persona session -- see `canUseFollowing`. */}

@@ -28,6 +28,7 @@ composer/pill (D1-011). Read-only sessions default to All Posts (COR-015).
 | 05 | Engagement-weighted "For You" mode (stretch) | SOC-084 | Not Started | #124 |
 | 06 | PIO multi-column mode (grant-gated) | D1-010 | Not Started | #125 |
 | 07 | Live post store — Wave-1 minimal slice (shared store + live read, no pill) | SOC-083 (partial) / D1-005 (partial) | Complete | — |
+| 08 | Load older posts (demo scope) and windowing | NFR-002 / SOC-071 / D1-005 | In Progress (load older built; windowing deferred) | #345 |
 
 **Story 07** is a Wave-1 cross-feature integration slice (see `console-shell/01` +
 `persona-operation` 01–03), authored to unblock a controller-published post appearing in the feed.

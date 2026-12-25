@@ -50,6 +50,8 @@ export interface ReleaseSheetProps {
   readonly org: ReleaseOrgDto
   readonly fields: DraftFields
   readonly locked: boolean
+  /** The dateline alone is read-only (story 11's revise). */
+  readonly datelineLocked?: boolean
   /** The embargo (scenario-time ISO); flips "For immediate release" (D4-003). */
   readonly embargoTime?: string | null
   /** Remounts the body editor from `initialBodyHtml` when it changes. */
@@ -80,7 +82,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
   const {
     org, fields, locked, bodyKey, initialBodyHtml, headlineOnlyNote, blockedReason,
     onHeadline, onDateline, onBody, onContact, onDocument, onImages, onBlurSave, onAnnounce,
-    documentsAvailable, embargoTime = null, onUploading, isLocked,
+    documentsAvailable, embargoTime = null, onUploading, isLocked, datelineLocked = false,
   } = props
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
@@ -160,7 +162,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         aria-label="Dateline"
         placeholder={`${org.name.toUpperCase()} \u2014`}
         maxLength={PRESS_LIMITS.datelineMaxLength}
-        readOnly={locked}
+        readOnly={locked || datelineLocked}
         value={fields.dateline}
         onChange={event => onDateline(event.target.value)}
         onBlur={onBlurSave}
@@ -205,6 +207,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         editable={!locked}
         onChange={onBody}
         onBlur={onBlurSave}
+        onAnnounce={onAnnounce}
       />
 
       {documentsAvailable

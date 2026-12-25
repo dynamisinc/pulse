@@ -265,6 +265,23 @@ public partial class PortalContractParityTests
     }
 
     [Fact]
+    public void Telemetry_DeclaresExactlyTheGoldenLinkTargets()
+    {
+        var golden = Golden.Value["telemetryLinkTargets"]!.AsArray().Select(n => new
+        {
+            EventType = n!["eventType"]!.GetValue<string>(),
+            EntityType = n["entityType"]!.GetValue<string>(),
+            EntityIds = GoldenStrings(n["entityIds"]),
+            PayloadKeys = GoldenStrings(n["payloadKeys"]),
+        }).ToList();
+
+        PortalTelemetry.LinkTargets.Select(t => new
+        {
+            t.EventType, t.EntityType, EntityIds = t.EntityIds.ToArray(), PayloadKeys = t.PayloadKeys.ToArray(),
+        }).Should().BeEquivalentTo(golden, o => o.WithStrictOrdering());
+    }
+
+    [Fact]
     public void Telemetry_EveryPc6EventIsRegisteredByF02()
     {
         // FU-2 resolved: F02 registers the strings once (FC-6b); this story edits neither list.
@@ -455,7 +472,7 @@ public partial class PortalContractParityTests
             ["PortalResourceStaffDto"] = new PortalResourceStaffDto
             {
                 Id = "r-1", Title = "Emergency contacts", Summary = "Who to call.", BodyHtml = "<p>b</p>", Media = media,
-                SortOrder = 0, Visible = false, Version = 2,
+                MediaAssetId = "m-1", SortOrder = 0, Visible = false, Version = 2,
             },
             ["PortalResourceWriteRequest"] = new PortalResourceWriteRequest
             {
@@ -491,7 +508,8 @@ public partial class PortalContractParityTests
             },
             ["PortalResourceStaffDto"] = new PortalResourceStaffDto
             {
-                Id = "r-1", Title = "T", Summary = null, BodyHtml = null, Media = null, SortOrder = 0, Visible = true, Version = 1,
+                Id = "r-1", Title = "T", Summary = null, BodyHtml = null, Media = null, MediaAssetId = null, SortOrder = 0,
+                Visible = true, Version = 1,
             },
             ["PortalResourceWriteRequest"] = new PortalResourceWriteRequest
             {

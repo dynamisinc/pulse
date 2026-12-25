@@ -22,6 +22,9 @@
  * `adoptRelease` to hand back the DTO a schedule / publish call answered (the version
  * moved), so the next autosave PUTs the right one.
  *
+ * EXERCISE ENDED (story 11): nothing more is written; the text stays dirty on the sheet, so
+ * leaving still warns. A save that was in flight and is refused says the exercise has ended.
+ *
  * Scenario time only: "saved at" is the server's `updatedScenarioTime`, else the
  * exercise clock (`scenarioNow`), never the wall clock (COR-053).
  *
@@ -31,6 +34,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { scenarioNow } from '@/core/clock'
 import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE,
+  useExerciseEndedFlag,
+} from '@/features/participant-shell/writeGate'
 import { IDENTITY_CHANGED_NOTE } from './identityNote'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import {
@@ -151,6 +158,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const orgLockRef = useRef<string | null>(initialRelease?.orgPersonaId ?? null)
   const mountedRef = useRef(true)
   const retriedAfterRef = useRef(false)
+  const ended = useExerciseEndedFlag()
+  const endedRef = useRef(ended)
+  useEffect(() => {
+    endedRef.current = ended
+  }, [ended])
 
   const stateRef = useRef<AutosaveState>('idle')
   const idRef = useRef<string | null>(initialRelease?.id ?? null)
@@ -201,7 +213,9 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   }), [])
 
   const run = useCallback(async (): Promise<FlushResult> => {
-    while (dirtyRef.current && stateRef.current !== 'conflict' && isOpenForEdit()) {
+    while (
+      dirtyRef.current && !endedRef.current && stateRef.current !== 'conflict' && isOpenForEdit()
+    ) {
       const snapshot = fieldsRef.current
       // Once the draft exists the server's org is the only one that can be sent (a PUT that
       // changes it is a 400); the sheet snaps its chip back to it.
@@ -318,7 +332,9 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
           return result(false)
         }
         if (isSaveRejection(failure)) {
-          setNote(saveRejectionText(failure.status))
+          setNote(endedRef.current && failure.status === 403
+            ? EXERCISE_ENDED_WRITE_MESSAGE
+            : saveRejectionText(failure.status))
           setState('rejected')
           return result(false)
         }
@@ -340,7 +356,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         return result(false)
       }
     }
-    return result(isClean())
+    return result(isClean() && !(endedRef.current && dirtyRef.current))
   }, [clearTimer, isClean, isOpenForEdit, mutateAsync, result, setState])
 
   const flushWith = useCallback(async (explicit: boolean): Promise<FlushResult> => {
@@ -351,6 +367,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     if (!dirtyRef.current || stateRef.current === 'conflict' || stateRef.current === 'reload') {
       return result(isClean())
     }
+    if (endedRef.current) return result(false)
     // A refused body is not re-sent by a blur or an unmount: only an explicit Retry sends it.
     if (stateRef.current === 'rejected' && !explicit) return result(false)
     const chain = run().finally(() => {

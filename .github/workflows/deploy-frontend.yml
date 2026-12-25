@@ -58,6 +58,11 @@ jobs:
           # fail closed (never mock). NEVER set 'true' on a participant-facing
           # production environment (COR-001). See core/config/mockData.ts.
           VITE_USE_MOCK_DATA: ${{ vars.VITE_USE_MOCK_DATA || '' }}
+          # Name the site address on every API call (#322). Unset → not sent, and the API
+          # uses its own address as before. Set it to 'true' only at the step the runbook
+          # gives (docs/features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md):
+          # a site address not yet stored on its exercise then finds no exercise at all.
+          VITE_SEND_SITE_ADDRESS: ${{ vars.VITE_SEND_SITE_ADDRESS || '' }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

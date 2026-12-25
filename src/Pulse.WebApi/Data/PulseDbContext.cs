@@ -263,6 +263,15 @@ public class PulseDbContext : DbContext
     /// <summary>Named weather locations (weather-source zone model, created by M1). Exercise-scoped, soft-deleted.</summary>
     public DbSet<WeatherZone> WeatherZones => Set<WeatherZone>();
 
+    /// <summary>
+    /// The press release audit trail: approval requests, decisions, staff bypasses, embargo cancels (press-room story 06, M2).
+    /// Exercise-scoped, soft-deleted, append-only.
+    /// </summary>
+    public DbSet<PressReleaseEvent> PressReleaseEvents => Set<PressReleaseEvent>();
+
+    /// <summary>The press approval routing, at most one live row per exercise (press-room story 06, M2). Exercise-scoped, soft-deleted.</summary>
+    public DbSet<PressApprovalSettings> PressApprovalSettings => Set<PressApprovalSettings>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1237,6 +1246,7 @@ public class PulseDbContext : DbContext
         });
 
         ConfigureChannels(modelBuilder);
+        ConfigurePress(modelBuilder);
 
         // ------------------------------------------------------------------------------------------
         // READ-SIDE GLOBAL QUERY FILTER — exercise-isolation/01 (#44): the always-Critical read half of
@@ -1576,6 +1586,62 @@ public class PulseDbContext : DbContext
             .HasForeignKey(e => new { e.ExerciseId, e.ContentItemId })
             .HasPrincipalKey(e => new { e.ExerciseId, e.Id })
             .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    /// <summary>
+    /// press-room/06 — M2 (<c>Channels_M2_PressApproval</c>), the only migration after M1 in the channels ledger: the press
+    /// release audit trail and the approval routing. Both are <see cref="IExerciseScoped"/> and <see cref="ISoftDeletable"/>, so
+    /// the reflection loops in <see cref="OnModelCreating"/> give them the central exercise + soft-delete filter and
+    /// <see cref="GuardExerciseScope"/> covers their writes. As in M1, <c>ExerciseId</c> is a concurrency token that never
+    /// changes after insert, the release reference is a same-exercise composite foreign key (Restrict), and opaque JSON is
+    /// <c>nvarchar(max)</c>.
+    /// </summary>
+    private static void ConfigurePress(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<PressReleaseEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(PressReleaseEvent.MaxKindLength);
+            entity.Property(e => e.ActingHumanId).IsRequired().HasMaxLength(ContentItem.MaxActingHumanIdLength);
+            entity.Property(e => e.ActorKind).IsRequired().HasMaxLength(PressReleaseEvent.MaxActorKindLength);
+            entity.Property(e => e.RequestedByHumanId).HasMaxLength(ContentItem.MaxActingHumanIdLength);
+            entity.Property(e => e.Note).HasMaxLength(PressReleaseEvent.MaxNoteLength);
+            entity.Property(e => e.IntentJson).HasColumnType("nvarchar(max)");
+            entity.Property(e => e.RoutingJson).HasColumnType("nvarchar(max)");
+            entity.Property(e => e.SnapshotJson).HasColumnType("nvarchar(max)");
+            entity.Property(e => e.Fingerprint).HasMaxLength(PressReleaseEvent.FingerprintLength);
+
+            // A release's trail in order (the approval phase is its latest lifecycle row); scope leads (COR-001). Unique, so two
+            // concurrent decisions on one release cannot both take the next position: the database is the last word.
+            entity.HasIndex(e => new { e.ExerciseId, e.ContentItemId, e.Sequence }).IsUnique();
+
+            // The approver inbox and the embargo-cancel notices: rows of one kind, newest first.
+            entity.HasIndex(e => new { e.ExerciseId, e.Kind, e.WallClock });
+
+            entity.HasOne<ContentItem>()
+                .WithMany()
+                .HasForeignKey(e => new { e.ExerciseId, e.ContentItemId })
+                .HasPrincipalKey(e => new { e.ExerciseId, e.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PressApprovalSettings>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+
+            entity.Property(e => e.DefaultApproverRole).HasMaxLength(Entities.PressApprovalSettings.MaxRoleLength);
+            entity.Property(e => e.OrgOverridesJson).IsRequired().HasColumnType("nvarchar(max)");
+            entity.Property(e => e.Version).IsConcurrencyToken();
+
+            // At most one LIVE row per exercise (a soft-deleted row keeps its history). EF emits the filtered CREATE INDEX
+            // inside EXEC(N'...') in the idempotent script (#413).
+            entity.HasIndex(e => e.ExerciseId).IsUnique().HasFilter("[DeletedAt] IS NULL");
+        });
     }
 
     /// <summary>

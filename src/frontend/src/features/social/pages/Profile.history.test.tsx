@@ -170,8 +170,8 @@ describe('the profile timeline', () => {
     await user.click(screen.getByTestId('profile-load-older'))
     await waitFor(() => expect(screen.getByText('Text of hist-01')).toBeInTheDocument())
     await waitFor(() =>
-      expect(screen.getByTestId('profile-older-status')).toHaveTextContent('Loaded 5 older posts'))
-    expect(screen.getByTestId('profile-older-status')).toHaveAttribute('aria-live', 'polite')
+      expect(screen.getByTestId('profile-load-older-status')).toHaveTextContent('Loaded 5 older posts'))
+    expect(screen.getByTestId('profile-load-older-status')).toHaveAttribute('aria-live', 'polite')
     const all = cardTexts().filter(text => text?.startsWith('Text of hist-'))
     expect(all).toHaveLength(25)
     expect(new Set(all).size).toBe(25) // no post twice
