@@ -48,8 +48,13 @@ public static class ImportRequests
         };
         var baseline = candidate.EngagementInFile ? Baseline(candidate) : KeptBaseline(child);
 
+        // Keep an attachment only when the file or sender cannot say what the attachments are.
+        var update = candidate.KeepExistingMedia && child is not null
+            ? candidate with { Media = child.Media.Select(media => new PlannedMedia(Guid.Parse(media.MediaId), media.Alt)).ToList() }
+            : candidate;
+
         var assignee = candidate.KeepExistingAssignee ? item.AssigneeId : candidate.AssigneeId;
-        return Build(candidate, assignee, child?.Id, replyTo, baseline);
+        return Build(update, assignee, child?.Id, replyTo, baseline);
     }
 
     /// <summary>

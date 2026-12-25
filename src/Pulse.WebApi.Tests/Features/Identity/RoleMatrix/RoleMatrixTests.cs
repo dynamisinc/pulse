@@ -53,6 +53,7 @@ public sealed class RoleMatrixTests
     private const string LiveAuthoring = "RRAARAARR";
     private const string UploadAuthoring = "RAAARAARR";
     private const string ExerciseBoundSessions = "RAAAAAAAR";
+    private const string KeyOnly = "RRRRRRRRR";
     private const string Multipart = "multipart";
 
     private static readonly MatrixRole[] Columns = Enum.GetValues<MatrixRole>();
@@ -321,6 +322,13 @@ public sealed class RoleMatrixTests
         Probe("POST /api/injects/{id:guid}/unskip", ControllerOnly);
         Probe("POST /api/injects/{id:guid}/retry", ControllerOnly);
         Probe("POST /api/injects/{itemId:guid}/mark-fired", ControllerOnly);
+
+        // #529: a Cadence key can fire, so only a controller makes one. Off in this host, so a controller gets the 404. The
+        // routes Cadence calls take its key and nothing else: every signed-in role is refused.
+        Probe("POST /api/staff/cadence-link/", ControllerOnly);
+        Probe("DELETE /api/staff/cadence-link/", ControllerOnly);
+        Probe("POST /api/integrations/cadence/injects", KeyOnly);
+        Probe("POST /api/integrations/cadence/fire", KeyOnly);
         Probe("POST /api/alerts", ControllerOnly); // channels-foundation 10: raise an in-fiction alert
         Probe("POST /api/alerts/{id:guid}/clear", ControllerOnly);
 

@@ -79,6 +79,7 @@ import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetRow } from './RunSheetRow'
 import { InjectItemEditor, type EditorMode, type EditorSubmitResult } from './InjectItemEditor'
 import { KeyboardHelp } from './KeyboardHelp'
+import { CadenceLinkButton } from './cadenceLink/CadenceLinkButton'
 import { RunSheetImportDialog } from './import/RunSheetImportDialog'
 import {
   InjectConflictError,
@@ -699,6 +700,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
               onClick={() => setImportOpen(true)}
             />
           </>}
+          {canControl && <CadenceLinkButton />}
           <RunSheetButton
             icon={faKeyboard}
             label="Keyboard"

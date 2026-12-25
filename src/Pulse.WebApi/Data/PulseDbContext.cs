@@ -227,6 +227,9 @@ public class PulseDbContext : DbContext
     /// <summary>The hashed "word for the day", one per exercise per local date (easy-login/01, EL-9). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<ExerciseDayWord> ExerciseDayWords => Set<ExerciseDayWord>();
 
+    /// <summary>The key that lets Cadence send and fire injects, one per exercise (#529). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
+    public DbSet<CadenceLinkKey> CadenceLinkKeys => Set<CadenceLinkKey>();
+
     /// <summary>The white-noise post pool (demo-feedback/01, DF-12). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<NoisePost> NoisePosts => Set<NoisePost>();
 
@@ -1142,6 +1145,16 @@ public class PulseDbContext : DbContext
             entity.HasIndex(e => e.TokenHash).IsUnique();
 
             entity.Property(e => e.ProtectedToken).HasMaxLength(ParticipantLink.MaxProtectedTokenLength);
+        });
+
+        // #529: one Cadence key per exercise, found by its hash. IExerciseScoped, so the loop below scopes it.
+        modelBuilder.Entity<CadenceLinkKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired();
+            entity.HasIndex(e => e.ExerciseId).IsUnique();
+            entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(CadenceLinkKey.KeyHashLength);
+            entity.HasIndex(e => e.KeyHash).IsUnique();
         });
 
         modelBuilder.Entity<ExerciseDayWord>(entity =>

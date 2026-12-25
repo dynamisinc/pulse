@@ -72,6 +72,38 @@ public sealed class InjectImportService
             return InjectResult.Invalid<InjectImportResultDto>(read.Error!);
         }
 
+        return await ImportTableAsync(table, scope.Value, dryRun, sentMinutes: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Imports rows another product sent (#529). They follow the file's rules, except that each comes with its planned
+    /// minute (one inject alone does not say when the MSEL starts) and an update keeps the item's attachments.
+    /// </summary>
+    /// <param name="table">The rows.</param>
+    /// <param name="plannedMinutes">The planned minute of each row, by row number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>As <see cref="ImportAsync"/>.</returns>
+    public async Task<InjectResult<InjectImportResultDto>> ImportSentRowsAsync(
+        MselTable table,
+        IReadOnlyDictionary<int, int?> plannedMinutes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(plannedMinutes);
+
+        var scope = _exerciseContext.CurrentExerciseId;
+        return scope is null || scope.Value == Guid.Empty
+            ? InjectResult.ScopeUnresolved<InjectImportResultDto>()
+            : await ImportTableAsync(table, scope.Value, dryRun: false, plannedMinutes, cancellationToken);
+    }
+
+    private async Task<InjectResult<InjectImportResultDto>> ImportTableAsync(
+        MselTable table,
+        Guid exerciseId,
+        bool dryRun,
+        IReadOnlyDictionary<int, int?>? sentMinutes,
+        CancellationToken cancellationToken)
+    {
         var assignees = await _queue.GetAssigneesAsync(cancellationToken);
         if (assignees.Value is not { } roster)
         {
@@ -79,8 +111,8 @@ public sealed class InjectImportService
         }
 
         var facts = new MselImportFacts(
-            await ReadPersonasAsync(scope.Value, cancellationToken),
-            await ReadLibraryAsync(scope.Value, cancellationToken),
+            await ReadPersonasAsync(exerciseId, cancellationToken),
+            await ReadLibraryAsync(exerciseId, cancellationToken),
             roster.Assignees
                 .Select(assignee => new ImportAssignee(Guid.Parse(assignee.Id), assignee.DisplayName))
                 .ToList());
@@ -89,6 +121,13 @@ public sealed class InjectImportService
         if (plan.Error is not null)
         {
             return InjectResult.Invalid<InjectImportResultDto>(plan.Error);
+        }
+
+        if (sentMinutes is not null)
+        {
+            plan = MselImportPlan.Planned(
+                plan.Rows.Select(row => row.AsSent(sentMinutes.GetValueOrDefault(row.RowNumber))).ToList(),
+                plan.SocialRows);
         }
 
         return await _queue.ImportAsync(plan, dryRun, cancellationToken);

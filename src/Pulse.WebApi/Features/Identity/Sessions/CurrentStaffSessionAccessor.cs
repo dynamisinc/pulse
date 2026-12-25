@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.Identity.Sessions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Identity.Staff;
 
 /// <summary>
@@ -45,6 +46,13 @@ public sealed class CurrentStaffSessionAccessor : ICurrentStaffSessionAccessor
     public async Task<CurrentStaffSession?> GetCurrentStaffSessionAsync(CancellationToken cancellationToken = default)
     {
         var httpContext = _httpContextAccessor.HttpContext;
+
+        // #529: a request signed in with a Cadence key acts as the controller who made the key.
+        if (httpContext?.GetCadenceLinkCaller() is { } cadenceCaller)
+        {
+            return cadenceCaller;
+        }
+
         if (httpContext is null || !SessionTokenExtractor.TryGetBearerToken(httpContext.Request, out var rawToken))
         {
             return null;
