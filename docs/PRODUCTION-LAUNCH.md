@@ -19,9 +19,10 @@ the GitHub environment named `production`.
 
 ## 1. Prepare Azure and GitHub
 
-1. **Choose the subscription.** UAT is in Shared SandBox. If production goes elsewhere, ask for App Service quota there first
-   (one P1v3 for Pulse, one B1 for Cadence, Central US). In Shared SandBox, ask for a P1v3 limit of 2: the limit
-   there is 1 ([load test report](demo/LOAD-TEST-REPORT.md)) and UAT uses it. Then pass `-Subscription` to the production scripts.
+1. **Raise the App Service quota.** Production goes in Shared SandBox, beside UAT, which the scripts already use by default. In
+   Central US the P1v3 limit there is 1 ([load test report](demo/LOAD-TEST-REPORT.md)) and UAT uses it, so ask for 2. Check
+   that the B1 limit leaves room for one more, for Cadence. UAT and production need separate service principals, each with
+   roles on its own resource groups only.
 2. **Create both resource groups** and give the deployment service principal **Contributor** and **User Access Administrator**
    on the Pulse one, and **Contributor** on the Cadence one. Without the second role on Pulse the whole deployment fails.
    ```powershell
