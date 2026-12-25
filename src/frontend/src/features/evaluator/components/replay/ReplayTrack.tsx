@@ -31,7 +31,7 @@ export function ReplayTrack() {
 
   // The slider keys (WAI-ARIA): arrows step a minute, Page Up/Down five, Home/End the ends.
   const handleTrackKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const target = {
+    const targets: Partial<Record<string, number>> = {
       ArrowRight: playhead + 1,
       ArrowUp: playhead + 1,
       ArrowLeft: playhead - 1,
@@ -40,7 +40,8 @@ export function ReplayTrack() {
       PageDown: playhead - 5,
       Home: 0,
       End: ARC_DURATION_MINUTES,
-    }[e.key]
+    }
+    const target = targets[e.key]
     if (target === undefined) return
     e.preventDefault()
     scrubTo(Math.max(0, Math.min(ARC_DURATION_MINUTES, target)))

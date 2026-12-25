@@ -135,6 +135,21 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(slider).toHaveAttribute('aria-valuenow', slider.getAttribute('aria-valuemax'))
   })
 
+  it('Space presses a focused bookmark instead of toggling playback', async () => {
+    renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
+    const user = userEvent.setup({ delay: null })
+    await user.click(await screen.findByRole('button', { name: 'REPLAY' }))
+    const slider = screen.getByRole('slider', { name: 'Replay position' })
+    const bookmark = screen.getAllByText('⚑').find(el => el.tagName === 'BUTTON')
+    if (bookmark === undefined) throw new Error('no bookmark on the replay track')
+    slider.focus()
+    await user.keyboard('{Home}')
+    expect(slider).toHaveAttribute('aria-valuenow', '0')
+    bookmark.focus()
+    await user.keyboard(' ')
+    expect(slider).not.toHaveAttribute('aria-valuenow', '0')
+  })
+
   it('an evaluator can open a storyline with the keyboard', async () => {
     renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
     const user = userEvent.setup({ delay: null })

@@ -30,25 +30,46 @@ interface Screen {
   readonly ready: (page: Page) => Promise<void>
 }
 
-const heading = (page: Page) => expect(page.locator('h1').first()).toBeAttached()
+/** Waits for headings that only the LOADED screen has: loading and error states have an h1 too. */
+const headings = (...names: readonly RegExp[]) => async (page: Page) => {
+  for (const name of names) {
+    await expect(page.getByRole('heading', { name }).first()).toBeAttached()
+  }
+}
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name }).first().click()
 
+/** Text each evaluator tab shows once it has drawn its content. */
+const EVALUATOR_CONTENT = {
+  LIVE: 'STORYLINE BOARD',
+  TIMELINE: 'View in situ',
+  REPLAY: 'EVALUATOR VIEW',
+  METRICS: 'RESPONSE LATENCY',
+} as const
+
 const SCREENS: readonly Screen[] = [
-  { name: 'sign in', role: 'participant', path: '/sign-in', ready: heading },
-  { name: 'join', role: 'participant', path: '/join', ready: heading },
+  { name: 'sign in', role: 'participant', path: '/login', ready: headings(/^sign in to/i) },
+  { name: 'join', role: 'participant', path: '/join', ready: headings(/coastal surge/i) },
   {
     name: 'feed',
     role: 'participant',
     path: '/home',
     ready: page => expect(page.getByTestId('post-card').first()).toBeVisible(),
   },
-  { name: 'explore', role: 'participant', path: '/explore', ready: heading },
-  { name: 'notifications', role: 'participant', path: '/notifications', ready: heading },
-  { name: 'portal', role: 'participant', path: '/portal', ready: heading },
-  { name: 'news', role: 'participant', path: '/news', ready: heading },
-  { name: 'weather', role: 'participant', path: '/weather', ready: heading },
-  { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: heading },
+  { name: 'explore', role: 'participant', path: '/explore', ready: headings(/^explore$/i, /what.s happening/i) },
+  {
+    name: 'notifications',
+    role: 'participant',
+    path: '/notifications',
+    ready: async page => {
+      await headings(/^notifications$/i)(page)
+      await expect(page.getByRole('main').getByText(/@dreyes_fh/).first()).toBeVisible()
+    },
+  },
+  { name: 'portal', role: 'participant', path: '/portal', ready: headings(/top stories/i, /emergency call wait times/i) },
+  { name: 'news', role: 'participant', path: '/news', ready: headings(/newsline 7/i, /emergency call wait times/i) },
+  { name: 'weather', role: 'participant', path: '/weather', ready: headings(/active alerts/i, /tornado warning/i) },
+  { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: headings(/^staff sign-in$/i) },
   {
     name: 'controller console',
     role: 'controller',
@@ -84,14 +105,28 @@ const SCREENS: readonly Screen[] = [
     path: '/staff/console/report',
     ready: page => expect(page.getByRole('heading', { name: /at a glance/i })).toBeVisible(),
   },
-  { name: 'exercise management', role: 'controller', path: '/staff/exercises', ready: heading },
-  { name: 'participants', role: 'controller', path: '/staff/participant-admin', ready: heading },
-  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: heading },
-  ...['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'].map((tab): Screen => ({
+  {
+    name: 'exercise management',
+    role: 'controller',
+    path: '/staff/exercises',
+    ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
+  },
+  {
+    name: 'participants',
+    role: 'controller',
+    path: '/staff/participant-admin',
+    ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
+  },
+  { name: 'exercise settings', role: 'planner', path: '/staff/plan', ready: headings(/^identity$/i, /^warnings/i) },
+  ...(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'] as const).map((tab): Screen => ({
     name: `evaluator ${tab.toLowerCase()}`,
     role: 'evaluator',
     path: '/staff/evaluate',
-    ready: page => button(page, tab),
+    ready: async page => {
+      await button(page, tab)
+      await expect(page.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText(EVALUATOR_CONTENT[tab]).first()).toBeVisible()
+    },
   })),
 ]
 
@@ -141,7 +176,8 @@ for (const [label, viewport] of [
           const wide = await page.evaluate(() => [...document.querySelectorAll('main, main *')]
             .filter(el => el.scrollWidth > el.clientWidth + 2
               && /auto|scroll/.test(getComputedStyle(el).overflowX)
-              && !el.querySelector('table') && el.getAttribute('role') !== 'tablist')
+              // Only a table's own wrapper may scroll (1.4.10), not a page that has a table in it.
+              && el.querySelector(':scope > table') === null && el.getAttribute('role') !== 'tablist')
             .map(el => `${el.tagName} ${el.className.toString().slice(0, 60)} ${el.scrollWidth}/${el.clientWidth}`))
           expect(wide).toEqual([])
         }
