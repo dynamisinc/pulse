@@ -65,6 +65,16 @@ public sealed class PressIsolationConformanceTests
         // Gate-3 S-1: the positive control — in exercise A each read's own target answers its allowed caller.
         await targets.AssertLiveAsync();
 
+        // Story 12: exercise A configures its capture disclosure (it carries "Exercise A", a marker), and A's own participant
+        // reads it, so B's disclosure naming none of it below is the scope, not an unconfigured default.
+        await a.ConfigureDisclosureAsync($"Exercise A records drafting for evaluation {a.ExerciseId}");
+        using (var citizenA = await a.ClientAsync(PressCaller.Citizen))
+        {
+            using var disclosureA = await citizenA.GetAsync(new Uri("/api/press/disclosure", UriKind.Relative));
+            disclosureA.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await disclosureA.Content.ReadAsStringAsync()).Should().Contain("Exercise A records drafting", "A's participant reads A's configured disclosure");
+        }
+
         var failures = new List<string>();
         foreach (var route in PressRouteRegistry.Routes)
         {
@@ -445,6 +455,58 @@ public sealed class PressIsolationConformanceTests
         return shape.Pending.Count > 0 || shape.IsApprover
             ? [$"{what}: an exercise with no approval answered {shape.Pending.Count} pending, isApprover {shape.IsApprover}: '{Trim(body)}'"]
             : [];
+    }
+
+    [Fact]
+    public async Task TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsRelease()
+    {
+        using var host = new PressConformanceHost();
+        await TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsReleaseCore(host);
+    }
+
+    /// <summary>
+    /// Story 12: the evaluator read model joins telemetry to a release by the row's TARGET id, so pass one (B's evaluator
+    /// asking for A's ids) cannot reach an unscoped telemetry read: B only ever asks for B's own releases. Here exercise A
+    /// carries a hostile embargo row naming exercise B's release. Exercise B's evaluator list, detail and revisions read of
+    /// that release must not carry A's row (its marker human id). Positive control: the same row forged in B is read into
+    /// B's detail, so the row shape is one the reader projects.
+    /// </summary>
+    /// <param name="host">The host (in-memory or SQL).</param>
+    /// <returns>A task.</returns>
+    internal static async Task TheEvaluatorReadModel_ReadsOnlyItsOwnExercisesTelemetry_EvenForARowNamingItsReleaseCore(PressConformanceHost host)
+    {
+        var a = await PressConformanceWorld.SeedAsync(host);
+        var b = await PressConformanceWorld.SeedAsync(host);
+        using var authorB = await b.ClientAsync(PressCaller.PioGranted);
+        var releaseB = await b.RevisedReleaseAsync(authorB, "Exercise B evaluated release");
+        var forgedA = $"human-forged-in-a-{Guid.NewGuid():N}";
+        var forgedB = $"human-forged-in-b-{Guid.NewGuid():N}";
+        await a.ForgeEmbargoTelemetryAsync(releaseB.Id, forgedA);
+        await b.ForgeEmbargoTelemetryAsync(releaseB.Id, forgedB);
+
+        using var evaluatorB = await b.ClientAsync(PressCaller.Evaluator);
+        var failures = new List<string>();
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.StaffEvaluator))
+        {
+            using var read = await SendAsync(evaluatorB, route, new PressProbe(releaseB.Id, releaseB.Version, b.Org));
+            var body = await read.Content.ReadAsStringAsync();
+            if (!read.IsSuccessStatusCode)
+            {
+                failures.Add($"{route.Key}: B's evaluator was refused its own release ({(int)read.StatusCode} '{Trim(body)}') — the probe proves nothing");
+            }
+
+            if (body.Contains(forgedA, StringComparison.OrdinalIgnoreCase) || body.Contains(a.ExerciseId.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                failures.Add($"{route.Key}: B's evaluator read carries exercise A's telemetry row: '{Trim(body)}'");
+            }
+
+            if (route.Target == PressRouteTarget.Release && !route.NeedsRevision && !body.Contains(forgedB, StringComparison.Ordinal))
+            {
+                failures.Add($"{route.Key}: the positive control failed — B's own forged embargo row is not in B's detail, so the probe proves nothing: '{Trim(body)}'");
+            }
+        }
+
+        failures.Should().BeEmpty("XC-001: the evaluator read model reads only its own exercise's telemetry, whatever a row's target names");
     }
 
     [Fact]

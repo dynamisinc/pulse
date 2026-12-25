@@ -317,6 +317,26 @@ public sealed class PressAuthorizationConformanceTests
                 _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
             },
 
+            // Story 12 (PressEvaluatorRoleFilter): an evaluator or controller enrolled on the exercise. Any other authenticated
+            // session on the exercise — a participant, a PIO, the approver, the read-only view, a planner — is exactly 403; the
+            // org-scope session (no exercise) is refused.
+            PressRouteAudience.StaffEvaluator => caller switch
+            {
+                PressCaller.Evaluator or PressCaller.Controller => Expect.Ok,
+                PressCaller.OrgAdmin => Expect.Refused,
+                _ => Expect.Forbidden,
+            },
+
+            // Story 12 disclosure: any participant session (participant session filter + press gate, no org grant); staff and
+            // the read-only view are 403 at the session filter; the org-scope session is refused.
+            PressRouteAudience.Participant => caller switch
+            {
+                PressCaller.Citizen or PressCaller.Media or PressCaller.PioGranted or PressCaller.PioUngranted
+                    or PressCaller.OtherOrgPio or PressCaller.Approver => Expect.Ok,
+                PressCaller.OrgAdmin => Expect.Refused,
+                _ => Expect.Forbidden,
+            },
+
             PressRouteAudience.StaffController => caller == PressCaller.Controller ? Expect.Allowed : Expect.Refused,
             PressRouteAudience.StaffAny => caller is PressCaller.Controller or PressCaller.Evaluator or PressCaller.Planner
                 ? Expect.Allowed

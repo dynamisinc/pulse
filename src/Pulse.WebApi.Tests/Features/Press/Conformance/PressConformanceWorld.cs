@@ -307,6 +307,49 @@ internal sealed class PressConformanceWorld
         return _host.ClientFor(Host, token);
     }
 
+    /// <summary>
+    /// Story 12: configures this exercise's capture disclosure (the Wire Room's <c>ext.press.disclosure</c> skin override, the
+    /// one place <c>WireRoomPressDisclosureSource</c> reads it from).
+    /// </summary>
+    /// <param name="text">The disclosure text.</param>
+    /// <returns>A task.</returns>
+    public async Task ConfigureDisclosureAsync(string text)
+    {
+        await using var write = _host.Db(ExerciseId);
+        var wireRoom = await write.Outlets.SingleAsync(o => o.ChannelId == ChannelVocabulary.Press && o.Slug == PressVocabulary.WireRoomSlug);
+        wireRoom.SkinOverridesJson = JsonSerializer.Serialize(new { ext = new { press = new { disclosure = text } } });
+        await write.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Story 12, a HOSTILE row for the evaluator isolation test: a press embargo-set telemetry event stamped with THIS
+    /// exercise but naming <paramref name="releaseId"/> (possibly another exercise's release) as its target, acted by
+    /// <paramref name="actingHumanId"/>. No pipeline writes this; the evaluator read model must read only its own exercise's
+    /// telemetry whatever a row's target says.
+    /// </summary>
+    /// <param name="releaseId">The release the row names.</param>
+    /// <param name="actingHumanId">The marker human id the row carries.</param>
+    /// <returns>A task.</returns>
+    public async Task ForgeEmbargoTelemetryAsync(string releaseId, string actingHumanId)
+    {
+        await using var write = _host.Db(ExerciseId);
+        write.TelemetryEvents.Add(new TelemetryEvent
+        {
+            EventId = Guid.NewGuid().ToString(),
+            ExerciseId = ExerciseId,
+            EventType = ChannelTelemetryEventTypes.PressEmbargoSet,
+            Channel = ChannelVocabulary.Press,
+            Actor = new TelemetryActor { Kind = "participant", ParticipantId = actingHumanId, ActingHumanId = actingHumanId },
+            WallClockTime = DateTimeOffset.UtcNow,
+            ScenarioTime = ScenarioNow,
+            TimeZone = "UTC",
+            Target = new TelemetryTarget { EntityType = "release", EntityId = releaseId },
+            Payload = JsonSerializer.Serialize(new { scheduledScenarioTime = FarFuture }),
+            EmittedAt = DateTimeOffset.UtcNow,
+        });
+        await write.SaveChangesAsync();
+    }
+
     /// <summary>Turns channels on or off for this exercise.</summary>
     /// <param name="enabledChannels">The new enabled-channel list.</param>
     /// <returns>A task.</returns>
@@ -652,7 +695,8 @@ internal sealed class PressConformanceWorld
 
     /// <summary>
     /// Every acting-human id this world has seeded or issued a session for: the PIOs, the approver, each citizen / journalist
-    /// session's human, hostile approvers, each read-only viewer (<c>viewer-…</c>) and each staff session's person id. No
+    /// session's human, hostile approvers, each read-only viewer (<c>viewer-…</c>) and each staff session's person id (in the
+    /// dashed and the <c>N</c> form). No
     /// participant-world JSON may carry one as a value, or inside a value (XC-002).
     /// </summary>
     public IReadOnlyCollection<string> HumanIds
@@ -708,7 +752,7 @@ internal sealed class PressConformanceWorld
         });
     }
 
-    private Session Staff(string token, Guid personId, Guid? exerciseId, string role) => Track(personId.ToString(), new()
+    private Session Staff(string token, Guid personId, Guid? exerciseId, string role) => Track(personId.ToString("N"), Track(personId.ToString(), new()
     {
         Id = Guid.NewGuid(),
         TokenHash = SessionTokens.Hash(token),
@@ -723,5 +767,5 @@ internal sealed class PressConformanceWorld
         IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
         ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
         RefreshExpiresAt = DateTimeOffset.UtcNow.AddHours(8),
-    });
+    }));
 }

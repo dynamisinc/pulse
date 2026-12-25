@@ -41,7 +41,10 @@ using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAsser
 /// ids as a VALUE, under any key (<see cref="PressConformanceAssertions.HumanIdLeaks"/>). The author's audit and views get the author rules, plus <c>timing.crossPost</c> (the author's
 /// own requested timing on an approval-request row). The STAFF audit
 /// (<c>/api/press/staff/releases/{id}/audit</c>) is staff-world by design (it carries <c>actingHumanId</c> and the wall
-/// clock for the controller) and is not scanned here; the authorization matrix proves only staff reach it.
+/// clock for the controller) and is not scanned here; the authorization matrix proves only staff reach it. The same holds for
+/// story 12's evaluator read model (<c>/api/press/evaluation/*</c>), which carries <c>actingHumanId</c> and
+/// <c>approverHumanId</c> for the evaluator: it is read once, to prove the value scan flags those ids, and is not scanned.
+/// Story 12's capture disclosure is participant-world and is scanned (as a citizen and as the author).
 /// </para>
 /// <para>
 /// <b>Absolute URLs.</b> The one sanctioned absolute URL is a signed media read URL (<c>url</c>/<c>posterUrl</c> of a
@@ -188,7 +191,24 @@ public sealed class PressLeakConformanceTests
             }
 
             authorJson.Add(("author audit (approved)", await GetAsync(author, $"/api/press/releases/{second.Id}/audit", HttpStatusCode.OK)));
+
+            // Story 12: the STAFF evaluator read model of the approved release carries the acting and approver human ids by
+            // design (EVL-010 joins). It is staff-world, so it is NOT in the scanned sets — but it is read here to prove the
+            // value scan would catch exactly those ids, so their absence from every participant, author and approval JSON
+            // above and below is the projection, not a blind scanner.
+            using var evaluator = await world.ClientAsync(PressCaller.Evaluator);
+            var evaluation = await GetAsync(evaluator, $"/api/press/evaluation/releases/{second.Id}", HttpStatusCode.OK);
+            evaluation.Should().Contain(world.ApproverHumanId, "the staff evaluator read carries the approver's human id (staff-world)");
+            HumanIdLeaks(evaluation, world.HumanIds).Should().NotBeEmpty("the value scan flags the evaluator's human ids, so it would flag them on a participant route");
         }
+
+        // Story 12: the capture disclosure, as a citizen and as the author (participant-world JSON).
+        using (var reader = await world.ClientAsync(PressCaller.Citizen))
+        {
+            participantJson.Add(("disclosure", await GetAsync(reader, "/api/press/disclosure", HttpStatusCode.OK)));
+        }
+
+        authorJson.Add(("author disclosure", await GetAsync(author, "/api/press/disclosure", HttpStatusCode.OK)));
 
         // ---- A citizen's reads of every state. ----
         using var citizen = await world.ClientAsync(PressCaller.Citizen);
@@ -247,6 +267,7 @@ public sealed class PressLeakConformanceTests
         var approverKeys = StaffKeys.Concat(ApprovalProvenanceKeys).ToList();
         var humanIds = world.HumanIds;
         humanIds.Should().Contain([world.AuthorHumanId, world.ApproverHumanId], "the value scan knows the author and the approver");
+        humanIds.Should().OnlyContain(id => id.Length >= HumanIdFloor, "an id under the floor would be silently skipped (the floor must not fail open)");
         var violations = participantJson.SelectMany(p => Leaks(p.Json, participantKeys).Select(v => $"participant {p.What}: {v}"))
             .Concat(authorJson.SelectMany(a => Leaks(a.Json, authorKeys.Concat(ApprovalProvenanceKeys), AuthorCrossPost, AuthorAuditTimingCrossPost).Select(v => $"author {a.What}: {v}")))
             .Concat(approverJson.SelectMany(a => Leaks(a.Json, approverKeys).Select(v => $"approval {a.What}: {v}")))

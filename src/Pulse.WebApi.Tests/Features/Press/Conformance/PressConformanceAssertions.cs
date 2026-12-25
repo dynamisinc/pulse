@@ -180,7 +180,19 @@ internal static class PressConformanceAssertions
                 return null;
             }
 
-            return (pending.EnumerateArray().Select(p => p.GetProperty("releaseId").GetString() ?? string.Empty).ToList(), isApprover.GetBoolean());
+            var ids = new List<string>();
+            foreach (var item in pending.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty("releaseId", out var releaseId) || releaseId.ValueKind != JsonValueKind.String)
+                {
+                    return null;
+                }
+
+                ids.Add(releaseId.GetString()!);
+            }
+
+            return (ids, isApprover.GetBoolean());
         }
         catch (JsonException)
         {

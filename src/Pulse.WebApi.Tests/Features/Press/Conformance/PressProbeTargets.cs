@@ -76,6 +76,8 @@ internal sealed record PressProbeTargets(
         PressRouteAudience.Author => PressCaller.PioGranted,
         PressRouteAudience.PublicRead => PressCaller.Citizen,
         PressRouteAudience.Approver => PressCaller.Approver,
+        PressRouteAudience.Participant => PressCaller.Citizen,
+        PressRouteAudience.StaffEvaluator => PressCaller.Evaluator,
         _ => PressCaller.Controller,
     };
 

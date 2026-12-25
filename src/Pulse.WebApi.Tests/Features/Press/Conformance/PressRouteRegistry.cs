@@ -26,8 +26,21 @@ internal enum PressRouteAudience
     /// <summary>Staff routes for the controller role only (story 06 <c>PUT /api/press/settings</c>).</summary>
     StaffController,
 
-    /// <summary>Staff routes for any staff assigned to the exercise (story 06 settings read and staff audit, story 12 evaluation).</summary>
+    /// <summary>Staff routes for any staff assigned to the exercise (story 06 settings read and staff audit).</summary>
     StaffAny,
+
+    /// <summary>
+    /// The evaluator read model (story 12): <c>PressEvaluatorRoleFilter</c> admits an evaluator or controller enrolled on the
+    /// exercise; any other session — a participant, a PIO, the shared read-only view, a planner — is 403, no session 401.
+    /// No channel gate (staff).
+    /// </summary>
+    StaffEvaluator,
+
+    /// <summary>
+    /// Any participant-world session (story 12 <c>GET /api/press/disclosure</c>): the participant session filter and the press
+    /// channel gate, no org grant — a citizen reads it as the author does; staff and the shared read-only view are 403.
+    /// </summary>
+    Participant,
 }
 
 /// <summary>What a route's path addresses, which decides how the isolation suite probes it.</summary>
@@ -91,7 +104,8 @@ internal sealed record PressRoute(
     public bool IsBySlug => Target is PressRouteTarget.Permalink or PressRouteTarget.LinkCard;
 
     /// <summary>Whether the route is participant-facing (the disabled-press 404 applies; staff pass the channel gate by design).</summary>
-    public bool IsParticipantFacing => Audience is PressRouteAudience.Author or PressRouteAudience.PublicRead or PressRouteAudience.Approver;
+    public bool IsParticipantFacing =>
+        Audience is PressRouteAudience.Author or PressRouteAudience.PublicRead or PressRouteAudience.Approver or PressRouteAudience.Participant;
 
     /// <summary>The concrete path for <paramref name="probe"/>.</summary>
     /// <remarks>
@@ -153,9 +167,8 @@ internal enum PressRouteNeeds
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Adding a route is one line</b> in <see cref="Routes"/>. The routes still on open branches when this registry was
-/// built (story 06 approvals + settings #1001, the revisions read #1004, story 12 evaluation + disclosure #1000) are
-/// listed, commented out, at the end — uncomment each as its branch merges (the guard test fails until you do).
+/// <b>Adding a route is one line</b> in <see cref="Routes"/> (the guard test fails until you do). Every press route on
+/// main is registered: stories 04, 05, 06 (#1001), 11 (#1004) and 12 (#1000), the press reads and the press link card.
 /// </para>
 /// <para>
 /// <b>Shaped for F20.</b> F20's <c>channelConformance()</c> kit (channels-foundation/20, #716) is not built yet. This
@@ -214,12 +227,14 @@ internal static class PressRouteRegistry
         new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, p => p.Settings, PressRouteNeeds.SettingsVersion),
         new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release, Needs: PressRouteNeeds.PendingApproval),
 
-        // ---- Not merged yet: uncomment each line as its branch lands (the guard test names any that are missing). ----
-        // Story 12 (#1000), evaluation and disclosure:
-        // new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
-        // new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
-        // new("GET", "/api/press/evaluation/releases/{id:guid}/revisions/{number}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
-        // new("GET", "/api/press/disclosure", PressRouteAudience.Author, PressRouteTarget.Collection),
+        // ---- Story 12 (#1000), merged 4fe25783: the evaluator read model and the capture disclosure. As mapped in
+        // PressEvaluationEndpoints: the three evaluation reads sit behind PressEvaluatorRoleFilter (evaluator or controller
+        // enrolled on the exercise; no channel gate); the disclosure behind the participant session filter and the press
+        // channel gate (any participant session, no org grant). ----
+        new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffEvaluator, PressRouteTarget.Listing),
+        new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffEvaluator, PressRouteTarget.Release),
+        new("GET", "/api/press/evaluation/releases/{id:guid}/revisions/{number}", PressRouteAudience.StaffEvaluator, PressRouteTarget.Release, Needs: PressRouteNeeds.Revision),
+        new("GET", "/api/press/disclosure", PressRouteAudience.Participant, PressRouteTarget.Collection),
     ];
 
     /// <summary>The composer write for <paramref name="probe"/>'s org at its version.</summary>
