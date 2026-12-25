@@ -1,0 +1,122 @@
+# Story: Timeline read API (backend)
+
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Not Started
+**Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-018  ·  **Design decisions:** D6-004  ·  **Issue:** —
+
+## Context
+The dashboard runs only on mock data and nothing can read an exercise's history. This story adds the
+read-only staff endpoint `GET /api/evaluation/timeline`, built from server-authored domain tables.
+It does **not** read `TelemetryEvents`: several types there (`post`, `reply`, `steering_action`,
+`exercise.lifecycle.transitioned`, ...) can be written by any session, and HTTP events carry
+client-asserted times. Built on the defaults in `feature.md` "Open decisions (Tom)".
+
+## Contract (the seam story 06 builds against)
+Query: `before` (opaque cursor), `limit` (default 200, max 500), `from` / `to` (scenario-time
+bounds, inclusive), `channel` (repeatable), `origin` (repeatable: `participant` | `persona` |
+`inject` | `engine` | `noise`), `includeNoise` (default false), `q` (max 100 chars; contains match
+on actor name, handle or text).
+
+Response: `{ timeZone, items[], nextBefore | null }`, newest first by
+`(scenarioTime, wallClockTime (null last), id)`. Each item:
+
+| Field | Meaning |
+|---|---|
+| `id` | stable row id, `{kind}:{entityId}` |
+| `kind` | `post`, `reply`, `takedown`, `content_published`, `content_revised`, `content_retracted`, `alert_issued`, `alert_cleared`, `alert_expired`, `inject_fired` |
+| `channel` | `social`, `news`, `press`, `weather`, or `system` |
+| `scenarioTime`, `wallClockTime` | ISO; `wallClockTime` is null where the source has none |
+| `actorName`, `personaHandle` | display; handle null for non-persona rows |
+| `origin` | normalised to the five values above (`controller-as-persona` and content `controller` become `persona`) |
+| `actingHumanName` | staff-only (COR-018); null when unknown, and always null for engine and noise |
+| `text` | plain text excerpt, max 500 chars |
+| `mediaCount` | posts only |
+| `flags` | `takenDown`, `retracted`, `edited`, `revised`, `setup`, `preStart` |
+| `target` | `{ type, id, parentId? }` (post, contentItem, alert, injectItem) |
+
+### Sources
+| Rows | Source | Time | Notes |
+|---|---|---|---|
+| post / reply | `Posts` (+ `PostEdits` #1) | `CreatedScenarioTime` / `CreatedWallClock` | An edited post shows the text **as first posted** and `edited` |
+| takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction; no "who" (story 07) |
+| content_published | `ContentItems` with `PublishedScenarioTime` | both | Drafts and unpublished scheduled items never appear; current headline |
+| content_revised | `ContentItemRevisions` where `Visible` | both | |
+| content_retracted | `ContentItems.RetractedScenarioTime` where status is retracted | scenario only | A retract that was later restored is not shown (entity keeps no history) |
+| alert_issued / cleared / expired | `ChannelAlerts` | scenario only | `expired` only when not cleared and `ExpiresScenarioTime` <= the exercise's current scenario time |
+| inject_fired | `InjectItems.FiredScenarioTime` | wall = earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it |
+
+**Excluded from v1:** views and dwell (high volume, client-only); reactions and follows (volume,
+little evaluative value here); engine internals; pause, steering and who-took-down (client-only
+telemetry, forgeable and lossy); off-platform markers (nothing is persisted); storyline state (not
+persisted with history); **lifecycle transitions** (the telemetry type is client-writable and
+`Source` is taken from the request body, so it proves nothing; `Exercise.FirstLiveAt` has no
+scenario time and no history).
+
+### Pre-start rule
+Before the scenario clock runs, stored "scenario time" is a fallback (client-supplied for posts,
+otherwise the stored or wall-clock time). The server's only durable marker is
+`Exercise.FirstLiveAt` (wall clock, set once on the first go-live):
+- `FirstLiveAt` null: every row is `preStart: true`.
+- Row has a wall time: `preStart = wallClockTime < FirstLiveAt`.
+- Row has no wall time (takedown, retraction, alert): `preStart: false` (documented limit).
+- `Posts.IsSetupContent` sets `setup: true`; its scenario time is deliberately backdated history.
+
+## Acceptance Criteria
+- [ ] Given an evaluator or controller enrolled on the resolved exercise, when they GET the timeline
+      during conduct, then they get rows from every source in the table, merged in the documented
+      order, with `Cache-Control: no-store`.
+- [ ] Given a participant, PIO or shared read-only session, then 403; given no session, or an
+      org-scope staff session with no resolved exercise, then 401; given a planner, or staff with no
+      live enrollment on the exercise (including an org admin), then 403. No body carries row data.
+- [ ] Isolation (XC-001/COR-001): given exercises A and B with rows from every source, when B's
+      evaluator reads with any combination of parameters (including a cursor taken from A), then no
+      row, name, handle or `target.id` of A appears. The scope comes only from `IExerciseContext` and
+      the central filter; no `exerciseId` is accepted; `IgnoreQueryFilters` is not used except
+      through `IncludingSoftDeleted`, which keeps the exercise scope. Human names resolve only from
+      this exercise's accounts and staff enrollments, staff users bounded to the exercise's
+      organization.
+- [ ] Given a taken-down post, then its original row has `takenDown: true` with its text and a
+      separate `takedown` row exists at `DeletedAt`; given retracted content, then its published row
+      has `retracted: true` with its headline and a `content_retracted` row exists. No participant
+      route or SignalR message is added or changed (XC-002).
+- [ ] Given rows created before first go-live, then they carry `preStart: true` per the rule above;
+      `wallClockTime` is never copied into `scenarioTime` by this endpoint (COR-053).
+- [ ] Given more rows than `limit`, when paged with `nextBefore` (including many rows sharing one
+      scenario instant, as after Freeze), then every row is returned exactly once.
+- [ ] Given noise posts, then they and their takedowns are absent unless `includeNoise=true`;
+      background content items (`ContentItem.Background`) follow the same switch. Out-of-range
+      `limit`, a bad cursor or an unknown filter value returns 400.
+
+## Out of Scope
+Any write; export; SignalR push; telemetry reads (except story 07's one server-owned type); a
+`evaluation.timeline.viewed` telemetry event (**not emitted**: 10 s polling would flood the store);
+storyline, hashtag and reaction data; edit-history rows.
+
+## Technical Notes
+Staff-only API. Minimal API slice, `AddEvaluation()` / `MapEvaluation()`. **`Program.cs` is
+orchestrator-owned**; it adds `builder.Services.AddEvaluation();` and `app.MapEvaluation();`.
+- Gate: reuse `PressEvaluatorRoleFilter` (`Features/Press/Evaluation/`) as is, plus
+  `NoStoreEndpointFilter`.
+- Name lookup: follow `PostExportService`'s lookup (accounts by id and `ActingHumanId`; active staff
+  enrollments joined to `StaffUsers.InOrganization`). Copy the pattern; do not edit Exports.
+- Paging: one query per source (exercise filter + time bounds + filters, `limit + 1`), merged in
+  memory. A source must never cut through a group of equal scenario times (fetch the whole boundary
+  group), then apply the full cursor key in memory. Do not rely on SQL GUID ordering.
+- `ContentItem`, revisions and alerts are soft-delete filtered; soft-deleted rows stay hidden.
+  `InjectItem` is not; include deleted items that had fired.
+- Indexes: `Posts(ExerciseId)`, `ContentItems(ExerciseId, ChannelId, Status, PublishedScenarioTime)`,
+  `ChannelAlerts(ExerciseId, IssuedScenarioTime)`, `PostEdits(PostId, EditNumber)` exist. At <= 50k
+  rows per exercise a filtered sort is acceptable for the demo: **no migration**. If the 50k check
+  exceeds 1 s, the follow-up is `Posts(ExerciseId, CreatedScenarioTime)`.
+
+**Files owned:** `src/Pulse.WebApi/Features/Evaluation/**` (new),
+`src/Pulse.WebApi.Tests/Features/Evaluation/**` (new).
+
+## Dependencies
+None unbuilt. The contract above is frozen for story 06.
+
+## Tests
+- Integration (`Pulse.WebApi.Tests`): the role matrix (every role and session kind above).
+- Integration, against SQL Server: two-exercise isolation across every source and the human lookup.
+- Integration: takedown, retraction, edited post, setup and pre-start flags; draft never listed.
+- Integration: paging across a tie group larger than `limit`; noise toggle; 400 cases.
+- Manual: time one first page against about 50k posts and record it in the PR.
