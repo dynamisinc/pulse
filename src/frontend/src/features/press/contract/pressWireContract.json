@@ -51,6 +51,11 @@
       "eventType": "press_approval_returned",
       "emitter": "server",
       "payloadKeys": ["approvalId", "approverHumanId", "noteLength", "latencySec"]
+    },
+    {
+      "eventType": "press_crosspost_outcome",
+      "emitter": "server",
+      "payloadKeys": ["outcome", "reason", "pairedPostId", "orgPersonaId"]
     }
   ],
   "shapes": {

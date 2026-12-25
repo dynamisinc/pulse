@@ -72,7 +72,22 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
   script polls `/health` + `GET /api/steering/pause-tier` until two consecutive `running` reads (only the new process
   can answer that) instead of a fixed 8 minutes. `-WhatIf` uses `Reset-DemoState.ps1 -CheckOnly` (it has no `-WhatIf`)
   and does not run `Test-DemoReady.ps1`.
-- Pass-through switches: `-AutoConfirmResponses` (step 2), `-ReloadFiredRunSheet` (step 4).
+- Pass-through switches: `-AutoConfirmResponses` (step 2; on by default since #945), `-ReloadFiredRunSheet` (step 4).
+
+### Amendment: the exercise's set-up (#945)
+
+- [x] Channels are exactly Social, News and Weather after a reset (planner login, only when one is wrong; every other
+      setting sent back unchanged and checked). Check 13 fails when one is off, or Portal or Press is on.
+- [x] Step 2 seeds with auto-confirm by default, and fails when the server does not apply it. The pre-flight reports it
+      as a SKIP: no route exposes it.
+- [x] Personas made in the staff console (`createdByStaff`) and their bound accounts are compared before and after the
+      seeds; a difference stops the run. Check 16 lists them.
+- [x] `Clear-DemoContent.ps1` archives the exercise's weather products and weather alerts (reversible, one transaction).
+      Check 14 fails on a published product, an active weather alert or a weather outlet's post left in the feed.
+- [x] Every `scheduled` item, on any channel, is unscheduled and named. Check 15 fails on any, with its channel, kind
+      and scheduled scenario time.
+- [x] Check 14 fails when there is no weather zone, and says how to add one. The reset adds none.
+- [x] `-ExerciseId` must match the exercise bound to `-ApiHost`, or nothing is written.
 
 ## Out of Scope
 

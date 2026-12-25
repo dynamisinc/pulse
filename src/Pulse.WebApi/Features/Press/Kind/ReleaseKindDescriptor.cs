@@ -53,15 +53,21 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
         new HashSet<string>(StringComparer.Ordinal) { ChannelVocabulary.MediaKindImage, ChannelVocabulary.MediaKindDocument };
 
     private readonly PressApprovalPublishLedger? _ledger;
+    private readonly ReleaseCrossPostRequests? _crossPostRequests;
 
     /// <summary>Creates the descriptor.</summary>
     /// <param name="ledger">
     /// Story 06: what the publish-time approval gate allowed in this request scope, so a publish that rode an approval reports
     /// <c>approvalRequired: true</c>. Optional: without it (a bare descriptor) the payload reads the stored flag only.
     /// </param>
-    public ReleaseKindDescriptor(PressApprovalPublishLedger? ledger = null)
+    /// <param name="crossPostRequests">
+    /// Story 12's per-scope note of whether each release publish asked for a cross-post (read by its observer to record the
+    /// outcome for staff publishes too); optional.
+    /// </param>
+    public ReleaseKindDescriptor(PressApprovalPublishLedger? ledger = null, ReleaseCrossPostRequests? crossPostRequests = null)
     {
         _ledger = ledger;
+        _crossPostRequests = crossPostRequests;
     }
 
     /// <inheritdoc />
@@ -97,6 +103,8 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(facts);
 
+        // Story 12 (cold review W-1): every release publish, participant or staff, notes what the funnel resolved.
+        _crossPostRequests?.Note(item.Id, facts.PairedPostRequested);
         return facts.Caller.Origin == ChannelVocabulary.OriginParticipant
             ? ReleasePublishTelemetry.Payload(item, facts, _ledger?.IsApproved(item.Id) == true)
             : null;

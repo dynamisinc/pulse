@@ -10,4 +10,9 @@ interface ImportMetaEnv {
    * in a participant-facing deploy (COR-001).
    */
   readonly VITE_USE_MOCK_DATA?: string
+  /**
+   * `'true'`: tell the API which site address this page was opened at (#322). Anything
+   * else sends nothing. See `core/services/siteAddress.ts`.
+   */
+  readonly VITE_SEND_SITE_ADDRESS?: string
 }

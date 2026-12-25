@@ -1,6 +1,6 @@
 # Story: Weather widget mount
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-003, WX-021 (consumer side), WX-011, COR-053, XC-001, NFR-001  ·  **Design decisions:** D4-010, D2-005, D2-008  ·  **Issue:** #776
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 3  ·  **Effort:** S
 

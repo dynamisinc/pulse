@@ -226,6 +226,7 @@ BeforeAll {
         $personaView = {
             param($p)
             $view = [ordered]@{ id = $p.id; handle = $p.handle; displayName = $p.displayName; verified = $p.verified; kind = $p.kind }
+            if ($p['createdByStaff']) { $view['createdByStaff'] = $true }
             foreach ($field in 'bio', 'location') { if ($p.Contains($field) -and $null -ne $p[$field]) { $view[$field] = $p[$field] } }
             if ($p.avatarMediaId) { $view['avatarUrl'] = & $blob $p.avatarMediaId }
             if ($p.bannerMediaId) { $view['bannerUrl'] = & $blob $p.bannerMediaId }
@@ -550,6 +551,7 @@ BeforeAll {
                     $personaView = {
                         param($p)
                         $v = [ordered]@{ id = $p.id; handle = $p.handle; displayName = $p.displayName; verified = $p.verified; kind = $p.kind }
+                        if ($p['createdByStaff']) { $v.createdByStaff = $true }
                         foreach ($f in 'bio', 'location') { if ($p.Contains($f) -and $null -ne $p[$f]) { $v[$f] = $p[$f] } }
                         if ($p['avatarMediaId']) { $v.avatarUrl = & $blob $p['avatarMediaId'] }
                         if ($p['bannerMediaId']) { $v.bannerUrl = & $blob $p['bannerMediaId'] }
@@ -1393,6 +1395,15 @@ Describe 'End to end against the fake API' {
         $run.Code | Should -Be 1
         $run.Text | Should -Match 'unknown persona handle\(s\): NoSuchHandle'
         $run.Text | Should -Match 'Known handles in this exercise: FulcoEM, mvega_fh, Newsline7'
+        @($script:Fake.Calls | Where-Object { $_.Method -ne 'GET' -and $_.Path -ne '/api/auth/staff/login' }).Count | Should -Be 0
+    }
+
+    It 'a persona staff made under a handle the pack seeds stops before any write (#945)' {
+        $handle = [string] (Get-FixturePack)['personas'][0]['handle']
+        @($script:Fake.Personas.Values | Where-Object { $_.handle -eq $handle })[0]['createdByStaff'] = $true
+        $run = Invoke-FakeSeed @{}
+        $run.Code | Should -Be 1
+        $run.Text | Should -Match "staff made the persona\(s\) @$handle in the console.*Nothing was written"
         @($script:Fake.Calls | Where-Object { $_.Method -ne 'GET' -and $_.Path -ne '/api/auth/staff/login' }).Count | Should -Be 0
     }
 
