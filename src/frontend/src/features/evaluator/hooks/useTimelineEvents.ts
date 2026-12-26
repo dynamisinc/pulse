@@ -11,6 +11,7 @@
  *  - While the reader is `holding` the list, polls do not trim it to the row cap; `trim` does,
  *    when the list is released.
  *  - A failed poll stays reported until a poll succeeds (a "Load earlier" does not clear it).
+ *    A superseded poll (Retry cancels the one in flight) is aborted and reports nothing.
  *  - Exercise isolation (XC-001): `exerciseId` is in the query key (never in the request) and
  *    nothing is cached past unmount (`gcTime: 0`), so a new scope starts from nothing.
  */
@@ -66,16 +67,18 @@ export function useTimelineEvents(
 
   const query = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        const page = await fetchTimeline(filters)
+        const page = await fetchTimeline(filters, undefined, signal)
+        // Superseded: React Query discards the result, and so must the failure flag.
+        signal.throwIfAborted()
         setPollFailed(failed => ({ ...failed, [scopeKey]: false }))
         // Read what is held AFTER the request, so a "Load earlier" that landed meanwhile is kept.
         return mergeNewestPage(client.getQueryData<TimelineFeed>(queryKey), page, {
           trim: !holdingRef.current,
         })
       } catch (error) {
-        setPollFailed(failed => ({ ...failed, [scopeKey]: true }))
+        if (!signal.aborted) setPollFailed(failed => ({ ...failed, [scopeKey]: true }))
         throw error
       }
     },

@@ -226,6 +226,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               word="SETUP"
               color={NEUTRAL}
               hint="Set-up content with deliberately backdated history"
+              note="authored as setup history"
             />
           )}
           {takenDown && (
@@ -234,6 +235,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               word="TAKEN DOWN"
               color={DANGER}
               hint="Removed from the participant world; original text shown"
+              note="removed from participants' view"
             />
           )}
           {retracted && (
@@ -242,6 +244,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               word="RETRACTED"
               color={DANGER}
               hint="Retracted; original text shown"
+              note="withdrawn after publication"
             />
           )}
           {flags.edited && (

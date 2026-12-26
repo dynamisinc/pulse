@@ -4,17 +4,23 @@
  * Pure merge rules for the live timeline (evaluation-timeline story 06): what the client HOLDS
  * after a newest-page poll or a "Load earlier" page. STAFF world, no React.
  *
- *  - Rows merge by `id`; the incoming copy wins.
+ *  - Rows merge by `id`; the incoming copy wins. A held id whose kind or position changed
+ *    (`samePlace`) has MOVED: it counts as an arrival.
  *  - A newly arrived `takedown` / `content_retracted` row also marks the original already held.
- *  - A newest page that shares no row with what is held means rows were missed: the list resets
- *    to that page rather than leaving a silent gap (`generation` bumps).
+ *  - A newest page that shares no row, in its held place, with what is held means rows were
+ *    missed: the list resets to that page rather than leaving a silent gap (`generation` bumps).
+ *    A moved row is no such overlap.
  *  - Polling never grows the list past its cap: the oldest rows are dropped and the older cursor
  *    moves back to the last row kept, so "Load earlier" reads them again. Cursors are opaque, so
  *    the list is only ever cut after a row the server has issued a cursor for (the last row of a
- *    page). The cap is `TIMELINE_MAX_ROWS` plus whatever "Load earlier" added. It is not applied
- *    while the list is held for a reader; releasing the list applies it (`capFeed`).
- *  - A held row newer than the newest page's oldest row, but absent from that page, is one the
- *    server no longer returns: it is dropped. An EMPTY page changes nothing.
+ *    page). The cap is `TIMELINE_MAX_ROWS`. It is not applied while the list is held for a
+ *    reader; releasing the list applies it (`capFeed`).
+ *  - Rows from "Load earlier" are the oldest held, so any trim would cut them first: while one is
+ *    held, nothing is trimmed.
+ *  - A newest page with no older cursor is the whole list: any held row absent from it is
+ *    dropped. Otherwise a held row newer than the newest page's oldest row, but absent from
+ *    that page, is one the server no longer returns: it is dropped. An EMPTY page changes
+ *    nothing.
  */
 
 import type { TimelinePage, TimelineRow } from './timelineService'
@@ -32,8 +38,13 @@ export interface TimelineFeed {
   earlierIds: ReadonlySet<string>
   /** Server cursors by the id of the row each one follows. */
   cursors: ReadonlyMap<string, string>
-  /** How many rows a newest-page merge may hold. */
-  cap: number
+}
+
+/** Whether two copies of one id are the same kind of event at the same place in the order. */
+export function samePlace(a: TimelineRow, b: TimelineRow): boolean {
+  return a.kind === b.kind
+    && a.scenarioTime === b.scenarioTime
+    && a.wallClockTime === b.wallClockTime
 }
 
 /** Records the cursor a page came with against its last row. */
@@ -46,10 +57,13 @@ function withCursor(
   return new Map(cursors).set(last.id, page.nextBefore)
 }
 
-/** Drops the oldest rows past the cap, cutting after the deepest row that has a cursor. */
+/**
+ * Drops the oldest rows past the cap, cutting after the deepest row that has a cursor. A feed
+ * holding "Load earlier" rows is left whole: the reader asked for them.
+ */
 export function capFeed(feed: TimelineFeed): TimelineFeed {
-  if (feed.items.length <= feed.cap) return feed
-  for (let index = feed.cap - 1; index >= 0; index -= 1) {
+  if (feed.items.length <= TIMELINE_MAX_ROWS || feed.earlierIds.size > 0) return feed
+  for (let index = TIMELINE_MAX_ROWS - 1; index >= 0; index -= 1) {
     const last = feed.items[index]
     const cursor = last && feed.cursors.get(last.id)
     if (cursor === undefined) continue
@@ -59,7 +73,6 @@ export function capFeed(feed: TimelineFeed): TimelineFeed {
       ...feed,
       items,
       nextBefore: cursor,
-      earlierIds: new Set([...feed.earlierIds].filter(id => kept.has(id))),
       cursors: new Map([...feed.cursors].filter(([id]) => kept.has(id))),
     }
   }
@@ -131,7 +144,6 @@ export function mergeNewestPage(
       arrivals: { seq: 0, count: 0 },
       earlierIds: new Set(),
       cursors: withCursor(new Map(), page),
-      cap: TIMELINE_MAX_ROWS,
     }
   }
 
@@ -139,7 +151,11 @@ export function mergeNewestPage(
   if (page.items.length === 0 && held.items.length > 0) return held
 
   const byId = new Map(held.items.map(row => [row.id, row]))
-  const arrived = page.items.filter(row => !byId.has(row.id))
+  // New ids, and held ids that moved.
+  const arrived = page.items.filter(row => {
+    const before = byId.get(row.id)
+    return before === undefined || !samePlace(before, row)
+  })
   const arrivals = arrived.length > 0
     ? { seq: held.arrivals.seq + 1, count: arrived.length }
     : held.arrivals
@@ -153,18 +169,19 @@ export function mergeNewestPage(
       arrivals,
       earlierIds: new Set(),
       cursors: withCursor(new Map(), page),
-      cap: TIMELINE_MAX_ROWS,
     }
   }
 
   // Rows in the page already carry the server's flags; only the others need marking.
   const inPage = new Set(page.items.map(row => row.id))
   for (const row of page.items) byId.set(row.id, keep(byId.get(row.id), row))
-  // The page is every row down to its oldest, so a newer held row it omits is gone.
+  // The page is every row down to its oldest, so a newer held row it omits is gone. With no
+  // older cursor it is every row there is.
+  const whole = page.nextBefore === null
   const oldest = page.items[page.items.length - 1]
   if (oldest !== undefined) {
     for (const row of held.items) {
-      if (!inPage.has(row.id) && newestFirst(row, oldest) < 0) byId.delete(row.id)
+      if (!inPage.has(row.id) && (whole || newestFirst(row, oldest) < 0)) byId.delete(row.id)
     }
   }
   const items = [...byId.values()]
@@ -174,8 +191,9 @@ export function mergeNewestPage(
   const merged: TimelineFeed = {
     ...held,
     items,
-    // An empty list had no paging position of its own.
-    nextBefore: held.items.length === 0 ? page.nextBefore : held.nextBefore,
+    // An empty list had no paging position of its own; a whole list has nothing older.
+    nextBefore: held.items.length === 0 || whole ? page.nextBefore : held.nextBefore,
+    earlierIds: new Set([...held.earlierIds].filter(id => byId.has(id))),
     arrivals,
     cursors: withCursor(held.cursors, page),
   }
@@ -202,7 +220,5 @@ export function appendEarlierPage(
     nextBefore: page.nextBefore,
     earlierIds,
     cursors: withCursor(held.cursors, page),
-    // The user asked for these: they do not count against what polling may hold.
-    cap: held.cap + older.length,
   }
 }

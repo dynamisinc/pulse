@@ -119,9 +119,14 @@ export function timelineParams(query: TimelineQuery, before?: string): Record<st
 }
 
 /** One page: the newest when `before` is absent. Throws on a response that is not a page. */
-export async function fetchTimeline(query: TimelineQuery, before?: string): Promise<TimelinePage> {
+export async function fetchTimeline(
+  query: TimelineQuery,
+  before?: string,
+  signal?: AbortSignal,
+): Promise<TimelinePage> {
   const response = await api.get<TimelinePage>(TIMELINE_URL, {
     params: timelineParams(query, before),
+    ...(signal ? { signal } : {}),
     // Repeatable params as `channel=a&channel=b` (ASP.NET binding), not `channel[]=a`.
     paramsSerializer: { indexes: null },
     ...(USE_MOCK_DATA ? { adapter: timelineMockAdapter } : {}),

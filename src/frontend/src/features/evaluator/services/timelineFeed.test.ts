@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import { page, row } from '../timeline.testKit'
-import { appendEarlierPage, mergeNewestPage, TIMELINE_MAX_ROWS } from './timelineFeed'
+import {
+  appendEarlierPage,
+  capFeed,
+  mergeNewestPage,
+  TIMELINE_MAX_ROWS,
+} from './timelineFeed'
 
 const ids = (items: { id: string }[]) => items.map(item => item.id)
 
@@ -69,7 +74,7 @@ describe('mergeNewestPage', () => {
         target: { type: 'contentItem', id: 'x' },
       }),
       row('anchor', 3),
-    ]))
+    ], 'c2'))
     const held = (id: string) => next.items.find(item => item.id === id)
     expect(held('post:p')?.flags.takenDown).toBe(true)
     expect(held('content_published:x')?.flags.retracted).toBe(true)
@@ -84,6 +89,26 @@ describe('mergeNewestPage', () => {
     expect(next.generation).toBe(1)
   })
 
+  it('does not take a moved row for overlap: more than a page of arrivals is a gap', () => {
+    const end = row('alert_end:x', 2, { kind: 'alert_expired', wallClockTime: null })
+    const first = mergeNewestPage(undefined, page([end, row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([
+      row('alert_end:x', 300, { kind: 'alert_cleared', wallClockTime: null }),
+      row('z', 299),
+    ], 'c9'))
+    expect(ids(next.items)).toEqual(['alert_end:x', 'z'])
+    expect(next.generation).toBe(1)
+    expect(next.nextBefore).toBe('c9')
+  })
+
+  it('counts a moved row as an arrival and re-sorts it', () => {
+    const first = mergeNewestPage(undefined, page([row('b', 2), row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([row('a', 3), row('b', 2)], 'c2'))
+    expect(ids(next.items)).toEqual(['a', 'b'])
+    expect(next.arrivals).toEqual({ seq: 1, count: 1 })
+    expect(next.generation).toBe(0)
+  })
+
   it('fills an empty list without calling it a gap', () => {
     const first = mergeNewestPage(undefined, page([]))
     const next = mergeNewestPage(first, page([row('a', 1)], 'c1'))
@@ -96,9 +121,16 @@ describe('mergeNewestPage', () => {
 describe('rows the server stops returning', () => {
   it('drops one inside the newest page range, keeps older ones, ignores an empty page', () => {
     const first = mergeNewestPage(undefined, page([row('c', 3), row('b', 2), row('a', 1)]))
-    const next = mergeNewestPage(first, page([row('d', 4), row('b', 2)]))
+    const next = mergeNewestPage(first, page([row('d', 4), row('b', 2)], 'c2'))
     expect(ids(next.items)).toEqual(['d', 'b', 'a'])
     expect(mergeNewestPage(next, page([]))).toBe(next)
+  })
+
+  it('drops them at any depth when the newest page is the whole list', () => {
+    const first = mergeNewestPage(undefined, page([row('c', 3), row('b', 2), row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([row('d', 4), row('b', 2)]))
+    expect(ids(next.items)).toEqual(['d', 'b'])
+    expect(next.nextBefore).toBeNull()
   })
 })
 
@@ -158,17 +190,25 @@ describe('row cap', () => {
     expect(again.nextBefore).toBeNull()
   })
 
-  it('does not count rows the user loaded earlier against polling', () => {
-    const full = pollUpTo(1000)
+  it.each([
+    ['unheld', true],
+    ['held, then released', false],
+  ])('keeps "Load earlier" rows over a new polled row (%s)', (_name, trim) => {
+    // A full list that has already been trimmed once, then 200 earlier rows.
+    const full = pollUpTo(1100)
     const paged = appendEarlierPage(
-      { ...full, nextBefore: 'after-1' },
-      page([row('older', -1)], 'after-older'),
+      full,
+      page(run(100, 100), 'after-older'),
       new Set(ids(full.items)),
     )
-    expect(paged.items).toHaveLength(TIMELINE_MAX_ROWS + 1)
+    expect(paged.items).toHaveLength(TIMELINE_MAX_ROWS + 100)
 
-    const polled = mergeNewestPage(paged, page(run(1000, 200), 'after-801'))
-    expect(polled.items).toHaveLength(TIMELINE_MAX_ROWS + 1)
-    expect(polled.nextBefore).toBe('after-older')
+    const polled = mergeNewestPage(paged, page(run(1101, 200), 'after-902'), { trim })
+    const released = capFeed(polled)
+    expect(released.items).toHaveLength(TIMELINE_MAX_ROWS + 101)
+    expect(released.items[0]?.id).toBe('r1101')
+    expect(released.items.at(-1)?.id).toBe('r1')
+    expect(released.earlierIds.size).toBe(100)
+    expect(released.nextBefore).toBe('after-older')
   })
 })

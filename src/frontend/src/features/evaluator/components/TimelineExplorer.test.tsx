@@ -89,7 +89,7 @@ describe('polling', () => {
     await renderExplorer()
     expect(rowIds()).toEqual(['b', 'a'])
 
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
 
     expect(rowIds()).toEqual(['c', 'b', 'a'])
@@ -109,7 +109,7 @@ describe('polling', () => {
     await renderExplorer()
     act(() => list().focus())
 
-    serve(page([row('d', 4), row('c', 3), row('b', 2)]))
+    serve(page([row('d', 4), row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
 
     expect(rowIds()).toEqual(['b', 'a'])
@@ -125,7 +125,7 @@ describe('polling', () => {
   it('keeps holding while focus moves between the list and "N new"', async () => {
     await renderExplorer()
     act(() => list().focus())
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
 
     // userEvent needs real timers; no further poll is wanted here.
@@ -150,7 +150,7 @@ describe('polling', () => {
   it('keeps the held rows over a gap reset until it is released', async () => {
     await renderExplorer()
     act(() => list().focus())
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
     const button = screen.getByRole('button', { name: '1 new' })
     act(() => button.focus())
@@ -215,6 +215,32 @@ describe('polling', () => {
     expect(ids).not.toContain('r0')
   }, 60_000)
 
+  it('holds a moved row where it was, counting it in "N new", until release', async () => {
+    const end = { channel: 'news', wallClockTime: null } as const
+    serve(page([
+      row('b', 3),
+      row('alert_end:x', 2, { ...end, kind: 'alert_expired' }),
+      row('a', 1),
+    ], 'more'))
+    await renderExplorer()
+    act(() => list().focus())
+
+    serve(page([
+      row('alert_end:x', 9, { ...end, kind: 'alert_cleared' }),
+      row('b', 3),
+      row('a', 1),
+    ], 'more'))
+    await advance(10_000)
+
+    expect(rowIds()).toEqual(['b', 'alert_end:x', 'a'])
+    expect(within(rowOf('alert_end:x')).getByText('ALERT EXPIRED')).toBeInTheDocument()
+    expect(screen.getByTestId('timeline-announcer')).toHaveTextContent('1 new event waiting')
+
+    fireEvent.click(screen.getByRole('button', { name: '1 new' }))
+    expect(rowIds()).toEqual(['alert_end:x', 'b', 'a'])
+    expect(within(rowOf('alert_end:x')).getByText('ALERT CLEARED')).toBeInTheDocument()
+  })
+
   it('keeps a row the server dropped on screen until release', async () => {
     await renderExplorer()
     act(() => list().focus())
@@ -229,7 +255,7 @@ describe('polling', () => {
   it('lets arrivals in once focus leaves the button and the list', async () => {
     await renderExplorer()
     act(() => list().focus())
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
     act(() => screen.getByRole('button', { name: '1 new' }).focus())
     expect(rowIds()).toEqual(['b', 'a'])
@@ -243,7 +269,7 @@ describe('polling', () => {
     list().scrollTop = 120
     fireEvent.scroll(list())
 
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
 
     expect(rowIds()).toEqual(['b', 'a'])
@@ -262,7 +288,7 @@ describe('polling', () => {
     serve(page([
       row('takedown:p', 5, { kind: 'takedown', target: { type: 'post', id: 'p' } }),
       row('b', 2),
-    ]))
+    ], 'more'))
     await advance(10_000)
 
     expect(within(rowOf('post:p')).getByText('TAKEN DOWN')).toBeInTheDocument()
@@ -328,13 +354,33 @@ describe('focus when a control is removed', () => {
     expect(button).not.toBeInTheDocument()
     expect(list()).toHaveFocus()
 
-    serve(page([row('c', 3), row('b', 2)]))
+    serve(page([row('c', 3), row('b', 2)], 'more'))
     await advance(10_000)
     expect(rowIds()).toEqual(['b'])
   })
 })
 
 describe('load earlier and errors', () => {
+  it('ignores a poll that Retry superseded, however late it fails', async () => {
+    await renderExplorer()
+    answer = () => null
+    await advance(10_000)
+
+    let fail: (error: Error) => void = () => {}
+    get.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    await advance(10_000)
+    const signal = get.mock.calls.at(-1)?.[1]?.signal
+
+    serve(page([row('b', 2), row('a', 1)]))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await advance()
+    expect(signal?.aborted).toBe(true)
+    await act(async () => fail(new Error('canceled')))
+    await advance()
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('keeps the stale warning after a good "Load earlier", until a poll succeeds', async () => {
     serve(page([row('b', 2)], 'cur-1'))
     await renderExplorer()
@@ -552,6 +598,19 @@ describe('rows', () => {
       expect(label.parentElement?.querySelector('svg')).not.toBeNull()
     }
     expect(within(rowOf('pre')).queryByTestId('timeline-wall-time')).not.toBeInTheDocument()
+    // Sighted keyboard users get the short form: no hover, not visually hidden.
+    for (const [id, note] of [
+      ['pre', 'time shown is not exercise time'],
+      ['setup', 'authored as setup history'],
+      ['down', "removed from participants' view"],
+      ['gone', 'withdrawn after publication'],
+    ]) {
+      const shown = within(rowOf(id ?? '')).getByText(`· ${note}`)
+      expect(shown).toBeVisible()
+      for (let el: Element | null = shown; el; el = el.parentElement) {
+        expect(getComputedStyle(el).position).not.toBe('absolute')
+      }
+    }
     // The hints are in the text, not only behind hover.
     expect(rowOf('pre')).toHaveTextContent('the time shown is not exercise time')
     expect(rowOf('gone')).toHaveTextContent('Retracted; original text shown')

@@ -23,16 +23,20 @@ Real rows show scenario time through `formatScenarioTime`; never use `scenarioCl
   or through "Load earlier" if it is older than everything already loaded.
 - **Rows the server stops returning.** A loaded row is dropped when a poll shows it is gone: it is
   newer than the newest page's oldest row and not in that page (on release, if the list is held).
-  Anything older stays until a reload or filter change: e.g. the RETRACTION row left after a
+  When the newest page is the whole list (no older cursor) this is exact, at any depth. Otherwise
+  anything older stays until a reload or filter change: e.g. the RETRACTION row left after a
   restore, an "alert expired" row after scenario time jumps back, or soft-deleted content. The
   same applies when the newest page comes back empty.
 - **Restored retraction.** A restored story that is outside the newest page stays marked RETRACTED
   until a reload.
 - **"Load earlier" racing a poll.** If the poll resets or trims the list while an earlier page is in
   flight, that page is dropped. Click again.
-- **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows plus those loaded with
-  "Load earlier"; the oldest drop off and "Load earlier" reads them again. While the list is held
-  for a reader nothing is trimmed (memory grows) until it is released.
+- **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows; the oldest drop off and
+  "Load earlier" reads them again. While the list is held for a reader nothing is trimmed (memory
+  grows) until it is released.
+- **No cap after "Load earlier".** Those rows are the oldest held, so trimming would discard what
+  was just asked for. While any is held the list is not trimmed and grows with every poll, until
+  a filter change, reload or gap reset.
 
 In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
 (canned roster) are not mounted.

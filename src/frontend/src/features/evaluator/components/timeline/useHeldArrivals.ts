@@ -5,6 +5,8 @@
  * scrolled or holds focus, what is on screen stays put:
  *  - newly arrived rows wait out of view until `release()`;
  *  - no row on screen is removed (row cap, dropped rows), though its flags still update;
+ *  - a row whose kind or position changed is an arrival: its old copy stays until `release()`
+ *    and it counts in "N new";
  *  - a gap reset (`jumped`) keeps the old list until `release()`;
  *  - rows from "Load earlier" come in, since the reader asked for them.
  * Also produces the polite live-region announcement. State is adjusted during render (React's
@@ -12,7 +14,12 @@
  */
 
 import { useState } from 'react'
-import { capFeed, newestFirst, type TimelineFeed } from '../../services/timelineFeed'
+import {
+  capFeed,
+  newestFirst,
+  samePlace,
+  type TimelineFeed,
+} from '../../services/timelineFeed'
 import type { TimelineRow } from '../../services/timelineService'
 
 interface Snapshot {
@@ -56,7 +63,10 @@ function snapshotOf(filtersKey: string, feed: TimelineFeed): Snapshot {
 function synced(held: Snapshot, feed: TimelineFeed): Snapshot {
   const current = new Map(feed.items.map(row => [row.id, row]))
   const shown = new Set(held.rows.map(row => row.id))
-  const rows = held.rows.map(row => current.get(row.id) ?? row)
+  const rows = held.rows.map(row => {
+    const latest = current.get(row.id)
+    return latest !== undefined && samePlace(row, latest) ? latest : row
+  })
   const asked = feed.items.filter(
     row => !shown.has(row.id) && feed.earlierIds.has(row.id) && !held.earlierSeen.has(row.id),
   )
@@ -91,8 +101,11 @@ export function useHeldArrivals(
   const visible = next ? next.rows : feed?.items ?? NO_ROWS
   let pending = 0
   if (next && feed) {
-    const shown = new Set(next.rows.map(row => row.id))
-    pending = capFeed(feed).items.filter(row => !shown.has(row.id)).length
+    const shown = new Map(next.rows.map(row => [row.id, row]))
+    pending = capFeed(feed).items.filter(row => {
+      const onScreen = shown.get(row.id)
+      return onScreen === undefined || !samePlace(onScreen, row)
+    }).length
   }
 
   if (feed && next === snapshot && feed.arrivals.seq > 0) {
