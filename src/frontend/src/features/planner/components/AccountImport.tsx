@@ -324,7 +324,7 @@ export function AccountImport() {
           disabled={!canImport}
           startIcon={
             importMutation.isPending
-              ? <CircularProgress size={16} color="inherit" />
+              ? <CircularProgress size={16} color="inherit" aria-hidden="true" />
               : <FontAwesomeIcon icon={faUpload} />
           }
         >

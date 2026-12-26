@@ -66,7 +66,7 @@ export function TimelineExplorer() {
         sx={{ alignItems: 'center', gap: 2, flexWrap: 'wrap', bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: '10px', px: 1.75, py: 1.25 }}
       >
         {FILTER_GROUPS.map(group => (
-          <Stack key={group.key} direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
+          <Stack key={group.key} direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
             <Typography sx={{ font: '800 9px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.12em', color: cobraTheme.palette.text.muted }}>
               {group.label}
             </Typography>
@@ -113,7 +113,7 @@ export function TimelineExplorer() {
               key={event.id}
               sx={{
                 display: 'grid',
-                gridTemplateColumns: '74px 84px minmax(0,1fr) auto',
+                gridTemplateColumns: { xs: 'minmax(0,1fr)', md: '74px 84px minmax(0,1fr) auto' },
                 gap: 1.5,
                 alignItems: 'start',
                 px: 2,

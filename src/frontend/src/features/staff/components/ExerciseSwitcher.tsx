@@ -232,7 +232,7 @@ export function ExerciseSwitcher() {
           data-testid="exercise-switcher-loading"
           sx={{ alignItems: 'center', gap: 1, color: 'text.secondary' }}
         >
-          <CircularProgress size={16} />
+          <CircularProgress size={16} aria-hidden="true" />
           <Typography variant="body2">Loading your exercise assignments…</Typography>
         </Stack>
       ) : null}
@@ -284,7 +284,7 @@ export function ExerciseSwitcher() {
           data-testid="exercise-switcher-switching"
           sx={{ alignItems: 'center', gap: 1, mt: 1.5, color: 'text.secondary' }}
         >
-          <CircularProgress size={14} />
+          <CircularProgress size={14} aria-hidden="true" />
           <Typography variant="body2">Switching active exercise…</Typography>
         </Stack>
       ) : null}

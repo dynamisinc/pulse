@@ -156,8 +156,10 @@ public sealed class AnonymousAccessRegressionTests
         // /api/auth/participant/password/forgot — "I forgot my password" has no session by definition. Always 202 with an
         // empty body after a wall-clock floor, own per-IP limiters, the login body limit, a per-email limit, no-store; they
         // never return a token or a link.
+        // 20 -> 21 for POST /api/auth/staff/cadence — opens Pulse from Cadence. The single-use, 60-second code in the body is
+        // the credential; uniform 401, the staff-login per-IP limiter, the login body limit, no-store, off by default.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            20,
+            21,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 
