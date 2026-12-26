@@ -46,6 +46,7 @@ import {
 import { CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { LEAD_ONLY_RAISE_REASON, usePermissions } from '@/core/auth'
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkSecondaryButtonSx } from '../../darkButtons'
 import { srOnly } from '../../liveWorld/liveWorldStyles'
 import { RunSheetField } from '../../runSheet/RunSheetField'
 import {
@@ -554,6 +555,7 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
             <CobraSecondaryButton
               data-testid="ambient-autonomous-cancel"
               size="small"
+              sx={darkSecondaryButtonSx}
               ref={confirmCancelRef}
               onClick={cancelAutonomous}
             >

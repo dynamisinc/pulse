@@ -79,7 +79,10 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
       // Remember who opened us (the "Personas" toolstrip button or the palette
       // trigger) so focus can return there on close.
       openerRef.current = document.activeElement
-      closeButtonRef.current?.focus()
+      // Land in the post text, ready to write. On the close button, someone who simply starts
+      // typing hits Space, which closes the dock and discards the draft.
+      const writeField = dockRef.current?.querySelector<HTMLElement>('textarea:not([aria-hidden="true"])')
+      ;(writeField ?? closeButtonRef.current)?.focus()
       return
     }
     // On close, return focus to the opener if it is still in the document.
@@ -154,11 +157,14 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
           integration; until then a neutral placeholder marks the seam. */}
       <Stack
         data-testid="persona-dock-slots"
-        sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
+        // Nothing in here may shrink: the context panel hides its own overflow, so a shrunk one
+        // lost its bio, voice notes and recent posts with no way to scroll to them.
+        sx={{ flex: 1, minHeight: 0, overflowY: 'auto', '& > *': { flexShrink: 0 } }}
       >
-        {slots?.contextPanel}
+        {/* The composer first: writing and Post stay in view on a laptop, reference below. */}
         {slots?.picker}
         {slots?.composer}
+        {slots?.contextPanel}
 
         {!hasSlotContent && (
           <Typography

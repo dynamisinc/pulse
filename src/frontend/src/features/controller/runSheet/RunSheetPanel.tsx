@@ -48,6 +48,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -268,6 +269,15 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   // Calm per-row guidance (a rate-limited fire / retry / release), by item id.
   const [rowNotes, setRowNotes] = useState<Readonly<Record<string, string>>>({})
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  // The editor and the list share one scroller. Without this, Edit on a row far down the list
+  // opened the editor halfway through its form, and closing it landed at the top of the list.
+  const workAreaRef = useRef<HTMLDivElement>(null)
+  const listScrollTop = useRef(0)
+  const openEditorKey = editor?.key
+  useLayoutEffect(() => {
+    const area = workAreaRef.current
+    if (area) area.scrollTop = openEditorKey === undefined ? listScrollTop.current : 0
+  }, [openEditorKey])
   const [helpOpen, setHelpOpen] = useState(false)
   // Demo-feedback story 10: the "Import from Excel" dialog (mounted only while open, so it
   // starts fresh every time). Imported items appear on the queue's next 3 s poll.
@@ -803,7 +813,14 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
       </Box>
 
       {/* Work area: the editor replaces the list while it is open (inline, never a modal) */}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}>
+      <Box
+        ref={workAreaRef}
+        data-testid="run-sheet-work-area"
+        onScroll={event => {
+          if (editor === null) listScrollTop.current = event.currentTarget.scrollTop
+        }}
+        sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}
+      >
         {editor && editorMode ? (
           <InjectItemEditor
             key={`${editor.key}-${editorMode}`}

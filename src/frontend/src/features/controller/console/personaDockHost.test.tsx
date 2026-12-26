@@ -90,4 +90,25 @@ describe('PersonaDockHost', () => {
 
     expect(screen.getByRole('button', { name: 'Close post-as-persona panel' })).toHaveFocus()
   })
+
+  it('moves focus to the post text when a composer is mounted, and never shrinks a slot', async () => {
+    const user = userEvent.setup()
+    renderWithTheme(
+      <DockHarness
+        slots={{ composer: <textarea aria-label="Post as" />, contextPanel: <p>context</p> }}
+      />,
+    )
+
+    await user.click(screen.getByTestId('trigger'))
+
+    const field = screen.getByLabelText('Post as')
+    expect(field).toHaveFocus()
+    // Space writes; it must not press Close.
+    await user.keyboard('a b')
+    expect(screen.getByLabelText('Post as')).toHaveValue('a b')
+    // The composer leads, and the reference panel keeps its full height below it.
+    const context = screen.getByText('context')
+    expect(field.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(getComputedStyle(context).flexShrink).toBe('0')
+  })
 })
