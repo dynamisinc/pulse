@@ -7,7 +7,7 @@ using Pulse.WebApi.Data.Entities;
 /// <summary>
 /// The declarative per-route role gate of the §8.2 role matrix (identity-auth-roles/17): a staff-only route admits a
 /// fixed set of in-exercise roles, read LIVE from the caller's own enrollment on the server-resolved exercise
-/// (<see cref="ExerciseCallerRole"/>). One class, three shared immutable instances, attached at the mapping call site with
+/// (<see cref="ExerciseCallerRole"/>). One class, four shared immutable instances, attached at the mapping call site with
 /// <see cref="RoleMatrixEndpointExtensions.RequireExerciseRole{TBuilder}"/> — never a scattered <c>if</c> in a handler.
 /// </summary>
 /// <remarks>
@@ -34,6 +34,9 @@ public sealed class ExerciseRoleFilter : IEndpointFilter
 
     /// <summary>Controllers only: conduct (§8.2).</summary>
     public static ExerciseRoleFilter ControllerOnly { get; } = new(ExerciseRoleSets.Controller);
+
+    /// <summary>Controllers and evaluators: observation reads, never a write (direct-messages/03, SOC-062, CTL-033).</summary>
+    public static ExerciseRoleFilter ControllerOrEvaluator { get; } = new(ExerciseRoleSets.ControllerOrEvaluator);
 
     /// <summary>The admitted roles.</summary>
     public IReadOnlySet<string> Admitted { get; }
@@ -68,6 +71,10 @@ public static class ExerciseRoleSets
     /// <summary><c>planner</c> + <c>controller</c>.</summary>
     public static IReadOnlySet<string> PlannerOrController { get; } =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { EnrollmentRoles.Planner, EnrollmentRoles.Controller };
+
+    /// <summary><c>controller</c> + <c>evaluator</c>.</summary>
+    public static IReadOnlySet<string> ControllerOrEvaluator { get; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { EnrollmentRoles.Controller, EnrollmentRoles.Evaluator };
 }
 
 /// <summary>Mapping-site helpers for the role-matrix gates (identity-auth-roles/17).</summary>
