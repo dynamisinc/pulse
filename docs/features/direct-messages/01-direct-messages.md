@@ -34,7 +34,9 @@ act as: today exactly the one session-bound persona. Story 09 widens that set fo
       same save. `POST /api/telemetry` refuses a client-supplied `dm` event.
 - [ ] A participant send is refused (409) while the exercise is paused or frozen, and the DM routes follow
       the lifecycle gate the post routes follow.
-- [ ] With the server switch `DirectMessages:Enabled` off (the default), every DM route answers 404.
+- [ ] With the server switch `DirectMessages:Enabled` off (the default), every DM route answers 404 for an
+      eligible caller. Other callers get 401 or 403 first, as in the press room: identity is checked before
+      the switch, so the 404 never tells an unauthenticated or ineligible caller anything.
 
 ## Out of Scope
 Staff routes (02, 03); UI (04, 05); push delivery (07); media, link cards, edit or delete by
@@ -54,6 +56,9 @@ on the migration.
 `[RequiresDockerFact]`; model-only ones are `[Fact]`.
 - `DmSendTests.Send_CreatesOneConversationPerPair_WithSequence_AndServerSideAttribution (AC-1)`
 - `DmSendTests.RetryWithTheSameClientMessageId_StoresNothingNew (AC-1)`
+- `DmSendTests.RetryOfARemovedMessage_Is409_AndNeverReplaysTheBody (AC-1)`
+- `DmSendTests.ASecondMember_ReusingTheFirstMembersKey_SendsANewMessage (AC-1)`
+- `DmSendTests.ConcurrentSends_FromBothMembers_GetDistinctGapFreeSequences_InOneConversation (AC-1)`
 - `DmIsolationTests.CrossExerciseRecipient_IsRefused_NothingWritten (AC-2)`
 - `DmIsolationTests.CrossExerciseConversationRead_Returns404 (AC-2)`
 - `DmIsolationTests.CrossExerciseConversationSend_Returns404 (AC-2)`: the conversation-id write is the read marker
@@ -62,20 +67,21 @@ on the migration.
 - `DmAccessTests.StaffSession_CannotSend (AC-3)`
 - `DmAccessTests.PersonalessParticipantSession_Returns403_AndAnonymousIs401 (AC-3)`
 - `DmWireShapeTests.ParticipantDto_HasNoOriginActingHumanOrWallClock (AC-4)`
-- `DmWireShapeTests.ParticipantDtoTypes_DeclareNoStaffOnlyField_AndPinEveryWireName (AC-4)`
+- `DmModelTests.ParticipantDtoTypes_DeclareNoStaffOnlyField_AndPinEveryWireName (AC-4)`
 - `DmSendTests.Messages_AreOrderedBySequence_NotTime_AndPage (AC-4)`
 - `DmSendTests.Body_IsSanitized_AndAStoredScriptIsStripped (AC-5)`
 - `DmSendTests.EmptyAfterSanitizing_OrTooLong_OrMissingFields_Is400_AndWritesNothing (AC-5)`
-- `DmSendTests.SendRoute_IsRateLimitedPerSession_AndRequestSizeCapped (AC-5, AC-7)`
+- `DmModelTests.WriteRoutes_AreRateLimitedPerSession_AndRequestSizeCapped (AC-5, AC-7)`
 - `DmSendTests.Sends_AreRateLimitedPerSession (AC-5)`
 - `DmSendTests.EachStoredMessage_EmitsExactlyOneDmEvent_WithoutTheBody (AC-6)`
-- `DmSendTests.Dm_IsAServerOwnedTelemetryType (AC-6)`
+- `DmModelTests.Dm_IsAServerOwnedTelemetryType (AC-6)`
 - `DmSendTests.ClientForgedDmEvent_IsRefused (AC-6)`
 - `DmSendTests.ParticipantSend_WhilePaused_Is409_AndWritesNothing (AC-7)`
 - `DmSendTests.DmRoutes_FollowTheLifecycleGate (AC-7)`
 - `DmSendTests.WithTheSwitchOff_EveryDmRoute_Is404 (AC-8)`
-- `DmSendTests.TheCommittedDefault_IsOff (AC-8)`
+- `DmModelTests.TheCommittedDefault_IsOff (AC-8)`
 - `DmSendTests.List_ShowsCounterpartPreviewFromSelfAndUnread_AndReadClearsUnread` (list and read-marker contract)
+- `DmSendTests.ConcurrentMarkReads_NeverMoveTheMarkerBackwards` (the read marker only moves forward)
 - `DmSendTests.AConversationWithNoLiveMessage_IsNotListed` (the empty-conversation rule story 11 relies on)
 - Shared suites extended: `ExerciseLifecycleGatedRoutesTests` (`/api/dms`), `RoleMatrixTests` (two DM write rows,
   `ParticipantSim`), `ParticipantWriteRouteCoverageTests` (the two DM writes are known participant writes).
