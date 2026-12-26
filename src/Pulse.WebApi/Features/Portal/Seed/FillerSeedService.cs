@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Portal.Seed;
 
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -34,9 +35,19 @@ using Pulse.WebApi.Features.Portal.Contracts;
 /// create each ref, and the loser's refused create (the funnel answers it as a result, never an exception) is a skip.
 /// </para>
 /// <para>
+/// <b>One article at a time, and a stopped seed resumes.</b> Each article is created AND published or scheduled before the
+/// next is started, and once writing begins the funnel is called without the request's cancellation token, so a planner who
+/// navigates away never cuts a seed in half. If a seed still stops (a funnel refusal or a database error), at most the
+/// article in hand is left as a draft, and the next call RESUMES it: a pack article that is still an untouched draft
+/// (<see cref="UntouchedDraft"/>: our ref, <c>draft</c>, <c>Version</c> still 1, the version the funnel creates at, and
+/// never deleted, scheduled, published or retracted) is published or scheduled as if just created, and counted as created.
+/// Any edit, unschedule, feature change or failed scheduled publish bumps <c>Version</c>, so a draft a controller has
+/// touched is never republished.
+/// </para>
+/// <para>
 /// <b>Spread (scenario time only, COR-053).</b> The first <see cref="PublishNowCount"/> pack items publish now, so a
-/// Staged portal has a lead and a few stories under it; the pack's first item is published last so, on a running clock, it
-/// is the newest (on a paused clock the four tie; all are calm). The
+/// Staged portal has a lead and a few stories under it. They are processed first, in reverse pack order, so on a running
+/// clock the pack's first item is the newest (on a paused clock the four tie; all are calm). The
 /// rest are scheduled one per <see cref="ScheduleInterval"/> of scenario time after the exercise's scenario "now" (item 5
 /// at +1 h, item 6 at +2 h, ...), a steady trickle of everyday news through a typical session's lulls rather than a
 /// block. Scenario "now" is the funnel's own reading: the live exercise clock, else the stored scenario instant, else the
@@ -59,7 +70,7 @@ public sealed partial class FillerSeedService
 
     /// <summary>The 500 detail when the funnel refused a pack article.</summary>
     public const string FailedMessage =
-        "Some starter stories could not be added. Stories already added are kept; try again to add the rest.";
+        "Some starter stories could not be added. Stories already added are kept; try again to finish adding the rest.";
 
     /// <summary>How many times one funnel step is tried when it loses a database race that is not a concurrent seed's claim.</summary>
     public const int MaxAttempts = 3;
@@ -72,6 +83,22 @@ public sealed partial class FillerSeedService
     /// starter story never cross-posts to Social or raises an alert, whatever a kind default or the runner would resolve.
     /// </summary>
     private static readonly PublishOptions NoSideEffects = new();
+
+    /// <summary>
+    /// An untouched draft: a pack item the funnel created and nothing has changed since. <c>Version</c> 1 is the version
+    /// <c>CreateDraftAsync</c> writes, and every later funnel change to an item bumps it (an edit, a schedule, an
+    /// unschedule, a feature change, a failed scheduled publish), so <c>Version == 1</c> is the precise test; the status and
+    /// stamp checks restate it (still <c>draft</c>, never deleted, scheduled, published or retracted, no schedule error).
+    /// Only such a draft is resumed by a re-seed.
+    /// </summary>
+    private static readonly Expression<Func<ContentItem, bool>> UntouchedDraft = item =>
+        item.Status == ChannelVocabulary.StatusDraft
+        && item.Version == 1
+        && item.DeletedAt == null
+        && item.ScheduledScenarioTime == null
+        && item.PublishedScenarioTime == null
+        && item.RetractedScenarioTime == null
+        && item.LastError == null;
 
     private readonly PulseDbContext _db;
     private readonly IExerciseContext _exerciseContext;
@@ -132,70 +159,70 @@ public sealed partial class FillerSeedService
         }
 
         var pack = FillerPack.Current;
-        var claimed = await ClaimedRefsAsync(pack.ExternalSource, cancellationToken);
+        var existing = await ExistingAsync(pack.ExternalSource, cancellationToken);
         var cityName = await _db.PortalConfigs.AsNoTracking().Select(config => config.CityName).FirstOrDefaultAsync(cancellationToken);
         var scenarioNow = await ScenarioNowAsync(exerciseId, cancellationToken);
         var content = new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = caller.ActingHumanId };
 
+        // From here the seed writes. A disconnect (the planner leaves Portal setup) must not cut it in half, so the funnel
+        // and the reads between its calls run to completion.
+        var writing = CancellationToken.None;
         var skipped = 0;
-        var toPublish = new List<Guid>();
+        var published = 0;
         var scheduled = 0;
-        for (var index = 0; index < pack.Items.Count; index++)
+        foreach (var index in ProcessingOrder(pack.Items.Count))
         {
             var item = pack.Items[index];
-            if (claimed.Contains(item.Ref))
+            Guid id;
+            if (existing.TryGetValue(item.Ref, out var found))
             {
-                skipped++;
-                continue;
+                if (!found.Untouched)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                id = found.Id; // a stopped seed's draft, never touched since: finish it
+            }
+            else
+            {
+                var (created, lostToConcurrentSeed) = await CreateAsync(pack, item, outletId, cityName, content, writing);
+                if (lostToConcurrentSeed)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (created.Outcome != ContentPublishOutcome.Ok || created.Item is null)
+                {
+                    return Failed(exerciseId, item.Ref, "create", created);
+                }
+
+                id = Guid.Parse(created.Item.Id);
             }
 
-            var (created, lostToConcurrentSeed) = await CreateAsync(pack, item, outletId, cityName, content, cancellationToken);
-            if (lostToConcurrentSeed)
+            var (step, result) = await FinishAsync(id, index, scenarioNow, content, writing);
+            switch (step)
             {
-                skipped++;
-                continue;
-            }
-
-            if (created.Outcome != ContentPublishOutcome.Ok || created.Item is null)
-            {
-                return Failed(exerciseId, item.Ref, "create", created);
-            }
-
-            var id = Guid.Parse(created.Item.Id);
-            if (index < PublishNowCount)
-            {
-                toPublish.Add(id);
-                continue;
-            }
-
-            var due = scenarioNow + (ScheduleInterval * (index - PublishNowCount + 1));
-            var schedule = await RetryLostRaceAsync(() => _funnel.ScheduleAsync(
-                id, due.ToString("O", CultureInfo.InvariantCulture), NoSideEffects, content, cancellationToken));
-            if (schedule.Outcome != ContentPublishOutcome.Ok)
-            {
-                return Failed(exerciseId, item.Ref, "schedule", schedule);
-            }
-
-            scheduled++;
-        }
-
-        // Reverse pack order, so on a running clock the pack's first article is the newest. On a paused clock the four tie
-        // on scenario time and the read's tie-break picks the lead; all four are calm, so any of them is a calm lead.
-        for (var index = toPublish.Count - 1; index >= 0; index--)
-        {
-            var target = toPublish[index];
-            var publish = await RetryLostRaceAsync(() => _funnel.PublishAsync(target, NoSideEffects, content, cancellationToken));
-            if (publish.Outcome != ContentPublishOutcome.Ok)
-            {
-                return Failed(exerciseId, toPublish[index].ToString(), "publish", publish);
+                case FinishStep.Published:
+                    published++;
+                    break;
+                case FinishStep.Scheduled:
+                    scheduled++;
+                    break;
+                case FinishStep.TakenOver:
+                    skipped++;
+                    break;
+                default:
+                    return Failed(exerciseId, item.Ref, index < PublishNowCount ? "publish" : "schedule", result!);
             }
         }
 
         var response = new FillerSeedResponse
         {
-            Created = toPublish.Count + scheduled,
+            Created = published + scheduled,
             Skipped = skipped,
-            Published = toPublish.Count,
+            Published = published,
             Scheduled = scheduled,
         };
         LogSeeded(exerciseId, caller.ActingHumanId, pack.ExternalSource, response.Created, response.Skipped, response.Published, response.Scheduled);
@@ -251,21 +278,57 @@ public sealed partial class FillerSeedService
     }
 
     /// <summary>
-    /// Runs a schedule or publish of an article THIS call created, retrying a lost race (a lock victim; the item is no other
-    /// caller's to change) up to <see cref="MaxAttempts"/> tries.
+    /// The order articles are processed in: the <see cref="PublishNowCount"/> lead items first, in REVERSE pack order (so on a
+    /// running clock the pack's first, calm article is published last and leads), then the rest in pack order.
     /// </summary>
-    private static async Task<ContentPublishResult> RetryLostRaceAsync(Func<Task<ContentPublishResult>> call)
+    /// <param name="count">The pack size.</param>
+    /// <returns>Pack indexes, each once.</returns>
+    internal static IEnumerable<int> ProcessingOrder(int count)
     {
+        var lead = Math.Min(PublishNowCount, count);
+        for (var index = lead - 1; index >= 0; index--)
+        {
+            yield return index;
+        }
+
+        for (var index = lead; index < count; index++)
+        {
+            yield return index;
+        }
+    }
+
+    /// <summary>
+    /// Publishes (a lead item) or schedules (the rest, <see cref="ScheduleInterval"/> apart from <paramref name="scenarioNow"/>)
+    /// one untouched draft. A refusal after which the item is no longer an untouched draft means someone else moved it (a
+    /// concurrent seed finished it, or a controller edited, scheduled or deleted it): this call leaves it and counts a skip.
+    /// A lost race on a still-untouched draft (a lock victim) is retried up to <see cref="MaxAttempts"/> tries.
+    /// </summary>
+    private async Task<(FinishStep Step, ContentPublishResult? Result)> FinishAsync(
+        Guid id, int index, DateTimeOffset scenarioNow, ContentCaller content, CancellationToken cancellationToken)
+    {
+        var publishNow = index < PublishNowCount;
+        var due = scenarioNow + (ScheduleInterval * (index - PublishNowCount + 1));
         ContentPublishResult result;
         var attempt = 0;
         do
         {
             attempt++;
-            result = await call();
+            result = publishNow
+                ? await _funnel.PublishAsync(id, NoSideEffects, content, cancellationToken)
+                : await _funnel.ScheduleAsync(id, due.ToString("O", CultureInfo.InvariantCulture), NoSideEffects, content, cancellationToken);
+            if (result.Outcome == ContentPublishOutcome.Ok)
+            {
+                return (publishNow ? FinishStep.Published : FinishStep.Scheduled, result);
+            }
+
+            if (!await IsUntouchedDraftAsync(id, cancellationToken))
+            {
+                return (FinishStep.TakenOver, result);
+            }
         }
         while (result.Outcome == ContentPublishOutcome.Conflict && attempt < MaxAttempts);
 
-        return result;
+        return (FinishStep.Failed, result);
     }
 
     /// <summary>
@@ -286,15 +349,18 @@ public sealed partial class FillerSeedService
         return outlet;
     }
 
-    /// <summary>The pack refs already claimed in this exercise, soft-deleted items included (F01's unique index does too).</summary>
-    private async Task<HashSet<string>> ClaimedRefsAsync(string externalSource, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every pack item already in this exercise, by ref (soft-deleted items included, as F01's unique index includes them),
+    /// with whether it is an untouched draft a stopped seed left behind.
+    /// </summary>
+    private async Task<Dictionary<string, ExistingItem>> ExistingAsync(string externalSource, CancellationToken cancellationToken)
     {
-        var refs = await _db.IncludingSoftDeleted<ContentItem>()
+        var pack = _db.IncludingSoftDeleted<ContentItem>()
             .AsNoTracking()
-            .Where(item => item.ExternalSource == externalSource && item.ExternalRef != null)
-            .Select(item => item.ExternalRef!)
-            .ToListAsync(cancellationToken);
-        return refs.ToHashSet(StringComparer.Ordinal);
+            .Where(item => item.ExternalSource == externalSource && item.ExternalRef != null);
+        var rows = await pack.Select(item => new { Ref = item.ExternalRef!, item.Id }).ToListAsync(cancellationToken);
+        var untouched = (await pack.Where(UntouchedDraft).Select(item => item.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return rows.ToDictionary(row => row.Ref, row => new ExistingItem(row.Id, untouched.Contains(row.Id)), StringComparer.Ordinal);
     }
 
     /// <summary>Whether one pack ref is claimed now (re-read after a refused create, to tell a lost race from a failure).</summary>
@@ -302,6 +368,13 @@ public sealed partial class FillerSeedService
         _db.IncludingSoftDeleted<ContentItem>()
             .AsNoTracking()
             .AnyAsync(item => item.ExternalSource == externalSource && item.ExternalRef == itemRef, cancellationToken);
+
+    /// <summary>Whether item <paramref name="id"/> is (still) an untouched draft (re-read after a refused publish or schedule).</summary>
+    private Task<bool> IsUntouchedDraftAsync(Guid id, CancellationToken cancellationToken) =>
+        _db.IncludingSoftDeleted<ContentItem>()
+            .AsNoTracking()
+            .Where(item => item.Id == id)
+            .AnyAsync(UntouchedDraft, cancellationToken);
 
     /// <summary>The funnel's scenario "now": the live clock, else the stored instant, else where a cold clock starts.</summary>
     private async Task<DateTimeOffset> ScenarioNowAsync(Guid exerciseId, CancellationToken cancellationToken)
@@ -320,6 +393,18 @@ public sealed partial class FillerSeedService
         LogFunnelRefused(exerciseId, itemRef, step, result.Outcome, string.Join(" ", result.Errors));
         return new FillerSeedResult { Outcome = FillerSeedOutcome.Failed, Detail = FailedMessage };
     }
+
+    /// <summary>How finishing one article ended.</summary>
+    private enum FinishStep
+    {
+        Published,
+        Scheduled,
+        TakenOver,
+        Failed,
+    }
+
+    /// <summary>A pack item already in the exercise.</summary>
+    private sealed record ExistingItem(Guid Id, bool Untouched);
 
     [LoggerMessage(
         EventId = 1,

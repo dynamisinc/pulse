@@ -31,6 +31,12 @@ public sealed partial class FillerPackTests
         "tornado", "hurricane", "earthquake", "missing", "suspect", "arrest", "shooting", "victim",
     ];
 
+    private static readonly string[] SeasonWords =
+    [
+        "winter", "spring", "summer", "autumn", "snow", "holiday", "christmas", "thanksgiving", "new year", "seasonal",
+        "off-season", "mittens", "cocoa", "heat wave",
+    ];
+
     [Fact]
     public void ThePack_Loads_With12To15UniquelyKeyedArticles_UnderTheVersionedSource()
     {
@@ -88,6 +94,19 @@ public sealed partial class FillerPackTests
             foreach (var word in CrisisWords)
             {
                 text.Should().NotContainEquivalentOf(word, "{0} must read as an ordinary, calm local story", item.Ref);
+            }
+        }
+    }
+
+    [Fact]
+    public void ThePack_IsSeasonNeutral_SoItFitsAnExerciseAtAnyTimeOfYear()
+    {
+        foreach (var item in FillerPack.Current.Items)
+        {
+            var text = string.Join(" ", item.Headline, item.Dek, item.Kicker, item.Category, item.BylineName, item.BodyHtml);
+            foreach (var word in SeasonWords)
+            {
+                text.Should().NotContainEquivalentOf(word, "{0} must read the same in any month", item.Ref);
             }
         }
     }

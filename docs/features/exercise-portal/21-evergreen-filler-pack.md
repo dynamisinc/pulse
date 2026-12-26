@@ -9,8 +9,8 @@ PRT-030: planners seed evergreen filler (human-interest, business features, "Get
 
 ## Acceptance Criteria
 - [x] **Seed action.** Given a controller or planner, when they `POST /api/portal/filler/seed` on an exercise whose outlets exist (F03 seeds Newsline 7, Courier-Ledger on request), then 12-15 articles are created through `IContentPublishService` (never direct rows) as `origin: controller`, `background: true`, with the first few **published** now (so a Staged portal is not empty) and the rest **scheduled** at spread scenario times to serve pacing lulls. Evidence: `FillerSeedEndpointsTests.Seed_CreatesThePackThroughTheFunnel_AsControllerBackgroundArticles`, `FillerSeedEndpointsTests.Seed_PublishesTheFirstItemsNow_AndSpreadsTheRestHourlyInScenarioTime`, `FillerSeedEndpointsTests.PlannerMaySeed_EvaluatorAndParticipantAreRefused_AndWriteNothing`, `FillerSeedEndpointsTests.NoNewsOutlet_Is409WithAReadableDetail_AndWritesNothing`, `FillerSeedEndpointsTests.NewsChannelOff_StillSeeds_SoThePackIsReadyWhenNewsIsTurnedOn`, `FillerSeedEndpointsTests.Seed_InStagedWithTheClockNotStarted_StillSeeds`, `PortalCompositionRootWiringTests.ProgramCs_ResolvesTheFillerSeedService_AndMapsTheSeedRoute_ExactlyOnce`, `PortalCompositionRootWiringTests.AnAnonymousSeed_IsRefused_NeverA404`, `RoleMatrixTests` (row `POST /api/portal/filler/seed`).
-- [x] **Idempotent.** Given the action is called twice, then no item is duplicated: each pack item carries `ExternalSource = 'pulse-filler-v1'` and a stable `ExternalRef`, honoring F01's unique index; a second call reports `created: 0, skipped: N` and never overwrites a controller's edits. Evidence: `FillerSeedEndpointsTests.SecondCall_CreatesNothing_AndNeverOverwritesAControllersEdit`, `FillerSeedEndpointsTests.TwoCallsAtOnce_NeverDuplicate_AndNeitherFails`.
-- [x] **Neutral and fictional.** Given the pack content, then every article is fictional, non-crisis and free of real people, brands, places and trademarks (a review checklist plus a scan for real-world domains and absolute URLs), reads as ordinary local news, carries no "filler" wording, and uses the sanitized rich-body profile (NFR-004). Evidence: `FillerPackTests.ThePack_HasNoAbsoluteUrl_RealWorldDomain_Link_OrFillerWording`, `FillerPackTests.ThePack_IsNonCrisis`, `FillerPackTests.EveryBody_UsesOnlyMarkupTheArticleRichProfileKeeps`, `FillerPackTests.TheTownToken_IsOnlyInBodies_AndOnlyWhereTheNeutralFallbackReadsNaturally`, `FillerPackTests.ThePack_Loads_With12To15UniquelyKeyedArticles_UnderTheVersionedSource`, `FillerSeedEndpointsTests.Seed_UsesThePortalCityName_OrStaysPlaceNeutral_AndSanitizesTheBody`. Review checklist: see build notes.
+- [x] **Idempotent.** Given the action is called twice, then no item is duplicated: each pack item carries `ExternalSource = 'pulse-filler-v1'` and a stable `ExternalRef`, honoring F01's unique index; a second call reports `created: 0, skipped: N` and never overwrites a controller's edits. Evidence: `FillerSeedEndpointsTests.SecondCall_CreatesNothing_AndNeverOverwritesAControllersEdit`, `FillerSeedEndpointsTests.TwoCallsAtOnce_NeverDuplicate_AndNeitherFails` (a barrier makes both calls race for the same article), `FillerSeedEndpointsTests.AStoppedSeed_IsFinishedByTheNextCall_WithTheLeadPublished_AndNothingDuplicated`, `FillerSeedEndpointsTests.AReSeed_NeverRepublishesADraftAControllerEdited_OrUnscheduled`.
+- [x] **Neutral and fictional.** Given the pack content, then every article is fictional, non-crisis and free of real people, brands, places and trademarks (a review checklist plus a scan for real-world domains and absolute URLs), reads as ordinary local news, carries no "filler" wording, and uses the sanitized rich-body profile (NFR-004). Evidence: `FillerPackTests.ThePack_HasNoAbsoluteUrl_RealWorldDomain_Link_OrFillerWording`, `FillerPackTests.ThePack_IsNonCrisis`, `FillerPackTests.ThePack_IsSeasonNeutral_SoItFitsAnExerciseAtAnyTimeOfYear`, `FillerPackTests.EveryBody_UsesOnlyMarkupTheArticleRichProfileKeeps`, `FillerPackTests.TheTownToken_IsOnlyInBodies_AndOnlyWhereTheNeutralFallbackReadsNaturally`, `FillerPackTests.ThePack_Loads_With12To15UniquelyKeyedArticles_UnderTheVersionedSource`, `FillerSeedEndpointsTests.Seed_UsesThePortalCityName_OrStaysPlaceNeutral_AndSanitizesTheBody`. Review checklist: see build notes.
 - [x] **Invisible tag (XC-002).** Given a participant reads the seeded items, then nothing marks them as filler (the `background` tag is staff-only); in staff views the tag is visible (F17) so E10 can separate signal from noise. Evidence: `FillerSeedEndpointsTests.Participants_SeeOrdinaryNews_WhileStaffSeeTheBackgroundTag` (participant list and article reads carry no staff-only key and no pack marker; the staff `GET /api/content-items/{id}` shows `background: true`).
 - [ ] **Staged-state normalcy.** Given an exercise in Staged with the pack seeded, when a participant opens the portal, then Top Stories shows the published filler with a calm lead (verified in 23's "normal day" fixture-to-live check). Partly covered here: `FillerSeedEndpointsTests.Seed_InStagedWithTheClockNotStarted_StillSeeds` (a Staged exercise gets its published starter stories) and `FillerSeedEndpointsTests.Participants_SeeOrdinaryNews_WhileStaffSeeTheBackgroundTag` (the live stories are the pack's first four, calm articles). The Top Stories check stays with story 23's "normal day" fixture-to-live check.
 - [x] **Isolation and telemetry.** Given a seed in exercise A, then nothing appears in exercise B; each publish emits the funnel's `content_published` (FC-6) with the staff actor, and the action itself is a staff-audited command. Evidence: `FillerSeedEndpointsTests.SeedInA_NeverAppearsInB_ForStaffOrParticipants`, `FillerSeedEndpointsTests.EachPublishEmitsContentPublished_AndEachScheduleContentScheduled_WithTheStaffActor`. Staff audit: see build notes.
@@ -31,7 +31,7 @@ Files: `Features/Portal/Seed/**` plus the versioned pack `filler-pack.v1.json`. 
   write's: the staff filter + `PlannerOrController` (an evaluator is `403`, a participant `401`). `200 { created,
   skipped, published, scheduled }` with `published + scheduled = created`. No news outlet: `409` problem details with
   a readable `detail`. A funnel refusal mid-pack: `500` problem details; stories already added are kept and a repeat call
-  adds the rest.
+  finishes the rest (see "One article at a time").
 - **News channel off: still seeds.** The route is not channel-gated, so staff can seed before they turn News on; the
   articles appear when News is enabled. A disabled news outlet still counts as an outlet to file under (an enabled one is
   preferred, then the registry's sort order).
@@ -49,11 +49,23 @@ Files: `Features/Portal/Seed/**` plus the versioned pack `filler-pack.v1.json`. 
 - **Town name.** Bodies name the town only as "in / around / across {{town}}". The token becomes the portal's
   `cityName` (HTML-encoded) when set, otherwise "town" ("across town"). `Exercise.WorldName` is not used: the portal
   masthead does not use it either. Headlines and deks carry no place name.
+- **One article at a time; a stopped seed resumes (cold review C1).** Each article is created and then published or
+  scheduled before the next starts (the four lead articles first, in reverse pack order, then the rest). Once writing
+  starts the funnel runs without the request's cancellation token, so a planner leaving Portal setup cannot cut a seed in
+  half. If a seed still stops, at most the article in hand is left as a draft, and the next call finishes it and counts
+  it as `created` (and `published` or `scheduled`). **"Untouched" draft**, the only kind a re-seed resumes: our
+  `externalSource`, status `draft`, `Version == 1` (the version `CreateDraftAsync` writes; every later funnel change
+  bumps it: edit, schedule, unschedule, feature change, a failed scheduled publish), not soft-deleted, and no scheduled,
+  published or retracted stamp and no `LastError`. A draft a controller edited or unscheduled is never republished
+  (`FillerSeedEndpointsTests.AReSeed_NeverRepublishesADraftAControllerEdited_OrUnscheduled`). Residual: a controller
+  edit landing in the milliseconds between a re-seed's read and its publish of that same stranded draft would be
+  published; the funnel's publish takes no expected version, and adding one is a funnel change.
 - **Idempotent and concurrent-safe.** A ref already claimed in the exercise (live, edited, retracted or soft-deleted;
   F01's unique index covers soft-deleted rows) is a skip and is never touched. Two calls at once (two planners, or a user
   who leaves Portal setup and comes back mid-request) never duplicate and never fail: the funnel answers a lost
   unique-index race as a result, not an exception, and the seed then sees the ref claimed and counts a skip. Any other
-  lost race (a lock victim) is retried up to 3 times.
+  lost race (a lock victim) is retried up to 3 times. If a concurrent call finishes an article this call created or
+  resumed, this call counts it as skipped, so each article is counted as created exactly once across the calls.
 - **Staff audit.** The command is staff-only, and every article it creates carries the staff human's provenance
   (`origin`, `actingHumanId`). Every publish emits the funnel's `content_published` and every schedule its
   `content_scheduled`, each with the `system` actor and the staff `actingHumanId`, in the same save as the change. The
@@ -63,6 +75,9 @@ Files: `Features/Portal/Seed/**` plus the versioned pack `filler-pack.v1.json`. 
   places are generic ("the walking trail", "the recreation center"), no brands, trademarks or real places, no URLs or
   links, no crisis vocabulary (including "shelter", which reads as an emergency shelter in an EM exercise: the pet story
   says "adoption center"). The automated half of the checklist is `FillerPackTests`.
+- **Season-neutral.** No season, holiday or weather-of-the-year wording ("winter reading challenge", "spring plots",
+  "end of the summer" were rewritten before v1 shipped), so the pack fits an exercise in any month. Pinned by
+  `FillerPackTests.ThePack_IsSeasonNeutral_SoItFitsAnExerciseAtAnyTimeOfYear`.
 - **Versioning.** A ref is never renamed or reused inside v1. A changed set of articles is `filler-pack.v2.json` with
   `externalSource: pulse-filler-v2`.
 - **Route sweeps.** `POST /api/portal/filler/seed` has a `RoleMatrixTests` row (`PlannerOrController`) and joins

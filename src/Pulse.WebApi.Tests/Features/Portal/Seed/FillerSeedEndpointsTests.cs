@@ -214,6 +214,9 @@ public sealed class FillerSeedEndpointsTests
         var seeded = await host.SeedExerciseAsync();
         host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
 
+        // Both calls read "nothing claimed yet", then wait for each other at their first create, so both try to create the
+        // same article at the same moment and one of them certainly loses the unique-index race.
+        host.Faults.CreateBarrierParties = 2;
         var responses = await Task.WhenAll(host.SeedAsync(), host.SeedAsync());
 
         foreach (var response in responses)
@@ -230,6 +233,99 @@ public sealed class FillerSeedEndpointsTests
         items.Should().HaveCount(PackSize);
         items.Select(i => i.ExternalRef).Should().OnlyHaveUniqueItems();
         items.Should().OnlyContain(i => i.Status == "published" || i.Status == "scheduled", "no draft is left behind by the loser");
+        host.Faults.RefusedCreates.Should().BeGreaterThan(0, "the lost-race path really ran: the funnel refused the loser's create");
+        items.Count(i => i.Status == "published").Should().Be(FillerSeedService.PublishNowCount);
+    }
+
+    // ---- C1 (cold review): a stopped seed is finished by the next call, and only untouched drafts are resumed ----------
+
+    [RequiresDockerFact]
+    public async Task AStoppedSeed_IsFinishedByTheNextCall_WithTheLeadPublished_AndNothingDuplicated()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        host.Faults.FailPublishOnCall = 2; // the second lead article's publish is refused: it is left as a draft
+
+        var stopped = await host.SeedAsync();
+
+        stopped.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        (await stopped.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString().Should().Be(FillerSeedService.FailedMessage);
+        var afterStop = await host.ItemsAsync(seeded.ExerciseId);
+        afterStop.Should().HaveCount(2, "articles are finished one at a time, so the seed stopped at the article in hand");
+        afterStop.Count(i => i.Status == "published").Should().Be(1);
+        afterStop.Should().ContainSingle(i => i.Status == "draft" && i.Version == 1, "only the refused article is a stranded draft");
+
+        host.Faults.Disarm();
+        var resumed = await host.SeedAsync();
+
+        resumed.StatusCode.Should().Be(HttpStatusCode.OK, await resumed.Content.ReadAsStringAsync());
+        var body = await resumed.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("created").GetInt32().Should().Be(PackSize - 1, "the stranded draft counts as created when it is finished");
+        body.GetProperty("skipped").GetInt32().Should().Be(1, "the article the first call finished");
+        body.GetProperty("published").GetInt32().Should().Be(FillerSeedService.PublishNowCount - 1);
+        body.GetProperty("scheduled").GetInt32().Should().Be(ScheduledCount);
+
+        var items = await host.ItemsAsync(seeded.ExerciseId);
+        items.Should().HaveCount(PackSize);
+        items.Select(i => i.ExternalRef).Should().OnlyHaveUniqueItems();
+        items.Should().NotContain(i => i.Status == "draft", "no pack article is left as an untouched draft");
+        items.Where(i => i.Status == "published").Select(i => i.ExternalRef).Should().BeEquivalentTo(
+            FillerPack.Current.Items.Take(FillerSeedService.PublishNowCount).Select(i => i.Ref), "the four lead articles are live");
+    }
+
+    [RequiresDockerFact]
+    public async Task AReSeed_NeverRepublishesADraftAControllerEdited_OrUnscheduled()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        host.Faults.FailScheduleOnCall = 1; // the first scheduled article (pack item 5) is left as a draft
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        host.Faults.Disarm();
+
+        var stranded = (await host.ItemsAsync(seeded.ExerciseId)).Single(i => i.Status == "draft");
+        stranded.ExternalRef.Should().Be(FillerPack.Current.Items[FillerSeedService.PublishNowCount].Ref);
+        var caller = new ContentCaller { Origin = "controller", ActingHumanId = seeded.StaffUserId.ToString() };
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var funnel = scope.ServiceProvider.GetRequiredService<IContentPublishService>();
+            var edit = new ContentWriteRequest
+            {
+                Kind = "article",
+                OutletId = stranded.OutletId.ToString(),
+                Headline = "Edited by a controller",
+                BodyHtml = stranded.BodyHtml,
+                Payload = new System.Text.Json.Nodes.JsonObject { ["storyType"] = "human_interest" },
+                Background = true,
+                Version = stranded.Version,
+            };
+            (await funnel.UpdateDraftAsync(stranded.Id, edit, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var second = await host.SeedAsync();
+
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("created").GetInt32().Should().Be(ScheduledCount - 1);
+        var edited = (await host.ItemsAsync(seeded.ExerciseId)).Single(i => i.Id == stranded.Id);
+        edited.Status.Should().Be("draft", "an edited draft is the controller's, never resumed");
+        edited.Headline.Should().Be("Edited by a controller");
+
+        // A scheduled article a controller deliberately unschedules is a draft again, and stays one.
+        var unscheduledId = (await host.ItemsAsync(seeded.ExerciseId)).First(i => i.Status == "scheduled").Id;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var funnel = scope.ServiceProvider.GetRequiredService<IContentPublishService>();
+            (await funnel.UnscheduleAsync(unscheduledId, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var third = await host.SeedAsync();
+
+        (await third.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("created").GetInt32().Should().Be(0);
+        var unscheduled = (await host.ItemsAsync(seeded.ExerciseId)).Single(i => i.Id == unscheduledId);
+        unscheduled.Status.Should().Be("draft", "unscheduling bumps the version, so the draft is never re-scheduled");
+        unscheduled.Version.Should().BeGreaterThan(1);
+        (await host.ItemsAsync(seeded.ExerciseId)).Should().HaveCount(PackSize);
     }
 
     // ---- AC "Retire" -----------------------------------------------------------------------------------

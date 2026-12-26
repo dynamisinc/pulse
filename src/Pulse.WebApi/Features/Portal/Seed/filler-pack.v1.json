@@ -4,21 +4,21 @@
   "items": [
     {
       "ref": "community-garden-plots",
-      "headline": "Community garden opens its waiting list for spring plots",
+      "headline": "Community garden opens its waiting list for new plots",
       "dek": "Volunteers have doubled the number of raised beds and added a shared tool shed.",
       "kicker": "Community",
       "category": "Community",
       "bylineName": "Community Desk",
-      "bodyHtml": "<p>The community garden behind the old elementary school has opened its waiting list for spring, and organizers say this is the first year every applicant should get a plot.</p><p>Over the winter, volunteers built twenty new raised beds from donated lumber and put up a small shed stocked with shared tools, hoses and seed trays. Beds rent for a modest seasonal fee, and two are set aside for the school's after-school science club.</p><blockquote class=\"pull-quote\">\"People come for the tomatoes and stay for the conversations over the fence,\" said volunteer coordinator Rosalind Achterberg.<cite>Rosalind Achterberg, volunteer coordinator</cite></blockquote><p>A free planting workshop for first-time gardeners is planned for the first weekend of the season. Families from across {{town}} are welcome, and no experience is needed.</p>"
+      "bodyHtml": "<p>The community garden behind the old elementary school has opened its waiting list for new plots, and organizers say this is the first time every applicant should get one.</p><p>Over the past few months, volunteers built twenty new raised beds from donated lumber and put up a small shed stocked with shared tools, hoses and seed trays. Beds rent for a modest yearly fee, and two are set aside for the school's after-school science club.</p><blockquote class=\"pull-quote\">\"People come for the tomatoes and stay for the conversations over the fence,\" said volunteer coordinator Rosalind Achterberg.<cite>Rosalind Achterberg, volunteer coordinator</cite></blockquote><p>A free planting workshop for first-time gardeners is planned for the garden's opening weekend. Families from across {{town}} are welcome, and no experience is needed.</p>"
     },
     {
       "ref": "library-reading-challenge",
-      "headline": "Library's winter reading challenge passes 1,000 books",
+      "headline": "Library's reading challenge passes 1,000 books",
       "dek": "Young readers logged the most pages, but a retirees' book club is close behind.",
       "kicker": "Community",
       "category": "Community",
       "bylineName": "Staff Report",
-      "bodyHtml": "<p>The public library's winter reading challenge crossed the 1,000-book mark this week, weeks ahead of the goal staff set when it began.</p><p>Children under twelve have logged the most titles so far, many of them graphic novels and animal stories. A book club of retirees that meets on Tuesday mornings has read more pages than any other group, thanks in part to one member's fondness for long historical novels.</p><p>Every participant who reads five books earns a bookmark designed by a local art student, and the branch will host a small celebration with cocoa and a story hour when the challenge wraps up.</p><p>Librarians say sign-ups remain open to readers of all ages in {{town}}.</p>"
+      "bodyHtml": "<p>The public library's reading challenge crossed the 1,000-book mark this week, weeks ahead of the goal staff set when it began.</p><p>Children under twelve have logged the most titles so far, many of them graphic novels and animal stories. A book club of retirees that meets on Tuesday mornings has read more pages than any other group, thanks in part to one member's fondness for long historical novels.</p><p>Every participant who reads five books earns a bookmark designed by a local art student, and the branch will host a small celebration with refreshments and a story hour when the challenge wraps up.</p><p>Librarians say sign-ups remain open to readers of all ages in {{town}}.</p>"
     },
     {
       "ref": "get-to-know-crossing-guard",
@@ -27,7 +27,7 @@
       "kicker": "Get to know",
       "category": "Community",
       "bylineName": "Community Desk",
-      "bodyHtml": "<p>Every school morning at 7:15, Marguerite Tolliver steps into the crosswalk with her bright vest, her stop sign and a greeting for every child who passes.</p><p>She has worked the same corner for eleven years. Some of the first students she walked across the street now drop off children of their own.</p><blockquote class=\"pull-quote\">\"You learn the names first, then the birthdays, then which ones forgot their lunch,\" she said.<cite>Marguerite Tolliver, school crossing guard</cite></blockquote><p>Tolliver keeps a box of spare mittens in her car each winter and hands out stickers on the last day of school. Parents recently signed a card thanking her for more than a decade of mornings.</p><p>Asked whether she plans to retire, she laughed. \"Not while the kids still wave.\"</p>"
+      "bodyHtml": "<p>Every school morning at 7:15, Marguerite Tolliver steps into the crosswalk with her bright vest, her stop sign and a greeting for every child who passes.</p><p>She has worked the same corner for eleven years. Some of the first students she walked across the street now drop off children of their own.</p><blockquote class=\"pull-quote\">\"You learn the names first, then the birthdays, then which ones forgot their lunch,\" she said.<cite>Marguerite Tolliver, school crossing guard</cite></blockquote><p>Tolliver keeps a box of spare pencils and hair ties in her car and hands out stickers on the last day of school. Parents recently signed a card thanking her for more than a decade of mornings.</p><p>Asked whether she plans to retire, she laughed. \"Not while the kids still wave.\"</p>"
     },
     {
       "ref": "family-bakery-anniversary",
@@ -54,7 +54,7 @@
       "kicker": "Business",
       "category": "Business",
       "bylineName": "Business Desk",
-      "bodyHtml": "<p>The farmers market will add a Wednesday evening session this season, running from four until dusk in the same lot it uses on Saturday mornings.</p><p>Market organizers said a survey of shoppers found many could not make the morning hours because of work schedules and weekend youth sports. About two thirds of the regular vendors have signed up for the new evening slot.</p><p>Expect the usual produce, eggs and honey, along with a few new food stalls and live acoustic music. A small play area will be set up near the entrance for younger children.</p><p>Organizers said the evening session will run as a trial through the end of the summer.</p>"
+      "bodyHtml": "<p>The farmers market will add a Wednesday evening session, running from four until seven in the same lot it uses on Saturday mornings.</p><p>Market organizers said a survey of shoppers found many could not make the morning hours because of work schedules and weekend youth sports. About two thirds of the regular vendors have signed up for the new evening slot.</p><p>Expect the usual produce, eggs and honey, along with a few new food stalls and live acoustic music. A small play area will be set up near the entrance for younger children.</p><p>Organizers said the evening session will run as a three-month trial.</p>"
     },
     {
       "ref": "get-to-know-bicycle-volunteer",
@@ -63,7 +63,7 @@
       "kicker": "Get to know",
       "category": "Community",
       "bylineName": "Community Desk",
-      "bodyHtml": "<p>On most Saturday mornings, Teodor Vasquez-Lindqvist rolls up his garage door, sets out a hand-lettered sign and waits for the first bicycle of the day.</p><p>A retired machinist, he started repairing neighbors' bikes during his first spring of retirement. Word spread, and now he fixes dozens a month, asking only that people bring a part if they can.</p><p>He keeps a shelf of donated bikes that he refurbishes and gives to children who have outgrown their old ones. Last year he handed out more than forty.</p><blockquote class=\"pull-quote\">\"A bike is freedom when you're nine years old. I just keep the freedom rolling,\" he said.<cite>Teodor Vasquez-Lindqvist</cite></blockquote>"
+      "bodyHtml": "<p>On most Saturday mornings, Teodor Vasquez-Lindqvist rolls up his garage door, sets out a hand-lettered sign and waits for the first bicycle of the day.</p><p>A retired machinist, he started repairing neighbors' bikes during his first year of retirement. Word spread, and now he fixes dozens a month, asking only that people bring a part if they can.</p><p>He keeps a shelf of donated bikes that he refurbishes and gives to children who have outgrown their old ones. Last year he handed out more than forty.</p><blockquote class=\"pull-quote\">\"A bike is freedom when you're nine years old. I just keep the freedom rolling,\" he said.<cite>Teodor Vasquez-Lindqvist</cite></blockquote>"
     },
     {
       "ref": "hardware-store-workshops",
@@ -81,7 +81,7 @@
       "kicker": "Parks",
       "category": "Local",
       "bylineName": "Staff Report",
-      "bodyHtml": "<p>Parks department crews have finished restoring thirty wooden benches along the walking trail, a project that took most of the off-season.</p><p>Each bench was sanded, sealed and fitted with new slats where the old wood had worn. Several carry small plaques dedicated by families, and crews took care to keep every plaque in place.</p><p>The department said walkers can also expect fresh trail markers at each half-mile and two new drinking fountains near the trailhead later this year.</p><p>Residents can sponsor a bench plaque through the parks office.</p>"
+      "bodyHtml": "<p>Parks department crews have finished restoring thirty wooden benches along the walking trail, a project that took several months.</p><p>Each bench was sanded, sealed and fitted with new slats where the old wood had worn. Several carry small plaques dedicated by families, and crews took care to keep every plaque in place.</p><p>The department said walkers can also expect fresh trail markers at each half-mile and two new drinking fountains near the trailhead later this year.</p><p>Residents can sponsor a bench plaque through the parks office.</p>"
     },
     {
       "ref": "community-choir-concert",
@@ -99,7 +99,7 @@
       "kicker": "Get to know",
       "category": "Business",
       "bylineName": "Business Desk",
-      "bodyHtml": "<p>Ingrid Ballantyne-Moreau opened her diner thirty years ago with eight stools, one griddle and a promise to herself that the coffee would never be weak.</p><p>The diner has since grown to a dozen booths, but she still arrives before dawn to write the day's specials on the chalkboard by the door. Regulars have their own mugs on a shelf behind the counter.</p><p>Her pancake recipe has not changed in three decades, though she admits to experimenting with seasonal fruit toppings. The blueberry version remains the best seller.</p><blockquote class=\"pull-quote\">\"A diner is a living room with better coffee,\" she said.<cite>Ingrid Ballantyne-Moreau, diner owner</cite></blockquote>"
+      "bodyHtml": "<p>Ingrid Ballantyne-Moreau opened her diner thirty years ago with eight stools, one griddle and a promise to herself that the coffee would never be weak.</p><p>The diner has since grown to a dozen booths, but she still arrives before dawn to write the day's specials on the chalkboard by the door. Regulars have their own mugs on a shelf behind the counter.</p><p>Her pancake recipe has not changed in three decades, though she admits to experimenting with different fruit toppings. The blueberry version remains the best seller.</p><blockquote class=\"pull-quote\">\"A diner is a living room with better coffee,\" she said.<cite>Ingrid Ballantyne-Moreau, diner owner</cite></blockquote>"
     },
     {
       "ref": "pet-adoption-week",

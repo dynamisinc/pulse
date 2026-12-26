@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -15,6 +16,8 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.Channels;
+using Pulse.WebApi.Features.Channels.Content.Publish;
+using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Content.Staff;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -63,6 +66,8 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
 
     public IServiceProvider Services => _app.Services;
 
+    public FunnelFaults Faults => _app.Services.GetRequiredService<FunnelFaults>();
+
     public RecordingBroadcaster Broadcaster => _app.Services.GetRequiredService<RecordingBroadcaster>();
 
     public IExerciseClock Clock => _app.Services.GetRequiredService<IExerciseClock>();
@@ -98,6 +103,14 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
         builder.Services.AddSingleton<RecordingBroadcaster>();
         builder.Services.RemoveAll<IFeedBroadcaster>();
         builder.Services.AddSingleton<IFeedBroadcaster>(sp => sp.GetRequiredService<RecordingBroadcaster>());
+
+        // The REAL funnel behind a pass-through decorator a test can arm (fail the Nth publish/schedule, or hold the first
+        // creates at a barrier so two seeds race for certain). Unarmed, it changes nothing.
+        var faults = new FunnelFaults();
+        builder.Services.AddSingleton(faults);
+        builder.Services.RemoveAll<IContentPublishService>();
+        builder.Services.AddScoped<ContentPublishService>();
+        builder.Services.AddScoped<IContentPublishService>(sp => new FaultyFunnel(sp.GetRequiredService<ContentPublishService>(), faults));
 
         builder.Services.AddScoped<StaffAssignmentService>();
         builder.Services.RemoveAll<ICurrentStaffSessionAccessor>();
@@ -254,3 +267,119 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
 
 /// <summary>An exercise this host seeded and its staff user.</summary>
 internal sealed record SeededExercise(Guid ExerciseId, Guid StaffUserId);
+
+/// <summary>What a test arms on <see cref="FaultyFunnel"/>; one per host.</summary>
+internal sealed class FunnelFaults
+{
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _publishCalls;
+    private int _scheduleCalls;
+    private int _createArrivals;
+    private int _refusedCreates;
+
+    /// <summary>The 1-based publish call that is refused (0 = none).</summary>
+    public int FailPublishOnCall { get; set; }
+
+    /// <summary>The 1-based schedule call that is refused (0 = none).</summary>
+    public int FailScheduleOnCall { get; set; }
+
+    /// <summary>When positive, the first this-many creates wait for each other before going on (a two-party race).</summary>
+    public int CreateBarrierParties { get; set; }
+
+    /// <summary>Creates the real funnel refused (a lost race shows up here).</summary>
+    public int RefusedCreates => Volatile.Read(ref _refusedCreates);
+
+    /// <summary>Disarms every fault.</summary>
+    public void Disarm()
+    {
+        FailPublishOnCall = 0;
+        FailScheduleOnCall = 0;
+        CreateBarrierParties = 0;
+    }
+
+    internal bool RefusePublish() => FailPublishOnCall > 0 && Interlocked.Increment(ref _publishCalls) == FailPublishOnCall;
+
+    internal bool RefuseSchedule() => FailScheduleOnCall > 0 && Interlocked.Increment(ref _scheduleCalls) == FailScheduleOnCall;
+
+    internal async Task BeforeCreateAsync()
+    {
+        var parties = CreateBarrierParties;
+        if (parties <= 0)
+        {
+            return;
+        }
+
+        var arrival = Interlocked.Increment(ref _createArrivals);
+        if (arrival > parties)
+        {
+            return;
+        }
+
+        if (arrival == parties)
+        {
+            _released.TrySetResult();
+        }
+
+        await _released.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    internal void Created(ContentPublishResult result)
+    {
+        if (result.Outcome != ContentPublishOutcome.Ok)
+        {
+            Interlocked.Increment(ref _refusedCreates);
+        }
+    }
+}
+
+/// <summary>A pass-through <see cref="IContentPublishService"/> over the real funnel, with the faults a test armed.</summary>
+internal sealed class FaultyFunnel(IContentPublishService inner, FunnelFaults faults) : IContentPublishService
+{
+    private static readonly ContentPublishResult Refused =
+        new() { Outcome = ContentPublishOutcome.Invalid, Errors = ["Injected test failure."] };
+
+    public async Task<ContentPublishResult> CreateDraftAsync(
+        ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
+    {
+        await faults.BeforeCreateAsync();
+        var result = await inner.CreateDraftAsync(request, caller, cancellationToken);
+        faults.Created(result);
+        return result;
+    }
+
+    public Task<ContentPublishResult> PublishAsync(
+        Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        faults.RefusePublish() ? Task.FromResult(Refused) : inner.PublishAsync(id, options, caller, cancellationToken);
+
+    public Task<ContentPublishResult> ScheduleAsync(
+        Guid id, string scenarioTime, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        faults.RefuseSchedule() ? Task.FromResult(Refused) : inner.ScheduleAsync(id, scenarioTime, options, caller, cancellationToken);
+
+    public Task<ContentPublishResult> UpdateDraftAsync(
+        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.UpdateDraftAsync(id, request, caller, cancellationToken);
+
+    public Task<ContentPublishResult> UpdateDraftAsync(
+        Guid id, ContentWriteRequest request, ContentCaller caller, DraftUpdateOptions? options, CancellationToken cancellationToken = default) =>
+        inner.UpdateDraftAsync(id, request, caller, options, cancellationToken);
+
+    public Task<ContentPublishResult> UnscheduleAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.UnscheduleAsync(id, caller, cancellationToken);
+
+    public Task<ContentPublishResult> RetractAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.RetractAsync(id, caller, cancellationToken);
+
+    public Task<ContentPublishResult> RestoreAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.RestoreAsync(id, caller, cancellationToken);
+
+    public Task<ContentPublishResult> ReviseAsync(
+        Guid id, ReviseOptions options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.ReviseAsync(id, options, caller, cancellationToken);
+
+    public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        inner.SoftDeleteAsync(id, caller, cancellationToken);
+
+    public Task<ContentPublishResult> SoftDeleteAsync(
+        Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default) =>
+        inner.SoftDeleteAsync(id, caller, options, cancellationToken);
+}
