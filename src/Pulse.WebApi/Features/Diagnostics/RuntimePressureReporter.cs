@@ -12,13 +12,16 @@ using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Sends what #1013 could not be settled without to Application Insights while anyone is connected: thread pool queueing,
-/// GC pauses and SqlClient's own pool counters. They go as custom METRICS, which adaptive sampling never drops (it kept
+/// GC pauses, SqlClient's own pool counters and the server's worst second of processor use (#1039). They go as custom METRICS, which adaptive sampling never drops (it kept
 /// about 1 request in 20 during the load test). No request, user or exercise data is included.
 /// </summary>
 public sealed partial class RuntimePressureReporter : BackgroundService
 {
     /// <summary>How often the metrics are sent.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often the server's processor use is read in between.</summary>
+    private static readonly TimeSpan CpuSampleInterval = TimeSpan.FromSeconds(1);
 
     private readonly SessionConnectionRegistry _connections;
     private readonly TimeProvider _timeProvider;
@@ -86,7 +89,9 @@ public sealed partial class RuntimePressureReporter : BackgroundService
         }
 
         using var sql = SqlPoolCounterListener.Start();
-        using var timer = new PeriodicTimer(Interval, _timeProvider);
+        var cpu = new ServerCpuReadings();
+        var lastSent = _timeProvider.GetTimestamp();
+        using var timer = new PeriodicTimer(CpuSampleInterval, _timeProvider);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
@@ -98,7 +103,16 @@ public sealed partial class RuntimePressureReporter : BackgroundService
 
                 try
                 {
-                    foreach (var (name, value) in await ReadAsync(sql.Latest).ConfigureAwait(false))
+                    cpu.Sample();
+
+                    // Half a sample of slack, so that timer jitter does not stretch a report to 11 seconds.
+                    if (_timeProvider.GetElapsedTime(lastSent) < Interval - (CpuSampleInterval / 2))
+                    {
+                        continue;
+                    }
+
+                    lastSent = _timeProvider.GetTimestamp();
+                    foreach (var (name, value) in (await ReadAsync(sql.Latest).ConfigureAwait(false)).Concat(cpu.TakeWorst()))
                     {
                         _telemetry.TrackMetric(name, value);
                     }

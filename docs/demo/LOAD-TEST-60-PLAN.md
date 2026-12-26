@@ -11,6 +11,8 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
 The load, the steps and the limits are the same for both. Only the start time is chosen differently.
 
+The demo expects at most 40 to 50 people, all remote and hands-on, with live AI. 60 covers that with some to spare.
+
 If the confirmed headcount is above 60, add `--steps 70,70` (for 70) to the run and pass `-Participants 75` to setup.
 
 ## The run
@@ -92,6 +94,10 @@ the retest. No script does this part: work it out from `samples.csv`, using the 
   shorter slowdown can also stay under 1.5 times, so a miss means "not seen by this rule", not "gone".
 - **If there is a slow spell,** collect these for the same minute: Azure's average response time (stamped one minute later),
   the 10-second `pulse.gc.*`, `pulse.sql.*` and `pulse.threadpool.*` readings, and the app's own request log.
+- **Then read `pulse.server.cpu_worst_second_pct` and `pulse.server.steal_worst_second_pct`** for the same seconds. They give the
+  worst single second of the whole server's CPU in each 10 seconds. Near 100% busy: the server ran out of CPU. Steal well above
+  0: Azure withheld CPU from it. Neither: the delay was on the way to the database or somewhere else. These readings exist only
+  if the deployed build includes them. If they are missing, the run is still valid.
 - **One clean hour does not prove the slow spell is gone.** B1 had one in an hour. If they come at random about once an hour,
   roughly one hour in three has none anyway. Say "none seen in an hour", not "fixed".
 
@@ -149,6 +155,9 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
    [second-address runbook](../features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md), which restarts the API.
 4. **The renamed records** resolve, and the TXT value matches the app.
 5. **The minute of the CPU rise,** for `$rise` in step 3 below.
+6. **Live AI is on,** if [#1050](https://github.com/dynamisinc/pulse/pull/1050) has been deployed. It adds switches for the
+   organization and for each exercise. An organization that already had exercises starts on, and so does a new exercise.
+   `--dry-run` in step 3 stops with a clear message if either is off.
 
 If the first check finds a change that matters, settle it before setting anything up. Don't count on the setup script and
 `--dry-run` to catch it: they don't test joining, the live feed, posts, reactions, firing injects, approving drafts or teardown.
@@ -188,6 +197,10 @@ checkout that has `loadtest.60-users.json`.
    "Starting at $($now.AddSeconds($wait).ToString('HH:mm:ss'))"; Start-Sleep -Seconds $wait
    dotnet run --project tools/Pulse.LoadTest -c Release -- @run
    ```
+
+   While it runs, open the demo exercise on one phone and only read: change pages and scroll. The tool does not run the web
+   pages, so this is the only check of how Pulse feels to a person while the same server is busy with 60 others. The test's own
+   join links are for the tool: the UAT website does not serve the test exercise.
 
 4. About 10 minutes after the run, collect the metrics and judge it.
 

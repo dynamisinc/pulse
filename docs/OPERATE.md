@@ -750,6 +750,8 @@ minutes after the crowd leaves, so the serverless database can still auto-pause.
 | `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
 | `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
 | `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
+| `pulse.server.cpu_worst_second_pct` | near 100: the whole server ran out of processor for a second or more, which one-minute averages hide |
+| `pulse.server.steal_worst_second_pct` | well above 0: Azure withheld processor time from this server |
 
 ## Incident log
 

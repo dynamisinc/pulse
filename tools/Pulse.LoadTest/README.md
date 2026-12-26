@@ -100,7 +100,7 @@ By default the harness holds the pause tier at `engine` (AI paused), so no model
 app with the AI working, as in the demo:
 
 - New-LoadTestExercise.ps1 needs `-SeedEngine`. The harness refuses to start when the exercise has no engine loop, or
-  when the server's AI provider is `Fake`.
+  when the server's AI provider is `Fake` or live AI is switched off (`Off`).
 - Each step sets the tier to `running`. The harness approves waiting drafts every 15 s (`engine-queue` and
   `engine-approve` in the results), because an AI post reaches the feed only once a controller approves it.
 - At the end, a stop or Ctrl+C the tier goes back to `engine`, and `summary.json` records the server's own usage
