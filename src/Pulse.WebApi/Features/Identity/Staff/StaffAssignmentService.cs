@@ -136,6 +136,12 @@ public sealed class StaffAssignmentService
             orderby e.Name
             select new { a.ExerciseId, ExerciseName = e.Name, a.Role, a.IsLead }).ToListAsync(cancellationToken);
 
+        // A session opened from Cadence cannot switch, so it lists only the exercise it is in.
+        if (await FindFixedExerciseAsync(current.SessionId, cancellationToken) is { } fixedExerciseId)
+        {
+            rows.RemoveAll(row => row.ExerciseId != fixedExerciseId);
+        }
+
         var personId = current.StaffUserId.ToString();
         return rows
             .Select(r => new StaffAssignmentDto
@@ -170,6 +176,13 @@ public sealed class StaffAssignmentService
         if (current is null)
         {
             return SetActiveExerciseResult.Unauthenticated();
+        }
+
+        // A session opened from Cadence stays in the exercise it was opened for.
+        if (await FindFixedExerciseAsync(current.SessionId, cancellationToken) is { } fixedExerciseId
+            && fixedExerciseId != exerciseId)
+        {
+            return SetActiveExerciseResult.NotAssigned();
         }
 
         // identity-auth-roles/16 + 15: a target that is not an exercise of the caller's OWN organization — missing, or
@@ -330,6 +343,12 @@ public sealed class StaffAssignmentService
             return null;
         }
 
+        // Not from here: a session opened from Cadence never reaches organization scope.
+        if (await FindFixedExerciseAsync(current.SessionId, cancellationToken) is not null)
+        {
+            return false;
+        }
+
         var callerOrganizationId = await CallerOrganizationIdAsync(current.StaffUserId, cancellationToken);
 
         // Bounded by the caller's own organization (fail closed: an unresolved tenant matches nothing, so the flag is
@@ -358,6 +377,11 @@ public sealed class StaffAssignmentService
         if (current is null)
         {
             return ReturnToOrgScopeOutcome.Unauthenticated;
+        }
+
+        if (await FindFixedExerciseAsync(current.SessionId, cancellationToken) is not null)
+        {
+            return ReturnToOrgScopeOutcome.NotOrgAdmin;
         }
 
         if (await CallerOrganizationIdAsync(current.StaffUserId, cancellationToken) is not { } organizationId)
@@ -430,6 +454,14 @@ public sealed class StaffAssignmentService
 
         return ReturnToOrgScopeOutcome.Ok;
     }
+
+    /// <summary>The exercise a session opened from Cadence must stay in, or <c>null</c> for any other session.</summary>
+    private Task<Guid?> FindFixedExerciseAsync(Guid sessionId, CancellationToken cancellationToken) =>
+        _dbContext.Sessions
+            .AsNoTracking()
+            .Where(session => session.Id == sessionId && session.SignInMethod == Session.CadenceSignInMethod)
+            .Select(session => session.ExerciseId)
+            .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>The caller's own organization, from their staff row (server-side, never a client value).</summary>
     private async Task<Guid?> CallerOrganizationIdAsync(Guid staffUserId, CancellationToken cancellationToken) =>

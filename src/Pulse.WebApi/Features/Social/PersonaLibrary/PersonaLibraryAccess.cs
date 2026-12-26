@@ -99,7 +99,9 @@ public sealed class PersonaLibraryAccess
             return new PersonaLibraryDecision(libraryCaller, PersonaLibraryRefusal.None);
         }
 
-        return await HoldsPlannerInOrganizationAsync(caller.StaffUserId, caller.OrganizationId, cancellationToken)
+        // The library belongs to the organization, and a session opened from Cadence administers only its exercise.
+        return !caller.IsFixedToExercise
+            && await HoldsPlannerInOrganizationAsync(caller.StaffUserId, caller.OrganizationId, cancellationToken)
             ? new PersonaLibraryDecision(libraryCaller, PersonaLibraryRefusal.None)
             : new PersonaLibraryDecision(null, PersonaLibraryRefusal.Forbidden);
     }
