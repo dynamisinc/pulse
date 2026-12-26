@@ -83,6 +83,20 @@ public sealed class Session
     /// </summary>
     public string? Origin { get; set; }
 
+    /// <summary>The schema bound of <see cref="SignInMethod"/>.</summary>
+    public const int MaxSignInMethodLength = 32;
+
+    /// <summary>The <see cref="SignInMethod"/> of a staff session opened from Cadence.</summary>
+    public const string CadenceSignInMethod = "cadence";
+
+    /// <summary>
+    /// How the person signed in, when that limits the session; otherwise <c>null</c>. A <see cref="CadenceSignInMethod"/>
+    /// session stays in its exercise: it cannot switch to another or go to organization scope.
+    /// </summary>
+    public string? SignInMethod { get; set; }
+
+    /// <summary>When the session ends for good, however often it is renewed, or <c>null</c> for no such limit.</summary>
+    public DateTimeOffset? EndsAt { get; set; }
 
     /// <summary>
     /// The canonical principal identifier that projects onto the frozen <c>Session.accountId</c> wire field,
