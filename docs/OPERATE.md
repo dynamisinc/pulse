@@ -590,7 +590,7 @@ Adds the `ExerciseGroupLinks` table and one nullable column with a filtered uniq
 `Accounts.GuestJoinKeyHash`. Existing rows are unchanged. The migration takes a brief schema lock on `Accounts`, so
 deploy outside play. Backend and frontend in either order: against an older backend the new frontend shows no panel.
 
-**It ships switched off.** It lets guests create their own accounts, an exception to COR-011 that needs Tom's approval.
+**It ships switched off.** It lets guests create their own accounts, an exception to COR-011 approved on 2026-12-26.
 
 | App setting | Default | Meaning |
 |---|---|---|
