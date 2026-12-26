@@ -1005,8 +1005,8 @@ It adds 14 everyday local-news stories:
 - All are tagged **background**, so staff can tell them apart from your own stories. Participants see
   ordinary news.
 
-Participants see these stories only if the exercise has **News** turned on, on the news pages and in
-the portal's Top Stories. You can add them while News is off.
+Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
+if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
 
 **Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
 you add them, but they are published only while the exercise is live. Any scheduled story whose time

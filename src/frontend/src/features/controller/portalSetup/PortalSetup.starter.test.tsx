@@ -49,8 +49,9 @@ describe('starter stories', () => {
     await open()
     expect(screen.getByRole('region', { name: 'Starter stories' })).toContainElement(button())
     expect(button()).toHaveAccessibleDescription(/Safe to press again/)
-    expect(button())
-      .toHaveAccessibleDescription(/participants see the published ones straight away/)
+    expect(button()).toHaveAccessibleDescription(
+      /If News is on, participants see the published ones straight away/,
+    )
     expect(button()).toHaveAccessibleDescription(/Removed stories are not restored/)
     // Seed near go-live (PO, 2026-12-26): the advice is part of the button's description.
     expect(button()).toHaveAccessibleDescription(
