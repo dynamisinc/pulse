@@ -81,6 +81,8 @@ step 6 gets `-SkipNews`.
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
   undo command brings them back. DMs are archived only once the DirectMessages migration is on the target: without
   the `DmMessages` table the clear reports 0 direct messages and says why, and a restore skips them with a warning.
+  That restore still ends with exit code 0, because everything else it holds is restored and committed (unlike a
+  refused news restore, which ends with 2).
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
