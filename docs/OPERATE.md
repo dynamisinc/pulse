@@ -388,8 +388,9 @@ is lost at the next infrastructure deployment. Changing them restarts the API, s
   ```
 
 - **Replace the key:** add the new public key as `cadenceSignOnSecondPublicKey`, change the private key in Cadence, then remove the old public key.
-- **If the private key may have leaked:** set `CadenceSignOn__Enabled` to `false` in Azure first, then in
-  the parameter file. That stops new sign-ins at once.
+- **If the private key may have leaked:** set the app setting `CadenceSignOn__Enabled` to `false` in Azure first. That stops
+  new sign-ins at once. Then set `cadenceSignOnEnabled = false` in the environment's parameter file, so the next
+  infrastructure deployment keeps it off.
   Sessions already open continue until they end; disable a person to end theirs.
 - **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
 - **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
