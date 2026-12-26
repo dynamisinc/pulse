@@ -72,44 +72,51 @@ public sealed partial class DmReadService
     {
         ArgumentNullException.ThrowIfNull(identities);
 
+        var selfIds = identities.PersonaIds.ToArray();
+
+        // Every per-conversation part is a seek, never a scan of history (story 04 polls this list):
+        //  - the latest LIVE message's id is a correlated scalar TOP 1 by sequence: a backward seek on the
+        //    (ConversationId, Sequence) index that steps past removed rows (the soft-delete filter hides them). A scalar on
+        //    purpose: projecting the whole row with FirstOrDefault makes EF number EVERY message in the exercise
+        //    (ROW_NUMBER over the full table) instead;
+        //  - the caller's read marker is a seek on the (ConversationId, PersonaId) unique index;
+        //  - unread is the counterpart's live messages ABOVE that marker: a range seek over the unread tail only, covered
+        //    by the index's included columns. (LastSequence minus the marker is not exact: it would count the caller's own
+        //    messages and removed ones.)
+        // Then the latest messages themselves by primary key, in one more round trip.
         var conversations = await _access.MemberConversations(identities)
             .OrderByDescending(conversation => conversation.LastMessageWallClock)
             .ThenBy(conversation => conversation.Id)
+            .Select(conversation => new
+            {
+                Conversation = conversation,
+                LastId = _dbContext.DmMessages
+                    .Where(message => message.ConversationId == conversation.Id)
+                    .OrderByDescending(message => message.Sequence)
+                    .Select(message => (Guid?)message.Id)
+                    .FirstOrDefault(),
+                Unread = _dbContext.DmMessages.Count(message => message.ConversationId == conversation.Id
+                    && !selfIds.Contains(message.SenderPersonaId)
+                    && message.Sequence > (_dbContext.DmReadStates
+                        .Where(state => state.ConversationId == conversation.Id && selfIds.Contains(state.PersonaId))
+                        .Max(state => (long?)state.LastReadSequence) ?? 0)),
+            })
+            .AsNoTracking()
             .ToListAsync(cancellationToken);
         if (conversations.Count == 0)
         {
             return [];
         }
 
-        var conversationIds = conversations.Select(conversation => conversation.Id).ToArray();
-        var selfIds = identities.PersonaIds.ToArray();
-
-        // The latest LIVE message per conversation (the soft-delete filter hides removed ones).
+        var lastIds = conversations.Where(row => row.LastId is not null).Select(row => row.LastId!.Value).ToArray();
         var lastMessages = await _dbContext.DmMessages
             .AsNoTracking()
-            .Where(message => conversationIds.Contains(message.ConversationId)
-                && message.Sequence == _dbContext.DmMessages
-                    .Where(other => other.ConversationId == message.ConversationId)
-                    .Max(other => other.Sequence))
-            .Select(message => new { message.ConversationId, message.Body, message.CreatedScenarioTime, message.SenderPersonaId })
-            .ToListAsync(cancellationToken);
-        var lastByConversation = lastMessages.ToDictionary(message => message.ConversationId);
-
-        // The counterpart's live messages above the caller's own read marker.
-        var unread = await _dbContext.DmMessages
-            .AsNoTracking()
-            .Where(message => conversationIds.Contains(message.ConversationId)
-                && !selfIds.Contains(message.SenderPersonaId)
-                && message.Sequence > (_dbContext.DmReadStates
-                    .Where(state => state.ConversationId == message.ConversationId && selfIds.Contains(state.PersonaId))
-                    .Max(state => (long?)state.LastReadSequence) ?? 0))
-            .GroupBy(message => message.ConversationId)
-            .Select(group => new { ConversationId = group.Key, Count = group.Count() })
-            .ToListAsync(cancellationToken);
-        var unreadByConversation = unread.ToDictionary(row => row.ConversationId, row => row.Count);
+            .Where(message => lastIds.Contains(message.Id))
+            .Select(message => new { message.Id, message.Body, message.CreatedScenarioTime, message.SenderPersonaId })
+            .ToDictionaryAsync(message => message.Id, cancellationToken);
 
         var counterpartIds = conversations
-            .Select(conversation => DmAccess.CounterpartIn(conversation, identities))
+            .Select(row => DmAccess.CounterpartIn(row.Conversation, identities))
             .Distinct()
             .ToArray();
         var counterparts = await _dbContext.Personas
@@ -119,11 +126,13 @@ public sealed partial class DmReadService
         var avatarUrls = await SignAvatarsAsync(counterparts.Values, cancellationToken);
 
         var rows = new List<ParticipantDmConversationDto>(conversations.Count);
-        foreach (var conversation in conversations)
+        foreach (var row in conversations)
         {
+            var conversation = row.Conversation;
+            var last = row.LastId is { } lastId ? lastMessages.GetValueOrDefault(lastId) : null;
             // No live message (all removed): the conversation is not listed. A counterpart that no longer resolves in
             // scope is not listed either, rather than rendered with a guessed name.
-            if (!lastByConversation.TryGetValue(conversation.Id, out var last)
+            if (last is null
                 || !counterparts.TryGetValue(DmAccess.CounterpartIn(conversation, identities), out var counterpart))
             {
                 continue;
@@ -137,7 +146,7 @@ public sealed partial class DmReadService
                     counterpart.AvatarMediaId is { } avatarId ? avatarUrls.GetValueOrDefault(avatarId) : null),
                 LastMessage = ParticipantDmLastMessageDto.From(
                     last.Body, last.CreatedScenarioTime, identities.Holds(last.SenderPersonaId)),
-                UnreadCount = unreadByConversation.GetValueOrDefault(conversation.Id),
+                UnreadCount = row.Unread,
             });
         }
 
