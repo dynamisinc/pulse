@@ -399,7 +399,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 typeProblem !== undefined
                   ? <Problem message={typeProblem} />
                   : chosenType !== undefined
-                    ? `A ${chosenType.kind === 'org' ? 'organisation' : 'person'}. Sets the default audience size.`
+                    ? `A ${chosenType.kind === 'org' ? 'organization' : 'person'}. Sets the default audience size.`
                     : 'Choose what kind of account this is.'
               }
               slotProps={{

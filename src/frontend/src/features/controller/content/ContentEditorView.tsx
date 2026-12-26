@@ -39,6 +39,7 @@
  */
 
 import {
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -235,6 +236,11 @@ export function ContentEditorView({
   const [previewOpen, setPreviewOpen] = useState(startWithPreview)
   const [busyAction, setBusyAction] = useState(false)
   const [actionErrors, setActionErrors] = useState<readonly string[]>([])
+  // The action bar is a long scroll below this message: bring the reason a button "did nothing" into view.
+  const actionErrorsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (actionErrors.length > 0) actionErrorsRef.current?.scrollIntoView?.({ block: 'center' })
+  }, [actionErrors])
   const [rankText, setRankText] = useState(() => (initialItem?.featuredRank ?? '').toString())
   const [rankEpoch, setRankEpoch] = useState(0)
   // Re-sync the rank box whenever the draft is replaced wholesale (a reload, a feature, a publish).
@@ -553,7 +559,7 @@ export function ContentEditorView({
         </Box>
       ) : null}
       {actionErrors.length > 0 ? (
-        <Box role="alert" data-testid="action-errors" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
+        <Box ref={actionErrorsRef} role="alert" data-testid="action-errors" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
           <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" style={{ marginTop: 3, color: '#c11b17' }} />
           <Box component="ul" sx={{ m: 0, pl: 0, listStyle: 'none' }}>
             {actionErrors.map(message => <li key={message}>{message}</li>)}

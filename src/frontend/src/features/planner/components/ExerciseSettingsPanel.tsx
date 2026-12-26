@@ -163,6 +163,7 @@ import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/them
 import CobraStyles from '@/theme/CobraStyles'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { FieldGrid } from './FieldGrid'
+import { MissingOutletNote } from './MissingOutletNote'
 import { PanelSaveBar } from './PanelSaveBar'
 import {
   CLEAN_EXERCISE_SETTINGS_STATUS,
@@ -709,7 +710,7 @@ function ExerciseSettingsForm({
             <CobraTextField
               {...textFieldProps(
                 'locale',
-                'How dates and numbers are written for participants. Use a BCP-47 tag, for '
+                'How dates and numbers are written for participants. Use a language code, for '
                 + 'example en-US. Blank uses the standard format.',
               )}
               label="Locale"
@@ -799,6 +800,7 @@ function ExerciseSettingsForm({
               'Turn a channel off and participants cannot reach it. Nothing posted to it gets to '
                 + 'them.'}
           </FormHelperText>
+          <MissingOutletNote enabledChannelIds={values.enabledChannelIds} />
         </FormControl>
       ) : null}
 

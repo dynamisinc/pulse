@@ -126,8 +126,8 @@
  * UNSAVED CHANGES. Nothing is discarded by switching sections here (see above),
  * but silence would still be wrong: while the settings form is dirty the nav
  * carries a `role="status"` notice, and when the planner is on a section that
- * cannot save it, that notice says so and offers a way back. There is
- * deliberately NO routing-level `beforeunload` prompt.
+ * cannot save it, that notice says so and offers a way back. Leaving the PAGE does discard
+ * them, so that asks first (`NavigationGuard`; `beforeunload` for a reload).
  *
  * VALIDATION IN A SECTION YOU CANNOT SEE. A blocked save marks every offending
  * section in the nav (FontAwesome icon + the words "Needs attention" — never
@@ -213,6 +213,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Box, ButtonBase, Divider, Stack, Typography } from '@mui/material'
+import { NavigationGuard } from '@/features/controller/content/NavigationGuard'
+import { useInDataRouter, useLeaveWarning } from '@/features/controller/content/useLeaveGuards'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
@@ -586,6 +588,9 @@ function ExerciseSettingsWorkspace() {
     if (isSettingsSection(activeId)) setLastSettingsSection(activeId)
   }, [activeId])
 
+  const inDataRouter = useInDataRouter()
+  useLeaveWarning(settingsStatus.dirty)
+
   const activeSection = sectionById(activeId)
   const settingsActive = isSettingsSection(activeId)
   const unsavedAwayFromForm = settingsStatus.dirty && !settingsActive
@@ -621,6 +626,16 @@ function ExerciseSettingsWorkspace() {
         paddingBottom: { xs: CobraStyles.Padding.MainWindow, lg: 0 },
       }}
     >
+      {inDataRouter ? (
+        <NavigationGuard
+          active={settingsStatus.dirty}
+          flush={null}
+          why="Your changes to the exercise settings are not saved."
+          onDiscard={() => undefined}
+          allowSamePath
+        />
+      ) : null}
+
       {/* PINNED: the page title and what this page is. `flexShrink: 0` keeps it
           at its natural height however tall the section below is. */}
       <Box sx={{ flexShrink: 0 }}>

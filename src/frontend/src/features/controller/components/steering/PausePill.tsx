@@ -216,6 +216,10 @@ const TIER_DOT: Readonly<Record<PauseTier, string>> = {
  * `usePauseState()`; renders the active tier as dot + text and the D5 pause
  * popover (three radio tiers, guarded Freeze confirm, Resume while paused).
  */
+const radioSx = {
+  color: chrome.inkMuted, py: 0.4, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue },
+} as const
+
 export function PausePill() {
   const canControl = useCanControl()
   const {
@@ -565,7 +569,7 @@ export function PausePill() {
                     key={option.value}
                     value={option.value}
                     data-testid={`pause-tier-option-${option.value}`}
-                    control={<Radio size="small" sx={{ color: chrome.inkMuted, py: 0.4 }} />}
+                    control={<Radio size="small" sx={radioSx} />}
                     label={
                       <Stack sx={{ py: 0.2 }}>
                         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
@@ -631,7 +635,7 @@ export function PausePill() {
                       key={option.value}
                       value={option.value}
                       data-testid={`pause-register-option-${option.value}`}
-                      control={<Radio size="small" sx={{ color: chrome.inkMuted, py: 0.4 }} />}
+                      control={<Radio size="small" sx={radioSx} />}
                       label={
                         <Stack sx={{ py: 0.2 }}>
                           <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>

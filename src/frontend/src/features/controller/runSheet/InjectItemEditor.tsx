@@ -365,7 +365,7 @@ export function InjectItemEditor({
             control={
               <Radio
                 size="small"
-                sx={{ color: chrome.inkMuted, '&.Mui-checked': { color: chrome.blue } }}
+                sx={{ color: chrome.inkMuted, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue } }}
               />
             }
             label={kind === 'post' ? 'Single post' : 'Burst (pile-on)'}
