@@ -1712,7 +1712,8 @@ public class PulseDbContext : DbContext
                 .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
             entity.HasAlternateKey(e => new { e.ExerciseId, e.Id });
 
-            // Two concurrent sends cannot both take the same next sequence: the loser's UPDATE matches no row.
+            // The writer takes the next sequence with an atomic in-place increment under the row lock (DmMessageWriter);
+            // the token is a backstop should any tracked update ever write this row.
             entity.Property(e => e.LastSequence).IsConcurrencyToken();
 
             // One conversation per persona pair per exercise (stored ordered, low then high); scope leads (COR-001).
@@ -1733,8 +1734,13 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.Origin).IsRequired().HasMaxLength(DmMessage.MaxOriginLength);
             entity.Property(e => e.ActingHumanId).IsRequired().HasMaxLength(ContentItem.MaxActingHumanIdLength);
 
-            // A conversation's messages in order; unique, so the database is the last word on the sequence.
-            entity.HasIndex(e => new { e.ConversationId, e.Sequence }).IsUnique();
+            // A conversation's messages in order; unique, so the database is the last word on the sequence. It also serves
+            // the polled conversation list (DmReadService): the latest live message is a backward seek here and unread is
+            // a range seek above the read marker. The included columns are exactly what those two filter on (the scope,
+            // the sender, the soft delete), so both stay inside this index with no lookup per message.
+            entity.HasIndex(e => new { e.ConversationId, e.Sequence })
+                .IsUnique()
+                .IncludeProperties(e => new { e.ExerciseId, e.SenderPersonaId, e.DeletedAt });
 
             // A client retry of the same send is the same row (soft-deleted rows included).
             entity.HasIndex(e => new { e.ConversationId, e.SenderPersonaId, e.ClientMessageId }).IsUnique();

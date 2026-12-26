@@ -8,8 +8,9 @@ namespace Pulse.WebApi.Data.Migrations
     /// <summary>
     /// direct-messages 01 (#114): the one migration of the direct-messages feature. Creates <c>DmConversations</c> (one row per
     /// persona pair per exercise: unique <c>(ExerciseId, PersonaLowId, PersonaHighId)</c>; alternate key <c>(ExerciseId, Id)</c>),
-    /// <c>DmMessages</c> (soft-deleted; unique <c>(ConversationId, Sequence)</c> and <c>(ConversationId, SenderPersonaId,
-    /// ClientMessageId)</c>) and <c>DmReadStates</c> (unique <c>(ConversationId, PersonaId)</c>). Both child tables reference
+    /// <c>DmMessages</c> (soft-deleted; unique <c>(ConversationId, Sequence)</c>, which includes <c>ExerciseId</c>,
+    /// <c>SenderPersonaId</c> and <c>DeletedAt</c> so the polled conversation list stays inside it, and unique
+    /// <c>(ConversationId, SenderPersonaId, ClientMessageId)</c>) and <c>DmReadStates</c> (unique <c>(ConversationId, PersonaId)</c>). Both child tables reference
     /// their conversation by a same-exercise composite foreign key (Restrict). All three are exercise-scoped, behind the
     /// central filter. Additive only: three new tables, no existing row or column changes, no backfill. Rollback
     /// (<c>Down</c>) drops the three tables and their rows.
@@ -21,6 +22,7 @@ namespace Pulse.WebApi.Data.Migrations
         private static readonly string[] PairIndexColumns = ["ExerciseId", "PersonaLowId", "PersonaHighId"];
         private static readonly string[] IdempotencyIndexColumns = ["ConversationId", "SenderPersonaId", "ClientMessageId"];
         private static readonly string[] SequenceIndexColumns = ["ConversationId", "Sequence"];
+        private static readonly string[] SequenceIndexIncludedColumns = ["ExerciseId", "SenderPersonaId", "DeletedAt"];
         private static readonly string[] ConversationForeignKeyColumns = ["ExerciseId", "ConversationId"];
         private static readonly string[] ReadStateIndexColumns = ["ConversationId", "PersonaId"];
 
@@ -115,7 +117,8 @@ namespace Pulse.WebApi.Data.Migrations
                 name: "IX_DmMessages_ConversationId_Sequence",
                 table: "DmMessages",
                 columns: SequenceIndexColumns,
-                unique: true);
+                unique: true)
+                .Annotation("SqlServer:Include", SequenceIndexIncludedColumns);
 
             migrationBuilder.CreateIndex(
                 name: "IX_DmMessages_ExerciseId_ConversationId",

@@ -655,6 +655,8 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasIndex("ConversationId", "Sequence")
                         .IsUnique();
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ConversationId", "Sequence"), new[] { "ExerciseId", "SenderPersonaId", "DeletedAt" });
+
                     b.HasIndex("ExerciseId", "ConversationId");
 
                     b.HasIndex("ConversationId", "SenderPersonaId", "ClientMessageId")
