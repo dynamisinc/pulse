@@ -47,6 +47,39 @@ public sealed class DmIsolationTests
     }
 
     [RequiresDockerFact]
+    public async Task ArchivedRecipient_IsRefusedExactlyLikeAnUnknownOrForeignOne_NothingWritten()
+    {
+        var a = await DmWorld.SeedAsync(_fixture);
+        var b = await DmWorld.SeedAsync(_fixture);
+        var sender = await a.AddParticipantAsync();
+        var archived = await a.AddPersonaAsync();
+        var foreignPersona = await b.AddPersonaAsync();
+
+        await using (var write = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = a.ExerciseId }))
+        {
+            (await write.Personas.SingleAsync(persona => persona.Id == archived)).ArchivedAt = DateTimeOffset.UtcNow;
+            await write.SaveChangesAsync();
+        }
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(a.Host, sender.Token);
+
+        var toArchived = await Dm.SendAsync(client, archived, "hello");
+        var toUnknown = await Dm.SendAsync(client, Guid.NewGuid(), "hello");
+        var toForeign = await Dm.SendAsync(client, foreignPersona, "hello");
+
+        toArchived.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var archivedBody = await toArchived.Content.ReadAsStringAsync();
+        archivedBody.Should().Be(
+            await toUnknown.Content.ReadAsStringAsync(), "an archived recipient is indistinguishable from an unknown id");
+        archivedBody.Should().Be(
+            await toForeign.Content.ReadAsStringAsync(), "and from another exercise's persona: the refusal reveals nothing");
+        toUnknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        toForeign.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Dm.CountAsync(_fixture, a.ExerciseId)).Should().Be((0, 0, 0, 0), "nothing is written or emitted");
+    }
+
+    [RequiresDockerFact]
     public async Task CrossExerciseConversationRead_Returns404()
     {
         var a = await DmWorld.SeedAsync(_fixture);

@@ -50,6 +50,12 @@ public sealed partial class DmMessageWriter
     /// <summary>How many times a send is attempted against a concurrent writer before the failure surfaces.</summary>
     public const int MaxAttempts = 5;
 
+    /// <summary>
+    /// The one 400 for a recipient that cannot be messaged: unknown, in another exercise, or archived. Identical for all
+    /// three, so it reveals nothing.
+    /// </summary>
+    public const string RecipientNotFoundError = "The recipient persona is not in this exercise.";
+
     /// <summary>SQL Server: a duplicate key in a unique index.</summary>
     private const int DuplicateKeyErrorNumber = 2601;
 
@@ -144,21 +150,22 @@ public sealed partial class DmMessageWriter
         }
 
         // 3. Both personas must resolve in THIS exercise. Another exercise's recipient does not, so the send is refused here
-        //    with nothing written or emitted (the always-Critical cross-exercise case).
+        //    with nothing written or emitted (the always-Critical cross-exercise case). An ARCHIVED recipient is refused
+        //    with the very same answer, so the refusal reveals nothing about which of the three it was.
         var resolved = await _dbContext.Personas
             .AsNoTracking()
             .Where(persona => persona.ExerciseId == exerciseId
                 && (persona.Id == recipientId || persona.Id == command.SenderPersonaId))
-            .Select(persona => persona.Id)
+            .Select(persona => new { persona.Id, Archived = persona.ArchivedAt != null })
             .ToListAsync(cancellationToken);
-        if (!resolved.Contains(command.SenderPersonaId))
+        if (!resolved.Any(persona => persona.Id == command.SenderPersonaId))
         {
             return DmSendResult.Invalid("The sender persona is not in this exercise.");
         }
 
-        if (!resolved.Contains(recipientId))
+        if (!resolved.Any(persona => persona.Id == recipientId && !persona.Archived))
         {
-            return DmSendResult.Invalid("The recipient persona is not in this exercise.");
+            return DmSendResult.Invalid(RecipientNotFoundError);
         }
 
         // 4. One server clock read shared by the message, the conversation and the event. Scenario time is the exercise
