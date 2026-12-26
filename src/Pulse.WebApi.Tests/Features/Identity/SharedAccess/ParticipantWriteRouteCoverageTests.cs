@@ -81,6 +81,10 @@ public sealed class ParticipantWriteRouteCoverageTests
         // participant portal write is still swept.
         "/api/portal/config",
 
+        // Portal starter pack (exercise-portal 21): POST /api/portal/filler/seed is behind the staff filter +
+        // PlannerOrController, a staff action. Deliberately /api/portal/filler, not /api/portal.
+        "/api/portal/filler",
+
         // Press-room story 06: the approval settings (PressStaffFilter, controller only; a participant session is 403). Only
         // the settings route: approve / return are participant writes and carry the marker. Deliberately /api/press/settings,
         // not /api/press, so every press participant write is still swept.
