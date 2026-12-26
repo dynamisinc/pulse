@@ -141,6 +141,9 @@ param exerciseBaseDomain string = ''
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
 
+@description('CadenceLink:Enabled (#529): lets Cadence send its social media injects to an exercise and fire them, with a key a controller makes. False by default: every key is refused.')
+param cadenceLinkEnabled bool = false
+
 // ============================================================================
 // Communication / Email Parameters
 // ============================================================================
@@ -439,6 +442,7 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     appOwnsCors: appOwnsCors
     exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
+    cadenceLinkEnabled: cadenceLinkEnabled
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what
