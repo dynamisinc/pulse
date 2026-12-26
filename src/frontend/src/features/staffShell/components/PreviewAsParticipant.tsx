@@ -56,7 +56,8 @@
  * `defaultChannel` gets a Social / Portal radio group (only when this deployment offers Portal);
  * without it the stage is Social, as before (the evaluator). The choice is not stored. The strip
  * also says: Portal is off for this exercise; saved settings are shown, not unsaved input; and,
- * politely, which link the preview did not follow.
+ * politely, which link the preview did not follow. A link to another channel is followed
+ * inside the stage, with a Back button; a followed channel participants cannot open is named.
  *
  * WHAT THE SWAP COSTS (decided, not accidental). The console's work area unmounts for
  * as long as the preview is up, so React state it held is gone on Exit. What SURVIVES
@@ -89,7 +90,12 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box, FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleInfo, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons'
+import {
+  faArrowLeft,
+  faCircleInfo,
+  faTriangleExclamation,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { useEnabledChannelIds } from '@/features/controller/portalSetup/usePortalSetup'
 import {
@@ -103,7 +109,12 @@ import {
   PREVIEW_FRAME_PORTAL_WIDTH_PX,
 } from '../previewFrameMetrics'
 import { resolvePreviewMomentInstant, usePreview, type PreviewChannel } from '../previewContext'
-import { PreviewChannelHost } from './PreviewChannelHost'
+import {
+  PreviewChannelHost,
+  type PreviewedChannel,
+  type PreviewedChannelId,
+} from './PreviewChannelHost'
+import type { PreviewHistory } from '../previewRouter'
 import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 
 /** The accessible name of the preview's region (Gate-2 W-3). */
@@ -123,6 +134,20 @@ function linkName(pathname: string | null): string {
     login: 'sign-in',
   }
   return names[first] ?? 'Social'
+}
+
+const CHANNEL_NAMES: Record<PreviewedChannelId, string> = {
+  social: 'Social',
+  portal: 'Portal',
+  news: 'News',
+  weather: 'Weather',
+  press: 'Press',
+}
+
+/** Why a followed channel shows the participant not-found. */
+function blockedText({ id, blocked }: PreviewedChannel): string {
+  const where = blocked === 'hidden' ? 'not available in this deployment' : 'off for this exercise'
+  return `${CHANNEL_NAMES[id]} is ${where}: participants cannot open it`
 }
 
 /** A staff notice in the strip: icon and words, never colour alone. */
@@ -168,6 +193,25 @@ function PortalOffNotice() {
   )
 }
 
+/** The strip's pill buttons (Back, Exit). */
+const stripButtonSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.625,
+  border: `1px solid ${staffShellTokens.toolstrip.borderColor}`,
+  borderRadius: '999px',
+  background: 'transparent',
+  color: staffShellTokens.accent.secondaryText,
+  font: '700 11px ui-sans-serif, system-ui, sans-serif',
+  px: 1.25,
+  py: 0.625,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+  flex: 'none',
+  // 44px under a coarse pointer, as real layout space (story 13).
+  [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
+} as const
+
 export interface PreviewAsParticipantProps {
   /**
    * The channel to open on. Passing it offers the Social / Portal choice; without it the
@@ -210,10 +254,15 @@ export function PreviewAsParticipant({
     }))
   }, [])
   // A new page starts at the top, with no stale message.
-  const onNavigated = useCallback(() => {
+  const [history, setHistory] = useState<PreviewHistory | null>(null)
+  const onNavigated = useCallback((_pathname: string, next: PreviewHistory) => {
     if (stageRef.current) stageRef.current.scrollTop = 0
     setRefusal(current => (current.text === '' ? current : { ...current, text: '' }))
+    setHistory(next)
   }, [])
+
+  // The channel on screen: the chosen one, or one reached by a link.
+  const [followed, setFollowed] = useState<PreviewedChannel>({ id: channel, blocked: null })
 
   // Exit unmounts this stage, and the button the keyboard user pressed with it: hand focus back to
   // the control that OPENED the preview (the header toggle, which stays mounted) in the same
@@ -272,6 +321,7 @@ export function PreviewAsParticipant({
             onChange={event => {
               setChosen(event.target.value === 'portal' ? 'portal' : 'social')
               setRefusal({ text: '', count: 0 })
+              setHistory(null)
             }}
           >
             {(['social', 'portal'] as const).map(value => (
@@ -288,6 +338,19 @@ export function PreviewAsParticipant({
               />
             ))}
           </RadioGroup>
+        )}
+
+        {history?.canGoBack && (
+          <Box
+            component="button"
+            type="button"
+            data-testid="preview-back"
+            onClick={history.back}
+            sx={stripButtonSx}
+          >
+            <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
+            Back
+          </Box>
         )}
 
         <Box sx={{ flex: 1 }} />
@@ -308,29 +371,18 @@ export function PreviewAsParticipant({
           type="button"
           data-testid="preview-exit"
           onClick={exit}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.625,
-            border: `1px solid ${staffShellTokens.toolstrip.borderColor}`,
-            borderRadius: '999px',
-            background: 'transparent',
-            color: staffShellTokens.accent.secondaryText,
-            font: '700 11px ui-sans-serif, system-ui, sans-serif',
-            px: 1.25,
-            py: 0.625,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            flex: 'none',
-            // 44px under a coarse pointer, as real layout space (story 13).
-            [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
-          }}
+          sx={stripButtonSx}
         >
           <FontAwesomeIcon icon={faXmark} size="sm" />
           Exit preview
         </Box>
 
-        {channel === 'portal' && <PortalOffNotice />}
+        {followed.blocked !== null && (
+          <StripNotice icon={faTriangleExclamation} testId="preview-blocked">
+            {blockedText(followed)}
+          </StripNotice>
+        )}
+        {followed.id === 'portal' && followed.blocked === null && <PortalOffNotice />}
         {hasUnsavedInput && (
           <StripNotice icon={faCircleInfo} testId="preview-unsaved">
             Showing saved settings. Your unsaved changes are not included.
@@ -403,7 +455,7 @@ export function PreviewAsParticipant({
             // >= 1184px, nav + main at >= 840px; Portal: 2 columns at >= 1024px): give the
             // frame the width the matching breakpoint lays out for, and let the mat scroll
             // when the work area is narrower.
-            ...(channel === 'portal'
+            ...(followed.id !== 'social'
               ? {
                 [`@media (min-width: ${PREVIEW_FRAME_PORTAL_WIDTH_PX}px)`]: {
                   minWidth: PREVIEW_FRAME_PORTAL_WIDTH_PX,
@@ -426,6 +478,7 @@ export function PreviewAsParticipant({
               scenarioNow={momentInstant}
               onRefused={onRefused}
               onNavigated={onNavigated}
+              onChannel={setFollowed}
             />
           </PreviewErrorBoundary>
         </Box>

@@ -70,10 +70,18 @@ import {
 
 export interface SocialNavigationProviderProps {
   children: ReactNode
+  /**
+   * `'memory'` when the surrounding router is itself in memory (the staff preview,
+   * exercise-portal story 24): no window scrolling, every nav click handled in place.
+   */
+  kind?: SocialNavigationActions['kind']
 }
 
 /** Real URLs and browser history, via the surrounding React Router. */
-export function SocialNavigationProvider({ children }: SocialNavigationProviderProps) {
+export function SocialNavigationProvider({
+  children,
+  kind = 'browser',
+}: SocialNavigationProviderProps) {
   const routerLocation = useLocation()
   const routerNavigate = useNavigate()
 
@@ -95,7 +103,7 @@ export function SocialNavigationProvider({ children }: SocialNavigationProviderP
 
   const actions = useMemo<SocialNavigationActions>(
     () => ({
-      kind: 'browser',
+      kind,
       navigate: (to: string, options?: SocialNavigateOptions) => {
         if (options?.replace === true) navigateRef.current(to, { replace: true })
         else navigateRef.current(to)
@@ -106,7 +114,7 @@ export function SocialNavigationProvider({ children }: SocialNavigationProviderP
       },
       getLocationKey: () => locationKeyRef.current,
     }),
-    [],
+    [kind],
   )
 
   const { pathname, search, hash, key } = routerLocation

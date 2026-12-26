@@ -38,12 +38,13 @@ import { PREVIEW_REGION_LABEL, PreviewAsParticipant } from './PreviewAsParticipa
 const STAFF_PATH = '/staff/console'
 const SCENARIO_NOW = new Date('2033-09-04T14:30:00.000Z')
 
-const offered = vi.hoisted(() => ({ portal: true }))
+const offered = vi.hoisted(() => ({ portal: true, press: false }))
 vi.mock('@/core/config/offeredFeatures', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/config/offeredFeatures')>()
   return {
     ...actual,
-    isChannelOffered: (id: string) => (id === 'portal' ? offered.portal : id !== 'press'),
+    isChannelOffered: (id: string) =>
+      id === 'portal' ? offered.portal : id !== 'press' || offered.press,
   }
 })
 
@@ -72,6 +73,7 @@ const ALERT = {
 }
 
 let portalOn = true
+let disabled: string[] = []
 let navPending = false
 let alerts: unknown[] = []
 let gets: Array<{ url: string; config: unknown }> = []
@@ -86,7 +88,9 @@ let open: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   offered.portal = true
+  offered.press = false
   portalOn = true
+  disabled = []
   navPending = false
   portalFails = false
   alerts = []
@@ -106,7 +110,8 @@ beforeEach(() => {
       if (navPending) return new Promise(() => {})
       return answer({
         channels: ['social', 'portal', 'news', 'weather'].map(id => ({
-          id, label: id, icon: id, enabled: id !== 'portal' || portalOn,
+          id, label: id, icon: id,
+          enabled: (id !== 'portal' || portalOn) && !disabled.includes(id),
         })),
         currentChannelId: 'social',
         hideWhenSingleChannel: false,
@@ -348,22 +353,130 @@ describe('links stay in the preview', () => {
   })
 })
 
-describe('links to other channels, and shelf visibility', () => {
-  it.each([
-    ['a[href^="/news/"]', "Preview doesn't open News links"],
-    ['[data-testid="social-excerpt"] [data-testid="post-open-target"]', "Preview doesn't open Social links"],
-  ])('leaves the portal in place for %s', async (selector, message) => {
+const found = async (selector: string) => waitFor(() => {
+  const node = frame().querySelector<HTMLElement>(selector)
+  expect(node).not.toBeNull()
+  return node as HTMLElement
+}, { timeout: 5000 })
+
+const NEWS_LINK = '[data-preview-router] [data-portal-channel] a[href^="/news/"]'
+const POST_LINK = '[data-testid="social-excerpt"] [data-testid="post-open-target"]'
+const backButton = () => screen.getByTestId('preview-back')
+
+describe('links to other channels are followed inside the preview', () => {
+  it('opens News, focuses its heading, and Back returns to the portal', async () => {
+    const user = userEvent.setup()
     mount('portal')
     await portalReady()
-    const target = await waitFor(() => {
-      const found = frame().querySelector<HTMLElement>(selector)
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
-    fireEvent.click(target)
-    await waitFor(() => expect(screen.getByTestId('preview-refused')).toHaveTextContent(message))
-    expect(screen.getByTestId('portal-masthead')).toBeInTheDocument()
+    const stage = screen.getByTestId('preview-stage')
+    expect(screen.queryByTestId('preview-back')).not.toBeInTheDocument()
+    stage.scrollTop = 300
+
+    await user.click(await found(NEWS_LINK))
+    await found('[data-news-channel] h1')
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'))
+    expect(stage.scrollTop).toBe(0)
+    expect(screen.queryByTestId('portal-masthead')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Portal' })).toBeChecked()
+    expect(screen.getByTestId('preview-exit')).toBeInTheDocument()
+
+    await user.click(backButton())
+    await portalReady()
     expectStaffPageUnmoved()
+  })
+
+  it('opens a Social post, and Social links keep working in memory', async () => {
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    fireEvent.click(await found(POST_LINK))
+    await screen.findByTestId('social-channel', {}, { timeout: 5000 })
+    await user.click(within(frame()).getAllByRole('link', { name: /Home/ })[0] as HTMLElement)
+    expect(await within(frame()).findAllByTestId('post-card')).not.toHaveLength(0)
+    await user.click(backButton())
+    await user.click(backButton())
+    await portalReady()
+    expectStaffPageUnmoved()
+  })
+
+  it('opens Weather from the alert bar link', async () => {
+    alerts = [{ ...ALERT, href: '/weather' }]
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    await user.click(await within(screen.getByTestId('pulse-alert-bar')).findByRole('link'))
+    await found('[data-weather-channel]')
+    expectStaffPageUnmoved()
+  })
+
+  it.each([
+    ['news', '/news', 'News is off for this exercise: participants cannot open it'],
+    ['social', '/home', 'Social is off for this exercise: participants cannot open it'],
+  ])('shows the notice instead of %s when it is off', async (channel, href, message) => {
+    disabled = [channel]
+    alerts = [{ ...ALERT, href }]
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    await user.click(await within(screen.getByTestId('pulse-alert-bar')).findByRole('link'))
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(message)
+    expect(frame().querySelector('[data-news-channel]')).toBeNull()
+    expect(screen.queryByTestId('social-channel')).not.toBeInTheDocument()
+    expect(within(frame()).getAllByRole('heading').length).toBeGreaterThan(0)
+    expect(backButton()).toBeInTheDocument()
+  })
+
+  it('shows the notice instead of Press while this deployment hides it', async () => {
+    alerts = [{ ...ALERT, href: '/press' }]
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    await user.click(await within(screen.getByTestId('pulse-alert-bar')).findByRole('link'))
+    expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(
+      'Press is not available in this deployment: participants cannot open it',
+    )
+    expect(frame().querySelector('[data-press-channel]')).toBeNull()
+  })
+
+  it('never opens the Press composer, even where Press is offered', async () => {
+    offered.press = true
+    alerts = [{ ...ALERT, href: '/press/compose' }]
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    await user.click(await within(screen.getByTestId('pulse-alert-bar')).findByRole('link'))
+    expect(screen.getByTestId('preview-refused')).toHaveTextContent(
+      "Preview doesn't open Press links",
+    )
+    expect(screen.getByTestId('portal-masthead')).toBeInTheDocument()
+  })
+
+  it('records nothing for a News article read and left by Exit (content_dwell)', async () => {
+    const user = userEvent.setup()
+    mount('portal')
+    await portalReady()
+    await user.click(await found(NEWS_LINK))
+    await found('[data-news-channel] article h1')
+    // Ten seconds of reading: a dwell is only reported after at least one.
+    const now = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + 10_000)
+    await user.click(screen.getByTestId('preview-exit'))
+    expect(getEmittedTelemetryEvents()).toEqual([])
+    for (const spy of writes) expect(spy).not.toHaveBeenCalled()
+
+    // And the mute is gone with the preview.
+    buildAndEmit({
+      eventType: 'article_view',
+      exerciseId: 'ex-mock-0001',
+      actor: { kind: 'system', sessionId: 'staff' },
+      wallClockTime: '2026-07-16T19:45:00.000Z',
+      scenarioTime: SCENARIO_NOW.toISOString(),
+      timeZone: 'UTC',
+      channel: 'news',
+      target: { entityType: 'content_item', entityId: 'x' },
+    })
+    expect(getEmittedTelemetryEvents()).toHaveLength(1)
   })
 
   it('never lists a hidden resource, and shows not-found for another exercise\'s id', async () => {
@@ -447,9 +560,8 @@ describe('read-only, no participant telemetry (XC-004)', () => {
     await user.click(inFrame().getByRole('link', { name: /All materials/ }))
     await user.click(await inFrame().findByRole('link', { name: /Back to the news page/ }))
     await portalReady()
-    const moduleLink = frame().querySelector<HTMLElement>('[data-preview-router] a[href^="/news/"]')
-    expect(moduleLink).not.toBeNull()
-    await user.click(moduleLink as HTMLElement)
+    await user.click(await found(NEWS_LINK))
+    await found('[data-news-channel] article h1')
     await user.click(within(screen.getByTestId('pulse-alert-bar')).getByRole('link'))
 
     buildAndEmit({

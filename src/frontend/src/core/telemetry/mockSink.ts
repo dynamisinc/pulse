@@ -65,15 +65,18 @@ const MUTED_ACTOR_KIND: TelemetryEventV0['actor']['kind'] = 'participant'
 
 /**
  * Participant VIEW events a mute also silences whatever the actor claims to be (exercise-portal
- * story 24, XC-004). Under the preview's read-only session the portal's own emitters state
+ * story 24, XC-004). Under the preview's read-only session these emitters state
  * `actor.kind: 'system'`, so the kind rule alone would let a staff preview report a portal view,
- * a module click or a resource view. No staff path emits these types. Do NOT widen this to all
+ * a module click, a resource view or an article read. No staff path emits these types. Do NOT widen this to all
  * `system` events: staff audit records are `system` too.
  */
 const MUTED_EVENT_TYPES: ReadonlySet<TelemetryEventV0['eventType']> = new Set([
   'portal_view',
   'portal_module_click',
   'resource_view',
+  // News / Press article views, which state `system` under a read-only session too.
+  'article_view',
+  'content_dwell',
 ])
 
 /**

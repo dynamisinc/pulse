@@ -214,10 +214,12 @@ describe('muteTelemetry -- holds', () => {
   })
 })
 
-describe('muteTelemetry -- the portal view events, whatever the actor (exercise-portal story 24)', () => {
+describe('muteTelemetry -- participant view events, whatever the actor (exercise-portal story 24)', () => {
   const SYSTEM: TelemetryActor = { kind: 'system', actingHumanId: 'human-1', role: 'controller' }
 
-  it.each(['portal_view', 'portal_module_click', 'resource_view'] as const)(
+  it.each([
+    'portal_view', 'portal_module_click', 'resource_view', 'article_view', 'content_dwell',
+  ] as const)(
     'drops a system-kind %s while muted, and emits it after release',
     eventType => {
       const release = muteTelemetry()
