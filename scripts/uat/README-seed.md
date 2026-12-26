@@ -79,7 +79,8 @@ step 6 gets `-SkipNews`.
 - **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
   (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
-  undo command brings them back.
+  undo command brings them back. DMs are archived only once the DirectMessages migration is on the target: without
+  the `DmMessages` table the clear reports 0 direct messages and says why, and a restore skips them with a warning.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
