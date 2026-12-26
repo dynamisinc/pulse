@@ -182,7 +182,15 @@ public sealed partial class FillerSeedService
                     continue;
                 }
 
-                id = found.Id; // a stopped seed's draft, never touched since: finish it
+                // A stopped seed's draft, untouched when this call started. Re-checked now, just before finishing it: a
+                // controller may have edited it while the earlier articles were processed, and an edited draft is theirs.
+                if (!await IsUntouchedDraftAsync(found.Id, writing))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                id = found.Id;
             }
             else
             {

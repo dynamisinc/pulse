@@ -297,10 +297,22 @@ internal sealed class FunnelFaults
     public int ConflictOnPublishCall { get; set; }
 
     /// <summary>
-    /// The 1-based create call that a "concurrent seed" wins: the article IS created (the ref is claimed) but this caller is
-    /// answered with the Conflict a lost unique-index race gives (0 = none).
+    /// The 1-based create calls that a "concurrent seed" wins: the article IS created (the ref is claimed) but this caller is
+    /// answered with the Conflict a lost unique-index race gives.
     /// </summary>
-    public int LoseRaceOnCreateCall { get; set; }
+    public ISet<int> LoseRaceOnCreateCalls { get; } = new HashSet<int>();
+
+    /// <summary>
+    /// The 1-based publish call that "another caller" wins: the item IS published, then this caller is answered with a
+    /// Conflict (0 = none).
+    /// </summary>
+    public int PublishThenLoseOnCall { get; set; }
+
+    /// <summary>Run once, just before the 1-based publish call <see cref="BeforePublishCall"/> goes through (null = none).</summary>
+    public Func<Task>? BeforePublish { get; set; }
+
+    /// <summary>The publish call <see cref="BeforePublish"/> runs before (0 = none).</summary>
+    public int BeforePublishCall { get; set; }
 
     /// <summary>When positive, the first this-many creates wait for each other before going on (a two-party race).</summary>
     public int CreateBarrierParties { get; set; }
@@ -308,30 +320,27 @@ internal sealed class FunnelFaults
     /// <summary>Creates the real funnel refused (a lost race shows up here).</summary>
     public int RefusedCreates => Volatile.Read(ref _refusedCreates);
 
-    /// <summary>Disarms every fault.</summary>
+    /// <summary>Disarms every fault and restarts the call counts, so the next request's calls count from 1.</summary>
     public void Disarm()
     {
+        Interlocked.Exchange(ref _publishCalls, 0);
+        Interlocked.Exchange(ref _scheduleCalls, 0);
+        Interlocked.Exchange(ref _createCalls, 0);
         FailPublishOnCall = 0;
         FailScheduleOnCall = 0;
         ConflictOnCreateCall = 0;
         ConflictOnPublishCall = 0;
-        LoseRaceOnCreateCall = 0;
+        LoseRaceOnCreateCalls.Clear();
+        PublishThenLoseOnCall = 0;
+        BeforePublish = null;
+        BeforePublishCall = 0;
         CreateBarrierParties = 0;
     }
 
     internal int NextCreateCall() => Interlocked.Increment(ref _createCalls);
 
-    /// <summary>The fault for the next publish call: null (pass through), or the result to answer instead.</summary>
-    internal ContentPublishOutcome? NextPublishFault()
-    {
-        var call = Interlocked.Increment(ref _publishCalls);
-        if (call == FailPublishOnCall)
-        {
-            return ContentPublishOutcome.Invalid;
-        }
-
-        return call == ConflictOnPublishCall ? ContentPublishOutcome.Conflict : null;
-    }
+    /// <summary>The next publish call's number.</summary>
+    internal int NextPublishCall() => Interlocked.Increment(ref _publishCalls);
 
     internal bool RefuseSchedule() => FailScheduleOnCall > 0 && Interlocked.Increment(ref _scheduleCalls) == FailScheduleOnCall;
 
@@ -387,7 +396,7 @@ internal sealed class FaultyFunnel(IContentPublishService inner, FunnelFaults fa
         }
 
         var result = await inner.CreateDraftAsync(request, caller, cancellationToken);
-        if (call == faults.LoseRaceOnCreateCall && result.Outcome == ContentPublishOutcome.Ok)
+        if (faults.LoseRaceOnCreateCalls.Contains(call) && result.Outcome == ContentPublishOutcome.Ok)
         {
             result = LockVictim; // the article exists, as if a concurrent seed created it first
         }
@@ -396,14 +405,28 @@ internal sealed class FaultyFunnel(IContentPublishService inner, FunnelFaults fa
         return result;
     }
 
-    public Task<ContentPublishResult> PublishAsync(
-        Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
-        faults.NextPublishFault() switch
+    public async Task<ContentPublishResult> PublishAsync(
+        Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default)
+    {
+        var call = faults.NextPublishCall();
+        if (call == faults.BeforePublishCall && faults.BeforePublish is { } hook)
         {
-            ContentPublishOutcome.Invalid => Task.FromResult(Refused),
-            ContentPublishOutcome.Conflict => Task.FromResult(LockVictim),
-            _ => inner.PublishAsync(id, options, caller, cancellationToken),
-        };
+            await hook();
+        }
+
+        if (call == faults.FailPublishOnCall)
+        {
+            return Refused;
+        }
+
+        if (call == faults.ConflictOnPublishCall)
+        {
+            return LockVictim;
+        }
+
+        var result = await inner.PublishAsync(id, options, caller, cancellationToken);
+        return call == faults.PublishThenLoseOnCall && result.Outcome == ContentPublishOutcome.Ok ? LockVictim : result;
+    }
 
     public Task<ContentPublishResult> ScheduleAsync(
         Guid id, string scenarioTime, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>

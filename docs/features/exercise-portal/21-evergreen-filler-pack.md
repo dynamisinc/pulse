@@ -59,9 +59,10 @@ Files: `Features/Portal/Seed/**` plus the versioned pack `filler-pack.v1.json`. 
   `externalSource`, status `draft`, `Version == 1` (the version `CreateDraftAsync` writes; every later funnel change
   bumps it: edit, schedule, unschedule, feature change, a failed scheduled publish), not soft-deleted, and no scheduled,
   published or retracted stamp and no `LastError`. A draft a controller edited or unscheduled is never republished
-  (`FillerSeedEndpointsTests.AReSeed_NeverRepublishesADraftAControllerEdited_OrUnscheduled`). Residual: a controller
-  edit landing in the milliseconds between a re-seed's read and its publish of that same stranded draft would be
-  published; the funnel's publish takes no expected version, and adding one is a funnel change.
+  (`FillerSeedEndpointsTests.AReSeed_NeverRepublishesADraftAControllerEdited_OrUnscheduled`). A stranded draft is
+  re-checked just before it is finished, so an edit made while earlier articles were processed is respected. Residual:
+  an edit landing in the milliseconds between that re-check and the publish or schedule would go out; the funnel's
+  publish takes no expected version, and adding one is a funnel change.
 - **Idempotent and concurrent-safe.** A ref already claimed in the exercise (live, edited, retracted or soft-deleted;
   F01's unique index covers soft-deleted rows) is a skip and is never touched. Two calls at once (two planners, or a user
   who leaves Portal setup and comes back mid-request) never duplicate and never fail: the funnel answers a lost

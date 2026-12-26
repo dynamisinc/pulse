@@ -377,7 +377,7 @@ public sealed class FillerSeedEndpointsTests
         await using var host = await StartAsync();
         var seeded = await host.SeedExerciseAsync();
         host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
-        host.Faults.LoseRaceOnCreateCall = 1; // the first article is claimed "by another seed" just as this one creates it
+        host.Faults.LoseRaceOnCreateCalls.Add(1); // the first article is claimed "by another seed" just as this one creates it
 
         var first = await host.SeedAsync();
 
@@ -393,6 +393,58 @@ public sealed class FillerSeedEndpointsTests
         (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("created").GetInt32().Should().Be(
             1, "the other seed never finished its draft, so the next call does");
         (await host.ItemsAsync(seeded.ExerciseId)).Should().NotContain(i => i.Status == "draft");
+    }
+
+    [RequiresDockerFact]
+    public async Task AStrandedDraftEditedDuringTheReSeed_IsSkipped_AndStaysTheControllersDraft()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+
+        // Two articles are left as untouched drafts "by another seed": the first lead (processed first) and pack item 5.
+        host.Faults.LoseRaceOnCreateCalls.Add(1);
+        host.Faults.LoseRaceOnCreateCalls.Add(FillerSeedService.PublishNowCount + 1);
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.OK);
+        host.Faults.Disarm();
+        var drafts = (await host.ItemsAsync(seeded.ExerciseId)).Where(i => i.Status == "draft").ToList();
+        drafts.Should().HaveCount(2);
+        var later = drafts.Single(i => i.ExternalRef == FillerPack.Current.Items[FillerSeedService.PublishNowCount].Ref);
+
+        // Both are untouched when the re-seed reads them. While it finishes the first, a controller edits the second.
+        host.Faults.BeforePublishCall = 1;
+        host.Faults.BeforePublish = () => EditAsync(host, seeded, later, "Edited mid-seed by a controller");
+
+        var reseed = await host.SeedAsync();
+
+        reseed.StatusCode.Should().Be(HttpStatusCode.OK, await reseed.Content.ReadAsStringAsync());
+        var body = await reseed.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("created").GetInt32().Should().Be(1, "only the still-untouched lead draft is finished");
+        body.GetProperty("skipped").GetInt32().Should().Be(PackSize - 1);
+        var edited = (await host.ItemsAsync(seeded.ExerciseId)).Single(i => i.Id == later.Id);
+        edited.Status.Should().Be("draft", "the draft was re-checked just before finishing it, and it is the controller's now");
+        edited.Headline.Should().Be("Edited mid-seed by a controller");
+    }
+
+    [RequiresDockerFact]
+    public async Task APublishAnotherCallerWins_IsASkip_NotACreateOrA500()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        host.Faults.PublishThenLoseOnCall = 1; // the first lead is published, but this call is told it lost the race
+
+        var response = await host.SeedAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("created").GetInt32().Should().Be(PackSize - 1, "the article someone else finished is not this call's");
+        body.GetProperty("skipped").GetInt32().Should().Be(1);
+        body.GetProperty("published").GetInt32().Should().Be(FillerSeedService.PublishNowCount - 1);
+        body.GetProperty("scheduled").GetInt32().Should().Be(ScheduledCount);
+        var items = await host.ItemsAsync(seeded.ExerciseId);
+        items.Should().HaveCount(PackSize);
+        items.Count(i => i.Status == "published").Should().Be(FillerSeedService.PublishNowCount);
     }
 
     [RequiresDockerFact]
@@ -543,6 +595,24 @@ public sealed class FillerSeedEndpointsTests
         JsonValueKind.Array => element.EnumerateArray().SelectMany(PropertyNames),
         _ => [],
     };
+
+    private static async Task EditAsync(FillerSeedTestHost host, SeededExercise seeded, Pulse.WebApi.Data.Entities.ContentItem draft, string headline)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var funnel = scope.ServiceProvider.GetRequiredService<ContentPublishService>();
+        var edit = new ContentWriteRequest
+        {
+            Kind = "article",
+            OutletId = draft.OutletId.ToString(),
+            Headline = headline,
+            BodyHtml = draft.BodyHtml,
+            Payload = new System.Text.Json.Nodes.JsonObject { ["storyType"] = "human_interest" },
+            Background = true,
+            Version = draft.Version,
+        };
+        var caller = new ContentCaller { Origin = "controller", ActingHumanId = seeded.StaffUserId.ToString() };
+        (await funnel.UpdateDraftAsync(draft.Id, edit, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+    }
 
     private static void AssertSpreadFrom(System.Collections.Generic.IReadOnlyList<Pulse.WebApi.Data.Entities.ContentItem> items, DateTimeOffset start, string because)
     {
