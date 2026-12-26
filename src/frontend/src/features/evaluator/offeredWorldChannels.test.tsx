@@ -1,9 +1,10 @@
 /**
  * features/evaluator/offeredWorldChannels.test.tsx
  * ---------------------------------------------------------------------------
- * #936: the Evaluator dashboard's World view, Replay and timeline with Portal, Press and Weather
+ * #936: the Evaluator dashboard's World view and Replay with Portal, Press and Weather
  * switched out, and with everything offered. Each test sets the switches it needs; none depends on
- * the values in `core/config/offeredFeatures.ts`.
+ * the values in `core/config/offeredFeatures.ts`. The timeline's channel chips are covered in
+ * `components/TimelineExplorer.test.tsx`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
@@ -12,7 +13,6 @@ import { cobraTheme } from '@/theme/cobraTheme'
 import { EvaluatorStateProvider } from './contexts/EvaluatorStateContext'
 import { WorldView } from './components/WorldView'
 import { ReplayPlayer } from './components/replay/ReplayPlayer'
-import { TimelineExplorer } from './components/TimelineExplorer'
 import { isWorldChannelOffered, offeredWorldChannel } from './offeredWorldChannels'
 import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 
@@ -67,13 +67,6 @@ describe('the Evaluator dashboard with Portal, Press and Weather switched out', 
     expect(screen.queryByRole('button', { name: 'FAIRHAVEN TODAY' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'PULSE' })).toBeNull()
   })
-
-  it('the timeline channel filter has no PORTAL chip', () => {
-    renderInState(<TimelineExplorer />)
-    // The filter chips are clickable (buttons); the rows' channel tags are not.
-    expect(screen.getByRole('button', { name: 'PULSE' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'PORTAL' })).toBeNull()
-  })
 })
 
 describe('the Evaluator dashboard with everything offered', () => {
@@ -86,14 +79,8 @@ describe('the Evaluator dashboard with everything offered', () => {
     expect(screen.getByText('Weather Desk')).toBeTruthy()
   })
 
-  it('Replay offers both tabs and the timeline a PORTAL chip', () => {
-    renderInState(
-      <>
-        <ReplayPlayer />
-        <TimelineExplorer />
-      </>,
-    )
+  it('Replay offers both tabs', () => {
+    renderInState(<ReplayPlayer />)
     expect(screen.getByRole('button', { name: 'FAIRHAVEN TODAY' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'PORTAL' })).toBeTruthy()
   })
 })

@@ -184,7 +184,11 @@ describe('the masthead form', () => {
     type(/^City/, 'Mine')
     editPortalSetupMockConfig({ portalName: 'Theirs' })
     save()
-    fireEvent.click(await screen.findByTestId('settings-reapply'))
+    const reapply = await screen.findByTestId('settings-reapply')
+    // The conflict moves focus here in an effect that can run after the button appears. Wait for
+    // it, or it lands after the focus below and takes it (flaky on a loaded machine).
+    await waitFor(() => expect(reapply).toHaveFocus())
+    fireEvent.click(reapply)
     field(/^Tagline/).focus()
     await waitFor(() => expect(field(/^Portal name/).value).toBe('Theirs'))
     expect(field(/^Tagline/)).toHaveFocus()

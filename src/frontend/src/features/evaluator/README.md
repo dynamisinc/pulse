@@ -1,8 +1,53 @@
 # Evaluator Dashboard (D6)
 
-> **Mock/dev builds only.** This dashboard runs on canned data. `buildStaffRouteRegistry` leaves
-> it out of non-mock builds (no launcher entry; `/staff/evaluate` redirects to the console), and
-> it is nobody's default: evaluators land on the read-only controller console.
+> **Real builds show the live Timeline only** (evaluation-timeline story 06). `/staff/evaluate` is
+> open to evaluators and controllers in every build, and is nobody's default: evaluators land on
+> the read-only controller console. The other D6 views and tools run on canned data and exist in
+> mock/dev builds only.
+
+## Live timeline
+
+| File | Role |
+|---|---|
+| `services/timelineService.ts` | The only owner of the wire shape of `GET /api/evaluation/timeline` (story 05): row type, params, request |
+| `services/timelineFeed.ts` | Pure merge rules: by id, takedown / retraction marking, gap reset, older pages |
+| `services/timelineMock.ts` | Mock-build adapter: `mockData.ts` events in the server's row shape, plus `mock` extras |
+| `hooks/useTimelineEvents.ts` | React Query: 10 s poll (not while hidden), `loadEarlier`, keyed by exercise id |
+| `components/TimelineExplorer.tsx`, `components/timeline/` | Filters, rows, "N new" holding, states |
+
+Real rows show scenario time through `formatScenarioTime`; never use `scenarioClock` for them.
+### Known limits
+
+- **Backdated during conduct.** The poll reads only the newest page. A post backdated to before
+  that page's oldest row does not arrive by polling: it shows after a reload (or a filter change),
+  or through "Load earlier" if it is older than everything already loaded.
+- **Rows the server stops returning.** A loaded row is dropped when a poll shows it is gone: it is
+  newer than the newest page's oldest row and not in that page (on release, if the list is held).
+  When the newest page is the whole list (no older cursor) this is exact, at any depth. Otherwise
+  anything older stays until a reload or filter change: e.g. the RETRACTION row left after a
+  restore, an "alert expired" row after scenario time jumps back, or soft-deleted content. The
+  same applies when the newest page comes back empty.
+- **Restored retraction.** A restored story that is outside the newest page stays marked RETRACTED
+  until a reload.
+- **"Load earlier" racing a poll.** If the poll resets or trims the list while an earlier page is in
+  flight, that page is dropped. Click again.
+- **Moved earlier.** A row whose scenario time moves earlier, to a place inside the loaded range
+  but below the newest page, disappears until a reload or filter change.
+- **Held moved row.** While the list is held, a row that moved keeps its old copy, and its flag
+  updates (taken down, retracted) wait for release too.
+- **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows; the oldest drop off and
+  "Load earlier" reads them again. While the list is held for a reader nothing is trimmed (memory
+  grows) until it is released.
+- **Higher ceiling after "Load earlier".** Those rows are the oldest held, so trimming would
+  discard what was just asked for. While any is held the cap is not applied and the list grows
+  with every poll, up to 3 x `TIMELINE_MAX_ROWS` (3,000). Past that the earlier rows are given up
+  and the list is cut back to the cap; "Load earlier" reads them again. A held list is cut when it
+  is released.
+- **Cut after scrolling back.** Clicking "N new" cuts at once. A reader who stops holding the list
+  by scrolling back to the top or leaving it sees the cut on the next poll, up to 10 s later.
+
+In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
+(canned roster) are not mounted.
 
 Staff surface — COBRA theme, dense-on-purpose, desktop-first. **Never** apply participant
 skins to this surface's own chrome; the one place participant styling legitimately appears is
@@ -93,7 +138,7 @@ hook bodies to React Query calls against `core/services/api.ts`; component props
 (`types/index.ts`) are the intended stable contract:
 
 - `useStorylineTiles` / `useLiveStream` → exercise-context + telemetry (XC-004)
-- `useTimelineEvents` → event-log query (EVL-001/002)
+- `useTimelineEvents` → live (see "Live timeline" above)
 - `useWorldStage` / `useReplayTrack` → replay-bundle query (EVL-003)
 - `useMetrics` → metrics query (EVL-010…015); coverage confirm/dismiss stays evaluator-owned
   mutation state in `EvaluatorStateContext` (it's a judgment call, not engine output)

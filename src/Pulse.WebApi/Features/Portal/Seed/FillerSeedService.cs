@@ -66,7 +66,7 @@ public sealed partial class FillerSeedService
 
     /// <summary>The 409 detail when no news outlet exists to file the articles under.</summary>
     public const string NoNewsOutletMessage =
-        "This exercise has no news outlet to file starter stories under. Add a news outlet (for example with Add default outlets), then try again.";
+        "This exercise has no news outlet to file starter stories under. Ask a controller to add the standard news outlet (Channel content → New article), then try again.";
 
     /// <summary>The 500 detail when the funnel refused a pack article.</summary>
     public const string FailedMessage =
