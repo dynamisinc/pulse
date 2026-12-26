@@ -495,6 +495,8 @@ export function Feed({
   const [ownPostsBelow, setOwnPostsBelow] = useState<ReadonlySet<string>>(new Set())
 
   const sectionRef = useRef<HTMLElement>(null)
+  /** Bumped by each load of waiting posts; the layout effect below then scrolls to the top. */
+  const [scrollRequest, setScrollRequest] = useState(0)
 
   // Taken-down posts (C5): the session's removed ids, a stable snapshot that changes only when
   // a removal is recorded. Everything displayed below is filtered through it.
@@ -690,13 +692,8 @@ export function Feed({
 
     setLiveViews(prev => sortNewestFirst([...resolved, ...prev]))
 
-    // Scroll the feed to the top (AC2) without stealing focus — `scrollIntoView`
-    // moves the viewport, never the focus ring. Guarded for environments (jsdom)
-    // where it is not implemented.
-    const node = sectionRef.current
-    if (node !== null && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'start' })
-    }
+    // Scroll the feed to the top (AC2), once the loaded posts are in the page (below).
+    setScrollRequest(request => request + 1)
 
     // XC-004: ONE event when the reader loads buffered posts. Reuses the 'view'
     // type + feed target the mount view uses (open `eventType`/`entityId`, no new
@@ -717,6 +714,18 @@ export function Feed({
     loadBuffered, requeue, personaById, renderedIds, exerciseId, timeZone, session.accountId,
     feedEntityId,
   ])
+
+  // Runs in the commit that rendered the loaded posts. Scrolling any earlier measured the OLD
+  // list: when the feed was already scrolled (a phone, where the composer sits above it), the
+  // browser then held the old first post in place and the new ones stayed hidden above it.
+  // `scrollIntoView` moves the viewport, never focus. Guarded for jsdom, which lacks it.
+  useLayoutEffect(() => {
+    if (scrollRequest === 0) return
+    const node = sectionRef.current
+    if (node !== null && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'start' })
+    }
+  }, [scrollRequest])
 
   // The catch-up read outlives the render that started it, so it calls the current version.
   const loadWaitingRef = useRef(loadWaiting)

@@ -50,6 +50,7 @@ import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { endSession } from '@/core/auth'
+import { confirmParticipantSignOut } from '@/core/auth/groupLinkGuest'
 import { LOGIN_PATH } from '@/features/app-shell/constants'
 import { touchTargetCss } from './touchTarget'
 
@@ -57,12 +58,15 @@ import { touchTargetCss } from './touchTarget'
 const SIGN_OUT_CLASS = 'pulse-shell-signout'
 const SIGN_OUT_TOUCH_STYLES = touchTargetCss(`.${SIGN_OUT_CLASS}`)
 
-/** Quiet, shell-chrome row — mirrors `ChannelNav.tsx`'s own palette/typography. */
+/** Quiet, shell-chrome cell at the end of the nav strip — mirrors `ChannelNav.tsx`'s own palette/typography. */
 const rowStyle: CSSProperties = {
   display: 'flex',
-  justifyContent: 'flex-end',
+  alignItems: 'center',
+  flex: 'none',
   boxSizing: 'border-box',
-  padding: '4px 16px',
+  // Alone in the strip (no channel nav) it still sits at the right edge.
+  marginLeft: 'auto',
+  padding: '0 12px',
   background: '#fafafa',
   borderBottom: '1px solid #e3e3e3',
   fontFamily: 'system-ui, -apple-system, sans-serif',
@@ -86,6 +90,7 @@ export function ParticipantSignOutControl() {
   const navigate = useNavigate()
 
   const handleSignOut = () => {
+    if (!confirmParticipantSignOut()) return
     // endSession() clears the token store AND the React Query cache
     // SYNCHRONOUSLY before it awaits the best-effort POST /auth/logout (see
     // core/auth/endSession.ts), so navigate IMMEDIATELY — the redirect must

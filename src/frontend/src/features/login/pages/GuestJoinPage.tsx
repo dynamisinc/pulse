@@ -184,7 +184,13 @@ export function GuestJoinPage() {
       clearGuestJoinDraft()
       completeSignIn(
         { token: envelope.token, refreshToken: envelope.refreshToken },
-        { persist: true, navigate, queryClient, returnTo: takeReturnTo() },
+        {
+          persist: true,
+          navigate,
+          queryClient,
+          returnTo: takeReturnTo(),
+          groupLinkGuest: true,
+        },
       )
     } catch (caught) {
       if (!mountedRef.current) return

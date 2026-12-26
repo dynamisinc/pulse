@@ -127,6 +127,8 @@
 }
 
 .status {
+  /* The shell resets its content region, so an unset font falls to the browser's serif. */
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   max-width: 720px;
   margin: 0 auto;
   padding: 32px 16px 48px;

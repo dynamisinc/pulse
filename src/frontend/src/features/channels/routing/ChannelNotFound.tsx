@@ -30,6 +30,8 @@ const wrapperStyle = {
   padding: '48px 16px',
   textAlign: 'center',
   color: 'var(--pulse-brand-on-surface, #1c1c1c)',
+  // The shell resets its content region, so an unset font falls to the browser's serif.
+  fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
 } as const
 
 const linkStyle = {

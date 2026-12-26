@@ -37,6 +37,9 @@
      instead of pushing it down when the first arrival lands, so the post under the
      reader's finger never jumps. The pill overflows this box (visible) and stays sticky. */
   height: 0;
+  /* Not the flex default (stretch): in a 0-height row that squashed the pill to half its
+     height and cut its padding off. */
+  align-items: flex-start;
   /* No background/padding: an empty region (count 0) is invisible. */
   pointer-events: none;
 }
