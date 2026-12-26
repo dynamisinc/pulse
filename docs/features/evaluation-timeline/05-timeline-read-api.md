@@ -1,6 +1,6 @@
 # Story: Timeline read API (backend)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Review
 **Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-018  ·  **Design decisions:** D6-004  ·  **Issue:** —
 
 ## Context
@@ -17,7 +17,10 @@ bounds, inclusive), `channel` (repeatable), `origin` (repeatable: `participant` 
 on actor name, handle or text).
 
 Response: `{ timeZone, items[], nextBefore | null }`, newest first by
-`(scenarioTime, wallClockTime (null last), id)`. Each item:
+`(scenarioTime, wallClockTime (null first), id)`, all descending. **Tie rule (orchestrator, 26 Dec):** within one
+scenario instant, rows with no wall clock (takedown, retraction, alert) come FIRST, treated as newest; then wall clock
+descending; then `id` descending by ordinal string comparison. During a clock freeze every new row shares one instant,
+so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 
 | Field | Meaning |
 |---|---|
@@ -27,7 +30,7 @@ Response: `{ timeZone, items[], nextBefore | null }`, newest first by
 | `scenarioTime`, `wallClockTime` | ISO; `wallClockTime` is null where the source has none |
 | `actorName`, `personaHandle` | display; handle null for non-persona rows |
 | `origin` | normalised to the five values above (`controller-as-persona` and content `controller` become `persona`) |
-| `actingHumanName` | staff-only (COR-018); null when unknown, and always null for engine and noise |
+| `actingHumanName` | staff-only (COR-018); the human behind the row's **action**, null when unknown. A visible revision names the revision's acting human even on an engine- or noise-origin item; every other row's action is the content's own, so engine and noise origin never name a human. `alert_cleared` names nobody: a staff clear persists no clearer on the alert |
 | `text` | plain text excerpt, max 500 chars |
 | `mediaCount` | posts only |
 | `flags` | `takenDown`, `retracted`, `edited`, `revised`, `setup`, `preStart` |
@@ -38,11 +41,12 @@ Response: `{ timeZone, items[], nextBefore | null }`, newest first by
 |---|---|---|---|
 | post / reply | `Posts` (+ `PostEdits` #1) | `CreatedScenarioTime` / `CreatedWallClock` | An edited post shows the text **as first posted** and `edited` |
 | takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction; no "who" (story 07) |
+| (setup) | `Posts` with `IsSetupContent` | | Never hidden. A setup post's row and its takedown row both carry `setup: true`. A setup post removed during preparation (`PersonaHistoryService` stamps `DeletedAt = CreatedScenarioTime`) therefore appears as a SETUP-labelled takedown: a real console takedown with no clock loaded stores the same value, so no stored marker tells the two apart (orchestrator, 26 Dec: hiding a real takedown is worse) |
 | content_published | `ContentItems` with `PublishedScenarioTime` | both | Drafts and unpublished scheduled items never appear; current headline |
 | content_revised | `ContentItemRevisions` where `Visible` | both | |
 | content_retracted | `ContentItems.RetractedScenarioTime` where status is retracted | scenario only | A retract that was later restored is not shown (entity keeps no history) |
-| alert_issued / cleared / expired | `ChannelAlerts` | scenario only | `expired` only when not cleared and `ExpiresScenarioTime` <= the exercise's current scenario time |
-| inject_fired | `InjectItems.FiredScenarioTime` | wall = earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it |
+| alert_issued / cleared / expired | `ChannelAlerts` | scenario only | The expiry sweep (`AlertService.ExpireDueAsync`, every 5 s) stamps `ClearedScenarioTime = ExpiresScenarioTime`. So `expired` is: `ExpiresScenarioTime` set and either `ClearedScenarioTime == ExpiresScenarioTime` (swept) or not cleared with `ExpiresScenarioTime` <= the exercise's current scenario time (not yet swept). `cleared` is any other `ClearedScenarioTime` (a staff clear). An alert's end row keeps one kind and id across the sweep |
+| inject_fired | `InjectItems.FiredScenarioTime` | wall = `InjectItems.ReleasedAt` (server wall clock, stamped with `FiredScenarioTime` on first release), else earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it. The key is stable once fired. A mark-fired inject has no `ReleasedAt`, so it falls back to its child posts' wall clock, else null |
 
 **Excluded from v1:** views and dwell (high volume, client-only); reactions and follows (volume,
 little evaluative value here); engine internals; pause, steering and who-took-down (client-only
@@ -58,31 +62,32 @@ otherwise the stored or wall-clock time). The server's only durable marker is
 - `FirstLiveAt` null: every row is `preStart: true`.
 - Row has a wall time: `preStart = wallClockTime < FirstLiveAt`.
 - Row has no wall time (takedown, retraction, alert): `preStart: false` (documented limit).
-- `Posts.IsSetupContent` sets `setup: true`; its scenario time is deliberately backdated history.
+- `Posts.IsSetupContent` sets `setup: true` on the post and on its takedown row; its scenario time is deliberately
+  backdated history.
 
 ## Acceptance Criteria
-- [ ] Given an evaluator or controller enrolled on the resolved exercise, when they GET the timeline
+- [x] Given an evaluator or controller enrolled on the resolved exercise, when they GET the timeline
       during conduct, then they get rows from every source in the table, merged in the documented
       order, with `Cache-Control: no-store`.
-- [ ] Given a participant, PIO or shared read-only session, then 403; given no session, or an
+- [x] Given a participant, PIO or shared read-only session, then 403; given no session, or an
       org-scope staff session with no resolved exercise, then 401; given a planner, or staff with no
       live enrollment on the exercise (including an org admin), then 403. No body carries row data.
-- [ ] Isolation (XC-001/COR-001): given exercises A and B with rows from every source, when B's
+- [x] Isolation (XC-001/COR-001): given exercises A and B with rows from every source, when B's
       evaluator reads with any combination of parameters (including a cursor taken from A), then no
       row, name, handle or `target.id` of A appears. The scope comes only from `IExerciseContext` and
       the central filter; no `exerciseId` is accepted; `IgnoreQueryFilters` is not used except
       through `IncludingSoftDeleted`, which keeps the exercise scope. Human names resolve only from
       this exercise's accounts and staff enrollments, staff users bounded to the exercise's
       organization.
-- [ ] Given a taken-down post, then its original row has `takenDown: true` with its text and a
+- [x] Given a taken-down post, then its original row has `takenDown: true` with its text and a
       separate `takedown` row exists at `DeletedAt`; given retracted content, then its published row
       has `retracted: true` with its headline and a `content_retracted` row exists. No participant
       route or SignalR message is added or changed (XC-002).
-- [ ] Given rows created before first go-live, then they carry `preStart: true` per the rule above;
+- [x] Given rows created before first go-live, then they carry `preStart: true` per the rule above;
       `wallClockTime` is never copied into `scenarioTime` by this endpoint (COR-053).
-- [ ] Given more rows than `limit`, when paged with `nextBefore` (including many rows sharing one
+- [x] Given more rows than `limit`, when paged with `nextBefore` (including many rows sharing one
       scenario instant, as after Freeze), then every row is returned exactly once.
-- [ ] Given noise posts, then they and their takedowns are absent unless `includeNoise=true`;
+- [x] Given noise posts, then they and their takedowns are absent unless `includeNoise=true`;
       background content items (`ContentItem.Background`) follow the same switch. Out-of-range
       `limit`, a bad cursor or an unknown filter value returns 400.
 
@@ -101,6 +106,15 @@ orchestrator-owned**; it adds `builder.Services.AddEvaluation();` and `app.MapEv
 - Paging: one query per source (exercise filter + time bounds + filters, `limit + 1`), merged in
   memory. A source must never cut through a group of equal scenario times (fetch the whole boundary
   group), then apply the full cursor key in memory. Do not rely on SQL GUID ordering.
+  *Gate 1 W-001 (built):* the sources order by scenario time, then wall clock (null first, then descending) in
+  SQL and seek past the cursor's `(scenario, wall)` position, so only exact `(scenario, wall)` ties are re-read
+  whole. A long freeze then costs one page per poll, not the whole frozen instant.
+  *Known limit (cold review, accepted for now):* rows with no wall clock (takedowns, retractions, alerts) that share
+  one scenario instant form a single `(scenario, null)` tie, re-read whole with no cap at the cursor and at a capped
+  source's boundary. Thousands of takedowns or alerts in one frozen instant would make each poll read them all.
+  *Known limit:* a setup post removed during preparation appears as a SETUP-labelled takedown; there is no stored
+  marker that tells a prep removal from a takedown.
+- Human names are read only for the acting-human ids on the returned page, with the same exercise and tenant bounds.
 - `ContentItem`, revisions and alerts are soft-delete filtered; soft-deleted rows stay hidden.
   `InjectItem` is not; include deleted items that had fired.
 - Indexes: `Posts(ExerciseId)`, `ContentItems(ExerciseId, ChannelId, Status, PublishedScenarioTime)`,
@@ -120,3 +134,34 @@ None unbuilt. The contract above is frozen for story 06.
 - Integration: takedown, retraction, edited post, setup and pre-start flags; draft never listed.
 - Integration: paging across a tie group larger than `limit`; noise toggle; 400 cases.
 - Manual: time one first page against about 50k posts and record it in the PR.
+
+**Linked tests** (`src/Pulse.WebApi.Tests/Features/Evaluation/`; the SQL ones are `[RequiresDockerFact]`, real
+`Program` pipeline):
+- `TimelineEndpointSqlTests.EverySource_IsMerged_NewestFirst_WithStaffAttribution_AndDraftsNeverListed` (AC-1)
+- `TimelineEndpointSqlTests.OnlyAnEnrolledEvaluatorOrController_ReadsTheTimeline_AndNoRefusalCarriesRowData` (AC-1 no-store, AC-2)
+- `TimelineEndpointSqlTests.ExerciseBsEvaluator_SeesNoTraceOfExerciseA_UnderAnyParameters_IncludingACursorFromA` (AC-3)
+- `TimelineEndpointSqlTests.AStaffUserOfAnotherOrganization_IsNeverNamed_EvenWhenEnrolledOnTheExercise` (AC-3)
+- `TimelineUnitTests.Query_ParsesEveryParameter_AndRepeatedChannelAndOrigin` (AC-3: no `exerciseId` is accepted)
+- `TimelineEndpointSqlTests.TakenDownAndRetractedContent_KeepTheirOriginalText_Flagged_WithASeparateRow` (AC-4)
+- `EvaluationCompositionRootWiringTests.ProgramCs_MapsTheTimelineRouteOnce_GetOnly_AndRegistersTheService` (AC-4: GET only, no other route)
+- `TimelineEndpointSqlTests.PreStart_FollowsFirstLiveAt_AndScenarioTimeIsAlwaysTheStoredScenarioInstant` (AC-5)
+- `TimelineEndpointSqlTests.Paging_ReturnsEveryRowExactlyOnce_AcrossATieGroupLargerThanTheLimit` (AC-6)
+- `TimelineEndpointSqlTests.DuringAFreeze_ATakedownInTheNewestInstant_LandsOnTheFirstPage_AndPagingStillReturnsEveryRowOnce` (AC-6, tie rule)
+- `TimelineUnitTests.Order_IsScenarioDescending_ThenNullWallFirst_ThenWallDescending_ThenIdDescending`, `Cursor_*` (AC-6)
+- `TimelineEndpointSqlTests.NoiseAndBackgroundContent_AreHiddenUnlessIncludeNoise` (AC-7)
+- `TimelineEndpointSqlTests.Filters_NarrowByChannelOriginSearchAndInclusiveScenarioBounds` (contract filters)
+- `TimelineEndpointSqlTests.OutOfRangeLimit_BadCursor_AndUnknownFilterValues_Are400_WithNoRowData`, `TimelineUnitTests.Query_*` (AC-7)
+- `TimelineUnitTests.Excerpt_*` (contract: plain-text excerpt, max 500 chars)
+- `TimelineEndpointSqlTests.FirstPage_Over50kPosts_IsTimed` (manual check: 50,000 posts, first page of 200 in 126 to 216 ms
+  on LocalDB, 418 ms with `q`; under the 1 s threshold, so no `Posts(ExerciseId, CreatedScenarioTime)` index follow-up)
+- `TimelineEndpointSqlTests.TenThousandPostsInOneScenarioInstant_FirstPageAndALaterPage_AreTimed` (Gate 1 W-001: 10,000
+  posts in one instant; before the SQL seek 463 to 1,037 ms first page and up to 1,311 ms for page 12, after it 121 to
+  139 ms for both)
+- `TimelineUnitTests.Position_IgnoresTheId_AndAgreesWithTheFullOrderOtherwise` (AC-6, the SQL part of the order)
+- `TimelineEndpointSqlTests.AnUnresolvableStoredZone_IsSentAsUtc_MatchingTheOffsets` (contract: `timeZone`)
+- `TimelineEndpointSqlTests.AnExpiredAlert_KeepsOneStableRow_AcrossTheRealExpirySweep_AndAStaffClearStaysCleared` (sources: alerts)
+- `TimelineEndpointSqlTests.ASetupPostRemovedDuringPrep_IsListedAsASetupTakedown_LikeATakedownOfASetupPostDuringTheExercise` (sources: setup posts)
+- `TimelineEndpointSqlTests.InjectFired_WallClockIsTheFirstRelease_ElseTheEarliestChildPost` (sources: inject_fired)
+- `TimelineEndpointSqlTests.AVisibleRevisionOfAnEngineItem_NamesTheControllerWhoMadeIt_WhileAnEnginePostNamesNobody` (contract: `actingHumanName`)
+- `TimelineUnitTests.Query_FromAcceptsTheIsoShapes_ZAnOffsetOrNoneAsUtc`, `Query_FromRefusesANonIsoShape_WithAnIsoExample`
+  (contract: `from` / `to`)

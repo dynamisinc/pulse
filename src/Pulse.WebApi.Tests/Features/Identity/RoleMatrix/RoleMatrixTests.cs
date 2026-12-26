@@ -385,6 +385,9 @@ public sealed class RoleMatrixTests
             PlannerOrController,
             "{\"layoutKey\":\"anchor\",\"modules\":[{\"id\":\"weather\",\"enabled\":true}],\"version\":999}");
 
+        // exercise-portal 21 (#784): seeding the evergreen starter pack is the portal config write's gate (planner + controller).
+        Probe("POST /api/portal/filler/seed", PlannerOrController);
+
         Probe("DELETE /api/staff/posts/{postId:guid}", ControllerOnly);
         Probe("PUT /api/staff/noise", ControllerOnly);
         Probe("PUT /api/staff/noise/pool", ControllerOnly);
