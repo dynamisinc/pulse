@@ -49,14 +49,14 @@ describe('starter stories', () => {
     await open()
     expect(screen.getByRole('region', { name: 'Starter stories' })).toContainElement(button())
     expect(button()).toHaveAccessibleDescription(/Safe to press again/)
-    expect(button()).toHaveAccessibleDescription(/published now straight away/)
+    expect(button())
+      .toHaveAccessibleDescription(/participants see the published ones straight away/)
     expect(button()).toHaveAccessibleDescription(/Removed stories are not restored/)
     // Seed near go-live (PO, 2026-12-26): the advice is part of the button's description.
     expect(button()).toHaveAccessibleDescription(
       new RegExp(
-        'Add them close to the start: before the exercise clock starts, the scheduled stories '
-        + 'count from now, so adding them early makes them all appear together when the clock '
-        + 'starts\\.',
+        'Add them shortly before StartEx: any story whose time has already passed appears at '
+        + 'once when the exercise starts, instead of one an hour\\.',
       ),
     )
     const region = result()

@@ -992,7 +992,7 @@ modules and resources. Planners and controllers can open it.
 
 ### Starter stories
 
-Starter stories fill the news portal with ordinary local news, so that the world is not only about the
+Starter stories fill the news pages with ordinary local news, so that the world is not only about the
 incident and quiet stretches do not look empty.
 
 1. Open **Portal Setup** and go to **Starter stories**.
@@ -1000,14 +1000,18 @@ incident and quiet stretches do not look empty.
 
 It adds 14 everyday local-news stories:
 
-- 4 are published straight away, and participants see them at once.
+- 4 are published straight away.
 - 10 are scheduled, one for each scenario hour.
 - All are tagged **background**, so staff can tell them apart from your own stories. Participants see
   ordinary news.
 
-**Add them close to go-live.** Until the exercise clock starts, the 10 scheduled times count from the
-moment you add the stories. If you add them hours or days early, those stories are all due when the
-clock starts, so they appear together instead of one an hour.
+Participants see these stories only if the exercise has **News** turned on, on the news pages and in
+the portal's Top Stories. You can add them while News is off.
+
+**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+you add them, but they are published only while the exercise is live. Any scheduled story whose time
+passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
+about 10 hours of scenario time, the later stories never appear.
 
 - **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
 - **Removed or retracted stories are not restored** by pressing it again.
@@ -1109,7 +1113,7 @@ Work through this list the day before the exercise and again on the morning.
       under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
 - [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
       controller is the **Lead**.
-- [ ] If you use the news portal, [starter stories](#starter-stories) are added shortly before StartEx.
+- [ ] If your exercise uses News, [starter stories](#starter-stories) are added shortly before StartEx.
 - [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is

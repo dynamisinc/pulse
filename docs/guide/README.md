@@ -3,7 +3,8 @@
 **Applies to:** Pulse as of December 2026.
 
 Pulse simulates the social-media environment that people work in during an emergency-management
-exercise. Players see a realistic social network for the exercise. Exercise staff plan, run and
+exercise. Players see a realistic social network and, where the exercise turns them on, a news portal,
+news sites and a weather service. The Press Room is not available yet. Exercise staff plan, run and
 watch it from staff screens.
 
 This guide explains how to use Pulse to plan an exercise, run it, and bring players into it. It is
@@ -16,7 +17,7 @@ written for exercise practitioners. You do not need a technical background to fo
 | **Planner / Exercise admin** | Set the exercise's name, schedule, look and markings, once an org admin has created it. Add the exercise's staff and players, and hand out sign-in links, cards and today's word. Stage the exercise when it is ready. Archive it afterwards. | [Getting started](getting-started.md), then the [Planner guide](planner-guide.md) |
 | **Controller** | Run the exercise on the day. Start and end it, fire injects from the run sheet, post as personas, review AI-drafted posts, pause or freeze the world, and take down posts. Controllers can also manage the roster, sign-in links, today's word and the view-only code on **Participants**, and see the organization's exercises. They cannot create, rename or archive an exercise. | [Getting started](getting-started.md), then the [Controller guide](controller-guide.md) |
 | **Evaluator** | Watch the exercise without changing it. Evaluators land on a read-only view of the Controller Console, marked **View only**, and can open the exercise report. Pulse has nowhere to record evaluator notes, so keep them outside Pulse. | [Getting started](getting-started.md), then the tour in the [Controller guide](controller-guide.md#console-tour) |
-| **Participant (player)** | Use the exercise's social network as you would a real one: read, post, reply, like, repost and pin. | The one-page [Participant guide](participant-guide.md). Print it or email it to players. |
+| **Participant (player)** | Use the exercise's social network as you would a real one: read, post, reply, like, repost and pin. Read its portal, news and weather pages where the exercise has them. | The one-page [Participant guide](participant-guide.md). Print it or email it to players. |
 
 Everyone on the staff side should also keep the [Glossary](glossary.md) and
 [Troubleshooting](troubleshooting.md) pages to hand.
