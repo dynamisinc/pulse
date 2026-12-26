@@ -8,7 +8,7 @@
  * never be shown to another (XC-001).
  */
 
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { listConversations, listMessages } from './dmService'
 import type { DmConversation, DmMessage } from './types'
@@ -55,12 +55,15 @@ export function useConversationList(scope: DmScope | undefined) {
 
 /**
  * Keeps already-loaded messages that have scrolled out of the newest page, so a
- * burst never removes rows above the reader's position (NFR-002).
+ * burst never removes rows above the reader's position (NFR-002). If more arrived
+ * than one page holds, the older rows are dropped rather than shown with a
+ * silent hole in the conversation.
  */
-function mergePages(client: QueryClient, key: readonly unknown[], fresh: DmMessage[]) {
+export function mergeNewestPage(previous: readonly DmMessage[], fresh: DmMessage[]): DmMessage[] {
   const oldest = fresh[0]
-  if (oldest === undefined) return fresh
-  const previous = client.getQueryData<DmMessage[]>(key) ?? []
+  const newestHeld = previous.at(-1)?.sequence
+  if (oldest === undefined || newestHeld === undefined) return fresh
+  if (oldest.sequence > newestHeld + 1) return fresh
   return [...previous.filter(m => m.sequence < oldest.sequence), ...fresh]
 }
 
@@ -73,7 +76,10 @@ export function useThreadMessages(
   const key = enabled ? dmKeys.messages(scope, conversationId) : ['dms', 'none', 'messages']
   return useQuery<DmMessage[]>({
     queryKey: key,
-    queryFn: async () => mergePages(client, key, await listMessages(conversationId ?? '')),
+    queryFn: async () => {
+      const fresh = await listMessages(conversationId ?? '')
+      return mergeNewestPage(client.getQueryData<DmMessage[]>(key) ?? [], fresh)
+    },
     enabled,
     staleTime: 0,
     retry: retryOnce,

@@ -9,12 +9,15 @@
  * A conversation is marked read only while its newest messages are on screen in
  * a visible tab.
  *
+ * REFUSED SENDS (paused writes and the like) get no Retry; as in the post
+ * composer the text stays editable, so it goes back into an empty composer.
+ *
  * WRITES: without `canWrite` (the exercise has ended) there is no composer and
  * no Retry (D1-011: absent, not disabled).
  */
 
 import {
-  useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -22,10 +25,12 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { useRelativeScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { useExerciseEndedFlag } from '@/features/participant-shell/writeGate'
 import { sanitizeText } from '../services/sanitize'
 import { dmKeys, type DmScope } from './dmQueries'
 import {
-  forgetOutbox, mergeThread, retryDm, sendDm, useDmOutbox, type ThreadRow,
+  classifySendFailure, forgetOutbox, mergeThread, retryDm, sendDm, useDmOutbox,
+  type ThreadRow,
 } from './dmOutbox'
 import { markConversationRead } from './dmService'
 import { DM_BODY_MAX, type DmConversation, type DmCounterpart, type DmMessage } from './types'
@@ -53,20 +58,21 @@ interface MessageRowProps {
 function MessageRow({ row, senderName, canRetry, onRetry }: MessageRowProps) {
   const { timeZone } = useExerciseContext()
   const time = useRelativeScenarioTime(row.scenarioTime, timeZone)
-  const failed = row.pending?.status === 'failed'
+  const ended = useExerciseEndedFlag()
+  const failure = row.pending?.status === 'failed'
+    ? classifySendFailure(row.pending.error, ended)
+    : undefined
   return (
     <li className={row.fromSelf ? `${styles.message} ${styles.own}` : styles.message}>
       <p className={styles.bubble}>
         <span className={styles.srOnly}>{row.fromSelf ? 'You: ' : `${senderName}: `}</span>
         {row.body}
       </p>
-      {failed ? (
+      {failure ? (
         <p className={styles.failed}>
           <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
-          <span role="status">
-            {row.pending?.rateLimited ? 'Not sent. Wait a moment, then retry.' : 'Not sent.'}
-          </span>
-          {canRetry && (
+          <span role="status">{failure.message}</span>
+          {canRetry && failure.canRetry && (
             <button type="button" className={styles.retry} onClick={() => onRetry(row.key)}>
               Retry
             </button>
@@ -160,6 +166,22 @@ export function ThreadPane({
 
   const [draft, setDraft] = useState('')
   const [rejected, setRejected] = useState(false)
+  const countId = useId()
+  // Hand a refused message back to the composer once, without overwriting a newer draft.
+  const ended = useExerciseEndedFlag()
+  const refused = useMemo(
+    () => mine.filter(e => e.status === 'failed' &&
+      !classifySendFailure(e.error, ended).canRetry),
+    [mine, ended],
+  )
+  const restored = useRef(new Set<string>())
+  useEffect(() => {
+    for (const entry of refused) {
+      if (restored.current.has(entry.clientMessageId)) continue
+      restored.current.add(entry.clientMessageId)
+      setDraft(current => current || entry.body)
+    }
+  }, [refused])
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
     input.current?.focus()
@@ -169,6 +191,8 @@ export function ThreadPane({
       return
     }
     const after = conversationId === undefined ? 0 : messages === undefined ? undefined : newest
+    // Sending again replaces what was refused.
+    forgetOutbox(refused.map(e => e.clientMessageId))
     sendDm(client, scope, counterpart.personaId, body, after)
     setDraft('')
     setRejected(false)
@@ -184,6 +208,13 @@ export function ThreadPane({
   }
 
   const remaining = DM_BODY_MAX - draft.length
+  const showCount = remaining <= COUNT_FROM
+  // Spoken only when a threshold is crossed: the text is the same between them.
+  const countAnnouncement = remaining <= 0
+    ? 'No characters left'
+    : remaining <= 20
+      ? '20 or fewer characters left'
+      : showCount ? '100 or fewer characters left' : ''
   const loading = conversationId !== undefined && messages === undefined && !failed
 
   return (
@@ -237,13 +268,17 @@ export function ThreadPane({
           {rejected && (
             <p className={styles.composerNote} role="status">That message can’t be sent.</p>
           )}
-          {remaining <= COUNT_FROM && (
-            <p className={styles.composerNote} role="status">{`${remaining} characters left`}</p>
+          {showCount && (
+            <p id={countId} className={styles.composerNote}>{`${remaining} characters left`}</p>
           )}
+          <span className={styles.srOnly} role="status" data-testid="dm-count-status">
+            {countAnnouncement}
+          </span>
           <textarea
             ref={input}
             className={styles.input}
             aria-label={`Message to ${counterpart.displayName}`}
+            aria-describedby={showCount ? countId : undefined}
             placeholder="Write a message"
             rows={1}
             maxLength={DM_BODY_MAX}

@@ -39,6 +39,7 @@ import styles from './messages.module.css'
 
 export function MessagesPage() {
   const { status, scope, conversations } = useDmContext()
+  const errorPageRef = useTopOffset()
 
   if (status === 'unavailable') return <SocialRedirect to={HOME_PATH} />
   if (status === 'resolving') {
@@ -46,7 +47,7 @@ export function MessagesPage() {
   }
   if (status === 'error' || scope === undefined) {
     return (
-      <section className={styles.page}>
+      <section ref={errorPageRef} className={styles.page} data-testid="messages-error">
         <header className={styles.header}><h1 className={styles.title}>Messages</h1></header>
         <DmDisclosure />
         <p className={styles.state} role="status">Messages aren’t available right now.</p>

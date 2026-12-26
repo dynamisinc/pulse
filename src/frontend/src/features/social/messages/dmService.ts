@@ -4,7 +4,8 @@
  * The participant DM calls, through the shared axios client with the usual
  * `USE_MOCK_DATA` transport swap (see `followService.ts`). No call takes an
  * exercise or sender id: the server derives both from the session (COR-001).
- * Every response is shape-checked and fails closed.
+ * Every response is shape-checked and fails closed: one malformed row rejects the
+ * whole response, so nothing half-formed is rendered.
  */
 
 import { api } from '@/core/services/api'
@@ -21,10 +22,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function isLastMessage(value: unknown): boolean {
+  if (value === null) return true
+  return isRecord(value) &&
+    typeof value.preview === 'string' &&
+    typeof value.scenarioTime === 'string' &&
+    typeof value.fromSelf === 'boolean'
+}
+
 function isConversation(value: unknown): value is DmConversation {
   if (!isRecord(value) || !isRecord(value.counterpart)) return false
   return typeof value.id === 'string' &&
     typeof value.unreadCount === 'number' &&
+    isLastMessage(value.lastMessage) &&
+    typeof value.counterpart.verified === 'boolean' &&
     typeof value.counterpart.personaId === 'string' &&
     typeof value.counterpart.displayName === 'string' &&
     typeof value.counterpart.handle === 'string'
@@ -34,6 +45,7 @@ function isMessage(value: unknown): value is DmMessage {
   return isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.sequence === 'number' &&
+    typeof value.senderPersonaId === 'string' &&
     typeof value.fromSelf === 'boolean' &&
     typeof value.body === 'string' &&
     typeof value.scenarioTime === 'string'

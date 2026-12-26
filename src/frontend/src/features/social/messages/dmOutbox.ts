@@ -6,6 +6,10 @@
  * store, so a failed message is still there after the participant looks at
  * another conversation or page. Cleared on sign-out.
  *
+ * REFUSALS follow the post composer ({@link classifySendFailure}): a 4xx other
+ * than 408/429 (paused writes are 409) offers no Retry, and a 403 once the
+ * exercise has ended says so.
+ *
  * NO DUPLICATES: a retry reuses the same `clientMessageId`, which the server
  * stores once. If a send's outcome is unknown (no answer, 5xx) and the thread
  * read then shows the message anyway, {@link mergeThread} drops the local copy.
@@ -16,6 +20,9 @@ import { isAxiosError } from 'axios'
 import type { QueryClient } from '@tanstack/react-query'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { scenarioNow } from '@/core/clock'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE, isEndedRefusal,
+} from '@/features/participant-shell/writeGate'
 import { dmKeys, type DmScope } from './dmQueries'
 import { sendMessage } from './dmService'
 import type { DmMessage } from './types'
@@ -32,7 +39,8 @@ export interface OutboxEntry {
   readonly status: 'sending' | 'failed' | 'sent'
   /** The server may have stored it even though no good answer arrived. */
   readonly unknownOutcome?: boolean
-  readonly rateLimited?: boolean
+  /** Why the last attempt failed; classified when shown, as "ended" can be learned late. */
+  readonly error?: unknown
   readonly message?: DmMessage
 }
 
@@ -89,10 +97,32 @@ async function deliver(client: QueryClient, entry: OutboxEntry): Promise<void> {
     const status = isAxiosError(error) ? error.response?.status : undefined
     patch(entry.clientMessageId, {
       status: 'failed',
-      rateLimited: status === 429,
+      error,
       unknownOutcome: status === undefined || status >= 500,
     })
   }
+}
+
+export interface SendFailure {
+  readonly message: string
+  /** False when the server refused it: sending the same thing again would be refused too. */
+  readonly canRetry: boolean
+}
+
+export function classifySendFailure(error: unknown, ended: boolean): SendFailure {
+  if (isEndedRefusal(error, ended)) {
+    return { message: EXERCISE_ENDED_WRITE_MESSAGE, canRetry: false }
+  }
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  if (status === 429) return { message: 'Not sent. Wait a moment, then retry.', canRetry: true }
+  if (status !== undefined && status !== 408 && status >= 400 && status < 500) {
+    return {
+      message: 'Your message wasn’t accepted right now. ' +
+        'Change it if you like, then try sending again.',
+      canRetry: false,
+    }
+  }
+  return { message: 'Not sent.', canRetry: true }
 }
 
 export function sendDm(
@@ -119,7 +149,7 @@ export function sendDm(
 export function retryDm(client: QueryClient, clientMessageId: string): void {
   const entry = entries.find(e => e.clientMessageId === clientMessageId)
   if (entry === undefined || entry.status !== 'failed') return
-  patch(clientMessageId, { status: 'sending', rateLimited: false })
+  patch(clientMessageId, { status: 'sending', error: undefined })
   void deliver(client, entry)
 }
 

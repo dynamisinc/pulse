@@ -7,11 +7,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { focusManager } from '@tanstack/react-query'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MOCK_SESSION_BASE } from '@/core/auth/mockSession'
 import { api } from '@/core/services/api'
 import { resetExerciseClock } from '@/core/clock'
 import { resetTelemetryBuffer } from '@/core/telemetry'
+import { EXERCISE_ENDED_WRITE_MESSAGE } from '@/features/participant-shell/writeGate'
 import { PHONE_QUERY } from '../layout/frameMetrics'
 import { renderChannel } from '../layout/renderChannel.testUtils'
 import { mockDmConfigure, mockDmReceive, resetDmMock } from './dmMock'
@@ -283,5 +285,78 @@ describe('arriving messages', () => {
     const before = dmReads()
     await advance(LIST_POLL_MS * 3)
     expect(dmReads()).toBe(before)
+  })
+})
+
+describe('refusals, counts and errors', () => {
+  const refuse = (status: number) => vi.spyOn(api, 'post').mockRejectedValueOnce(
+    new AxiosError('x', 'E', undefined, undefined, { status } as AxiosResponse),
+  )
+
+  it('paused writes (409): no Retry, the text goes back to the composer', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    refuse(409)
+    await user.type(await composer(), 'Holding.{Enter}')
+    await within(history()).findByText(/wasn’t accepted right now/)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    await waitFor(async () => expect(await composer()).toHaveValue('Holding.'))
+
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(history()).not.toHaveTextContent('wasn’t accepted'))
+    expect(within(history()).getAllByText('Holding.')).toHaveLength(1)
+  })
+
+  it('a send refused because the exercise ended says so, with no Retry', async () => {
+    const user = userEvent.setup()
+    const { setShellMount } = renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    refuse(403)
+    await user.type(await composer(), 'Too late.{Enter}')
+    await within(history()).findByText(/wasn’t accepted right now/)
+    setShellMount({ ended: true })
+    expect(history()).toHaveTextContent(EXERCISE_ENDED_WRITE_MESSAGE)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('announces the character count only at thresholds, not per keystroke', async () => {
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const box = await composer()
+    const spoken = screen.getByTestId('dm-count-status')
+    const type = (length: number) => fireEvent.change(box, { target: { value: 'a'.repeat(length) } })
+
+    type(899)
+    expect(spoken).toHaveTextContent('')
+    expect(box).not.toHaveAttribute('aria-describedby')
+    type(900)
+    expect(spoken).toHaveTextContent('100 or fewer characters left')
+    type(950)
+    expect(spoken).toHaveTextContent('100 or fewer characters left')
+    expect(box).toHaveAccessibleDescription('50 characters left')
+    expect(screen.getByText('50 characters left').closest('[role], [aria-live]')).toBeNull()
+    type(985)
+    expect(spoken).toHaveTextContent('20 or fewer characters left')
+    type(1000)
+    expect(spoken).toHaveTextContent('No characters left')
+  })
+
+  it('shows scenario times', async () => {
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const times = [...history().querySelectorAll('time')].map(t => t.getAttribute('datetime'))
+    expect(times.at(-1)).toBe('2033-09-04T14:27:00Z')
+  })
+
+  it('a failed first read says so, sized like the page', async () => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (url.startsWith('/dms')
+      ? Promise.reject(new Error('down'))
+      : real(url, config)))
+    renderChannel({ entries: ['/messages'] })
+    const page = await screen.findByTestId('messages-error', {}, { timeout: 5000 })
+    expect(page).toHaveTextContent('Messages aren’t available right now.')
+    expect(page.style.getPropertyValue('--dm-top')).not.toBe('')
   })
 })
