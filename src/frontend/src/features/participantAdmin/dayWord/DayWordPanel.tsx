@@ -75,6 +75,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Box, CircularProgress, Divider, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faChevronDown,
+  faChevronUp,
   faCircleCheck,
   faKey,
   faPowerOff,
@@ -306,12 +308,22 @@ function StatusBanner({ status }: StatusBannerProps) {
 }
 
 /** The whole panel, re-keyed on the active exercise so a switch remounts it clean. */
-export function DayWordPanel() {
-  const { exerciseId } = useExerciseContext()
-  return <DayWordPanelBody key={exerciseId} />
+export interface DayWordPanelProps {
+  /**
+   * Fold the controls away behind one button while today's word is set. The roster page passes it:
+   * open, this panel fills a laptop screen and puts Rotate and Turn off (either stops the word the
+   * players were given) above the list of people.
+   */
+  readonly collapseWhenSet?: boolean
 }
 
-function DayWordPanelBody() {
+export function DayWordPanel({ collapseWhenSet = false }: DayWordPanelProps = {}) {
+  const { exerciseId } = useExerciseContext()
+  return <DayWordPanelBody key={exerciseId} collapseWhenSet={collapseWhenSet} />
+}
+
+function DayWordPanelBody({ collapseWhenSet }: { readonly collapseWhenSet: boolean }) {
+  const [expanded, setExpanded] = useState(false)
   const headingId = useId()
   const dateFieldId = useId()
   const wordFieldId = useId()
@@ -605,6 +617,8 @@ function DayWordPanelBody() {
 
   // ---------------------------------------------------------------- render
 
+  const folded = collapseWhenSet && status.todaySet && !expanded
+
   return shell(
     <>
       {statusQuery.isError ? (
@@ -640,168 +654,185 @@ function DayWordPanelBody() {
         </Box>
       ) : null}
 
-      <Divider sx={{ my: 2 }} />
-
-      <Box
-        component="div"
-        role="group"
-        aria-labelledby={`${headingId}-set`}
-        sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
-      >
-        <Typography
-          id={`${headingId}-set`}
-          variant="subtitle2"
-          component="h3"
-          sx={{ fontWeight: 700 }}
-        >
-          {selectedHasWord ? 'Rotate the word' : 'Set the word'}
-        </Typography>
-
-        <CobraTextField
-          select
-          id={dateFieldId}
-          label="Word for"
-          value={effectiveDate}
-          disabled={busy}
-          onChange={event => {
-            setPickedDate(event.target.value)
-            setActionError(null)
-          }}
-          helperText={
-            `Today or up to ${DAY_WORD_MAX_DAYS_AHEAD} days ahead, in ${timeZone}.`
-          }
-          slotProps={{
-            select: { native: true },
-            inputLabel: { shrink: true },
-          }}
-          sx={{ maxWidth: 320 }}
-        >
-          {dates.map(date => (
-            <option key={date} value={date}>
-              {date === today ? 'Today, ' : ''}
-              {formatDateLabel(date, 'short')}
-              {hasWord(date) ? ' (word set)' : ''}
-            </option>
-          ))}
-        </CobraTextField>
-
-        <Box>
-          <CobraPrimaryButton
-            disabled={busy}
-            onClick={() => requestSet('generate')}
-            startIcon={<FontAwesomeIcon icon={selectedHasWord ? faRotate : faWandMagicSparkles} />}
-          >
-            {selectedHasWord ? 'Rotate word' : 'Generate a word'}
-          </CobraPrimaryButton>
-        </Box>
-
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5 }}>
-          <CobraTextField
-            id={wordFieldId}
-            label="Or type your own word"
-            value={typedWord}
-            disabled={busy}
-            error={typedInvalid}
-            onChange={event => {
-              setTypedWord(event.target.value)
-              setActionError(null)
-            }}
-            helperText={describeDayWordCheck(typedCheck)}
-            slotProps={{
-              htmlInput: {
-                autoComplete: 'off',
-                autoCapitalize: 'none',
-                spellCheck: false,
-                maxLength: 128,
-              },
-            }}
-            sx={{ flex: '1 1 260px', maxWidth: 420 }}
-          />
+      {collapseWhenSet && status.todaySet ? (
+        <Box sx={{ mt: 1.5 }}>
           <CobraSecondaryButton
-            disabled={!canSetTyped}
-            onClick={() => requestSet('typed')}
-            sx={{ mt: '2px' }}
+            size="small"
+            aria-expanded={!folded}
+            onClick={() => setExpanded(open => !open)}
+            startIcon={<FontAwesomeIcon icon={folded ? faChevronDown : faChevronUp} />}
           >
-            {selectedHasWord ? 'Rotate to my own word' : 'Set my own word'}
+            {folded ? 'Change the word or set later days' : 'Hide word controls'}
           </CobraSecondaryButton>
         </Box>
+      ) : null}
 
-        {actionError !== null && !confirmOpen ? (
-          <ErrorNotice message={actionError} testId="day-word-action-error" />
-        ) : null}
-      </Box>
-
-      <Divider sx={{ my: 2 }} />
-
-      <Box component="div" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography
-          ref={upcomingHeadingRef}
-          tabIndex={-1}
-          variant="subtitle2"
-          component="h3"
-          sx={{ fontWeight: 700, outline: 'none' }}
-        >
-          Upcoming
-        </Typography>
-        {status.upcoming.length === 0 ? (
-          <Typography variant="body2" data-testid="day-word-upcoming-empty">
-            No words are pre-set for later dates.
-          </Typography>
-        ) : (
-          <Box
-            component="ul"
-            data-testid="day-word-upcoming"
-            sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}
-          >
-            {status.upcoming.map(item => (
-              <Box
-                key={item.date}
-                component="li"
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 1,
-                  border: 1,
-                  borderColor: 'border.main',
-                  borderRadius: 1,
-                  padding: '4px 10px',
-                }}
-              >
-                <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {formatDateLabel(item.date)}
-                </Typography>
-                <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                  Word set {formatInstant(item.setAt, timeZone)}
-                </Typography>
-                <CobraLinkButton
-                  disabled={busy}
-                  aria-label={`Clear the word for ${formatDateLabel(item.date)}`}
-                  onClick={() => openConfirm({ kind: 'clearUpcoming', date: item.date })}
-                >
-                  Clear
-                </CobraLinkButton>
-              </Box>
-            ))}
-          </Box>
-        )}
-      </Box>
-
-      {status.todaySet ? (
+      {folded ? null : (
         <>
           <Divider sx={{ my: 2 }} />
-          <Box>
-            <CobraDeleteButton
-              disabled={busy}
-              onClick={() => openConfirm({ kind: 'turnOff', date: today })}
-              startIcon={<FontAwesomeIcon icon={faPowerOff} />}
+
+          <Box
+            component="div"
+            role="group"
+            aria-labelledby={`${headingId}-set`}
+            sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
+          >
+            <Typography
+              id={`${headingId}-set`}
+              variant="subtitle2"
+              component="h3"
+              sx={{ fontWeight: 700 }}
             >
-              Turn off word sign-in for today
-            </CobraDeleteButton>
+              {selectedHasWord ? 'Rotate the word' : 'Set the word'}
+            </Typography>
+
+            <CobraTextField
+              select
+              id={dateFieldId}
+              label="Word for"
+              value={effectiveDate}
+              disabled={busy}
+              onChange={event => {
+                setPickedDate(event.target.value)
+                setActionError(null)
+              }}
+              helperText={
+                `Today or up to ${DAY_WORD_MAX_DAYS_AHEAD} days ahead, in ${timeZone}.`
+              }
+              slotProps={{
+                select: { native: true },
+                inputLabel: { shrink: true },
+              }}
+              sx={{ maxWidth: 320 }}
+            >
+              {dates.map(date => (
+                <option key={date} value={date}>
+                  {date === today ? 'Today, ' : ''}
+                  {formatDateLabel(date, 'short')}
+                  {hasWord(date) ? ' (word set)' : ''}
+                </option>
+              ))}
+            </CobraTextField>
+
+            <Box>
+              <CobraPrimaryButton
+                disabled={busy}
+                onClick={() => requestSet('generate')}
+                startIcon={<FontAwesomeIcon icon={selectedHasWord ? faRotate : faWandMagicSparkles} />}
+              >
+                {selectedHasWord ? 'Rotate word' : 'Generate a word'}
+              </CobraPrimaryButton>
+            </Box>
+
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5 }}>
+              <CobraTextField
+                id={wordFieldId}
+                label="Or type your own word"
+                value={typedWord}
+                disabled={busy}
+                error={typedInvalid}
+                onChange={event => {
+                  setTypedWord(event.target.value)
+                  setActionError(null)
+                }}
+                helperText={describeDayWordCheck(typedCheck)}
+                slotProps={{
+                  htmlInput: {
+                    autoComplete: 'off',
+                    autoCapitalize: 'none',
+                    spellCheck: false,
+                    maxLength: 128,
+                  },
+                }}
+                sx={{ flex: '1 1 260px', maxWidth: 420 }}
+              />
+              <CobraSecondaryButton
+                disabled={!canSetTyped}
+                onClick={() => requestSet('typed')}
+                sx={{ mt: '2px' }}
+              >
+                {selectedHasWord ? 'Rotate to my own word' : 'Set my own word'}
+              </CobraSecondaryButton>
+            </Box>
+
+            {actionError !== null && !confirmOpen ? (
+              <ErrorNotice message={actionError} testId="day-word-action-error" />
+            ) : null}
           </Box>
+
+          <Divider sx={{ my: 2 }} />
+
+          <Box component="div" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Typography
+              ref={upcomingHeadingRef}
+              tabIndex={-1}
+              variant="subtitle2"
+              component="h3"
+              sx={{ fontWeight: 700, outline: 'none' }}
+            >
+              Upcoming
+            </Typography>
+            {status.upcoming.length === 0 ? (
+              <Typography variant="body2" data-testid="day-word-upcoming-empty">
+                No words are pre-set for later dates.
+              </Typography>
+            ) : (
+              <Box
+                component="ul"
+                data-testid="day-word-upcoming"
+                sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}
+              >
+                {status.upcoming.map(item => (
+                  <Box
+                    key={item.date}
+                    component="li"
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 1,
+                      border: 1,
+                      borderColor: 'border.main',
+                      borderRadius: 1,
+                      padding: '4px 10px',
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {formatDateLabel(item.date)}
+                    </Typography>
+                    <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                      Word set {formatInstant(item.setAt, timeZone)}
+                    </Typography>
+                    <CobraLinkButton
+                      disabled={busy}
+                      aria-label={`Clear the word for ${formatDateLabel(item.date)}`}
+                      onClick={() => openConfirm({ kind: 'clearUpcoming', date: item.date })}
+                    >
+                      Clear
+                    </CobraLinkButton>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+
+          {status.todaySet ? (
+            <>
+              <Divider sx={{ my: 2 }} />
+              <Box>
+                <CobraDeleteButton
+                  disabled={busy}
+                  onClick={() => openConfirm({ kind: 'turnOff', date: today })}
+                  startIcon={<FontAwesomeIcon icon={faPowerOff} />}
+                >
+                  Turn off word sign-in for today
+                </CobraDeleteButton>
+              </Box>
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
 
       <DayWordConfirmDialog
         open={confirmOpen}

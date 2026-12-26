@@ -384,7 +384,7 @@ export function StaffPanel() {
           </Typography>
           {data.candidates.length === 0 ? (
             <Typography variant="body2" data-testid="staff-no-candidates" sx={{ mt: 0.5 }}>
-              Everyone in your organisation already has a role in this exercise.
+              Everyone in your organization already has a role in this exercise.
             </Typography>
           ) : (
             <Stack direction="row" sx={{ gap: 1, mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>

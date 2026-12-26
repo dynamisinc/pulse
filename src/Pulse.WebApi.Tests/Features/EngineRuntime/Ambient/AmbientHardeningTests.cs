@@ -319,6 +319,25 @@ public sealed class AmbientHardeningTests
             .GetProperty("heldReason").GetString().Should().Be("held:lifecycle");
     }
 
+    [Theory]
+    [InlineData(AmbientPolicyMode.Review)]
+    [InlineData(AmbientPolicyMode.Autonomous)]
+    public async Task LiveAiSwitchedOffAtTheLastBoundary_NeitherQueuesNorPublishes(AmbientPolicyMode mode)
+    {
+        // On for the tick start and the check after generation; off at the final re-read (autonomy-safety story 08).
+        await using var harness = await AmbientLoopHarness.CreateAsync(
+            configure: services => services.AddSingleton<ILiveAiPolicy>(new SwitchLiveAiPolicy { AllowedReads = 2 }));
+        harness.SetPolicy(mode);
+
+        await harness.TickAsync();
+
+        harness.Provider.Calls.Should().BePositive("the burst was generated while live AI was still on");
+        (await harness.ReviewItemsAsync()).Should().BeEmpty();
+        harness.Publisher.Published.Should().BeEmpty();
+        (await harness.PayloadsAsync(EngineEventTypes.Generated)).Single()
+            .GetProperty("heldReason").GetString().Should().Be(EngineEventPayloads.HeldSafety);
+    }
+
     [Fact]
     public async Task AReviewDraft_WhosePolicyWasTurnedOffMidGeneration_IsDiscarded()
     {

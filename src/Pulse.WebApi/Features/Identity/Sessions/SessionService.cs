@@ -274,7 +274,7 @@ public sealed class SessionService
         // Rotate both references (the old ones can no longer be replayed) and renew the windows. The binding is
         // PRESERVED verbatim — no field except the token hashes / timestamps is touched, so refresh can never
         // re-scope to a different exercise or account.
-        var windows = ParticipantSessionCap.Windows(now, endOfExerciseDay, _options);
+        var windows = ParticipantSessionCap.Windows(now, endOfExerciseDay, _options).EndingBy(session.EndsAt);
         var newSessionToken = SessionTokens.Generate();
         var newRefreshToken = SessionTokens.Generate();
         session.TokenHash = SessionTokens.Hash(newSessionToken);

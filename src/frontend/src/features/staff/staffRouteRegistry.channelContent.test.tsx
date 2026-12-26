@@ -55,17 +55,17 @@ describe('/staff/content on the real registry', () => {
 
   it.each(readers.flatMap(role => [[role, false], [role, true]] as const))(
     '%s reaches the content page (useMockData=%s)',
-    (role, useMock) => {
+    async (role, useMock) => {
       renderAt(role, useMock, '/staff/content')
-      expect(screen.getByTestId('stub-channel-content')).toBeInTheDocument()
+      expect(await screen.findByTestId('stub-channel-content')).toBeInTheDocument()
       expect(screen.getByTestId('location')).toHaveTextContent(/^\/staff\/content$/)
       expect(screen.queryByTestId('login-sentinel')).not.toBeInTheDocument()
     },
   )
 
-  it('keeps the run sheet\'s ?preview= link intact', () => {
+  it('keeps the run sheet\'s ?preview= link intact', async () => {
     renderAt('controller', false, '/staff/content?preview=abc-123')
-    expect(screen.getByTestId('stub-channel-content')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-channel-content')).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('/staff/content?preview=abc-123')
   })
 

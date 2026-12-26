@@ -18,7 +18,8 @@
  * "N participants · M signed in · K with no link". *Signed in* means the person
  * has signed in at least once (`lastSignInAt` is present) — the triage number,
  * "who still has not made it in". It is not "has a live session right now"
- * (that is the Sessions column). *With no link* is `link.status === 'none'`.
+ * (that is the Sessions column). *With no link* is `link.status === 'none'`,
+ * leaving out guests who joined with the group link (story 15): they got in without one.
  *
  * World: STAFF. No UI.
  */
@@ -135,7 +136,7 @@ export interface RosterSummary {
   readonly total: number
   /** Has signed in at least once. */
   readonly signedIn: number
-  /** Link status `none` (never issued). */
+  /** Link status `none` (never issued), and not a group-link guest. */
   readonly noLink: number
 }
 
@@ -143,7 +144,9 @@ export function summarizeRoster(entries: readonly RosterEntryDto[]): RosterSumma
   return {
     total: entries.length,
     signedIn: entries.filter(entry => entry.lastSignInAt !== undefined).length,
-    noLink: entries.filter(entry => entry.link.status === 'none').length,
+    noLink: entries.filter(
+      entry => entry.link.status === 'none' && !entry.joinedByGroupLink,
+    ).length,
   }
 }
 

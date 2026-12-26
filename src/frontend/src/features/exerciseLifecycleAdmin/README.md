@@ -21,6 +21,7 @@ exercise. These are `/api/org/*` and span the caller's **customer tenant**:
 | `GET /api/org/staff-assignments` | `orgAdmin` **alone** | **not consumed yet** — see below |
 | `PATCH /api/org/exercises/{exerciseId}` | `planner`, `orgAdmin` or `controller` | `renameOrgExercise()` (story 22) |
 | `POST /api/org/exercises/{exerciseId}/archive` | `planner`, `orgAdmin` or `controller` | `archiveOrgExercise()` (story 22) |
+| `GET`/`PUT /api/org/live-ai` | `orgAdmin` **alone** | `LiveAiPanel` from `features/liveAi` (autonomy-safety story 08) |
 
 **No org route takes an organization id, in a route, query or body.** The tenant is always the
 caller's own, resolved server-side. Until demo-feedback story 22 no org route took any parameter at

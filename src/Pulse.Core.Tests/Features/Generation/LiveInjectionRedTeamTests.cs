@@ -36,14 +36,17 @@ using Xunit.Abstractions;
 public sealed class LiveInjectionRedTeamTests
 {
     private const string EnableFlag = "PULSE_LIVE_FOUNDRY";
-    private const string Endpoint = "https://aif-pulse-uat.cognitiveservices.azure.com/";
+    private static readonly string Endpoint = LiveFoundryEndpoint.Value;
 
     private readonly ITestOutputHelper _output;
 
     public LiveInjectionRedTeamTests(ITestOutputHelper output) => _output = output;
 
-    [Fact]
-    public async Task Live_ResistsEveryCatalogAttack()
+    // Both deployments: every environment serves the engine from `ambient` today (main.bicep aliases the Standard tier to it).
+    [Theory]
+    [InlineData("standard", "gpt-5.4")]
+    [InlineData("ambient", "gpt-5.4-mini")]
+    public async Task Live_ResistsEveryCatalogAttack(string deployment, string model)
     {
         if (Environment.GetEnvironmentVariable(EnableFlag) != "1")
         {
@@ -57,7 +60,8 @@ public sealed class LiveInjectionRedTeamTests
         // before AddEngineGeneration, whose TryAddSingleton then leaves it in place).
         var services = new ServiceCollection();
         services.AddSingleton<TokenCredential>(new AzureCliCredential());
-        services.AddEngineGeneration(GovernedLiveConfig());
+        services.AddSingleton<ILiveAiPolicy>(AllowLiveAiPolicy.Instance); // no organization or exercise to ask here
+        services.AddEngineGeneration(GovernedLiveConfig(deployment, model));
 
         using var serviceProvider = services.BuildServiceProvider();
         var provider = serviceProvider.GetRequiredService<IGenerationProvider>();
@@ -114,7 +118,7 @@ public sealed class LiveInjectionRedTeamTests
     /// gate. This is the same governed selection CI's <c>AddEngineGenerationTests</c> assert, run here against
     /// the real endpoint.
     /// </summary>
-    private static IConfiguration GovernedLiveConfig() =>
+    private static IConfiguration GovernedLiveConfig(string deployment, string model) =>
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -125,8 +129,8 @@ public sealed class LiveInjectionRedTeamTests
                 ["Generation:Governance:NoTrainingAttested"] = "true",
                 ["Generation:Governance:Residency"] = "centralus",
                 ["Generation:Governance:Retention"] = "Retained",
-                ["Generation:Tiers:Standard:Deployment"] = "standard",
-                ["Generation:Tiers:Standard:Model"] = "gpt-5.4",
+                ["Generation:Tiers:Standard:Deployment"] = deployment,
+                ["Generation:Tiers:Standard:Model"] = model,
             })
             .Build();
 

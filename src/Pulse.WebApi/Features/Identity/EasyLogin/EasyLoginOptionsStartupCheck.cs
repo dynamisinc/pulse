@@ -66,7 +66,7 @@ public sealed partial class EasyLoginOptionsStartupCheck : IHostedService
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Configuration key '{Key}' has a value that is not a whole number in its allowed range; the easy-login default is used instead.")]
+        Message = "Configuration key '{Key}' has a value outside its allowed range or of the wrong kind; the easy-login default is used instead.")]
     private partial void LogValueRefused(string key);
 
     [LoggerMessage(

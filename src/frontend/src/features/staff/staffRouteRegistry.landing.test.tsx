@@ -44,23 +44,23 @@ function renderEvaluatorAt(useMock: boolean, entry: string) {
 describe('evaluator landing on the real registry', () => {
   it.each(['/staff/evaluate', '/staff/evaluate/anything'])(
     'non-mock build: %s lands on the console',
-    entry => {
+    async entry => {
       renderEvaluatorAt(false, entry)
-      expect(screen.getByTestId('stub-controller-console')).toBeInTheDocument()
+      expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
       expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/staff\/console$/)
       expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
       expect(screen.queryByTestId('login-sentinel')).not.toBeInTheDocument()
     },
   )
 
-  it('mock build: /staff/evaluate still reaches the dashboard', () => {
+  it('mock build: /staff/evaluate still reaches the dashboard', async () => {
     renderEvaluatorAt(true, '/staff/evaluate')
-    expect(screen.getByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
     expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/staff\/evaluate$/)
   })
 
-  it('mock build: a bare /staff/nope still goes to the console, not the dashboard', () => {
+  it('mock build: a bare /staff/nope still goes to the console, not the dashboard', async () => {
     renderEvaluatorAt(true, '/staff/nope')
-    expect(screen.getByTestId('stub-controller-console')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
   })
 })

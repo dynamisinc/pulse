@@ -133,6 +133,8 @@ export interface ContentService {
   get(id: string): Promise<ChannelContentStaffDto>
   preview(id: string): Promise<ContentPreviewDto>
   outlets(): Promise<StaffOutletDto[]>
+  /** Adds the channel's standard outlets; safe to repeat. Resolves to the ones this call created. */
+  addDefaultOutlets(channelId: string): Promise<StaffOutletDto[]>
   create(body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   update(id: string, body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   /** Resolves to any side-effect warnings (a 200 body); [] for the usual 204. */

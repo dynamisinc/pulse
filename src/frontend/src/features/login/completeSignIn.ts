@@ -55,6 +55,7 @@
 
 import type { TokenPair } from '@/core/auth'
 import { resetClientSession, setTokens } from '@/core/auth'
+import { markGroupLinkGuest } from '@/core/auth/groupLinkGuest'
 import { rememberStaffSignInSlug } from '@/core/auth/staffSignInSlug'
 
 /**
@@ -89,6 +90,8 @@ export interface CompleteSignInOptions {
    * stored, so every staff sign-in path (sign-in page, invite landing, later flows) stays accurate.
    */
   readonly staffSignInSlug?: string
+  /** Joined with the group link: this browser is their only way in (`groupLinkGuest.ts`). */
+  readonly groupLinkGuest?: boolean
 }
 
 /**
@@ -103,6 +106,7 @@ export function completeSignIn(pair: TokenPair, options: CompleteSignInOptions):
     setTokens(pair)
   }
   resetClientSession()
+  if (options.persist) markGroupLinkGuest(options.groupLinkGuest === true)
   if (!options.persist) rememberStaffSignInSlug(options.staffSignInSlug)
   options.queryClient?.clear()
   options.navigate(options.returnTo ?? SIGNED_IN_PATH, { replace: true })

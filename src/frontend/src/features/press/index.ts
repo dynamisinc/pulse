@@ -15,22 +15,22 @@
  */
 
 import { createElement } from 'react'
-import { registerChannel } from '@/features/channels/routing'
-import { PressChannel, PressThemeScope } from './PressChannel'
+import { lazyChannel, registerChannel, UnskinnedScope } from '@/features/channels/routing'
 import { installPressPublicMock } from './mocks/installPressPublicMock'
 import './skin'
 
 // Dev / test only (a no-op on a live build): press reads answer from the press fixtures.
 installPressPublicMock()
 
+const PressChannel = lazyChannel(() => import('./PressChannel').then(m => m.PressChannel))
+
 registerChannel({
   id: 'press',
   pathPrefix: '/press',
   element: createElement(PressChannel),
-  themeScope: PressThemeScope,
+  themeScope: UnskinnedScope,
+  preload: PressChannel.preload,
 }, import.meta.hot)
 
-export { PressChannel, PressThemeScope } from './PressChannel'
 export { PRESS_ROUTES, matchPressRoute } from './routeTable'
 export type { PressRouteMatch } from './routeTable'
-export { ScheduledChip, ReleaseComposer } from './composer/sheet'

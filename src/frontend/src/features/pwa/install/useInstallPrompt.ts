@@ -21,6 +21,7 @@ import {
   markDismissed,
   recordVisit,
 } from './installEnv'
+import { isGroupLinkGuest } from '@/core/auth/groupLinkGuest'
 import { IOS_INSTALL_PROMPT_ENABLED } from './installConfig'
 
 /** The (non-standard) Chrome install event. */
@@ -106,7 +107,8 @@ export function useInstallPrompt(
   }, [deferred, dismiss])
 
   let mode: InstallMode = 'none'
-  if (exerciseId && !hidden && !isStandalone()) {
+  // An installed app starts signed out, and a group-link guest has no way to sign back in.
+  if (exerciseId && !hidden && !isStandalone() && !isGroupLinkGuest()) {
     if (deferred) mode = 'android'
     else if (iosEligible) mode = 'ios'
   }

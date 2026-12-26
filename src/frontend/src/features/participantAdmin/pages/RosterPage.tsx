@@ -102,6 +102,8 @@ import type { RosterEntryDto } from '../types'
 export interface RosterPageProps {
   /** The day-word panel, rendered above the table. */
   dayWordSlot?: ReactNode
+  /** The group-link panel (story 15), beside the day word. Gates itself: off by default. */
+  groupLinkSlot?: ReactNode
   /** The print-cards action, rendered in the toolbar with the selected ids. */
   renderCardsAction?: (selection: readonly string[]) => ReactNode
   /** The email-links action, rendered in the toolbar with the selected ids. */
@@ -275,6 +277,7 @@ export function RosterPage(props: RosterPageProps) {
 
 function RosterPageBody({
   dayWordSlot,
+  groupLinkSlot,
   renderCardsAction,
   renderEmailAction,
 }: RosterPageProps) {
@@ -448,7 +451,22 @@ function RosterPageBody({
         loading, on a roster error and when loaded; only a 401/403 hides it (the same
         role gate would refuse it too). Absent slot = nothing.
       */}
-      {!denied ? dayWordSlot : null}
+      {!denied && (groupLinkSlot || dayWordSlot)
+        ? (
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'flex-start',
+              gap: 2,
+              '& > *': { flex: '1 1 420px', minWidth: 0 },
+            }}
+          >
+            {groupLinkSlot}
+            {dayWordSlot}
+          </Box>
+        )
+        : null}
 
       {roster.isPending ? <LoadingState /> : null}
       {denied ? <AccessDeniedState /> : null}

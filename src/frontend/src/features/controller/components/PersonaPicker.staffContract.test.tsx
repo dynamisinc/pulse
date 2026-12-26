@@ -123,7 +123,7 @@ describe('PersonaPicker — a failed staff read fails closed AND visibly', () =>
 
     // Fail-CLOSED: nothing is selectable.
     expect(
-      screen.getByTestId('persona-picker-list').querySelectorAll('[role="option"]'),
+      screen.getByTestId('persona-picker-list').querySelectorAll('[role="row"]'),
     ).toHaveLength(0)
 
     // …and the failure is never disguised as "your search matched nothing".

@@ -79,6 +79,27 @@ public static partial class EasyLoginTelemetry
     /// <summary>Event type: a join link was emailed (story 13).</summary>
     public const string LinkEmailedEventType = "participant.link.emailed";
 
+    /// <summary>Event type: staff created the exercise's group link (story 15).</summary>
+    public const string GroupLinkCreatedEventType = "group.link.created";
+
+    /// <summary>Event type: staff replaced the group link (new token).</summary>
+    public const string GroupLinkReplacedEventType = "group.link.replaced";
+
+    /// <summary>Event type: staff closed the group link to new guests.</summary>
+    public const string GroupLinkClosedEventType = "group.link.closed";
+
+    /// <summary>Event type: staff opened the group link again.</summary>
+    public const string GroupLinkReopenedEventType = "group.link.reopened";
+
+    /// <summary>Event type: staff changed the group link's limit.</summary>
+    public const string GroupLinkLimitChangedEventType = "group.link.limit_changed";
+
+    /// <summary>Event type: a guest made an account with the group link.</summary>
+    public const string GuestJoinedEventType = "participant.guest_joined";
+
+    /// <summary>Target entity type: an <c>ExerciseGroupLink</c> row.</summary>
+    public const string GroupLinkEntityType = "groupLink";
+
     /// <summary>Target entity type: a <c>ParticipantLink</c> row.</summary>
     public const string ParticipantLinkEntityType = "participantLink";
 
@@ -134,6 +155,61 @@ public static partial class EasyLoginTelemetry
             new TelemetryActor { Kind = SystemActorKind },
             target: null,
             Serialize(new LoginPayload(FailureOutcome, MethodLiteral(EasyLoginMethod.Link))),
+            time);
+
+    /// <summary>A refused group-link join: an identity-less <c>system</c> actor and NO target (never the token or the name).</summary>
+    /// <param name="exerciseId">The host-resolved exercise.</param>
+    /// <param name="time">The one clock read for the attempt.</param>
+    /// <returns>The event to persist.</returns>
+    public static TelemetryEvent GroupLinkLoginFailed(Guid exerciseId, EasyLoginEventTime time) =>
+        Build(
+            exerciseId,
+            LoginEventType,
+            new TelemetryActor { Kind = SystemActorKind },
+            target: null,
+            Serialize(new LoginPayload(FailureOutcome, MethodLiteral(EasyLoginMethod.GroupLink))),
+            time);
+
+    /// <summary>A guest made an account: the new participant is the actor, the group link the target.</summary>
+    /// <param name="exerciseId">The host-resolved exercise.</param>
+    /// <param name="accountId">The new account.</param>
+    /// <param name="groupLinkId">The <c>ExerciseGroupLink</c> id.</param>
+    /// <param name="time">The one clock read shared with the mutation.</param>
+    /// <returns>The event to add to the same unit of work.</returns>
+    public static TelemetryEvent GuestJoined(Guid exerciseId, Guid accountId, Guid groupLinkId, EasyLoginEventTime time)
+    {
+        RequireId(accountId, nameof(accountId));
+
+        return Build(
+            exerciseId,
+            GuestJoinedEventType,
+            new TelemetryActor { Kind = ParticipantActorKind, ParticipantId = accountId.ToString() },
+            Target(GroupLinkEntityType, groupLinkId, nameof(groupLinkId)),
+            Serialize(new OutcomePayload(SuccessOutcome)),
+            time);
+    }
+
+    /// <summary>A staff change to the group link: the counts only, never the token or the address.</summary>
+    /// <param name="eventType">One of the <c>group.link.*</c> types.</param>
+    /// <param name="exerciseId">The resolved exercise.</param>
+    /// <param name="staff">The acting staff user and role.</param>
+    /// <param name="groupLinkId">The <c>ExerciseGroupLink</c> id (the target).</param>
+    /// <param name="maxGuests">The limit after the change.</param>
+    /// <param name="time">The one clock read shared with the mutation.</param>
+    /// <returns>The event to add to the same unit of work.</returns>
+    public static TelemetryEvent GroupLinkChanged(
+        string eventType,
+        Guid exerciseId,
+        EasyLoginStaffActor staff,
+        Guid groupLinkId,
+        int maxGuests,
+        EasyLoginEventTime time) =>
+        Build(
+            exerciseId,
+            eventType,
+            StaffActor(staff),
+            Target(GroupLinkEntityType, groupLinkId, nameof(groupLinkId)),
+            Serialize(new GroupLinkPayload(RequireCount(maxGuests, nameof(maxGuests)))),
             time);
 
     /// <summary>
@@ -425,6 +501,7 @@ public static partial class EasyLoginTelemetry
     {
         EasyLoginMethod.Link => "link",
         EasyLoginMethod.Word => "word",
+        EasyLoginMethod.GroupLink => "groupLink",
         _ => throw new ArgumentOutOfRangeException(nameof(method), method, "Unknown sign-in method."),
     };
 
@@ -486,6 +563,9 @@ public static partial class EasyLoginTelemetry
     private sealed record DatePayload(
         [property: JsonPropertyName("date")] string Date);
 
+    private sealed record GroupLinkPayload(
+        [property: JsonPropertyName("maxGuests")] int MaxGuests);
+
     private sealed record OutcomePayload(
         [property: JsonPropertyName("outcome")] string Outcome);
 }
@@ -498,6 +578,9 @@ public enum EasyLoginMethod
 
     /// <summary>Sign-in name plus the day word (<c>"word"</c>).</summary>
     Word,
+
+    /// <summary>A typed name on the group-link page (<c>"groupLink"</c>, story 15).</summary>
+    GroupLink,
 }
 
 /// <summary>The staff caller behind a staff action: <c>actor.actingHumanId</c> and <c>actor.role</c>.</summary>

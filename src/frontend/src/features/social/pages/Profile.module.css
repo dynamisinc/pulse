@@ -215,6 +215,8 @@
   .statButton {
     display: inline-flex;
     align-items: center;
+    /* A flex row drops the space between the number and its label. */
+    gap: 4px;
     box-sizing: border-box;
     min-height: var(--pulse-touch-min, 44px);
   }
