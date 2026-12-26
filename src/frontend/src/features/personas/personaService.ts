@@ -290,6 +290,28 @@ export async function resolvePersonas(): Promise<Persona[]> {
 }
 
 /**
+ * True for an account the server made for a participant when they were added to the roster: a
+ * bare, uncastable human nobody on staff wrote (`CitizenPersonaFactory`). The contract has no
+ * explicit flag, so this only decides ORDER; never gate behaviour on it.
+ */
+function looksLikeParticipantAccount(persona: StaffPersona): boolean {
+  return persona.kind === 'human' && persona.castable === false
+    && persona.createdByStaff !== true && !persona.bio
+}
+
+/**
+ * The order every staff list shows: the simulated cast first, then participants' own accounts,
+ * each A to Z. The server returns them in id order, which buried the cast at random among fifty
+ * participants.
+ */
+export function orderStaffPersonas(personas: readonly StaffPersona[]): StaffPersona[] {
+  return [...personas].sort((a, b) =>
+    Number(looksLikeParticipantAccount(a)) - Number(looksLikeParticipantAccount(b))
+    || a.displayName.localeCompare(b.displayName, undefined, { numeric: true })
+    || a.handle.localeCompare(b.handle))
+}
+
+/**
  * Resolves the current exercise's persona instances in the STAFF projection
  * (archetype included). Staff surfaces that read `personaType` MUST use this
  * rather than casting the participant read.
@@ -313,7 +335,7 @@ export async function resolveStaffPersonas(): Promise<StaffPersona[]> {
       'closed rather than rendering an unfiltered, uncategorized persona list.',
     )
   }
-  return response.data
+  return orderStaffPersonas(response.data)
 }
 
 /**
@@ -333,7 +355,7 @@ export async function resolveStaffPersonasIncludingArchived(): Promise<StaffPers
       + 'staff session.',
     )
   }
-  return response.data
+  return orderStaffPersonas(response.data)
 }
 
 export interface UsePersonasResult {
