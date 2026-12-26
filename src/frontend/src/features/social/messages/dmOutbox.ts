@@ -13,6 +13,9 @@
  * NO DUPLICATES: a retry reuses the same `clientMessageId`, which the server
  * stores once. If a send's outcome is unknown (no answer, 5xx) and the thread
  * read then shows the message anyway, {@link mergeThread} drops the local copy.
+ * A stored message accounts for ONE send only, so the ids already accounted for
+ * are remembered after their entries are forgotten: otherwise a second, failed
+ * send of the same text would be matched to the first one's message and vanish.
  */
 
 import { useSyncExternalStore } from 'react'
@@ -45,6 +48,8 @@ export interface OutboxEntry {
 }
 
 let entries: readonly OutboxEntry[] = []
+/** Server message ids that have already accounted for a send. */
+let claimedIds: ReadonlySet<string> = new Set()
 const listeners = new Set<() => void>()
 
 function publish(next: readonly OutboxEntry[]): void {
@@ -57,6 +62,7 @@ function patch(clientMessageId: string, change: Partial<OutboxEntry>): void {
 }
 
 export function resetDmOutbox(): void {
+  claimedIds = new Set()
   publish([])
 }
 registerSessionReset(resetDmOutbox, import.meta.hot)
@@ -70,10 +76,21 @@ export function useDmOutbox(): readonly OutboxEntry[] {
   return useSyncExternalStore(subscribe, () => entries)
 }
 
-/** Drops entries the thread read now covers. */
+export function useDmClaimedIds(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => claimedIds)
+}
+
+/** Drops entries, without recording anything against the thread. */
 export function forgetOutbox(clientMessageIds: readonly string[]): void {
   if (clientMessageIds.length === 0) return
   publish(entries.filter(e => !clientMessageIds.includes(e.clientMessageId)))
+}
+
+/** Drops entries the thread read now covers, remembering which message covered each. */
+export function settleOutbox(covered: readonly CoveredSend[]): void {
+  if (covered.length === 0) return
+  claimedIds = new Set([...claimedIds, ...covered.map(c => c.messageId)])
+  forgetOutbox(covered.map(c => c.clientMessageId))
 }
 
 function newClientMessageId(): string {
@@ -163,27 +180,37 @@ export interface ThreadRow {
   readonly pending?: OutboxEntry
 }
 
+export interface CoveredSend {
+  readonly clientMessageId: string
+  readonly messageId: string
+}
+
 export interface MergedThread {
   readonly rows: readonly ThreadRow[]
   /** Outbox entries the server messages now cover; safe to forget. */
-  readonly covered: readonly string[]
+  readonly covered: readonly CoveredSend[]
 }
 
 /** Server messages (by sequence) followed by this conversation's unconfirmed sends. */
 export function mergeThread(
   server: readonly DmMessage[],
   outbox: readonly OutboxEntry[],
+  alreadyClaimed: ReadonlySet<string> = new Set(),
 ): MergedThread {
   const serverIds = new Set(server.map(m => m.id))
-  const claimed = new Set(outbox.flatMap(e => (e.message ? [e.message.id] : [])))
-  const covered: string[] = []
+  const claimed = new Set([
+    ...alreadyClaimed,
+    ...outbox.flatMap(e => (e.message ? [e.message.id] : [])),
+  ])
+  const covered: CoveredSend[] = []
   const accepted: DmMessage[] = []
   const unconfirmed: OutboxEntry[] = []
 
   for (const entry of outbox) {
     if (entry.message !== undefined) {
-      if (serverIds.has(entry.message.id)) covered.push(entry.clientMessageId)
-      else accepted.push(entry.message)
+      if (serverIds.has(entry.message.id)) {
+        covered.push({ clientMessageId: entry.clientMessageId, messageId: entry.message.id })
+      } else accepted.push(entry.message)
       continue
     }
     const { afterSequence } = entry
@@ -197,7 +224,9 @@ export function mergeThread(
       continue
     }
     claimed.add(match.id)
-    if (entry.status === 'failed') covered.push(entry.clientMessageId)
+    if (entry.status === 'failed') {
+      covered.push({ clientMessageId: entry.clientMessageId, messageId: match.id })
+    }
   }
 
   const stored: ThreadRow[] = [...server, ...accepted]

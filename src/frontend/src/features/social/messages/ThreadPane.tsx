@@ -10,7 +10,9 @@
  * a visible tab.
  *
  * REFUSED SENDS (paused writes and the like) get no Retry; as in the post
- * composer the text stays editable, so it goes back into an empty composer.
+ * composer the text stays editable, so it goes back into an EMPTY composer, one
+ * message at a time. Only that one's bubble is removed by the next send; the
+ * others stay on screen until their turn.
  *
  * WRITES: without `canWrite` (the exercise has ended) there is no composer and
  * no Retry (D1-011: absent, not disabled).
@@ -29,8 +31,8 @@ import { useExerciseEndedFlag } from '@/features/participant-shell/writeGate'
 import { sanitizeText } from '../services/sanitize'
 import { dmKeys, type DmScope } from './dmQueries'
 import {
-  classifySendFailure, forgetOutbox, mergeThread, retryDm, sendDm, useDmOutbox,
-  type ThreadRow,
+  classifySendFailure, forgetOutbox, mergeThread, retryDm, sendDm, settleOutbox,
+  useDmClaimedIds, useDmOutbox, type ThreadRow,
 } from './dmOutbox'
 import { markConversationRead } from './dmService'
 import { DM_BODY_MAX, type DmConversation, type DmCounterpart, type DmMessage } from './types'
@@ -110,8 +112,12 @@ export function ThreadPane({
       e.personaId === scope.personaId && e.recipientPersonaId === counterpart.personaId),
     [outbox, scope, counterpart.personaId],
   )
-  const { rows, covered } = useMemo(() => mergeThread(messages ?? [], mine), [messages, mine])
-  useEffect(() => forgetOutbox(covered), [covered])
+  const claimed = useDmClaimedIds()
+  const { rows, covered } = useMemo(
+    () => mergeThread(messages ?? [], mine, claimed),
+    [messages, mine, claimed],
+  )
+  useEffect(() => settleOutbox(covered), [covered])
 
   const scroller = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -135,6 +141,18 @@ export function ThreadPane({
     if (pinned.current || added.some(row => row.pending?.status === 'sending')) jumpToBottom()
     else if (added.some(row => !row.fromSelf)) setNewBelow(true)
   }, [rows])
+
+  // The keyboard or a taller composer shrinks the history without a scroll event:
+  // stay at the bottom if that is where the reader was.
+  useEffect(() => {
+    const el = scroller.current
+    if (el === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   const handleScroll = () => {
     const el = scroller.current
@@ -167,21 +185,22 @@ export function ThreadPane({
   const [draft, setDraft] = useState('')
   const [rejected, setRejected] = useState(false)
   const countId = useId()
-  // Hand a refused message back to the composer once, without overwriting a newer draft.
+  // Hand refused messages back to the composer, never over a draft.
   const ended = useExerciseEndedFlag()
   const refused = useMemo(
     () => mine.filter(e => e.status === 'failed' &&
       !classifySendFailure(e.error, ended).canRetry),
     [mine, ended],
   )
-  const restored = useRef(new Set<string>())
+  /** The refused entry whose text is in the composer now. */
+  const restored = useRef<string | undefined>(undefined)
   useEffect(() => {
-    for (const entry of refused) {
-      if (restored.current.has(entry.clientMessageId)) continue
-      restored.current.add(entry.clientMessageId)
-      setDraft(current => current || entry.body)
-    }
-  }, [refused])
+    if (draft !== '' || restored.current !== undefined) return
+    const next = refused[0]
+    if (next === undefined) return
+    restored.current = next.clientMessageId
+    setDraft(next.body)
+  }, [refused, draft])
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
     input.current?.focus()
@@ -191,8 +210,9 @@ export function ThreadPane({
       return
     }
     const after = conversationId === undefined ? 0 : messages === undefined ? undefined : newest
-    // Sending again replaces what was refused.
-    forgetOutbox(refused.map(e => e.clientMessageId))
+    // Sending again replaces the refused message that was in the composer.
+    if (restored.current !== undefined) forgetOutbox([restored.current])
+    restored.current = undefined
     sendDm(client, scope, counterpart.personaId, body, after)
     setDraft('')
     setRejected(false)

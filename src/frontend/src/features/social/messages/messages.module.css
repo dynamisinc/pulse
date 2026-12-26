@@ -42,7 +42,10 @@
   min-height: 0;
 }
 
+/* `position: relative` here and on `.scroller`: the visually hidden (absolute)
+   text inside must scroll with its pane, not stretch the whole document. */
 .listPane {
+  position: relative;
   flex: none;
   width: min(340px, 42%);
   overflow-y: auto;
@@ -190,6 +193,7 @@
 }
 
 .scroller {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
