@@ -119,8 +119,7 @@ const NAV_STYLES = `
   box-sizing: border-box;
   height: ${STRIP_HEIGHT};
   padding: 0 16px;
-  background: #fafafa;
-  border-bottom: 1px solid #e3e3e3;
+  /* No fill: the shell's top bar draws the background and the line under it. */
   font-family: system-ui, -apple-system, sans-serif;
 }
 .pulse-channel-nav-strip-list {
@@ -165,8 +164,6 @@ const NAV_STYLES = `
   justify-content: space-around;
   box-sizing: border-box;
   height: ${TAB_BAR_HEIGHT};
-  background: #fafafa;
-  border-top: 1px solid #e3e3e3;
   font-family: system-ui, -apple-system, sans-serif;
 }
 .pulse-channel-nav-tab {

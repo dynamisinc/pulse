@@ -201,6 +201,8 @@ const topBarStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'stretch',
   background: '#fafafa',
+  // One line under the whole strip; the nav's own line stops where Sign out starts.
+  boxShadow: 'inset 0 -1px 0 #e3e3e3',
 }
 
 const topBarNavStyle: CSSProperties = { flex: '1 1 auto', minWidth: 0 }

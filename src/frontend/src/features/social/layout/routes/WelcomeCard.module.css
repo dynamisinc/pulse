@@ -32,9 +32,15 @@
   list-style: none;
 }
 
+.list li {
+  display: flex;
+  gap: 8px;
+}
+
 .icon {
+  flex: none;
   width: 16px;
-  margin-right: 8px;
+  margin-top: 3px;
 }
 
 .close {

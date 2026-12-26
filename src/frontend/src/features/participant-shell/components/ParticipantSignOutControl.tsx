@@ -67,8 +67,6 @@ const rowStyle: CSSProperties = {
   // Alone in the strip (no channel nav) it still sits at the right edge.
   marginLeft: 'auto',
   padding: '0 12px',
-  background: '#fafafa',
-  borderBottom: '1px solid #e3e3e3',
   fontFamily: 'system-ui, -apple-system, sans-serif',
 }
 

@@ -6,7 +6,7 @@
 
 ## Summary
 
-The first 30 minutes of every StartEx is login triage (COR-017, adversarial review A9), and typing a handle and a password on a phone is where it goes wrong. This feature gives each participant three ways in, all provisioned by staff from one roster, none requiring a self-registration page (story 15 adds a fourth that does, off by default and pending approval):
+The first 30 minutes of every StartEx is login triage (COR-017, adversarial review A9), and typing a handle and a password on a phone is where it goes wrong. This feature gives each participant three ways in, all provisioned by staff from one roster, none requiring a self-registration page (story 15 adds a fourth that does, off by default):
 
 1. **A personal link or QR code.** One per person. Tap or scan it and you are signed in as yourself, with your persona and your composer. Valid until staff revoke or reissue it, or EndEx.
 2. **Sign-in name plus today's word.** Staff set one word for the exercise day and read it out; each person types their short sign-in name (`jsmith`) and the word.
@@ -18,7 +18,7 @@ A participant then **stays signed in for the exercise day**: closing the tab and
 
 The epics have no requirement text for personal links, day words or card sheets (see conflict C-9 in `implementation.md`). The stories serve these existing requirements and cite the EL-n decisions for the rest.
 
-* **COR-011** named participant accounts, staff-provisioned, no self-registration. *Holds for stories 01 to 14:* every path signs in an account staff created, and no anonymous route creates or changes an account. **Exception, pending Tom's approval:** [story 15](15-group-link.md), the group link, lets a guest who holds a link staff created make their own participant account (`POST /api/auth/guest`). It is off unless `Authentication:EasyLogin:GroupLinkEnabled` is `true`.
+* **COR-011** named participant accounts, staff-provisioned, no self-registration. *Holds for stories 01 to 14:* every path signs in an account staff created, and no anonymous route creates or changes an account. **Exception, approved by Tom on 2026-12-26:** [story 15](15-group-link.md), the group link, lets a guest who holds a link staff created make their own participant account (`POST /api/auth/guest`). It is off unless `Authentication:EasyLogin:GroupLinkEnabled` is `true`.
 * **COR-012** short-lived sessions with refresh, bound to one exercise and one account. *Preserved:* the access token stays 60 minutes; only the participant refresh window and where the SPA stores it change.
 * **COR-017** participant admin panel / login triage. *Partly delivered* (see [below](#relationship-to-identity-auth-roles08-participant-admin-panel)).
 * **COR-018** participants can operate org personas. A roster row naming an org persona handle binds it; per-human attribution is preserved because each person keeps their own account.
@@ -51,7 +51,7 @@ The epics have no requirement text for personal links, day words or card sheets 
 | 12 | [Printable card sheet (staff)](12-fe-card-sheet.md) | frontend | Must | 1 | contract | In Review | #477 |
 | 13 | [Email the personal link (Azure Communication Services)](13-email-delivery.md) | backend + infra | **Could** | 3 | 02, 03, 10 | In Review | #478 |
 | 14 | [UAT tester provisioning script](14-uat-roster-script.md) | script | Could | 2 | backend deployed | In Review | #479 |
-| 15 | [Group link: one link, type your name, you are in](15-group-link.md) | full stack | Could | later | 02, 03, 04, 08, 10 | Built, off; **COR-011 exception pending approval** | none yet |
+| 15 | [Group link: one link, type your name, you are in](15-group-link.md) | full stack | Could | later | 02, 03, 04, 08, 10 | Built, off; COR-011 exception approved 2026-12-26 | none yet |
 
 **Story 13 is the piece that may slip past the freeze, and nothing else depends on it.** It adds no migration, is dark until configured, and the roster screen works fully without it. If it is not built, delete nothing: the `capabilities.emailLinks: false` flag and the unused slot already cover its absence.
 
@@ -103,7 +103,7 @@ Run on UAT after the backend seam deploy and the frontend deploy, on a real phon
 
 ## Not in this feature (and where it goes)
 
-* Self-registration by the participant (COR-011), with one exception pending approval: a guest holding the group link of [story 15](15-group-link.md), which is off by default. There is no open sign-up page.
+* Self-registration by the participant (COR-011), with one approved exception: a guest holding the group link of [story 15](15-group-link.md), which is off by default. There is no open sign-up page.
 * A per-exercise **branded** pre-login page: needs brand tokens on the pre-auth allowlist; follow-up (C-2).
 * Forwarded-headers handling for a true per-IP limiter, and any limit sized for a 100-person NAT: a `/security-review` deploy decision (C-1).
 * Ending all sessions that used the word when it is rotated: not built; rotation only stops new sign-ins (open question).

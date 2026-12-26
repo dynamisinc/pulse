@@ -18,6 +18,9 @@ param appOwnsCors bool = false
 @description('ExerciseAddresses:BaseDomain (#322, #679): the domain bare stored labels sit under. Empty = only full stored names match.')
 param exerciseBaseDomain string = ''
 
+@description('Authentication:EasyLogin:GroupLinkEnabled (easy-login 15): lets staff create a group join link, by which a guest makes their own participant account. An exception to COR-011, approved by Tom on 2026-12-26 for the 12 Jan demo. False by default. True alone opens nothing: no link exists until staff create one in an exercise.')
+param groupLinkEnabled bool = false
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
 
@@ -357,6 +360,11 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Authentication__EasyLogin__WordPermitPerMinute'
           value: '100'
+        }
+        {
+          // easy-login 15: allows the group join link. No link exists until staff create one.
+          name: 'Authentication__EasyLogin__GroupLinkEnabled'
+          value: groupLinkEnabled ? 'true' : 'false'
         }
         {
           name: 'Authentication__RateLimits__ParticipantLoginPerMinute'

@@ -4,11 +4,10 @@
 **Requirements:** COR-001, COR-012, COR-018, NFR-001, NFR-004, NFR-009, XC-001, XC-004; **exception to COR-011**  ·  **Issue:** none yet
 **Stack:** full stack  ·  **Review:** Tier-2 (new anonymous route, migration)  ·  **Priority:** Could  ·  **Effort:** L
 
-> **This is an exception to COR-011, and it is not approved yet.** COR-011 says participant accounts are created by
-> staff, never by the participant. Here a guest creates their own account, on an anonymous route, by typing a name.
-> **Tom has to approve that.** Until he does, `Authentication:EasyLogin:GroupLinkEnabled` stays unset, and then the
-> route refuses everyone and the staff panel does not appear. To drop the story, leave it off or revert it; nothing
-> else depends on it.
+> **This is an exception to COR-011, approved by Tom on 2026-12-26** for hands-on demos where the guests are not known in
+> advance. COR-011 says participant accounts are created by staff; here a guest holding a link that staff created makes their
+> own. It is off unless `Authentication:EasyLogin:GroupLinkEnabled` is `true` (set in the uat and prod parameter files), and
+> even then no link exists until staff create one.
 
 ## Context
 

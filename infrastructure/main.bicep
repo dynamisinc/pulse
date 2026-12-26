@@ -142,6 +142,9 @@ param appOwnsCors bool = false
 @description('ExerciseAddresses:BaseDomain (#322, #679): with a base domain set, <label>.<base domain> is the address of the exercise stored under that bare label. Bare host name, one per environment. Empty by default: only full stored names match.')
 param exerciseBaseDomain string = ''
 
+@description('Authentication:EasyLogin:GroupLinkEnabled (easy-login 15): lets staff create a group join link, by which a guest makes their own participant account. An exception to COR-011, approved by Tom on 2026-12-26 for the 12 Jan demo. False by default. True alone opens nothing: no link exists until staff create one in an exercise.')
+param groupLinkEnabled bool = false
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
 
@@ -474,6 +477,7 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     appOwnsCors: appOwnsCors
     exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
+    groupLinkEnabled: groupLinkEnabled
     cadenceLinkEnabled: cadenceLinkEnabled
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string

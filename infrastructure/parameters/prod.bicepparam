@@ -73,3 +73,7 @@ param jwtSecretKey = readEnvironmentVariable('JWT_SECRET_KEY', '')
 // routes off (#911).
 param bootstrapSecret = readEnvironmentVariable('BOOTSTRAP_SECRET', '')
 param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUNTS_JSON', '')
+
+// Group join link (easy-login 15), approved by Tom on 2026-12-26 for the 12 Jan demo. Staff still have to create a link.
+// Changing this restarts the API: deploy it at a quiet time.
+param groupLinkEnabled = true
