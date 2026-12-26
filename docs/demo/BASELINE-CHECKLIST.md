@@ -17,8 +17,8 @@
   the other rehearsal content: run-sheet imports, news, weather, direct messages) and
   vetoes stale engine drafts, and is reversible: it prints an undo command. Then run
   `pwsh scripts/uat/Reset-DemoState.ps1 -AutoConfirmResponses`, which must end `READY` (beat 4 needs the
-  switch, and #416 deployed). Then refresh any console tab that was
-  already open. It no longer restarts the API by default. After a restart the old process
+  switch, and #416 deployed). Then refresh any console tab, and any
+  participant Messages tab, that was already open (the clear sends no live push). It no longer restarts the API by default. After a restart the old process
   keeps serving for minutes, and the seed is lost at the handover. If you need a clean slate, run it with
   `-Restart`, wait ~8 minutes, then run it again without it.
 - **The seed pauses the engine.** `Seed-DemoContent.ps1` leaves the pause tier at `engine` (ENGINE PAUSED), and
