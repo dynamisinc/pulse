@@ -13,7 +13,8 @@
 - **Opening state:** July's 4,821 posts and 51 stale drafts were cleared on 2026-10-06 (Decision 4). After
   a clear the feed opens EMPTY until the engine or the controller posts. Record in 1.3 whether that works
   as a demo opening.
-- **Clear, then reset.** Run `pwsh scripts/uat/Clear-DemoContent.ps1` first. It archives older posts and
+- **Clear, then reset.** Run `pwsh scripts/uat/Clear-DemoContent.ps1` first. It archives older posts (and
+  the other rehearsal content: run-sheet imports, news, weather, direct messages) and
   vetoes stale engine drafts, and is reversible: it prints an undo command. Then run
   `pwsh scripts/uat/Reset-DemoState.ps1 -AutoConfirmResponses`, which must end `READY` (beat 4 needs the
   switch, and #416 deployed). Then refresh any console tab that was
