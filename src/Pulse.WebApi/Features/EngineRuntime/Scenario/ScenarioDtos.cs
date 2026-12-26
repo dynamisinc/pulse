@@ -45,6 +45,12 @@ public sealed class ScenarioDto
     [JsonPropertyName("running")]
     public required bool Running { get; init; }
 
+    /// <summary>
+    /// Whether a running story writes nothing right now: the exercise or the engine is paused, or the kill switch stopped it.
+    /// </summary>
+    [JsonPropertyName("held")]
+    public required bool Held { get; init; }
+
     /// <summary>Whether the exercise is in a state where the story can run (live or paused).</summary>
     [JsonPropertyName("exerciseLive")]
     public required bool ExerciseLive { get; init; }

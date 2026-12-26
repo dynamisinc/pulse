@@ -632,13 +632,7 @@ public sealed partial class EngineReviewService
 
     /// <summary>The exercise's stored lifecycle status, or null when it has no row.</summary>
     private Task<string?> ReadStatusAsync(Guid exerciseId, CancellationToken cancellationToken) =>
-
-        // org-scope-exempt(ResolvedScope): exerciseId is this service's server-resolved scope, never a client value.
-        _dbContext.Exercises
-            .AsNoTracking()
-            .Where(exercise => exercise.Id == exerciseId)
-            .Select(exercise => (string?)exercise.Status)
-            .FirstOrDefaultAsync(cancellationToken);
+        _dbContext.ReadStatusAsync(exerciseId, cancellationToken);
 
     /// <summary>Stores the lowering controls so a restart keeps them (engine-runtime story 07). Never throws.</summary>
     private Task PersistSafetyAsync(Guid exerciseId) => _safetyState?.PersistAsync(exerciseId) ?? Task.CompletedTask;
@@ -1659,7 +1653,10 @@ public sealed partial class EngineReviewService
 #pragma warning restore CA1031
             }
 
-            return EngineReviewActionResult.PublishFailed();
+            // The exercise may have ended while the burst was going out (#640): say that, not "failed, try again".
+            return ExerciseLifecycleStates.HasEnded(await ReadStatusAsync(exerciseId, CancellationToken.None))
+                ? EngineReviewActionResult.ExerciseEnded()
+                : EngineReviewActionResult.PublishFailed();
         }
 
         // WR-001 (KNOWN CONSISTENCY LIMITATION — tracked, not silent): the publish above has already reached the

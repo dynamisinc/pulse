@@ -54,12 +54,12 @@ function within<T>(work: Promise<T>): Promise<T> {
 
 /**
  * Posts a value of our own making and expects it back. A web filter's block page answers 200 too,
- * but cannot echo.
+ * but cannot echo. The route sits beside the real sign-in routes, so a filter there fails it.
  */
 async function checkServer(): Promise<{ outcome: CheckOutcome; imageUrl?: string }> {
   const echo = Math.random().toString(36).slice(2) + Date.now().toString(36)
   try {
-    const { data } = await api.post<unknown>('/device-check', { echo }, {
+    const { data } = await api.post<unknown>('/auth/device-check', { echo }, {
       timeout: TIMEOUT_MS,
       headers: { Authorization: false },
     })

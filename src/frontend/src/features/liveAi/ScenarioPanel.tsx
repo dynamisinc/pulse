@@ -81,6 +81,12 @@ function describe(
       text: `Live AI is off for this exercise, so nothing is written. When it is on, the AI plays this scenario.${sample}`,
     }
   }
+  if (scenario.running && scenario.held) {
+    return {
+      on: false,
+      text: `The AI has this scenario, but it is paused or stopped, so it writes nothing now.${sample}`,
+    }
+  }
   if (scenario.running) {
     return { on: true, text: `The AI is playing this scenario now, as ${cast}.${sample}` }
   }

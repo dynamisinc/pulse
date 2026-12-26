@@ -37,6 +37,9 @@ public sealed class ScenarioTests
         pace = "fast",
     };
 
+    private static readonly JsonSerializerOptions SnapshotJson =
+        new() { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+
     private readonly MsSqlContainerFixture _fixture;
 
     public ScenarioTests(MsSqlContainerFixture fixture) => _fixture = fixture;
@@ -120,6 +123,11 @@ public sealed class ScenarioTests
         await TransitionAsync(controller, "live");
         Loop(host, world.ExerciseId)!.Storylines[0].Title.Should().Be("Is the hospital still open?");
 
+        await TransitionAsync(controller, "paused");
+        var paused = await planner.GetFromJsonAsync<JsonElement>(ScenarioEndpoints.Route);
+        paused.GetProperty("running").GetBoolean().Should().BeTrue();
+        paused.GetProperty("held").GetBoolean().Should().BeTrue("a paused exercise writes nothing");
+
         await TransitionAsync(controller, "completed");
         Loop(host, world.ExerciseId).Should().BeNull("the AI stops with the exercise (#640)");
     }
@@ -168,6 +176,36 @@ public sealed class ScenarioTests
         after.StorylineId.Should().Be(before.StorylineId);
         after.Intensity.Should().BeGreaterThanOrEqualTo(before.Intensity).And.BeGreaterThan(0);
         restored.ResponseMatching.AutoConfirmEnabled.Should().BeFalse("a restart never turns a raise on");
+    }
+
+    [RequiresDockerFact]
+    public async Task ALaterAnswer_IsStored_AndAReplacedStoryIsNeverWrittenOver()
+    {
+        var world = await RoleMatrixWorld.SeedAsync(_fixture);
+        await AddCastAsync(world);
+        using var host = new RoleMatrixHost(_fixture.ConnectionString!);
+        using var planner = world.Client(host, await world.TokenForAsync(MatrixRole.Planner));
+        var starter = host.Services.GetRequiredService<ScenarioLoopStarter>();
+        await SaveAsync(planner);
+        var old = Loop(host, world.ExerciseId)!;
+        var story = old.Storylines[0];
+
+        story.Tick(new FixedScenarioClock(20));
+        story.RecordMatchedResponse(20);
+        await starter.SaveProgressAsync(old);
+        story.Tick(new FixedScenarioClock(23));
+        await starter.SaveProgressAsync(old);
+        var intensity = story.ToSnapshot().Intensity;
+        story.RecordMatchedResponse(23);
+        story.ToSnapshot().Intensity.Should().BeLessThanOrEqualTo(intensity);
+        await starter.SaveProgressAsync(old);
+        (await StoredAsync(world))!.MinutesSinceLastOfficialResponse.Should().Be(0);
+        (await StoredAsync(world))!.LastTickScenarioMinute.Should().Be(23, "the second answer was stored too");
+
+        await SaveAsync(planner);
+        story.Tick(new FixedScenarioClock(60));
+        await starter.SaveProgressAsync(old);
+        (await StoredAsync(world))?.StorylineId.Should().NotBe(story.Id);
     }
 
     [RequiresDockerFact]
@@ -241,6 +279,14 @@ public sealed class ScenarioTests
 
     private static ReactionLoopRegistration? Loop(RoleMatrixHost host, Guid exerciseId) =>
         host.Services.GetRequiredService<IReactionLoopRegistry>().Active.SingleOrDefault(loop => loop.ExerciseId == exerciseId);
+
+    private async Task<StorylineRuntimeSnapshot?> StoredAsync(RoleMatrixWorld world)
+    {
+        await using var read = _fixture.CreateContext();
+        var json = (await read.ExerciseScenarios.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(s => s.ExerciseId == world.ExerciseId)).StorylineStateJson;
+        return json is null ? null : JsonSerializer.Deserialize<StorylineRuntimeSnapshot>(json, SnapshotJson);
+    }
 
     private static async Task<JsonElement> SaveAsync(HttpClient client)
     {

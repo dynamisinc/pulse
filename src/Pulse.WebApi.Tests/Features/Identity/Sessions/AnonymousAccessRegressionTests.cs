@@ -162,7 +162,7 @@ public sealed class AnonymousAccessRegressionTests
         // new participant account. The ONE anonymous route that creates an account (an exception to COR-011), so it is off
         // unless Authentication:EasyLogin:GroupLinkEnabled is true, needs a 128-bit token staff created, stops at that
         // link's guest limit, and has its own per-IP limiter, the login body limit and no-store.
-        // exercise-isolation/09 (#52): 22 -> 25 for the device check: POST /api/device-check and its test hub (the hub and its
+        // exercise-isolation/09 (#52): 22 -> 25 for the device check: POST /api/auth/device-check and its test hub (the hub and its
         // negotiate route). People open it days before they have a sign-in. It reads no exercise or account; the POST echoes a
         // value under a per-IP limiter and the login body limit, and the hub joins no group, caps open connections and cuts
         // each one after 30 seconds.

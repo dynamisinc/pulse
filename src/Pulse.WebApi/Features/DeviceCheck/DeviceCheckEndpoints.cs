@@ -38,13 +38,13 @@ public sealed class DeviceCheckResponse
 /// </summary>
 /// <remarks>
 /// Both routes are anonymous on purpose: the page is opened days before anyone has a sign-in. They read and store nothing about
-/// the visitor or any exercise. The POST has the shape of a sign-in (a small JSON body to the API host), so whatever would stop
-/// a sign-in stops it too, without touching a sign-in route or its limits.
+/// the visitor or any exercise. The POST has the shape of a sign-in (a small JSON body to the API host) and sits under the
+/// sign-in path, so a filter that blocks either stops it too, without using up a real sign-in route's limits or audit.
 /// </remarks>
 public static class DeviceCheckEndpoints
 {
     /// <summary>The echo route.</summary>
-    public const string Route = "/api/device-check";
+    public const string Route = "/api/auth/device-check";
 
     /// <summary>The live-updates test hub.</summary>
     public const string HubRoute = "/hubs/device-check";

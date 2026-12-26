@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social;
@@ -50,6 +51,8 @@ public sealed partial class ScenarioService
     private readonly ICurrentStaffSessionAccessor _staffSession;
     private readonly PersonaCastSeeder _cast;
     private readonly ScenarioLoopStarter _starter;
+    private readonly EngineAutonomyRegistry _autonomy;
+    private readonly PauseTierRegistry _pauseTiers;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates the service.</summary>
@@ -58,6 +61,8 @@ public sealed partial class ScenarioService
     /// <param name="staffSession">Who is saving.</param>
     /// <param name="cast">Reads who the AI may post as.</param>
     /// <param name="starter">Starts the story in a live exercise.</param>
+    /// <param name="autonomy">Says whether the kill switch stopped the AI.</param>
+    /// <param name="pauseTiers">Says whether a controller paused the AI.</param>
     /// <param name="timeProvider">The server wall clock.</param>
     public ScenarioService(
         PulseDbContext dbContext,
@@ -65,6 +70,8 @@ public sealed partial class ScenarioService
         ICurrentStaffSessionAccessor staffSession,
         PersonaCastSeeder cast,
         ScenarioLoopStarter starter,
+        EngineAutonomyRegistry autonomy,
+        PauseTierRegistry pauseTiers,
         TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -72,6 +79,8 @@ public sealed partial class ScenarioService
         ArgumentNullException.ThrowIfNull(staffSession);
         ArgumentNullException.ThrowIfNull(cast);
         ArgumentNullException.ThrowIfNull(starter);
+        ArgumentNullException.ThrowIfNull(autonomy);
+        ArgumentNullException.ThrowIfNull(pauseTiers);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _dbContext = dbContext;
@@ -79,6 +88,8 @@ public sealed partial class ScenarioService
         _staffSession = staffSession;
         _cast = cast;
         _starter = starter;
+        _autonomy = autonomy;
+        _pauseTiers = pauseTiers;
         _timeProvider = timeProvider;
     }
 
@@ -241,6 +252,9 @@ public sealed partial class ScenarioService
             ResponseWindowMinutes = row?.ResponseWindowMinutes ?? StarterStorylineFactory.DefaultResponseWindowMinutes,
             Pace = CurveByPace.FirstOrDefault(pair => pair.Value == row?.CurveName).Key ?? DefaultPace,
             Running = _starter.IsRunning(exercise.Id),
+            Held = ReactionLoopDriver.HoldsTheEngine(exercise.Status)
+                || _pauseTiers.GetTier(exercise.Id) is PauseTier.Engine or PauseTier.Freeze
+                || _autonomy.GetOrCreate(exercise.Id).IsGenerationStopped,
             ExerciseLive = ScenarioLoopStarter.RunsIn(exercise.Status),
             CastCount = (await _cast.ReadCastAsync(exercise.Id, cancellationToken)).Count,
             UpdatedAt = row?.UpdatedAt,

@@ -167,7 +167,7 @@ public sealed class OrganizationScopeSweepTests
         // StoredLiveAiPolicy (the id the reaction loop or the request scope resolved).
         // engine-content-seed/04: +2 for the AI scenario: ScenarioService (the IExerciseContext exercise) and
         // ScenarioLoopStarter (that request's id, the lifecycle transition's row, or the server's own scenario rows).
-        // #640: +2 for "has it ended": EngineReviewService's status read by its resolved scope, and InjectBurstRunner's
+        // #640: +2 for "has it ended": ExerciseStatusReader (every caller passes its resolved scope), and InjectBurstRunner's
         // sweep, which drops the firing items of an ended exercise and returns nothing of it.
         ["ResolvedScope"] = 43,
 

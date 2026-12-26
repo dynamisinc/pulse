@@ -29,6 +29,7 @@ using Pulse.WebApi.Features.EngineRuntime.Review;
 using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
 /// The in-process reaction-loop host (E8 architecture §1.2, implementation.md open question (a) — DECIDED
@@ -701,9 +702,12 @@ public sealed partial class ReactionLoopDriver
         //     The cadence is re-based every held tick (HoldReactionCadence) so resuming does not fire one late,
         //     "long silence" burst per storyline on the first tick. Freeze is skipped whole by the host; it is
         //     listed here only as defense in depth, the same pair the ambient publish gate closes on.
-        //     Live AI switched off for the organization or exercise (story 08) holds the loop the same way.
+        //     Live AI switched off for the organization or exercise (story 08) holds the loop the same way, and so does a
+        //     paused or ended exercise (#640).
         var liveAiOff = await IsLiveAiOffAsync(scopedServices, registration.ExerciseId, cancellationToken).ConfigureAwait(false);
-        var engineHeld = liveAiOff || IsEngineHeld(registration.ExerciseId);
+        var engineHeld = liveAiOff
+            || IsEngineHeld(registration.ExerciseId)
+            || HoldsTheEngine(await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false));
         if (engineHeld)
         {
             HoldReactionCadence(registration.Storylines, scenarioMinute);
@@ -925,6 +929,13 @@ public sealed partial class ReactionLoopDriver
     /// </summary>
     private bool IsEngineHeld(Guid exerciseId) =>
         _pauseTiers.GetTier(exerciseId) is PauseTier.Engine or PauseTier.Freeze;
+
+    /// <summary>Whether an exercise in <paramref name="status"/> raises no new AI work: paused, or ended.</summary>
+    /// <param name="status">The stored status; <c>null</c> (no row) holds nothing, as before.</param>
+    /// <returns><c>true</c> when it is held.</returns>
+    internal static bool HoldsTheEngine(string? status) =>
+        ExerciseLifecycleStates.HasEnded(status)
+        || (ExerciseLifecycleStates.TryParse(status, out var state) && state == ExerciseLifecycleStates.Paused);
 
     /// <summary>
     /// Whether the organization or exercise switch has live AI off (autonomy-safety story 08), read fresh so a change

@@ -194,12 +194,26 @@ public sealed partial class ScenarioLoopStarter
         _addressingInbox.Clear(exercise.Id);
     }
 
-    /// <summary>Stops an exercise's loop for good (EndEx).</summary>
+    /// <summary>
+    /// Stops an exercise's loop for good (EndEx). Waits for a start that is under way, which may have read the exercise as
+    /// live before it ended and would otherwise register its loop after this.
+    /// </summary>
     /// <param name="exerciseId">The exercise.</param>
-    public void Stop(Guid exerciseId)
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task StopAsync(Guid exerciseId, CancellationToken cancellationToken = default)
     {
-        _loops.Remove(exerciseId);
-        _stored.TryRemove(exerciseId, out _);
+        var gate = _gates.GetOrAdd(exerciseId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _loops.Remove(exerciseId);
+            _stored.TryRemove(exerciseId, out _);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>
@@ -230,17 +244,12 @@ public sealed partial class ScenarioLoopStarter
             await using var scope = _scopeFactory.CreateAsyncScope();
             var dbContext = ExerciseScopedContext.For(scope.ServiceProvider, exerciseId);
 
-            // Matched on the storyline too, so a tick of the replaced story can never write over the new one.
-            var row = await dbContext.ExerciseScenarios
-                .SingleOrDefaultAsync(
-                    scenario => scenario.ExerciseId == exerciseId && scenario.StorylineId == snapshot.StorylineId,
-                    cancellationToken)
+            // One UPDATE matched on the storyline too, so a tick of the replaced story can never write over the new one.
+            var json = ScenarioStoryline.Serialize(snapshot);
+            await dbContext.ExerciseScenarios
+                .Where(scenario => scenario.ExerciseId == exerciseId && scenario.StorylineId == snapshot.StorylineId)
+                .ExecuteUpdateAsync(set => set.SetProperty(scenario => scenario.StorylineStateJson, json), cancellationToken)
                 .ConfigureAwait(false);
-            if (row is not null)
-            {
-                row.StorylineStateJson = ScenarioStoryline.Serialize(snapshot);
-                await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
 
             _stored[exerciseId] = snapshot;
         }
@@ -261,12 +270,16 @@ public sealed partial class ScenarioLoopStarter
 
     private static bool MovedOn(StorylineRuntimeSnapshot stored, StorylineRuntimeSnapshot now) =>
         now.StorylineId != stored.StorylineId
-        || now.MinutesSinceLastOfficialResponse < stored.MinutesSinceLastOfficialResponse
+        || ResponseMinute(now) != ResponseMinute(stored)
         || now with
         {
             MinutesSinceLastOfficialResponse = stored.MinutesSinceLastOfficialResponse,
             LastTickScenarioMinute = stored.LastTickScenarioMinute,
         } != stored;
+
+    // The minute officials last answered. Time passing leaves it alone; every answer moves it, even one that follows another.
+    private static int ResponseMinute(StorylineRuntimeSnapshot snapshot) =>
+        snapshot.LastTickScenarioMinute - snapshot.MinutesSinceLastOfficialResponse;
 
     [LoggerMessage(
         Level = LogLevel.Information,

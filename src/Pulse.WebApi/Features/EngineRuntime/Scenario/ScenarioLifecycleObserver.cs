@@ -41,7 +41,7 @@ public sealed class ScenarioLifecycleObserver : IExerciseLifecycleTransitionObse
         }
         else if (!ScenarioLoopStarter.RunsIn(exercise.Status))
         {
-            _starter.Stop(exercise.Id);
+            await _starter.StopAsync(exercise.Id, cancellationToken);
         }
     }
 }

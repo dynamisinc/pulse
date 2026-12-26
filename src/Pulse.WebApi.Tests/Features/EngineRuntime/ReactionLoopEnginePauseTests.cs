@@ -19,6 +19,7 @@ using Pulse.Core.Features.Generation.Services;
 using Pulse.Core.Features.ReactionLoop.Models;
 using Pulse.Core.Features.Storylines.Models;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
@@ -206,6 +207,32 @@ public sealed class ReactionLoopEnginePauseTests
         provider.Calls.Should().Be(expectedCalls);
         (await ReviewItemCountAsync(host, exerciseId)).Should().Be(0);
         storyline.Phase.Should().Be(StorylinePhase.Escalating, "the scenario itself keeps moving");
+    }
+
+    [Theory]
+    [InlineData("paused", 0)]
+    [InlineData("completed", 0)]
+    [InlineData("live", 1)]
+    public async Task Tick_WhileTheExerciseIsPausedOrEnded_GeneratesNothing(string status, int expectedCalls)
+    {
+        var exerciseId = Guid.NewGuid();
+        var manualTime = new ManualTimeProvider(ScenarioStart);
+        var provider = new CountingGenerationProvider();
+        await using var host = BuildHost(manualTime, provider);
+        await ReadAsync(host, exerciseId, context =>
+        {
+            context.Exercises.Add(new Exercise { Id = exerciseId, OrganizationId = Guid.NewGuid(), Name = "Paused", TimeZone = "UTC", Status = status });
+            return context.SaveChangesAsync();
+        });
+        host.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        manualTime.Advance(TimeSpan.FromMinutes(25)); // past the 20-minute window
+        var cast = Cast("@rosa", "@marcus", "@lena");
+        var storyline = SeededStoryline(exerciseId, "Water main contamination fears", cast.Keys.ToList());
+
+        await RunOneTickAsync(host, Registration(exerciseId, [storyline], cast));
+
+        provider.Calls.Should().Be(expectedCalls);
+        (await ReviewItemCountAsync(host, exerciseId)).Should().Be(expectedCalls);
     }
 
     [Fact]

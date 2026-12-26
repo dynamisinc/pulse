@@ -35,6 +35,8 @@ export interface Scenario extends ScenarioText {
   readonly isStarter: boolean
   /** The AI is playing it now. */
   readonly running: boolean
+  /** It writes nothing right now: paused, or stopped by the kill switch. */
+  readonly held: boolean
   readonly exerciseLive: boolean
   /** How many personas the AI may post as. */
   readonly castCount: number
@@ -66,6 +68,7 @@ let mock: Scenario = {
   responseWindowMinutes: 15,
   pace: 'standard',
   running: false,
+  held: false,
   exerciseLive: true,
   castCount: 6,
 }
@@ -86,7 +89,7 @@ const isPace = (value: unknown): value is ScenarioPace =>
 function parse(data: unknown): Scenario {
   const body = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>
   const { situation, concern, expectation, hashtag, responseWindowMinutes, pace } = body
-  const { saved, isStarter, running, exerciseLive, castCount } = body
+  const { saved, isStarter, running, held, exerciseLive, castCount } = body
   if (
     typeof situation !== 'string' ||
     typeof concern !== 'string' ||
@@ -97,6 +100,7 @@ function parse(data: unknown): Scenario {
     typeof saved !== 'boolean' ||
     typeof isStarter !== 'boolean' ||
     typeof running !== 'boolean' ||
+    typeof held !== 'boolean' ||
     typeof exerciseLive !== 'boolean' ||
     typeof castCount !== 'number'
   ) {
@@ -112,6 +116,7 @@ function parse(data: unknown): Scenario {
     saved,
     isStarter,
     running,
+    held,
     exerciseLive,
     castCount,
   }

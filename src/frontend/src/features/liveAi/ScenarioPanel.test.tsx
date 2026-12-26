@@ -28,6 +28,7 @@ const EMPTY: Scenario = {
   responseWindowMinutes: 15,
   pace: 'standard',
   running: false,
+  held: false,
   exerciseLive: false,
   castCount: 4,
 }
@@ -98,6 +99,7 @@ describe('ScenarioPanel', () => {
 
   it.each([
     ['running', { running: true, exerciseLive: true }, /playing this scenario now, as 4 personas/],
+    ['held', { running: true, held: true, exerciseLive: true }, /paused or stopped/],
     ['no cast', { castCount: 0 }, /add at least one persona to the AI cast/],
     ['the sample', { isStarter: true }, /built-in sample/],
     ['live, not running', { exerciseLive: true }, /Save it to start/],
