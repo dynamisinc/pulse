@@ -11,6 +11,8 @@ import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '@/core/auth'
 import { api } from '@/core/services/api'
+// Channels are registered by `App.tsx`; the portal shows a module only for a registered one.
+import '@/features/news'
 import { MOCK_INCIDENT_LEAD } from '@/features/portal/mocks'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { TopStoriesBoardRoute } from './TopStoriesBoardRoute'
@@ -36,6 +38,18 @@ const realGet = api.get.bind(api)
 beforeEach(() => {
   order = [1, 2, 3]
   vi.spyOn(api, 'get').mockImplementation(((url: string, config?: unknown) => {
+    // News and Portal are on for this exercise (the canned mock has Social only).
+    if (url === '/channel-nav-config') {
+      return Promise.resolve({
+        data: {
+          channels: ['social', 'portal', 'news'].map(id => (
+            { id, label: id, icon: id, enabled: true })),
+          currentChannelId: 'social',
+          hideWhenSingleChannel: false,
+        },
+        status: 200,
+      })
+    }
     const params = (config as { params?: { featured?: boolean } } | undefined)?.params
     if (url === '/channels/news/content' && params?.featured) {
       return Promise.resolve({ data: { items: order.map(story), nextCursor: null }, status: 200 })

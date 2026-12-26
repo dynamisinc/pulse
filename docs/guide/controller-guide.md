@@ -73,7 +73,7 @@ What to expect:
 - **Saved settings only.** The preview shows what has been saved. Anything you have typed but not saved is not
   shown, and is still there when you exit.
 - **Links stay in the preview.** A link to Social, News or Weather opens that channel inside the preview, and
-  **Back** returns. If the channel is off or not available, you see the participants' "not found" page and the
+  **Back in preview** returns. If the channel is off or not available, you see the participants' "not found" page and the
   bar says why.
 - **Some links do not open**, for example the alerts history and links to other websites. The bar names what
   it did not open.

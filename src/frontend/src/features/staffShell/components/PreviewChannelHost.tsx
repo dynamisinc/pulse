@@ -71,7 +71,9 @@ import { ReadOnlySessionScope } from '@/core/auth'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { muteTelemetry } from '@/core/telemetry'
 import { ChannelNotFound, ChannelPending, useEnabledChannels } from '@/features/channels/routing'
-import { NewsChannel } from '@/features/news'
+// News, Weather and Press by their component, not their `index`: registering them (and the press
+// dev mock) is `App.tsx`'s job, and a staff surface's import must not do it.
+import { NewsChannel } from '@/features/news/NewsChannel'
 import { AlertBar } from '@/features/participant-shell/components/AlertBar/AlertBar'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import {
@@ -83,9 +85,11 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PortalChannel } from '@/features/portal'
-import { PressChannel, matchPressRoute } from '@/features/press'
+import { PressChannel } from '@/features/press/PressChannel'
+import { matchPressRoute } from '@/features/press/routeTable'
+import '@/features/press/skin'
 import { SocialChannel } from '@/features/social'
-import { WeatherChannel } from '@/features/weather'
+import { WeatherChannel } from '@/features/weather/WeatherChannel'
 import { HOME_PATH, matchSocialRoute } from '@/features/social/layout/socialNavigation'
 import { SocialNavigationProvider } from '@/features/social/layout/SocialNavigationProvider'
 import { SocialBrandScope } from '@/features/social/theme/SocialBrandScope'
@@ -148,9 +152,17 @@ export interface PreviewChannelHostProps {
   onChannel?: (channel: PreviewedChannel) => void
 }
 
-/** The mute's release, shared by the two ends of the preview. */
-interface MuteHold {
-  release?: () => void
+/** The mute's hold, shared by the two ends of the preview. */
+class MuteHold {
+  private free: (() => void) | undefined
+
+  take(): void {
+    this.free = muteTelemetry()
+  }
+
+  release(): void {
+    this.free?.()
+  }
 }
 
 /**
@@ -159,7 +171,7 @@ interface MuteHold {
  */
 function PreviewTelemetryMute({ hold }: { readonly hold: MuteHold }) {
   useLayoutEffect(() => {
-    hold.release = muteTelemetry()
+    hold.take()
   }, [hold])
   return null
 }
@@ -169,7 +181,7 @@ function PreviewTelemetryMute({ hold }: { readonly hold: MuteHold }) {
  * preview: an article reports its `content_dwell` as it unmounts, which must still be muted.
  */
 function PreviewTelemetryRelease({ hold }: { readonly hold: MuteHold }) {
-  useEffect(() => () => hold.release?.(), [hold])
+  useEffect(() => () => hold.release(), [hold])
   return null
 }
 
@@ -183,7 +195,10 @@ interface PreviewChannelsProps {
 function PreviewChannels({ home, onChannel }: PreviewChannelsProps) {
   const { pathname } = useLocation()
   const enabled = useEnabledChannels()
-  const id = channelOfPath(pathname) ?? home
+  // `/` is the landing entry: the portal when participants can open it, else Social (PRT-001).
+  const toSocial = pathname === '/' && home === 'social'
+    && (!isChannelOffered('portal') || (enabled.status === 'ready' && !enabled.isEnabled('portal')))
+  const id = toSocial ? 'social' : channelOfPath(pathname) ?? home
   const followed = id !== home
   const hidden = followed && !isChannelOffered(id)
   const off = followed && !hidden && enabled.status === 'ready' && !enabled.isEnabled(id)
@@ -245,7 +260,7 @@ export function PreviewChannelHost({
     () => new QueryClient({ defaultOptions: staffClient.getDefaultOptions() }),
   )
 
-  const [muteHold] = useState<MuteHold>(() => ({}))
+  const [muteHold] = useState(() => new MuteHold())
 
   return (
     <>

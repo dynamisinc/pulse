@@ -19,6 +19,10 @@ import { SessionProvider } from '@/core/auth'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { api } from '@/core/services/api'
+// Channels are registered by `App.tsx`; the portal shows a module only for a registered one.
+import '@/features/social/registerSocialChannel'
+import '@/features/news'
+import '@/features/weather'
 import {
   buildAndEmit,
   getEmittedTelemetryEvents,

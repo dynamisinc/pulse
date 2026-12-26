@@ -349,7 +349,7 @@ export function PreviewAsParticipant({
             sx={stripButtonSx}
           >
             <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
-            Back
+            Back in preview
           </Box>
         )}
 
