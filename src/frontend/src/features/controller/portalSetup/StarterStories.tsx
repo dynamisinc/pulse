@@ -65,10 +65,12 @@ export function StarterStories() {
         Starter stories
       </Box>
       <Box id="portal-starter-help" sx={{ fontSize: 14 }}>
-        Adds about a dozen everyday local-news stories, tagged background (staff only), some
-        published now and the rest scheduled through the scenario, so quiet stretches don&apos;t
-        look empty. Participants see the stories published now straight away. Safe to press again
-        (it never duplicates or overwrites edits). Removed stories are not restored.
+        Adds about a dozen everyday local-news stories, tagged background (staff only), so quiet
+        stretches don&apos;t look empty. Some are published now and the rest scheduled one an hour.
+        If News is on, participants see the published ones straight away. Add them shortly before
+        StartEx: any story whose time has already passed appears at once when the exercise starts,
+        instead of one an hour. Safe to press again (it never duplicates or overwrites edits).
+        Removed stories are not restored.
       </Box>
       <CobraSecondaryButton
         data-testid="starter-add"
