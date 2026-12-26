@@ -29,12 +29,15 @@ sentiment SVG block, the `engineOff` dashed-card branch). Pre-design brief:
 ## Stories
 | # | Story | Requirement(s) | Design | Status | Issue |
 |---|---|---|---|---|---|
-| 01 | Response latency (evidence-level chip) | EVL-010, CTL-026 | D6-009 | Not Started | — |
-| 02 | Coverage: provisional until confirmed | EVL-011 | D6-010 | Not Started | — |
-| 03 | Reach & sentiment with dial overlay | EVL-012, EVL-014 | D6-008, D6-009 | Not Started | — |
-| 04 | Pre-E8 graceful degradation | EVL-015 | D6-011 | Not Started | — |
+| 01 | Response latency (evidence-level chip) | EVL-010, CTL-026 | D6-009 | In Progress: mock UI only | — |
+| 02 | Coverage: provisional until confirmed | EVL-011 | D6-010 | In Progress: mock UI only | — |
+| 03 | Reach & sentiment with dial overlay | EVL-012, EVL-014 | D6-008, D6-009 | In Progress: mock UI only | — |
+| 04 | Pre-E8 graceful degradation | EVL-015 | D6-011 | In Progress: mock UI only | — |
 | 05 | Misinformation spread tree | EVL-013 | none (deferred — metrics-v2 design pass) | Not Started · deferred: design pass pending | — |
 | 06 | Reach model: definition workshop, exercise-scoped config + admin surface | EVL-012, SOC-054, ADP-004 | none | Not Started | #371 |
+
+**Status (24 Dec 2026).** Stories 01-04 have a mock UI (`features/evaluator/components/metrics/`,
+mock builds only, canned data). Nothing is computed from live data. 05 and 06 are not started.
 
 ## Dependencies
 `evaluation-timeline` (the event stream and dial/jump data every metric here is computed or
