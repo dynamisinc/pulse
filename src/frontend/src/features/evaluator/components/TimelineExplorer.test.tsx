@@ -14,6 +14,7 @@ import { api } from '@/core/services/api'
 import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 import { page, row } from '../timeline.testKit'
 import type { TimelinePage } from '../services/timelineService'
+import { TIMELINE_MAX_ROWS } from '../services/timelineFeed'
 import { TimelineExplorer } from './TimelineExplorer'
 
 const scope = vi.hoisted(() => ({ exerciseId: 'ex-a' }))
@@ -213,6 +214,40 @@ describe('polling', () => {
     expect(ids[0]).toBe('r1201')
     expect(ids.length).toBeLessThanOrEqual(1000)
     expect(ids).not.toContain('r0')
+  }, 60_000)
+
+  it('gives up "Load earlier" rows past the ceiling on release, without re-adding them', async () => {
+    const run = (newest: number, count: number) =>
+      page(
+        Array.from({ length: count }, (_, i) => row(`r${newest - i}`, newest - i)),
+        `after-r${newest - count + 1}`,
+      )
+    let newestPage = run(101, 2)
+    answer = params => (params.before
+      ? page([row('e1', 1), row('e0', 0)], 'after-e0')
+      : newestPage)
+    await renderExplorer()
+    act(() => list().focus())
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await advance()
+    expect(rowIds()).toEqual(['r101', 'r100', 'e1', 'e0'])
+
+    // Each page overlaps the last by one row: 3,001 rows held, one past the ceiling.
+    for (const next of [run(1100, 1000), run(2099, 1000), run(3098, 1000)]) {
+      newestPage = next
+      await advance(10_000)
+    }
+    expect(rowIds()).toEqual(['r101', 'r100', 'e1', 'e0'])
+
+    fireEvent.click(screen.getByRole('button', { name: /new$/ }))
+    await advance()
+    const ids = rowIds()
+    expect(ids).toHaveLength(TIMELINE_MAX_ROWS)
+    expect(ids[0]).toBe('r3098')
+    expect(ids.at(-1)).toBe('r2099')
+    expect(ids).not.toContain('e1')
+    expect(ids).not.toContain('e0')
+    expect(screen.getByRole('button', { name: 'Load earlier' })).toBeInTheDocument()
   }, 60_000)
 
   it('holds a moved row where it was, counting it in "N new", until release', async () => {

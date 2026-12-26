@@ -13,7 +13,8 @@
  *  - Polling never grows the list past its cap: the oldest rows are dropped and the older cursor
  *    moves back to the last row kept, so "Load earlier" reads them again. Cursors are opaque, so
  *    the list is only ever cut after a row the server has issued a cursor for (the last row of a
- *    page). The cap is `TIMELINE_MAX_ROWS`. It is not applied while the list is held for a
+ *    page). A cursor marks a PLACE in the order, so a row that moves (or goes) loses its
+ *    stored one. The cap is `TIMELINE_MAX_ROWS`. It is not applied while the list is held for a
  *    reader; releasing the list applies it (`capFeed`).
  *  - Rows from "Load earlier" are the oldest held, so any trim would cut them first: while one is
  *    held, the cap is not applied. Past the hard ceiling (`TIMELINE_CEILING_ROWS`) they are given
@@ -201,6 +202,13 @@ export function mergeNewestPage(
     .map(row => (inPage.has(row.id) ? row : marked(row, arrived)))
     .sort(newestFirst)
 
+  // A cursor marks its row's place when the server issued it: a row that moved or went keeps
+  // none, or a later cut there would page from the old place and skip rows.
+  const moved = new Set(arrived.map(row => row.id))
+  const current = new Map(
+    [...held.cursors].filter(([id]) => byId.has(id) && !moved.has(id)),
+  )
+
   const merged: TimelineFeed = {
     ...held,
     items,
@@ -208,7 +216,7 @@ export function mergeNewestPage(
     nextBefore: held.items.length === 0 || whole ? page.nextBefore : held.nextBefore,
     earlierIds: new Set([...held.earlierIds].filter(id => byId.has(id))),
     arrivals,
-    cursors: withCursor(held.cursors, page),
+    cursors: withCursor(current, page),
   }
   return trim ? capFeed(merged) : merged
 }
@@ -222,16 +230,20 @@ export function appendEarlierPage(
   page: TimelinePage,
   idsAtRequest: ReadonlySet<string>,
 ): TimelineFeed {
-  const have = new Set(held.items.map(row => row.id))
+  const have = new Map(held.items.map(row => [row.id, row]))
   const late = held.items.filter(row => !idsAtRequest.has(row.id))
   const older = page.items.filter(row => !have.has(row.id)).map(row => marked(row, late))
   const earlierIds = new Set(held.earlierIds)
   for (const row of older) earlierIds.add(row.id)
+  // The held copy wins over this page's: no cursor for one that sits elsewhere in the order.
+  const last = page.items[page.items.length - 1]
+  const heldLast = last && have.get(last.id)
+  const elsewhere = last !== undefined && heldLast !== undefined && !samePlace(heldLast, last)
   return {
     ...held,
     items: [...held.items, ...older].sort(newestFirst),
     nextBefore: page.nextBefore,
     earlierIds,
-    cursors: withCursor(held.cursors, page),
+    cursors: elsewhere ? held.cursors : withCursor(held.cursors, page),
   }
 }

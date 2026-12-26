@@ -43,6 +43,8 @@ Real rows show scenario time through `formatScenarioTime`; never use `scenarioCl
   with every poll, up to 3 x `TIMELINE_MAX_ROWS` (3,000). Past that the earlier rows are given up
   and the list is cut back to the cap; "Load earlier" reads them again. A held list is cut when it
   is released.
+- **Cut after scrolling back.** Clicking "N new" cuts at once. A reader who stops holding the list
+  by scrolling back to the top or leaving it sees the cut on the next poll, up to 10 s later.
 
 In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
 (canned roster) are not mounted.

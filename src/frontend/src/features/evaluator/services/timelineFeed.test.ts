@@ -255,6 +255,45 @@ describe('row cap', () => {
     expect(feed.nextBefore).toBe('after-2101')
   })
 
+  it.each([
+    ['unheld', true],
+    ['held, then released', false],
+  ])('never cuts with the cursor of a row that has since moved (%s)', (_name, trim) => {
+    const first = mergeNewestPage(undefined, page([row('keep', 30)], 'after-keep'))
+    const second = mergeNewestPage(
+      first,
+      page([row('keep', 30), row('mover', 5)], 'after-mover-old'),
+    )
+    // `mover` moves newer, landing on the last place a cut can use; `tail` is just past it.
+    const polled = mergeNewestPage(
+      second,
+      page([...run(1028, 998), row('keep', 30), row('mover', 20), row('tail', 10)], 'after-tail'),
+      { trim },
+    )
+    const cut = capFeed(polled)
+
+    expect(cut.items.at(-1)?.id).toBe('keep')
+    expect(cut.items).toHaveLength(999)
+    expect(cut.nextBefore).toBe('after-keep')
+  })
+
+  it('records no "Load earlier" cursor against a held row that sits elsewhere', () => {
+    const feed = mergeNewestPage(undefined, page([row('keep', 30), row('mover', 20)], null))
+    const next = appendEarlierPage(
+      feed,
+      page([row('mover', 5)], 'after-mover-5'),
+      new Set(ids(feed.items)),
+    )
+    expect(next.cursors.has('mover')).toBe(false)
+    expect(next.nextBefore).toBe('after-mover-5')
+  })
+
+  it('forgets the cursor of a row the server stops returning', () => {
+    const first = mergeNewestPage(undefined, page([row('b', 2), row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([row('c', 3), row('b', 2)]))
+    expect(next.cursors.has('a')).toBe(false)
+  })
+
   it('leaves the ceiling for the release of a held list', () => {
     const full = pollUpTo(1100)
     let feed = appendEarlierPage(
@@ -295,7 +334,10 @@ describe('row cap', () => {
     expect(none.items).toHaveLength(TIMELINE_MAX_ROWS)
 
     const next = mergeNewestPage(none, page(run(1101, 200), 'after-902'))
-    expect(next.items.length).toBeLessThanOrEqual(TIMELINE_MAX_ROWS)
-    expect(next.nextBefore).not.toBeNull()
+    // 1,001 rows, cut after the deepest cursor within the cap: the page that ended at r201.
+    expect(next.items).toHaveLength(901)
+    expect(next.items[0]?.id).toBe('r1101')
+    expect(next.items.at(-1)?.id).toBe('r201')
+    expect(next.nextBefore).toBe('after-201')
   })
 })
