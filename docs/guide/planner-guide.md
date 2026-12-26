@@ -1071,7 +1071,10 @@ Work through this list the day before the exercise and again on the morning.
       under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
 - [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
       controller is the **Lead**.
-- [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
+- [ ] Use **Preview as participant** in the staff header to see Social and, where available, the Portal as
+      players will see them. From **Portal setup** and **Top Stories** it opens on the Portal. It shows saved
+      settings only, and links stay inside the preview (see the
+      [Controller guide](controller-guide.md#preview-as-participant)).
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is
       in fiction or out of fiction. See the [Controller guide](controller-guide.md).

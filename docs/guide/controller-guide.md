@@ -58,11 +58,27 @@ The console shows both, Cadence-style:
 
 To check what participants are seeing without leaving the console:
 
-1. Select **Preview as participant** in the staff header.
-2. The console is replaced by a read-only copy of the participant app, labelled
-   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real feed. You can open threads, profiles and
-   hashtags, but you cannot post, like or follow from it.
-3. Select **Exit preview** to return to the console.
+1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal setup**
+   and on the **Top Stories** board.
+2. The work area is replaced by a read-only copy of the participant app, labelled
+   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real content and alert bar. You can open
+   posts, profiles, pages and materials, but you cannot post, like or follow, and nothing you do is recorded
+   as participant activity.
+3. Choose **Social** or **Portal** at the top. The console opens on Social; Portal setup and Top Stories open
+   on Portal. The choice appears only where Portal is available.
+4. Select **Exit preview** to return to where you were.
+
+What to expect:
+
+- **Saved settings only.** The preview shows what has been saved. Anything you have typed but not saved is not
+  shown, and is still there when you exit.
+- **Links stay in the preview.** A link to Social, News or Weather opens that channel inside the preview, and
+  **Back in preview** returns. If the channel is off or not available, you see the participants' "not found" page and the
+  bar says why.
+- **Some links do not open**, for example the alerts history and links to other websites. The bar names what
+  it did not open.
+- **Portal turned off.** You can still preview it; the bar reads **Portal is off for this exercise:
+  participants cannot open it**.
 
 ## 2. Signing in and the console tour
 

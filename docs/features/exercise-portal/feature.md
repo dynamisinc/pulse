@@ -59,6 +59,7 @@ Parked: D2-002 visual directions (digital / print) and D2-003 layouts (band / gr
 | 21 | [Evergreen filler starter pack](21-evergreen-filler-pack.md) | PRT-030, PRT-031 | backend | 4 | M | F04, F05, F07 | Not Started | #784 |
 | 22 | [Console: Top Stories board](22-console-top-stories-board.md) | PRT-004 | frontend (staff) | 4 | S | F07 | Done | #785 |
 | 23 | [Portal conformance](23-portal-conformance.md) | XC-001, NFR-001 (#680), NFR-002/008, COR-053 | testing | 5 | M | F20 | Not Started | #786 |
+| 24 | [Staff "Preview as participant" for the portal](24-staff-portal-preview.md) | COR-041, PRT-004, PRT-010 | frontend (staff + participant render) | 5 | M | staff-shell 04, 16, 17, 22 | In Review | — |
 
 Totals: **20 in-scope stories** — 4 L (09, 10, 16, 17), 11 M (02, 03, 04, 06, 07, 13, 15, 18, 19, 21, 23), 5 S (01, 11, 12, 14, 22); **3 Deferred (post-December: 05, 08, 20)** — ≈ 31.5 sittings (was 23 stories / 8 L / 11 M / 4 S / ≈ 40.5: 05, 08, 20 deferred; 18 and 19 L → M; 01 M → S). Stack mix: 4 backend (01, 03, 04, 21), 1 fullstack (02), 2 staff-world (16, 22), 1 testing (23), the rest participant frontend. `F##` = channels-foundation story number; `R-x` = a request to a channel (see
 [`implementation.md`](implementation.md)).

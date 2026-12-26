@@ -216,6 +216,9 @@ describe('ControllerConsoleRoute -- Preview as participant (C6)', () => {
     expect(screen.queryByTestId('portal-stub')).not.toBeInTheDocument()
     expect(screen.getByTestId('staff-header-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('preview-bar-label')).toHaveTextContent('PREVIEW AS PARTICIPANT — READ-ONLY')
+    // The console opens the preview on Social and offers Portal (exercise-portal story 24).
+    expect(screen.getByRole('radio', { name: 'Social' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Portal' })).not.toBeChecked()
     // Read-only: no composer, no Post button.
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument()
     expect(screen.queryByTestId('nav-post-button')).not.toBeInTheDocument()

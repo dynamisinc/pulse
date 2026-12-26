@@ -106,7 +106,7 @@ function mount(scenarioNow: Date = MOMENT) {
     <QueryClientProvider client={client}>
       <ExerciseContextProvider>
         <SessionProvider>
-          <PreviewChannelHost scenarioNow={instant} />
+          <PreviewChannelHost channel="social" onRefused={() => {}} scenarioNow={instant} />
         </SessionProvider>
       </ExerciseContextProvider>
     </QueryClientProvider>
