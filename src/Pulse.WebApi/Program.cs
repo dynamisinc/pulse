@@ -17,6 +17,7 @@ using Pulse.WebApi.Features.Org.PeopleDirectory;             // #574
 using Pulse.WebApi.Features.Identity.DayWord;        // easy-login 05
 using Pulse.WebApi.Features.Identity.EasyLogin;      // easy-login 01
 using Pulse.WebApi.Features.Identity.Enrollments;    // identity-auth-roles/16
+using Pulse.WebApi.Features.Identity.GroupLink;      // easy-login 15
 using Pulse.WebApi.Features.Identity.LinkCards;      // easy-login 04
 using Pulse.WebApi.Features.Identity.LinkEmail;      // easy-login 13
 using Pulse.WebApi.Features.Identity.PersonalLinks;  // easy-login 03
@@ -182,6 +183,7 @@ builder.Services.AddRoster();
 builder.Services.AddPersonalLinks();
 builder.Services.AddLinkCards();
 builder.Services.AddDayWord();
+builder.Services.AddGroupLink(); // 15: off unless Authentication:EasyLogin:GroupLinkEnabled is true
 builder.Services.AddLinkEmail();
 
 // Exercise lifecycle administration (E1 exercise-lifecycle-admin, COR-074/075/076) — the ORGANIZATION-tier
@@ -538,6 +540,7 @@ app.MapAccountEndpoints();                 // #59 POST /api/auth/login, POST /ap
 app.MapSharedCredentialLifecycleEndpoints(); // #64 POST /api/staff/shared-credential/{rotate,revoke}
 app.MapPersonalLinkEndpoints();            // easy-login 03 POST /api/auth/join (pre-auth), POST /api/staff/roster/{id}/{link/reissue,link/revoke,disable,enable}
 app.MapDayWordEndpoints();                 // easy-login 05 POST /api/auth/word (pre-auth), GET/PUT/DELETE /api/staff/day-word
+app.MapGroupLinkEndpoints();               // easy-login 15 POST /api/auth/guest (pre-auth), GET/POST/PUT /api/staff/group-link, POST …/replace
 app.MapRosterEndpoints();                  // easy-login 02 GET/POST /api/staff/roster, POST /api/staff/roster/import
 app.MapLinkCardEndpoints();                // easy-login 04 POST /api/staff/roster/cards
 app.MapLinkEmailEndpoints();               // easy-login 13 POST /api/staff/roster/email-links (503 until email is configured)

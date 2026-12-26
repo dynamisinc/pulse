@@ -102,6 +102,7 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("POST", "/api/auth/shared")]
     [InlineData("POST", "/api/auth/join")]
     [InlineData("POST", "/api/auth/word")]
+    [InlineData("POST", "/api/auth/guest")]
     [InlineData("POST", "/api/auth/refresh")]
     [InlineData("POST", "/api/auth/logout")]
     [InlineData("GET", "/health")]

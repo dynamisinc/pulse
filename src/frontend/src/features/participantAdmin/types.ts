@@ -85,6 +85,8 @@ export interface RosterEntryDto {
   /** `Account.LastLoginAt`. */
   lastSignInAt?: string
   createdAt: string
+  /** Joined with the group link (story 15). Absent for everyone staff added. */
+  joinedByGroupLink?: boolean
   /**
    * Only on the `POST /api/staff/roster` (add) answer, when the add changed something else: for
    * example "@{handle} was taken out of the AI cast because a participant now posts as it." (#971).

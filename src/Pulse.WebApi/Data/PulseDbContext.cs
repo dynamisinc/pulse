@@ -227,6 +227,9 @@ public class PulseDbContext : DbContext
     /// <summary>The hashed "word for the day", one per exercise per local date (easy-login/01, EL-9). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<ExerciseDayWord> ExerciseDayWords => Set<ExerciseDayWord>();
 
+    /// <summary>The link guests join with, one per exercise (easy-login/15). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
+    public DbSet<ExerciseGroupLink> ExerciseGroupLinks => Set<ExerciseGroupLink>();
+
     /// <summary>The key that lets Cadence send and fire injects, one per exercise (#529). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<CadenceLinkKey> CadenceLinkKeys => Set<CadenceLinkKey>();
 
@@ -1175,6 +1178,26 @@ public class PulseDbContext : DbContext
             // overwriting the other staff member's rotation and losing its increment. DayWordService re-reads and
             // re-applies (bounded). Model-only: the existing int column, no DDL.
             entity.Property(e => e.ReplacedCount).IsConcurrencyToken();
+        });
+
+        // easy-login/15: one group link per exercise, found by its hash. IExerciseScoped, so the loop below scopes it.
+        modelBuilder.Entity<ExerciseGroupLink>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired();
+            entity.HasIndex(e => e.ExerciseId).IsUnique();
+            entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(ExerciseGroupLink.MaxTokenHashLength);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.Property(e => e.ProtectedToken).IsRequired().HasMaxLength(ExerciseGroupLink.MaxProtectedTokenLength);
+        });
+
+        // easy-login/15: a guest's browser can create at most one account per exercise with one key.
+        modelBuilder.Entity<Account>(entity =>
+        {
+            entity.Property(e => e.GuestJoinKeyHash).HasMaxLength(Account.MaxGuestJoinKeyHashLength);
+            entity.HasIndex(e => new { e.ExerciseId, e.GuestJoinKeyHash })
+                .IsUnique()
+                .HasFilter("[GuestJoinKeyHash] IS NOT NULL");
         });
 
         // ==========================================================================================

@@ -156,8 +156,12 @@ public sealed class AnonymousAccessRegressionTests
         // /api/auth/participant/password/forgot — "I forgot my password" has no session by definition. Always 202 with an
         // empty body after a wall-clock floor, own per-IP limiters, the login body limit, a per-email limit, no-store; they
         // never return a token or a link.
+        // easy-login/15: 20 -> 21 for POST /api/auth/guest — a guest with the exercise's group link types a name and gets a
+        // new participant account. The ONE anonymous route that creates an account (an exception to COR-011), so it is off
+        // unless Authentication:EasyLogin:GroupLinkEnabled is true, needs a 128-bit token staff created, stops at that
+        // link's guest limit, and has its own per-IP limiter, the login body limit and no-store.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            20,
+            21,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 

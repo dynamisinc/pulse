@@ -84,9 +84,14 @@ describe('completeSignIn - order and arguments', () => {
   })
 })
 
-describe('completeSignIn - the three pages all finish through it', () => {
+describe('completeSignIn - the pages all finish through it', () => {
   const pages = import.meta.glob(
-    ['./pages/JoinPage.tsx', './pages/ParticipantSignInPage.tsx', './pages/StaffSignInPage.tsx'],
+    [
+      './pages/GuestJoinPage.tsx',
+      './pages/JoinPage.tsx',
+      './pages/ParticipantSignInPage.tsx',
+      './pages/StaffSignInPage.tsx',
+    ],
     { eager: true, query: '?raw', import: 'default' },
   ) as Record<string, string>
 
@@ -94,8 +99,9 @@ describe('completeSignIn - the three pages all finish through it', () => {
   const code = (source: string) =>
     source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 
-  it('scans all three pages (cannot pass vacuously)', () => {
+  it('scans every page (cannot pass vacuously)', () => {
     expect(Object.keys(pages).sort()).toEqual([
+      './pages/GuestJoinPage.tsx',
       './pages/JoinPage.tsx',
       './pages/ParticipantSignInPage.tsx',
       './pages/StaffSignInPage.tsx',
@@ -103,6 +109,7 @@ describe('completeSignIn - the three pages all finish through it', () => {
   })
 
   it.each([
+    './pages/GuestJoinPage.tsx',
     './pages/JoinPage.tsx',
     './pages/ParticipantSignInPage.tsx',
     './pages/StaffSignInPage.tsx',
@@ -119,6 +126,7 @@ describe('completeSignIn - the three pages all finish through it', () => {
     const ownNavigations = Array.from(source.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim())
     expect(ownNavigations.filter(call => ![
       'forgotPath',
+      'SIGNED_IN_PATH, { replace: true }', // easy-login 15: "Continue as", already signed in
       'PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }',
     ].includes(call ?? ''))).toEqual([])
   })
@@ -129,6 +137,7 @@ describe('completeSignIn - the three pages all finish through it', () => {
     const persistOf = (path: string): string | undefined =>
       /\bpersist:\s*(true|false)\b/.exec(callArguments(code(pages[path] ?? ''), 'completeSignIn'))?.[1]
 
+    expect(persistOf('./pages/GuestJoinPage.tsx')).toBe('true')
     expect(persistOf('./pages/JoinPage.tsx')).toBe('true')
     expect(persistOf('./pages/ParticipantSignInPage.tsx')).toBe('true')
     expect(persistOf('./pages/StaffSignInPage.tsx')).toBe('false')

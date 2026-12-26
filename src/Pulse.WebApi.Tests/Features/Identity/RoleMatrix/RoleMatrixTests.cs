@@ -204,6 +204,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/shared");
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
+        PreAuth("POST /api/auth/guest"); // easy-login/15: group-link guest join (off by default: a bodyless 401)
         PreAuth("POST /api/auth/refresh");
         PreAuth("POST /api/auth/logout");
         PreAuth("POST /api/ops/bootstrap-exercise");
@@ -263,6 +264,9 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/roster/{id:guid}/temporary-password", PlannerOrController); // identity-auth-roles/21 decision 8 (fresh id: bare 404)
         Probe("PUT /api/staff/day-word", PlannerOrController);
         Probe("DELETE /api/staff/day-word", PlannerOrController);
+        Probe("POST /api/staff/group-link", PlannerOrController);         // easy-login/15 (off by default: the bare 404)
+        Probe("PUT /api/staff/group-link", PlannerOrController);
+        Probe("POST /api/staff/group-link/replace", PlannerOrController);
         Probe("POST /api/staff/accounts", PlannerOrController);
         Probe("POST /api/staff/accounts/import", PlannerOrController, Multipart);
         Probe("POST /api/staff/shared-credential/rotate", PlannerOrController);

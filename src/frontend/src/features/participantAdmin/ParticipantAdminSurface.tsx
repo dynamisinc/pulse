@@ -6,10 +6,11 @@
  * finding W-3). This is the INTEGRATION SEAM: the one file that fills the roster
  * page's slots with the stories that were built beside it.
  *
- *   ParticipantAdminSurface            (this file: names dayWord/, cards/ and email/)
+ *   ParticipantAdminSurface            (this file: names dayWord/, cards/, email/ and groupLink/)
  *     > ParticipantAdminRoute          (story 10: frame + header + toolstrip)
  *       > RosterPage                   (story 10: the roster; imports no slot folder)
  *           dayWordSlot        = <DayWordPanel />                      (story 11)
+ *           groupLinkSlot      = <GroupLinkPanel />                    (story 15)
  *           renderCardsAction  = selection => <PrintCardsButton ... /> (story 12)
  *           renderEmailAction  = selection => <EmailLinksButton ... /> (story 13)
  *
@@ -45,6 +46,7 @@ import { ParticipantAdminRoute } from './ParticipantAdminRoute'
 import { PrintCardsButton } from './cards'
 import { DayWordPanel } from './dayWord'
 import { EmailLinksButton } from './email'
+import { GroupLinkPanel } from './groupLink'
 
 /**
  * Story 12's slot. Module-level so the render prop keeps one identity across renders
@@ -89,6 +91,7 @@ export const ParticipantAdminSurface = () => {
   return (
     <ParticipantAdminRoute
       dayWordSlot={<DayWordPanel />}
+      groupLinkSlot={<GroupLinkPanel />}
       renderCardsAction={renderCardsAction}
       renderEmailAction={renderEmailAction}
     />

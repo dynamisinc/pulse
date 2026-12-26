@@ -84,6 +84,7 @@ import { ServerClockSync } from '@/core/clock/ServerClockMount'
 import { RoleAwareEntry, type RoleAwareEntryProps } from './RoleAwareEntry'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import {
   StaffInvitePage,
@@ -93,6 +94,7 @@ import { StaffForgotPasswordPage } from '@/features/staffPasswordReset/pages/Sta
 import { ParticipantForgotPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantForgotPasswordPage' // #576
 import { ParticipantResetPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantResetPasswordPage' // #576
 import {
+  GUEST_JOIN_PATH,
   JOIN_PATH,
   LOGIN_PATH,
   PARTICIPANT_FORGOT_PATH,
@@ -127,6 +129,10 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
     // router state, never a query string).
     { path: PARTICIPANT_FORGOT_PATH, element: <ParticipantForgotPasswordPage /> },
     { path: PARTICIPANT_RESET_PATH, element: <ParticipantResetPasswordPage /> },
+    // Group link (easy-login 15): one link for everyone, the guest types a name. The static
+    // `guest` segment outranks `/join/:token` below.
+    { path: `${GUEST_JOIN_PATH}/:token`, element: <GuestJoinPage /> },
+    { path: GUEST_JOIN_PATH, element: <GuestJoinPage /> },
     // Personal-link sign-in (easy-login 08). Pre-auth like the two above. The bare
     // path is the scrubbed address after a reload (the token is gone by then).
     {

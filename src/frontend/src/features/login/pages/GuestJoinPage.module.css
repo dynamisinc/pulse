@@ -1,0 +1,109 @@
+/*
+ * features/login/pages/GuestJoinPage.module.css
+ * ---------------------------------------------------------------------------
+ * What the group-link page (easy-login, story 15) adds to `JoinPage.module.css`: one
+ * field and a quieter second action. Same palette, 16px text (so iOS does not zoom) and
+ * targets of 44px or more. PARTICIPANT world: no COBRA, no MUI.
+ */
+
+.form,
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+.form {
+  gap: 16px;
+  margin: 0;
+}
+
+.field {
+  gap: 6px;
+}
+
+.label {
+  color: #10202e;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #7f8c98;
+  border-radius: 8px;
+  background: #fbfcfd;
+  color: #10202e;
+  font: inherit;
+  font-size: 18px;
+}
+
+.input:focus-visible {
+  border-color: #2b5f75;
+  outline: 2px solid #2b5f75;
+  outline-offset: 1px;
+}
+
+.input[aria-invalid='true'] {
+  border: 2px solid #8a2a2a;
+}
+
+.hint {
+  margin: 0;
+  color: #4a5b68;
+  font-size: 16px;
+}
+
+.fieldError {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #8a2a2a;
+  font-size: 16px;
+}
+
+.buttonIcon {
+  margin-right: 10px;
+}
+
+.form button[type='submit'] {
+  scroll-margin-bottom: 16px;
+}
+
+/* The second choice: a real 44px target, underlined so it is not colour-only. */
+.quietAction {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: #2b5f75;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.quietAction:focus-visible {
+  outline: 2px solid #10202e;
+  outline-offset: 2px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
