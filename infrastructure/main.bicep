@@ -148,6 +148,15 @@ param endLockedExerciseIds string = ''
 @description('CadenceLink:Enabled (#529): lets Cadence send its social media injects to an exercise and fire them, with a key a controller makes. False by default: every key is refused.')
 param cadenceLinkEnabled bool = false
 
+@description('CadenceSignOn:Enabled (#529): lets staff who are signed in to Cadence open their Pulse exercise without signing in again. Needs cadenceLinkEnabled and a public key. False by default.')
+param cadenceSignOnEnabled bool = false
+
+@description('CadenceSignOn:PublicKeys:0 (#529): the public half of the key Cadence signs with, as base64 or PEM. Not a secret, but whoever can change it can sign in as any staff member.')
+param cadenceSignOnPublicKey string = ''
+
+@description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
+param cadenceSignOnSecondPublicKey string = ''
+
 // ============================================================================
 // Size and naming, per environment (defaults are UAT's)
 // ============================================================================
@@ -475,6 +484,9 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
     cadenceLinkEnabled: cadenceLinkEnabled
+    cadenceSignOnEnabled: cadenceSignOnEnabled
+    cadenceSignOnPublicKey: cadenceSignOnPublicKey
+    cadenceSignOnSecondPublicKey: cadenceSignOnSecondPublicKey
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what

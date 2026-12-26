@@ -145,6 +145,12 @@ param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
 // in-memory engine state: change it only at a quiet time, never during a run, and run the demo reset afterwards.
 param cadenceLinkEnabled = true
 
+// #529: Open in Pulse, from Cadence. To turn it on, paste the public key here and set the first line to true. Making the key:
+// docs/OPERATE.md. The private half is the PULSE_SIGN_ON_PRIVATE_KEY secret in the Cadence repository. Each environment needs
+// its own key pair. Changing these restarts the API, as above.
+param cadenceSignOnEnabled = false
+param cadenceSignOnPublicKey = ''
+
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
 // so this deploys without the Entra admin. Optionally set sqlEntraAdminObjectId to also configure an

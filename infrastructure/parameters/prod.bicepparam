@@ -60,6 +60,11 @@ param staticWebAppCustomDomain = ''
 param endLockedExerciseIds = ''
 // #529: production Cadence sends its social media injects here.
 param cadenceLinkEnabled = true
+// #529: Open in Pulse, from Cadence. To turn it on, paste the public key here and set the first line to true. Making the key:
+// docs/OPERATE.md. The private half is the PULSE_SIGN_ON_PRIVATE_KEY secret in the Cadence repository. Each environment needs
+// its own key pair.
+param cadenceSignOnEnabled = false
+param cadenceSignOnPublicKey = ''
 
 // --- SQL --------------------------------------------------------------------------
 param sqlAdminLogin = 'sqladmin'
