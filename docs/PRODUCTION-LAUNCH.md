@@ -46,7 +46,7 @@ the GitHub environment named `production`.
    | `GUEST_SIGNING_KEY` (32 or more, not the JWT key) | | yes |
    | `EMAIL_CONNECTION_STRING` | no, Pulse email needs no key | yes |
    | `BOOTSTRAP_SECRET` | yes | |
-   | `STAFF_IDENTITY_ACCOUNTS_JSON`, with at least `controller1` and `planner1` | yes | |
+   | `STAFF_IDENTITY_ACCOUNTS_JSON`, with `controller1`, `planner1` and `orgadmin1` | yes | |
    | `AZURE_SQL_CONNECTION_STRING` | after step 2 | after step 2 |
    | `AZURE_STATIC_WEB_APPS_API_TOKEN` | after step 2 | after step 2 |
 
@@ -88,7 +88,8 @@ record.
 
 1. Create it with `POST /api/ops/bootstrap-exercise`, as in
    [the UAT steps](features/login/06-uat-goLive-config-runbook.md), with `hostname` set to
-   `app-pulse-api-prod-dynamis.azurewebsites.net`. Assign `controller1` and `planner1`.
+   `app-pulse-api-prod-dynamis.azurewebsites.net`. Assign `controller1` and `planner1`, and
+   `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself, and step 6 needs one.
 2. Put its id in `endLockedExerciseIds` in `prod.bicepparam` and run **Deploy Infrastructure**. This restarts the API.
 3. Add a firewall rule for your computer on `sql-pulse-prod-dynamis`.
 4. Load the demo: `pwsh scripts/prod/Invoke-DemoReset.ps1 -ExerciseId <id> -WhatIf`, then without `-WhatIf`.
@@ -124,7 +125,10 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
 4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and
    the two attestations) and the new alert rules. Stop if it shows anything else.
 5. **Send a test alert** (Azure portal, **Monitor**, **Alerts**, **Action groups**, **Test**) and check that the email arrives.
-6. **Run the demo reset** with `-AllowLiveProvider`. Then approve one AI draft in the console and check that it appears in the
+6. **Allow live AI in the organization** ([#1050](https://github.com/dynamisinc/pulse/pull/1050)). Sign in as `orgadmin1`,
+   open **Exercise Management** and turn on **Allow live AI in this organization**. It can start off, and until it is on the
+   engine drafts nothing. Then, as `planner1`, check that **Exercise Settings > Live AI** is on for the demo exercise.
+7. **Run the demo reset** with `-AllowLiveProvider`. Then approve one AI draft in the console and check that it appears in the
    feed.
 
 ## Check before anyone relies on it
