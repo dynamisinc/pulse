@@ -6,7 +6,7 @@
  * it never collides with a developer's `npm run dev` on 5198.
  *
  * The one difference from `npm run dev`: a tiny in-memory Vite plugin lets the
- * browser override three MOCK seams through localStorage (see
+ * browser override the MOCK seams through localStorage (see
  * MOCK_SEAM_REWRITES below):
  *   - pulse.guideShots.role    the mock session's role (and, derived from it,
  *                              its world). In plain mock mode the session is
@@ -16,6 +16,7 @@
  *   - pulse.guideShots.alerts  JSON alert list for the participant alert bar
  *                              (the stock mock has none).
  *   - pulse.guideShots.overlay JSON pause/EndEx overlay state (stock: none).
+ *   - pulse.guideShots.channels JSON participant channel list (stock: only Social on).
  * The rewrite happens at transform time only — no file on disk changes, nothing
  * in src/ is edited, and with no key set the app renders exactly as `npm run dev`.
  *
@@ -92,6 +93,15 @@ const MOCK_SEAM_REWRITES = [
     find: 'const MOCK_OVERLAY_STATE: OverlayStateResponseBody = {',
     replace: k => `const MOCK_OVERLAY_STATE: OverlayStateResponseBody = ${readOverride(k, true)} ?? {`,
     key: 'pulse.guideShots.overlay',
+  },
+  {
+    // Participant channels: a JSON array of { id, label, icon, enabled }. The stock mock enables
+    // only Social, so the portal, news, press and weather pages answer "Page not found".
+    file: 'src/features/participant-shell/channelNavConfig.ts',
+    find: "  channels: [\n    { id: 'social', label: 'Social', icon: 'social', enabled: true },",
+    replace: k => `  channels: ${readOverride(k, true)} ?? [\n` +
+      "    { id: 'social', label: 'Social', icon: 'social', enabled: true },",
+    key: 'pulse.guideShots.channels',
   },
 ]
 

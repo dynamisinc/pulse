@@ -581,7 +581,9 @@ function LiveWorldPanel({
         sx={{
           flex: 'none',
           alignItems: 'center',
-          gap: 1.5,
+          flexWrap: 'wrap',
+          rowGap: 0.5,
+          columnGap: 1.5,
           px: '10px',
           py: '6px',
           bgcolor: liveWorldTokens.barBackground,

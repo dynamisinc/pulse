@@ -161,7 +161,8 @@ function LockupText({ surfaceName }: { surfaceName: string }) {
   return (
     <Stack sx={{ lineHeight: 1.05, alignItems: 'flex-start' }}>
       <Typography sx={{ fontSize: 15, fontWeight: 800, letterSpacing: '0.02em' }}>
-        PULSE
+        {/* The space keeps the two lines apart when they are read as one name */}
+        {'PULSE '}
       </Typography>
       <Typography
         sx={{
@@ -253,7 +254,7 @@ export function SurfaceLauncher({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Staff surfaces — currently ${surfaceName}`}
+        aria-label={`PULSE ${surfaceName} — Staff surfaces`}
         onClick={event => setAnchorEl(event.currentTarget)}
         sx={{
           display: 'flex',
