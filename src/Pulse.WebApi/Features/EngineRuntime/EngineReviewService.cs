@@ -21,6 +21,7 @@ using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Publishing;
 using Pulse.WebApi.Features.EngineRuntime.Review;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
 using Pulse.WebApi.Features.Social;
 
@@ -620,6 +621,16 @@ public sealed partial class EngineReviewService
         }
     }
 
+    /// <summary>The exercise's stored lifecycle status, or null when it has no row.</summary>
+    private Task<string?> ReadStatusAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+
+        // org-scope-exempt(ResolvedScope): exerciseId is this service's server-resolved scope, never a client value.
+        _dbContext.Exercises
+            .AsNoTracking()
+            .Where(exercise => exercise.Id == exerciseId)
+            .Select(exercise => (string?)exercise.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+
     /// <summary>
     /// The Tier-2 M-1 post-write lead re-check shared by every raise path: whether the SESSION person still holds the
     /// lead controller enrollment on the server-resolved exercise, read live from the database through this request's
@@ -1198,7 +1209,9 @@ public sealed partial class EngineReviewService
             var burst = await PrepareBurstAsync(item, exerciseId, input: null, leadTextOverride: null, cancellationToken);
 
             // Story 08: the live-AI switches are a database read, so this is the last await before the re-decision.
-            var liveAiOff = await IsLiveAiOffAsync(exerciseId, cancellationToken);
+            // #640: outside a live exercise (EndEx above all) nothing sends itself; the draft is held.
+            var held = await IsLiveAiOffAsync(exerciseId, cancellationToken)
+                || !ExerciseLifecycleStates.BehaviourOf(await ReadStatusAsync(exerciseId, cancellationToken)).ScenarioContentFires;
 
             // NO await between this re-decision and the publisher call. The governed timeout-auto-send flag is a
             // synchronous field read (PROVIDER-GOVERNANCE §8): unauthorised reads swamped mode as OFF → HOLD.
@@ -1208,7 +1221,7 @@ public sealed partial class EngineReviewService
                 state.ResolveEffective(item.StorylineId),
                 currentMinute,
                 state.SwampedModeEnabled && _timeoutAutoSendAuthorized,
-                _providerCut.IsCutToFake(exerciseId) || liveAiOff);
+                _providerCut.IsCutToFake(exerciseId) || held);
             if (recheck.Disposition == TimeoutDisposition.Publish)
             {
                 publishResult = await _publisher.PublishBurstAsync(burst, cancellationToken);
@@ -1582,6 +1595,12 @@ public sealed partial class EngineReviewService
             return EngineReviewActionResult.AlreadyResolved();
         }
 
+        // #640: an approval after EndEx would put a post into a world that is over.
+        if (ExerciseLifecycleStates.HasEnded(await ReadStatusAsync(exerciseId, cancellationToken)))
+        {
+            return EngineReviewActionResult.ExerciseEnded();
+        }
+
         var burst = await PrepareBurstAsync(item, exerciseId, input, leadTextOverride, cancellationToken);
         var publishResult = await _publisher.PublishBurstAsync(burst, cancellationToken);
 
@@ -1836,6 +1855,9 @@ public enum EngineReviewOutcome
     /// <summary>The item is already resolved (Published/Vetoed) and cannot be acted on again (409).</summary>
     AlreadyResolved,
 
+    /// <summary>The exercise has ended; nothing is published into it any more (#640).</summary>
+    ExerciseEnded,
+
     /// <summary>The publish funnel did not fully reach the feed (a post came back Invalid/ScopeUnresolved); the item is left actionable and NOT marked Published (WR-002/SG-001) — mapped to a non-2xx (502).</summary>
     PublishFailed,
 
@@ -1898,6 +1920,9 @@ public sealed class EngineReviewActionResult
 
     /// <summary>The item is already resolved and cannot be acted on again.</summary>
     public static EngineReviewActionResult AlreadyResolved() => new(EngineReviewOutcome.AlreadyResolved, null, null);
+
+    /// <summary>The exercise has ended, so nothing is published any more (409, #640).</summary>
+    public static EngineReviewActionResult ExerciseEnded() => new(EngineReviewOutcome.ExerciseEnded, null, null);
 
     /// <summary>The publish funnel did not fully succeed; the item is left actionable and was NOT marked Published (WR-002/SG-001).</summary>
     public static EngineReviewActionResult PublishFailed() => new(EngineReviewOutcome.PublishFailed, null, null);

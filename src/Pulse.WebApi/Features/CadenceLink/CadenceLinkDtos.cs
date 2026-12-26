@@ -134,6 +134,9 @@ public static class CadenceFireRefusals
     /// <summary>Someone else was changing the item. Trying again can work.</summary>
     public const string Busy = "busy";
 
+    /// <summary>The Pulse exercise has ended, so nothing more is published into it (#640).</summary>
+    public const string Ended = "ended";
+
     /// <summary>A Pulse controller skipped the item.</summary>
     public const string Skipped = "skipped";
 
