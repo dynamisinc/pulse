@@ -222,3 +222,24 @@ describe('BottomTabBar: CSS contract (phones only, fixed, safe-area, 44px)', () 
     expect(css).toContain('var(--pc-accent)')
   })
 })
+
+describe('BottomTabBar: Messages (direct messages)', () => {
+  it('is a sixth cell between Notifications and Profile, with a counted name', () => {
+    render(
+      <MemorySocialNavigationProvider initialEntries={['/home']}>
+        <BottomTabBar
+          self={persona('dreyes_fh')}
+          onCompose={vi.fn()}
+          showNotifications
+          messagesUnread={2}
+        />
+      </MemorySocialNavigationProvider>,
+    )
+    const order = Array.from(screen.getByRole('navigation').querySelectorAll('a, button'))
+      .map(el => el.getAttribute('aria-label') ?? el.textContent)
+    expect(order).toEqual(
+      ['Home', 'Explore', 'Post', 'Notifications', 'Messages, 2 unread', 'Profile'],
+    )
+    expect(screen.getByTestId('tab-messages-badge')).toHaveTextContent('2')
+  })
+})

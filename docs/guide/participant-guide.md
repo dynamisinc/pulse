@@ -98,14 +98,30 @@ _Screenshots to follow (Android banner and iOS sheet via mock overrides)._
   Some posts are marked **Pinned** for everyone.
 - **Edit your own post** within 15 minutes of posting, using **Edit post**. Everyone can see that a
   post was **Edited** and can read its edit history. *(Rolling out. You may not see this yet.)*
-- **Follow** accounts, and use **Home**, **Explore**, **Notifications** and **Profile** to find your
-  way around (see *On a phone or tablet* below for where they are). A number on **Notifications**
-  shows how many you have not read yet.
+- **Follow** accounts, and use **Home**, **Explore**, **Notifications**, **Messages** and
+  **Profile** to find your way around (see *On a phone or tablet* below for where they are). A
+  number on **Notifications** shows how many you have not read yet.
 - **Read an account's earlier posts.** A profile lists the account's posts newest first. Older posts show a full date
   instead of "2d ago". Select **Load older posts** under the list to go further back. It works on every tab.
 - **Go further back anywhere.** **Home**, **Following** and hashtag pages start with the newest posts and have the same
   **Load older posts** button at the bottom. A search looks through every post, not only the ones on your screen; when
   there are more matches, select **Load older results**.
+
+### Messages
+
+*(Rolling out. You may not see this yet. If there is no **Messages** button, your exercise does not
+use it.)*
+
+**Messages** are one-to-one, text only, up to 1,000 characters. **Exercise staff can see direct
+messages.**
+
+- **Start one:** open someone's profile and select **Message**.
+- **Send:** write in **Write a message** and press **Enter** or select **Send**. **Shift + Enter**
+  starts a new line.
+- **If it says Not sent,** select **Retry**. It will not be sent twice.
+- **A number on Messages** shows how many you have not read. Opening the conversation clears it.
+- **If you have scrolled up** and something new arrives, select **New messages** to jump to it.
+- On a phone you see the list first; open a conversation, and use **Back** to return.
 
 ![A post opened as a conversation, with replies below it.](img/participant-thread.png)
 

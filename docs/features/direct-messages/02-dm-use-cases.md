@@ -1,27 +1,40 @@
-# Story: DM use cases (tips / coordination / vectors)
+# Story: DM use cases: controller sends and answers as a persona (API)
 
 **Feature:** Direct messages  ·  **Epic:** E2  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** SOC-061  ·  **Design decisions:** none  ·  **Issue:** #115
+**Requirements:** SOC-061 (CTL-001, XC-006, SOC-003, XC-004, COR-018)   ·  **Design decisions:** none   ·  **Issue:** #115
+**Release scope:** Demo core (Wave 2)
 
 ## Context
-DMs support three use cases: citizen tips to official accounts, coordination between participants, and
-targeted misinformation/social-engineering vectors (a persona DMs a participant) (SOC-061).
+SOC-061 names three uses: tips to official accounts, coordination between participants, and targeted
+misinformation or social engineering from a persona. Coordination and sending a tip work on story 01
+alone. The other half needs staff to **send as a persona**: to answer a tip and to open a vector. Staff
+world (API). See [feature.md](feature.md) open decisions OD-1 to OD-3.
 
 ## Acceptance Criteria
-- [ ] A citizen persona/participant can DM an official account (tip); an official can reply.
-- [ ] Participants can coordinate via DM (participant-to-participant).
-- [ ] A persona (controller/engine-operated) can DM a participant — supporting targeted misinfo/social-
-      engineering scenarios; provenance captured, never participant-visible (SOC-003).
-- [ ] All three flow through story 01's DM infra (no separate mechanism).
+- [ ] Given a controller, when they `POST /api/staff/dms/messages {senderPersonaId, recipientPersonaId,
+      body, clientMessageId}`, then the message lands in the same conversation store as story 01 with origin
+      `controller-as-persona` and the controller recorded as acting human (COR-018). It opens a conversation
+      or answers an existing one.
+- [ ] The participant who holds the recipient persona reads it through story 01's routes, indistinguishable
+      from a participant message; no origin reaches them (XC-002, SOC-003).
+- [ ] A controller cannot send **as** a persona that a participant account holds (409), so staff never
+      speak in a trainee's name in a private thread.
+- [ ] Only the controller role may send: evaluator, planner, participant and read-only callers are refused.
+- [ ] Isolation (COR-001): a sender or recipient from another exercise is refused; nothing is written.
+- [ ] Sanitization, length limit and the one `dm` telemetry event are story 01's (same writer); sends are
+      rate limited. With the server switch off the route answers 404.
 
 ## Out of Scope
-The controller DM-as-persona UI (E7 persona-operation); engine-driven DMs (E8); observability (story 03).
+The console UI (05); engine- or inject-driven DMs (E8, E9); scheduled DMs; bulk send to many recipients.
 
 ## Technical Notes
-Participant world. These are scenario patterns over the same DM infra. See implementation.md (story 02).
+Backend, `Features/DirectMessages/Staff/StaffDmSendEndpoints.cs`. Reuse story 01's `DmMessageWriter`; do
+not add a second write path. A controller send is allowed while the exercise is paused, as staff posts are.
 
 ## Dependencies
-story 01 (DM infra); E7 (persona DMs), E8 (targeted vectors) produce them.
+Story 01.
 
 ## Tests
-- Integration: a persona-to-participant DM delivers with hidden origin; tip + coordination flows work.
+`DmStaffSendTests`: `ControllerSend_IsReadByRecipient_WithoutOrigin`, `CrossExercisePersona_IsRefused`,
+`SendAsParticipantHeldPersona_Returns409`, `EvaluatorAndParticipant_AreRefused`,
+`Telemetry_HasControllerOriginAndActingHuman`, `TipAndReply_RoundTrip`.
