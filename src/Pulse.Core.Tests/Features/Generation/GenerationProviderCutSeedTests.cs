@@ -57,7 +57,7 @@ public sealed class GenerationProviderCutSeedTests
         var registry = new GenerationProviderCutRegistry();
         var configured = new FakeGenerationProvider();
         var fake = new FakeGenerationProvider();
-        var selector = new GenerationProviderSelector(configured, fake, registry);
+        var selector = new GenerationProviderSelector(configured, fake, registry, AllowLiveAiPolicy.Instance);
         var exercise = Guid.NewGuid();
 
         selector.Resolve(exercise).Should().BeSameAs(configured);

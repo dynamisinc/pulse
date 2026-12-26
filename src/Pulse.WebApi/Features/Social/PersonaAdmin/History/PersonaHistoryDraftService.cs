@@ -107,6 +107,12 @@ public sealed partial class PersonaHistoryDraftService
             return new PersonaHistoryDraftResult(PersonaHistoryOutcome.Unavailable, Error: PersonaHistoryMessages.GenerationUnavailable);
         }
 
+        if (_services.GetService(typeof(ILiveAiPolicy)) is ILiveAiPolicy liveAi
+            && !await liveAi.IsGenerationAllowedAsync(gate.ExerciseId, cancellationToken))
+        {
+            return new PersonaHistoryDraftResult(PersonaHistoryOutcome.Unavailable, Error: PersonaHistoryMessages.LiveAiOff);
+        }
+
         var persona = gate.Persona!;
         SetupHistoryResult generated;
         try

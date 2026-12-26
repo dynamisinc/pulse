@@ -1,6 +1,6 @@
 # Story: Read-only staff access to the evaluator dashboard
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-004, COR-013  ·  **Design decisions:** D6-002  ·  **Issue:** #230
 
 ## Context
@@ -24,7 +24,7 @@ story's to remove. See `docs/10-evaluation-aar.md` F10.1 and `feature.md`.
 - [ ] Given the evaluator dashboard, when it renders, then no steering affordance exists anywhere on
       the surface — no pause, no engine kill switch, no fire/veto/approve, no compose, no dial —
       per D6-002 these are **absent**, never rendered-and-disabled.
-- [ ] Given a participant account, or a role other than Evaluator/Director/post-ex Controller, when
+- [ ] Given a participant account, or a staff or participant role other than Evaluator or Controller on the exercise, when
       it requests the evaluator dashboard route, then access is denied — this is a staff-only
       surface, never reachable from a participant session (XC-002).
 - [ ] Given the D7 staff shell, when the evaluator dashboard mounts inside it, then shell-global

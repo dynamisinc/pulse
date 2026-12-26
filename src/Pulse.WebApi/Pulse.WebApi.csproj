@@ -35,6 +35,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- exercise-portal 21 (#784): the versioned evergreen starter pack FillerPack loads. Embedded, not content, under a
+         fixed logical name so a folder move cannot silently break the lookup. -->
+    <Content Remove="Features\Portal\Seed\filler-pack.v1.json" />
+    <None Remove="Features\Portal\Seed\filler-pack.v1.json" />
+    <EmbeddedResource Include="Features\Portal\Seed\filler-pack.v1.json" LogicalName="Pulse.WebApi.Portal.filler-pack.v1.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- persona-management 05 (#57): the bundled avatar library (AvatarLibrary/{personaType}/*.png|jpg|webp plus an optional
          library.json per folder) ships next to the app; AvatarLibraryCatalog scans it at startup. Re-included as ONE content
          set so the SDK's default json/None globs cannot double-list a file. A missing folder is an empty library. -->

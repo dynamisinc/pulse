@@ -1,6 +1,6 @@
 # Story: Reach & sentiment trajectory with controller-dial overlay
 
-**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-012, EVL-014  ·  **Design decisions:** D6-008, D6-009  ·  **Issue:** #227
 
 ## Context

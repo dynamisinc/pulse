@@ -87,8 +87,8 @@ describe('"New persona" in the Ctrl+K persona search', () => {
     const newPersona = await within(palette).findByTestId('persona-create-button')
     expect(newPersona).toHaveTextContent('New persona')
 
-    // Keyboard-reachable: from the palette's search field, Tab lands on it and Enter opens it.
-    await user.tab()
+    // Keyboard-reachable: from the one search field, Shift+Tab lands on it and Enter opens it.
+    await user.tab({ shift: true })
     expect(newPersona).toHaveFocus()
     await user.keyboard('{Enter}')
     await screen.findByRole('dialog', { name: 'New persona' })

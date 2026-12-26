@@ -167,7 +167,7 @@ const UNRESOLVED_CONTEXT_MESSAGE =
   "This address isn't configured for staff sign-in — check the URL your planner gave you."
 
 /** AC4 — the ONE generic message for rejected credentials (401). Never reveals which field. */
-const INVALID_CREDENTIALS_MESSAGE = "Those credentials weren't recognized."
+const INVALID_CREDENTIALS_MESSAGE = "That username and password don't match. Check both and try again."
 
 /** AC5 — DISTINCT from the 401 copy: authenticated, but not assigned to this exercise (403). */
 const NOT_ASSIGNED_MESSAGE = "You're not assigned to this exercise. Contact your planner."
@@ -369,7 +369,7 @@ function ExerciseBoundForm({ contextQuery, onUseEmail }: ExerciseBoundFormProps)
         fullWidth
       />
       <CobraTextField
-        label="Secret"
+        label="Password"
         name="secret"
         type="password"
         autoComplete="current-password"
@@ -741,7 +741,7 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
         aria-disabled={submitting}
         sx={ARIA_DISABLED_SX}
       >
-        Use a username and secret instead
+        Use a username and password instead
       </CobraLinkButton>
     </Box>
   )
@@ -855,9 +855,14 @@ export function StaffSignInPage() {
         }}
       >
         <Stack sx={{ gap: 3, alignItems: 'center', width: '100%', maxWidth: 360 }}>
-          <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-            Staff sign-in
-          </Typography>
+          <Box sx={{ textAlign: 'center' }}>
+            <Typography sx={{ fontWeight: 700, letterSpacing: '0.2em', color: 'text.secondary' }}>
+              PULSE
+            </Typography>
+            <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+              Staff sign-in
+            </Typography>
+          </Box>
           <StaffSignInForm />
         </Stack>
       </Box>

@@ -1,6 +1,6 @@
 # Story: Live annotation capture (≤10 seconds)
 
-**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-020  ·  **Design decisions:** D6-003  ·  **Issue:** #235
 
 ## Context

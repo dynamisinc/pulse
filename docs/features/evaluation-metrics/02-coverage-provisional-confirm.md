@@ -1,6 +1,6 @@
 # Story: Coverage — missed opportunities, provisional until confirmed
 
-**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-011  ·  **Design decisions:** D6-010  ·  **Issue:** #226
 
 ## Context

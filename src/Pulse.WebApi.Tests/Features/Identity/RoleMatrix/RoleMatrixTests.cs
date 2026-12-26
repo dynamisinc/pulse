@@ -205,6 +205,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/shared");
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
+        PreAuth("POST /api/auth/guest"); // easy-login/15: group-link guest join (off by default: a bodyless 401)
         PreAuth("POST /api/auth/refresh");
         PreAuth("POST /api/auth/logout");
         PreAuth("POST /api/ops/bootstrap-exercise");
@@ -240,6 +241,8 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/staff/exercise-settings", PlannerOnly);
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
+        Probe("PUT /api/staff/live-ai", PlannerOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
+        Probe("PUT /api/org/live-ai", OrgAdminOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/enrollments/{id:guid}/lead", PlannerOnly);
 
         // ---- Staff assignment (story 20, #575a): planner on THIS exercise, or an org admin (org scope, own org). The
@@ -264,6 +267,9 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/roster/{id:guid}/temporary-password", PlannerOrController); // identity-auth-roles/21 decision 8 (fresh id: bare 404)
         Probe("PUT /api/staff/day-word", PlannerOrController);
         Probe("DELETE /api/staff/day-word", PlannerOrController);
+        Probe("POST /api/staff/group-link", PlannerOrController);         // easy-login/15 (off by default: the bare 404)
+        Probe("PUT /api/staff/group-link", PlannerOrController);
+        Probe("POST /api/staff/group-link/replace", PlannerOrController);
         Probe("POST /api/staff/accounts", PlannerOrController);
         Probe("POST /api/staff/accounts/import", PlannerOrController, Multipart);
         Probe("POST /api/staff/shared-credential/rotate", PlannerOrController);
@@ -378,6 +384,9 @@ public sealed class RoleMatrixTests
             "PUT /api/portal/config",
             PlannerOrController,
             "{\"layoutKey\":\"anchor\",\"modules\":[{\"id\":\"weather\",\"enabled\":true}],\"version\":999}");
+
+        // exercise-portal 21 (#784): seeding the evergreen starter pack is the portal config write's gate (planner + controller).
+        Probe("POST /api/portal/filler/seed", PlannerOrController);
 
         Probe("DELETE /api/staff/posts/{postId:guid}", ControllerOnly);
         Probe("PUT /api/staff/noise", ControllerOnly);

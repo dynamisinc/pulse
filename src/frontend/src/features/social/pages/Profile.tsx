@@ -137,6 +137,7 @@ import {
   PostCard, VerifiedMark, Avatar, FollowerList, formatMagnitude, type PostView,
 } from '@/features/social'
 import { FollowButton } from '../components/FollowButton'
+import { MessageButton } from '../messages/MessageButton'
 import { FeedSkeleton } from '../components/FeedSkeleton'
 import { LoadOlder } from '../components/LoadOlder'
 import { ProfileSkeleton } from '../components/ProfileSkeleton'
@@ -691,6 +692,7 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
               onFollowerCountChange={handleFollowerCountChange}
             />
           )}
+          <MessageButton personaId={persona.id} displayName={persona.displayName} />
         </div>
       </div>
 

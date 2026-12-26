@@ -193,7 +193,7 @@ describe('S-3 - Ctrl+K works over the (non-modal) takedown step', () => {
 
     expect(await screen.findByRole('dialog', { name: /command palette/i })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByTestId('takedown-dialog')).toBeNull())
-    expect(within(screen.getByTestId('command-palette-search')).getByRole('textbox')).toHaveFocus()
+    expect(screen.getByTestId('persona-picker-search')).toHaveFocus()
     // Nothing was taken down by getting out of the way.
     expect(removedPosts.has(row.dataset.postId ?? '')).toBe(false)
   })
@@ -330,5 +330,23 @@ describe('S-1 - "Reply as..." with the dock already open focuses the text field'
     await user.click(within(second).getByTestId('live-world-reply-as'))
     await waitFor(() =>
       expect(within(composer).getByRole('textbox', { name: /^Reply as / })).toHaveFocus())
+  })
+})
+
+describe('Ctrl+K then typing - the palette has ONE search field and it filters', () => {
+  it('filters by what is typed straight after Ctrl+K, and Enter opens the dock', async () => {
+    const { user } = await renderRoute()
+    await user.keyboard('{Control>}k{/Control}')
+    const list = await screen.findByTestId('persona-picker-list')
+    await waitFor(() => expect(within(list).getAllByTestId(/^persona-picker-option-/).length).toBeGreaterThan(1))
+    const open = within(screen.getByTestId('command-palette'))
+    expect([...open.queryAllByRole('textbox'), ...open.queryAllByRole('combobox')]).toHaveLength(1)
+
+    await user.keyboard('FairhavenWaterUpd')
+    await waitFor(() => expect(within(list).getAllByTestId(/^persona-picker-option-/)).toHaveLength(1))
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(palette()).toBeNull())
+    expect(await screen.findByText('POST AS PERSONA')).toBeInTheDocument()
   })
 })

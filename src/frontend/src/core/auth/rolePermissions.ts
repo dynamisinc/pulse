@@ -23,6 +23,7 @@
  *   renameExercise (org row)                orgAdmin, planner      (not controller)
  *   archiveExercise (lifecycle + org row)   orgAdmin, planner      (not controller)
  *   unarchiveExercise                       orgAdmin
+ *   manageOrgLiveAi                         orgAdmin (the organization live-AI switch)
  *   manageOrgPeople (people directory: list,
  *     grant/revoke org admin, disable/enable,
  *     reset link; story 19)                 orgAdmin               (every other role refused)
@@ -59,6 +60,7 @@ export type StaffAction =
   | 'archiveExercise'
   | 'unarchiveExercise'
   | 'manageOrgPeople'
+  | 'manageOrgLiveAi'
   | 'stageExercise'
   | 'unstageExercise'
   | 'startExercise'
@@ -100,6 +102,7 @@ const ROLE_RULES: Readonly<Partial<Record<StaffAction, readonly SessionRole[]>>>
   archiveExercise: ['orgAdmin', 'planner'],
   unarchiveExercise: ['orgAdmin'],
   manageOrgPeople: ['orgAdmin'],
+  manageOrgLiveAi: ['orgAdmin'],
   stageExercise: ['planner'],
   unstageExercise: ['planner'],
   startExercise: ['controller'],

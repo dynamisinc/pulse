@@ -15,16 +15,18 @@
  */
 
 import { createElement } from 'react'
-import { registerChannel } from '@/features/channels/routing'
-import { NewsChannel, NewsThemeScope } from './NewsChannel'
+import { lazyChannel, registerChannel, UnskinnedScope } from '@/features/channels/routing'
+import './skins'
+
+const NewsChannel = lazyChannel(() => import('./NewsChannel').then(m => m.NewsChannel))
 
 registerChannel({
   id: 'news',
   pathPrefix: '/news',
   element: createElement(NewsChannel),
-  themeScope: NewsThemeScope,
+  themeScope: UnskinnedScope,
+  preload: NewsChannel.preload,
 }, import.meta.hot)
 
-export { NewsChannel, NewsThemeScope } from './NewsChannel'
 export { NEWS_ROUTES, matchNewsRoute } from './routeTable'
 export type { NewsRouteMatch } from './routeTable'

@@ -383,7 +383,7 @@ describe('Ambient chatter section (live mode)', () => {
     renderPanel()
 
     expect(await screen.findByTestId('ambient-autonomous-unauthorized-note')).toHaveTextContent(
-      /not authorized/i,
+      /turned off for this site/i,
     )
   })
 

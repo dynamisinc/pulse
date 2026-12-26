@@ -79,13 +79,6 @@ import './features/portal'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { createRoleAwareRoutes } from './features/app-shell'
 
-// The two staff route compositions this file used to define now live with their
-// own features (see the header: the registry has to import them, and cannot
-// import from the module that imports the registry). Re-exported here so their
-// existing consumers keep working against the same component identities.
-export { EvaluatorDashboardRoute } from '@/features/evaluator'
-export { PlannerWorkspaceRoute } from '@/features/planner'
-
 // The single shared query client + its defaults now live in
 // `@/core/services/queryClient` so non-component code (core/auth/endSession)
 // can clear the cache on logout against the SAME instance this provider mounts.

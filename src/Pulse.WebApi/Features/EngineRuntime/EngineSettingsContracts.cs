@@ -46,7 +46,7 @@ public sealed class EngineSettingsDto
 
     /// <summary>
     /// The provider actually serving THIS exercise's bursts right now — <c>Fake</c> while a cut is active
-    /// (autonomy-safety story 07), otherwise identical to <see cref="Provider"/>. Read this directly: per WR-003
+    /// (autonomy-safety story 07), <c>Off</c> while live AI is switched off (story 08), otherwise identical to <see cref="Provider"/>. Read this directly: per WR-003
     /// no consumer may re-derive "a cut is active, therefore effectively Fake" by comparing fields, which is
     /// exactly the mislabelled-posture bug class the configured/effective split exists to prevent.
     /// </summary>
@@ -69,6 +69,16 @@ public sealed class EngineSettingsDto
     /// </summary>
     [JsonPropertyName("alreadyFake")]
     public required bool AlreadyFake { get; init; }
+
+    /// <summary>The <see cref="EffectiveProvider"/> value while live AI is switched off (story 08).</summary>
+    public const string EffectiveProviderOff = "Off";
+
+    /// <summary>
+    /// Whether this exercise's live AI is switched off by its organization or its own settings (story 08), so the engine
+    /// drafts nothing. Always <c>false</c> when the configured provider is offline. Additive.
+    /// </summary>
+    [JsonPropertyName("liveAiOff")]
+    public required bool LiveAiOff { get; init; }
 
     /// <summary>
     /// The governed <c>Generation:Tiers:*</c> mapping, ordered by tier key. Informational only: this endpoint
@@ -128,6 +138,7 @@ public sealed class EngineSettingsDto
     /// default rate config with autonomy unauthorised (the fail-safe reading).
     /// </param>
     /// <param name="timeoutAutoSendAuthorized">The governed timeout-auto-send flag; absent reads as not authorised.</param>
+    /// <param name="liveAiOff">Whether the organization or exercise switch has live AI off (story 08).</param>
     /// <returns>The staff wire snapshot.</returns>
     /// <remarks>
     /// <see cref="EffectiveProvider"/> and <see cref="AlreadyFake"/> are resolved HERE, once, on the server — the
@@ -141,7 +152,8 @@ public sealed class EngineSettingsDto
         EngineAutonomyStateDto autonomy,
         TierPolicyMode tierPolicyMode,
         EngineAmbientPolicyDto? ambientPolicy = null,
-        bool timeoutAutoSendAuthorized = false)
+        bool timeoutAutoSendAuthorized = false,
+        bool liveAiOff = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(autonomy);
@@ -152,7 +164,10 @@ public sealed class EngineSettingsDto
         return new EngineSettingsDto
         {
             Provider = providerName,
-            EffectiveProvider = providerCutToFake ? FakeGenerationProvider.ProviderName : providerName,
+            EffectiveProvider = liveAiOff
+                ? EffectiveProviderOff
+                : providerCutToFake ? FakeGenerationProvider.ProviderName : providerName,
+            LiveAiOff = liveAiOff,
             ProviderCutToFake = providerCutToFake,
             AlreadyFake = configuredIsFake,
             Tiers = options.Tiers

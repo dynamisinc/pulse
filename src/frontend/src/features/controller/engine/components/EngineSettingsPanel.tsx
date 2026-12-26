@@ -323,9 +323,12 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
   // posture bug class the configured/effective split exists to prevent).
   // TEXT, never colour alone (NFR-001).
   const providerEffectiveLabel = settings
-    ? settings.providerCutToFake
-      ? `RUNNING ON: ${settings.effectiveProvider} (cut from ${settings.provider})`
-      : `RUNNING ON: ${settings.effectiveProvider}`
+    ? settings.liveAiOff
+      ? 'LIVE AI IS OFF for this exercise or organization. The engine drafts nothing. A planner '
+        + 'can check it in Exercise configuration, under Live AI.'
+      : settings.providerCutToFake
+        ? `RUNNING ON: ${settings.effectiveProvider} (cut from ${settings.provider})`
+        : `RUNNING ON: ${settings.effectiveProvider}`
     : null
 
   return (
@@ -516,9 +519,11 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
               )}
               {autonomy.swampedMode && (
                 <Typography sx={{ fontSize: 10.5, color: chrome.inkFaint }}>
-                  Swamped mode is on for this exercise {settings?.providerCutToFake
-                    ? '(timeout auto-send is SUSPENDED while generation is cut to Fake; expiries hold).'
-                    : '(timeout auto-send is active).'}
+                  Swamped mode is on for this exercise {settings?.liveAiOff
+                    ? '(timeout auto-send is SUSPENDED while live AI is off; expiries hold).'
+                    : settings?.providerCutToFake
+                      ? '(timeout auto-send is SUSPENDED while generation is cut to Fake; expiries hold).'
+                      : '(timeout auto-send is active).'}
                 </Typography>
               )}
             </Stack>
@@ -617,15 +622,15 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
                   sx={{ alignItems: 'flex-start', gap: 0.6 }}
                 >
                   <FontAwesomeIcon
-                    icon={settings.providerCutToFake ? faTriangleExclamation : faCircleInfo}
-                    color={settings.providerCutToFake ? chrome.amber : chrome.blue}
+                    icon={settings.liveAiOff || settings.providerCutToFake ? faTriangleExclamation : faCircleInfo}
+                    color={settings.liveAiOff || settings.providerCutToFake ? chrome.amber : chrome.blue}
                     aria-hidden="true"
                   />
                   <Typography
                     sx={{
                       fontSize: 11.5,
                       fontWeight: 700,
-                      color: settings.providerCutToFake ? chrome.amber : chrome.ink,
+                      color: settings.liveAiOff || settings.providerCutToFake ? chrome.amber : chrome.ink,
                       lineHeight: 1.4,
                     }}
                   >
@@ -711,9 +716,8 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
                 >
                   <FontAwesomeIcon icon={faCircleInfo} color={chrome.inkFaint} aria-hidden="true" />
                   <Typography sx={{ fontSize: 10.5, color: chrome.inkFaint, lineHeight: 1.4 }}>
-                    This exercise's configured provider is already Fake — cutting has nothing to
-                    change. The lever becomes active once a real (egressing) provider is
-                    configured.
+                    No AI service is connected here. Drafts come from built-in sample text, so there
+                    is nothing to cut off.
                   </Typography>
                 </Stack>
               )}
@@ -791,7 +795,7 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
               </Typography>
               {settings.tiers.length === 0 && (
                 <Typography sx={{ fontSize: 11, color: chrome.inkFaint }}>
-                  No governed tiers are configured for this environment.
+                  No AI models are set up here.
                 </Typography>
               )}
               {settings.tiers.map(tier => (

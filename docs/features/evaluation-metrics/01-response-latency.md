@@ -1,6 +1,6 @@
 # Story: Response latency with evidence-level chip
 
-**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-010, CTL-026  ·  **Design decisions:** D6-009  ·  **Issue:** #225
 
 ## Context

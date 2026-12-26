@@ -216,13 +216,19 @@ describe('AC Registration', () => {
     expect(outletCalls).toBe(0)
   })
 
-  it('an outlets 404 (channel unknown to the server) and an empty list are not-found too', async () => {
+  it('an outlets 404 (channel unknown to the server) is not-found too', async () => {
     world.outlets = 'not-found'
-    const first = renderAt('/weather')
-    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
-    first.unmount()
-    world.outlets = []
     renderAt('/weather')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+  })
+
+  it('an enabled channel with no outlet yet says so calmly; a deep link is still not-found', async () => {
+    world.outlets = []
+    const first = renderAt('/weather')
+    expect(await screen.findByTestId('weather-empty')).toHaveTextContent(/no forecasts or alerts/i)
+    expect(screen.queryByTestId('channel-not-found')).toBeNull()
+    first.unmount()
+    renderAt('/weather/some-desk/some-product')
     expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
   })
 

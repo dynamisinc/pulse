@@ -30,13 +30,18 @@
   top: calc(var(--pulse-chrome-top, 0px) + var(--pulse-alert-height, 0px) + 8px);
   /* Scoped inside the channel's own stacking context (SHELL_Z.content) — this
    * value cannot paint above the shell nav/alert/overlay/chrome layers. */
-  z-index: 1;
+  /* Above every tap target in a post card (they reach 2): at 1 the card under the pill took
+   * the tap, and opened a profile instead of the new posts. */
+  z-index: 3;
   display: flex;
   justify-content: center;
   /* Zero layout height (burst legibility, story 07): the pill floats over the stream
      instead of pushing it down when the first arrival lands, so the post under the
      reader's finger never jumps. The pill overflows this box (visible) and stays sticky. */
   height: 0;
+  /* Not the flex default (stretch): in a 0-height row that squashed the pill to half its
+     height and cut its padding off. */
+  align-items: flex-start;
   /* No background/padding: an empty region (count 0) is invisible. */
   pointer-events: none;
 }

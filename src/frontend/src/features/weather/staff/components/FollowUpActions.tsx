@@ -90,7 +90,7 @@ export function FollowUpActions({ item, readOnly, onDraftCreated }: FollowUpActi
       <Box role="status" aria-live="polite" data-testid="weather-follow-up-status" sx={{ fontSize: 13 }}>
         {issue.pending ? 'Creating the draft' : ''}
         {created !== null
-          ? `Draft created: ${created.headline}. It is saved as a draft in Channel content; nothing has been published.`
+          ? `Draft created: ${created.headline}. Participants see no change yet: nothing has been published. Select Back to list, open the draft and publish it.`
           : ''}
       </Box>
       {issue.error !== null ? (

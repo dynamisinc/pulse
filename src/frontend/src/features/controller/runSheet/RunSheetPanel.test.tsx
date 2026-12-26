@@ -1537,3 +1537,33 @@ describe('RunSheetPanel — live sync (fake timers)', () => {
     expect(seen[seen.length - 1]).toBe('Fired')
   })
 })
+
+describe('RunSheetPanel — scrolling on a short screen', () => {
+  it('opens the editor at its top, and closing it returns to the row the list was scrolled to', async () => {
+    await mountPanel()
+    const area = screen.getByTestId('run-sheet-work-area')
+    fireEvent.scroll(area, { target: { scrollTop: 480 } })
+
+    press('Edit Charlie')
+    await screen.findByTestId('inject-editor')
+    expect(area.scrollTop).toBe(0)
+
+    press('Close editor')
+    await waitFor(() => expect(rows()).toHaveLength(4))
+    expect(area.scrollTop).toBe(480)
+  })
+
+  it('brings the delete confirmation into view', async () => {
+    const scrolled = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await mountPanel()
+      press('Delete Charlie')
+      await screen.findByTestId('row-delete-confirm')
+      expect(scrolled.mock.contexts).toContain(screen.getByTestId('row-delete-confirm'))
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+})

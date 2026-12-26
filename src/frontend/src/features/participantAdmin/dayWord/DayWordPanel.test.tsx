@@ -26,7 +26,7 @@ import { cobraTheme } from '@/theme/cobraTheme'
 import { contrastRatio, hexToRgb } from '@/test/contrast'
 import { api } from '@/core/services/api'
 import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
-import { DayWordPanel, NO_WORD_MESSAGE, ROTATE_CONFIRM_MESSAGE } from './DayWordPanel'
+import { DayWordPanel, type DayWordPanelProps, NO_WORD_MESSAGE, ROTATE_CONFIRM_MESSAGE } from './DayWordPanel'
 import { dayWordMockControls } from './dayWordMocks'
 
 vi.mock('@/core/exerciseContext', () => ({
@@ -51,7 +51,7 @@ function scope(exerciseId = 'ex-A'): ExerciseScope {
   }
 }
 
-function renderPanel() {
+function renderPanel(props: DayWordPanelProps = {}) {
   mockContext.mockReturnValue(scope())
   const queryClient = new QueryClient({
     // `retryDelay: 0` keeps a status query that the hook retries (network / 5xx)
@@ -65,7 +65,7 @@ function renderPanel() {
       </QueryClientProvider>
     )
   }
-  const utils = render(<DayWordPanel />, { wrapper: Wrapper })
+  const utils = render(<DayWordPanel {...props} />, { wrapper: Wrapper })
   return { ...utils, queryClient }
 }
 
@@ -1185,5 +1185,25 @@ describe('two worlds', () => {
     const button = screen.getByRole('button', { name: 'Generate a word' })
     // CobraPrimaryButton: cobalt blue background, pill radius (cobraTheme).
     expect(getComputedStyle(button).backgroundColor).toBe('rgb(0, 32, 194)')
+  })
+})
+
+describe('collapseWhenSet (the roster page)', () => {
+  it('shows the controls while no word is set, and folds them away once one is', async () => {
+    const user = userEvent.setup()
+    renderPanel({ collapseWhenSet: true })
+    await screen.findByTestId('day-word-date-line')
+
+    await user.click(screen.getByRole('button', { name: 'Generate a word' }))
+    // The new word is still shown once; only the controls fold.
+    await screen.findByTestId('day-word-value')
+    const toggle = await screen.findByRole('button', { name: /change the word/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Rotate word' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /turn off word/i })).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: 'Rotate word' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /turn off word/i })).toBeEnabled()
   })
 })

@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * The PHONE primary navigation (mobile-tablet story 02, decision MT-D2). Below the phone
  * breakpoint (`PHONE_QUERY`, 600px) it replaces the left `NavRail`: a fixed bar along the
- * bottom edge with **Home - Explore - Post - Notifications - Profile**. Tablet and desktop
+ * bottom edge with
+ * **Home - Explore - Post - Notifications - Messages - Profile**. Tablet and desktop
  * keep the rail, untouched.
  *
  * It mirrors the rail's rules so the two are interchangeable:
@@ -19,8 +20,11 @@
  *    carries it ("Notifications, 3 unread"); the visible badge is hidden from AT so it is
  *    not read twice. Same helpers as the rail (`notifications/unreadBadge`).
  *
+ * Messages appears only when the host passes `messagesUnread` (DMs available), with the same
+ * text badge and counted name.
+ *
  * TARGETS. Each tab is a full-height flex cell (>= 44px in both axes: 56px tall, at least
- * 72px wide at 360px with five cells); the Post button is a 48px accent disc.
+ * 60px wide at 360px with six cells); the Post button is a 48px accent disc.
  *
  * SAFE AREA. The bar is `position: fixed` to the bottom (above the shell's bottom EXERCISE
  * banner, `--pulse-chrome-bottom`) and pads itself by `env(safe-area-inset-bottom)` so the
@@ -36,6 +40,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBell,
+  faEnvelope,
   faFeatherPointed,
   faHashtag,
   faHouse,
@@ -44,9 +49,11 @@ import {
 import type { Persona } from '@/features/personas'
 import { formatUnreadBadge, notificationsLinkName } from '../notifications/unreadBadge'
 import { useNotificationsSummary } from '../notifications/useNotifications'
+import { messagesLinkName } from '../messages/dmUnread'
 import {
   EXPLORE_PATH,
   HOME_PATH,
+  MESSAGES_PATH,
   NOTIFICATIONS_PATH,
   soleSegment,
   socialPaths,
@@ -64,10 +71,12 @@ export interface BottomTabBarProps {
   self: Persona | undefined
   /** Whether this mount may show the Notifications tab (shell grants affordances). */
   showNotifications?: boolean
+  /** Unread direct messages. Omit it and the Messages tab is ABSENT. */
+  messagesUnread?: number
 }
 
 interface TabSpec {
-  readonly id: 'home' | 'explore' | 'notifications' | 'profile'
+  readonly id: 'home' | 'explore' | 'notifications' | 'messages' | 'profile'
   readonly label: string
   readonly path: string
   readonly icon: IconDefinition
@@ -78,6 +87,7 @@ export function BottomTabBar({
   postButtonRef,
   self,
   showNotifications = false,
+  messagesUnread,
 }: BottomTabBarProps) {
   const { location } = useSocialNavigation()
   const handleLinkClick = useSocialLinkClick()
@@ -88,6 +98,9 @@ export function BottomTabBar({
   const explore: TabSpec = { id: 'explore', label: 'Explore', path: EXPLORE_PATH, icon: faHashtag }
   const bell: TabSpec | undefined = showNotifications && notificationsAvailable
     ? { id: 'notifications', label: 'Notifications', path: NOTIFICATIONS_PATH, icon: faBell }
+    : undefined
+  const mail: TabSpec | undefined = messagesUnread !== undefined
+    ? { id: 'messages', label: 'Messages', path: MESSAGES_PATH, icon: faEnvelope }
     : undefined
   const profile: TabSpec | undefined = self !== undefined
     ? { id: 'profile', label: 'Profile', path: socialPaths.profile(self.handle), icon: faUser }
@@ -101,21 +114,26 @@ export function BottomTabBar({
   const renderTab = (tab: TabSpec) => {
     const active = isActive(tab)
     const isBell = tab.id === 'notifications'
+    const isMail = tab.id === 'messages'
+    const count = isBell ? unread : isMail ? messagesUnread ?? 0 : 0
+    const countedName = isBell
+      ? notificationsLinkName(unread)
+      : isMail ? messagesLinkName(count) : undefined
     return (
       <li key={tab.id} className={styles.cell}>
         <a
           className={active ? `${styles.tab} ${styles.tabActive}` : styles.tab}
           href={tab.path}
           aria-current={active ? 'page' : undefined}
-          aria-label={isBell ? notificationsLinkName(unread) : undefined}
+          aria-label={countedName}
           data-testid={`tab-${tab.id}`}
           onClick={event => handleLinkClick(event, tab.path)}
         >
           <span className={styles.iconWrap}>
             <FontAwesomeIcon icon={tab.icon} aria-hidden="true" className={styles.icon} />
-            {isBell && unread > 0 && (
-              <span className={styles.badge} aria-hidden="true" data-testid="tab-notifications-badge">
-                {formatUnreadBadge(unread)}
+            {count > 0 && (
+              <span className={styles.badge} aria-hidden="true" data-testid={`tab-${tab.id}-badge`}>
+                {formatUnreadBadge(count)}
               </span>
             )}
           </span>
@@ -145,6 +163,7 @@ export function BottomTabBar({
           </li>
         )}
         {bell !== undefined && renderTab(bell)}
+        {mail !== undefined && renderTab(mail)}
         {profile !== undefined && renderTab(profile)}
       </ul>
     </nav>
