@@ -53,8 +53,8 @@ const failure = (status: number, data?: unknown) =>
   new AxiosError('no', undefined, undefined, undefined, { status, data } as AxiosResponse)
 
 /** The scenario answer; the live-AI switch above the form reads its own route. */
-const serve = (scenario: unknown, enabled = true) => get.mockImplementation(url => Promise.resolve({
-  data: url === '/staff/live-ai' ? { enabled, available: true, allowedByOwner: true } : scenario,
+const serve = (scenario: unknown, enabled = true, available = true) => get.mockImplementation(url => Promise.resolve({
+  data: url === '/staff/live-ai' ? { enabled, available, allowedByOwner: true } : scenario,
 }))
 
 const field = (name: RegExp) => screen.findByRole('textbox', { name })
@@ -111,6 +111,13 @@ describe('ScenarioPanel', () => {
     serve({ ...STORED, running: true, exerciseLive: true }, false)
     renderPanel()
     expect(await screen.findByText(/Live AI is off for this exercise/)).toBeInTheDocument()
+    expect(screen.queryByText(/playing this scenario now/)).not.toBeInTheDocument()
+  })
+
+  it('says the scenario is not used while the server has no live AI', async () => {
+    serve({ ...STORED, running: true, exerciseLive: true }, true, false)
+    renderPanel()
+    expect(await screen.findByText(/not set up on this server/)).toBeInTheDocument()
     expect(screen.queryByText(/playing this scenario now/)).not.toBeInTheDocument()
   })
 

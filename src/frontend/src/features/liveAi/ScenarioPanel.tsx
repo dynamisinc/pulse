@@ -52,7 +52,10 @@ const draftOf = (scenario: Scenario): Draft => ({
 })
 
 /** What the AI is doing with the stored scenario, in words. */
-function describe(scenario: Scenario, aiOff: boolean): { on: boolean; text: string } {
+function describe(
+  scenario: Scenario,
+  ai: LiveAiState | undefined,
+): { on: boolean; text: string } {
   if (!scenario.saved) {
     return { on: false, text: 'No scenario yet, so the AI has no story to play.' }
   }
@@ -65,7 +68,14 @@ function describe(scenario: Scenario, aiOff: boolean): { on: boolean; text: stri
     }
   }
   const cast = scenario.castCount === 1 ? '1 persona' : `${scenario.castCount} personas`
-  if (aiOff) {
+  if (ai !== undefined && !ai.available) {
+    return {
+      on: false,
+      text: 'Live AI is not set up on this server, so posts use built-in sample text instead of this scenario. '
+        + `Once it is set up, the AI plays this scenario.${sample}`,
+    }
+  }
+  if (ai !== undefined && !(ai.enabled && ai.allowedByOwner)) {
     return {
       on: false,
       text: `Live AI is off for this exercise, so nothing is written. When it is on, the AI plays this scenario.${sample}`,
@@ -121,7 +131,6 @@ function ScenarioForm({ scenario }: { readonly scenario: Scenario }) {
     queryKey: liveAiQueryKey('exercise'),
     queryFn: () => getLiveAi('exercise'),
   }).data
-  const aiOff = liveAi !== undefined && !(liveAi.enabled && liveAi.allowedByOwner)
   // null = nothing typed since the last load or save, so the server's text shows.
   const [typed, setTyped] = useState<Draft | null>(null)
   const draft = typed ?? draftOf(scenario)
@@ -143,7 +152,7 @@ function ScenarioForm({ scenario }: { readonly scenario: Scenario }) {
   const disabled = !canEdit || save.isPending
   const complete = [draft.situation, draft.concern, draft.expectation, draft.minutes]
     .every(value => value.trim() !== '')
-  const summary = describe(scenario, aiOff)
+  const summary = describe(scenario, liveAi)
 
   return (
     <Box
