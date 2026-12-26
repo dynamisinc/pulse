@@ -7,8 +7,10 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -508,8 +510,13 @@ internal sealed class TimelineApiFactory : WebApplicationFactory<Program>
 {
     private const string ConnectionStringEnvVar = "ConnectionStrings__DefaultConnection";
 
-    public TimelineApiFactory(string connectionString) =>
+    private readonly Action<IServiceCollection>? _configureServices;
+
+    public TimelineApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+    {
+        _configureServices = configureServices;
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, connectionString);
+    }
 
     public HttpClient Client(string host, string? token)
     {
@@ -520,6 +527,16 @@ internal sealed class TimelineApiFactory : WebApplicationFactory<Program>
         }
 
         return client;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        if (_configureServices is not null)
+        {
+            // This factory's host only; never a process-wide environment variable another test's host could read.
+            builder.ConfigureServices(_configureServices);
+        }
     }
 
     protected override void Dispose(bool disposing)

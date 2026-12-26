@@ -37,6 +37,7 @@ public sealed class ExerciseFactsReaderTests
             TimeZone = "America/New_York",
             Status = "live",
             CurrentScenarioTime = scenario,
+            FirstLiveAt = new DateTimeOffset(2026, 12, 20, 15, 3, 30, TimeSpan.Zero),
         };
 
         await using (var seed = _fixture.CreateContext())
@@ -49,7 +50,11 @@ public sealed class ExerciseFactsReaderTests
         var facts = await new ExerciseFactsReader(context).GetAsync(exercise.Id);
 
         facts.Should().Be(new ExerciseFacts(
-            exercise.Name, "America/New_York", "live", Organization.DefaultOrganizationId, scenario, "Harbor City"));
+            exercise.Name, "America/New_York", "live", Organization.DefaultOrganizationId, scenario, "Harbor City")
+        {
+            FirstLiveAt = new DateTimeOffset(2026, 12, 20, 15, 3, 30, TimeSpan.Zero),
+        });
+        facts!.FirstLiveAt.Should().Be(exercise.FirstLiveAt, "the go-live marker is read with the other facts");
     }
 
     [RequiresDockerFact]

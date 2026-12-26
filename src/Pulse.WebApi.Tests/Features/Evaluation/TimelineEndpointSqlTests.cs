@@ -617,7 +617,11 @@ public sealed class TimelineEndpointSqlTests
         clearedEarly.ClearedScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(12);
         await _seed.AddAsync(exerciseId, db => db.ChannelAlerts.AddRange(lapsing, clearedEarly));
 
-        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        // The host's own sweeper waits one interval before its first sweep; an hour keeps it out of this test, so the read
+        // below is deterministically the lapsed-but-unswept state.
+        using var factory = new TimelineApiFactory(
+            _seed.ConnectionString,
+            services => services.PostConfigure<ChannelAlertOptions>(options => options.SweepInterval = TimeSpan.FromHours(1)));
         using var client = factory.Client(host, token);
         var ends = new[]
         {
@@ -626,9 +630,16 @@ public sealed class TimelineEndpointSqlTests
         };
         List<string> EndRows(TimelinePage page) => page.Ids.Where(ends.Contains).ToList();
 
-        // Before the sweep (it runs every few seconds, so it may already have run; either way the row is the same).
+        // Before the sweep: the lapsed alert is not cleared (ClearedScenarioTime null, ExpiresScenarioTime <= now).
         var before = TimelinePage.Parse(await client.GetStringAsync(Route));
         EndRows(before).Should().BeEquivalentTo([$"alert_expired:{lapsing.Id:D}", $"alert_cleared:{clearedEarly.Id:D}"]);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
+            (await scope.ServiceProvider.GetRequiredService<PulseDbContext>().ChannelAlerts.AsNoTracking()
+                .SingleAsync(alert => alert.Id == lapsing.Id)).ClearedScenarioTime.Should().BeNull(
+                    "the read above must have seen the unswept state; if the host's sweeper won the race this test proves nothing");
+        }
 
         // The real sweep, in the exercise's own scope, exactly as AlertExpirySweeper runs it.
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -648,7 +659,7 @@ public sealed class TimelineEndpointSqlTests
     }
 
     [RequiresDockerFact]
-    public async Task ASetupPostRemovedDuringPrep_IsNotListed_ButATakedownOfASetupPostDuringTheExerciseIs()
+    public async Task ASetupPostRemovedDuringPrep_IsListedAsASetupTakedown_LikeATakedownOfASetupPostDuringTheExercise()
     {
         var (exerciseId, host) = await _seed.ExerciseAsync();
         var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
@@ -665,9 +676,13 @@ public sealed class TimelineEndpointSqlTests
         using var client = factory.Client(host, token);
         var page = TimelinePage.Parse(await client.GetStringAsync(Route));
 
+        // No stored marker tells a prep removal from a real takedown (a takedown with no clock loaded stores the post's own
+        // time too), so neither is hidden: both show the post and its takedown, flagged setup.
         page.Ids.Should().BeEquivalentTo(
-            [$"post:{takenDown.Id:D}", $"takedown:{takenDown.Id:D}"],
-            "a prep removal is a correction, not exercise activity: neither its post nor a takedown is listed");
+            [$"post:{removed.Id:D}", $"takedown:{removed.Id:D}", $"post:{takenDown.Id:D}", $"takedown:{takenDown.Id:D}"]);
+        page.Items.Should().OnlyContain(item => item.GetProperty("flags").GetProperty("setup").GetBoolean(), "every row is setup content");
+        page.Row($"post:{removed.Id:D}").GetProperty("flags").GetProperty("takenDown").GetBoolean().Should().BeTrue();
+        Instant(page.Row($"takedown:{removed.Id:D}").GetProperty("scenarioTime")).Should().Be(removed.CreatedScenarioTime);
     }
 
     [RequiresDockerFact]

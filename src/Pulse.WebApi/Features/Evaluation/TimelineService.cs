@@ -180,11 +180,7 @@ public sealed class TimelineService
     private IEnumerable<IQueryable<Candidate>> Sources(TimelineQuery query, DateTimeOffset? scenarioNow, List<Guid> outletMatch)
     {
         var search = query.Search;
-
-        // A setup-history post removed during prep (PersonaHistoryService stamps DeletedAt = CreatedScenarioTime) is a
-        // correction, not exercise activity: neither the post nor a takedown is listed.
-        var posts = _dbContext.Posts.AsNoTracking()
-            .Where(post => !(post.IsSetupContent && post.DeletedAt != null && post.DeletedAt == post.CreatedScenarioTime));
+        var posts = _dbContext.Posts.AsNoTracking();
         var items = _dbContext.ContentItems.AsNoTracking();
         var alerts = _dbContext.ChannelAlerts.AsNoTracking();
         var revisions =
@@ -262,7 +258,9 @@ public sealed class TimelineService
             }),
             query);
 
-        // takedown: Posts.DeletedAt (scenario time only); no "who" until story 07.
+        // takedown: Posts.DeletedAt (scenario time only); no "who" until story 07. A setup post's takedown is flagged setup
+        // too: a prep removal (PersonaHistoryService) and a real takedown can store the same DeletedAt, so neither is
+        // hidden; the label tells the evaluator the post was setup content.
         yield return Confine(
             posts.Where(post => post.DeletedAt != null).Select(post => new Candidate
             {
@@ -276,6 +274,7 @@ public sealed class TimelineService
                 PersonaId = post.AuthorPersonaId,
                 Text = post.Body,
                 EditCount = post.EditCount,
+                Setup = post.IsSetupContent,
             }),
             query);
 
@@ -673,7 +672,7 @@ public sealed class TimelineService
                 Edited = isPost && row.EditCount > 0,
                 Revised = string.Equals(row.Kind, TimelineVocabulary.KindContentPublished, StringComparison.Ordinal)
                     && lookups.RevisedItems.Contains(row.EntityId),
-                Setup = isPost && row.Setup,
+                Setup = isPostish && row.Setup,
                 PreStart = firstLiveAt is not { } live || (row.WallClock is { } wall && wall < live),
             },
             Target = TargetOf(row, isPostish, lookups),

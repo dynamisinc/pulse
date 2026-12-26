@@ -41,12 +41,12 @@ so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 |---|---|---|---|
 | post / reply | `Posts` (+ `PostEdits` #1) | `CreatedScenarioTime` / `CreatedWallClock` | An edited post shows the text **as first posted** and `edited` |
 | takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction; no "who" (story 07) |
-| (excluded) | `Posts` with `IsSetupContent` and `DeletedAt == CreatedScenarioTime` | | A setup-history post removed during prep (`PersonaHistoryService` stamps exactly this) is a correction, not exercise activity: neither its post row nor a takedown row is listed |
+| (setup) | `Posts` with `IsSetupContent` | | Never hidden. A setup post's row and its takedown row both carry `setup: true`. A setup post removed during preparation (`PersonaHistoryService` stamps `DeletedAt = CreatedScenarioTime`) therefore appears as a SETUP-labelled takedown: a real console takedown with no clock loaded stores the same value, so no stored marker tells the two apart (orchestrator, 26 Dec: hiding a real takedown is worse) |
 | content_published | `ContentItems` with `PublishedScenarioTime` | both | Drafts and unpublished scheduled items never appear; current headline |
 | content_revised | `ContentItemRevisions` where `Visible` | both | |
 | content_retracted | `ContentItems.RetractedScenarioTime` where status is retracted | scenario only | A retract that was later restored is not shown (entity keeps no history) |
 | alert_issued / cleared / expired | `ChannelAlerts` | scenario only | The expiry sweep (`AlertService.ExpireDueAsync`, every 5 s) stamps `ClearedScenarioTime = ExpiresScenarioTime`. So `expired` is: `ExpiresScenarioTime` set and either `ClearedScenarioTime == ExpiresScenarioTime` (swept) or not cleared with `ExpiresScenarioTime` <= the exercise's current scenario time (not yet swept). `cleared` is any other `ClearedScenarioTime` (a staff clear). An alert's end row keeps one kind and id across the sweep |
-| inject_fired | `InjectItems.FiredScenarioTime` | wall = `InjectItems.ReleasedAt` (server wall clock, stamped with `FiredScenarioTime` on first release), else earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it. The key is stable once fired |
+| inject_fired | `InjectItems.FiredScenarioTime` | wall = `InjectItems.ReleasedAt` (server wall clock, stamped with `FiredScenarioTime` on first release), else earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it. The key is stable once fired. A mark-fired inject has no `ReleasedAt`, so it falls back to its child posts' wall clock, else null |
 
 **Excluded from v1:** views and dwell (high volume, client-only); reactions and follows (volume,
 little evaluative value here); engine internals; pause, steering and who-took-down (client-only
@@ -62,7 +62,8 @@ otherwise the stored or wall-clock time). The server's only durable marker is
 - `FirstLiveAt` null: every row is `preStart: true`.
 - Row has a wall time: `preStart = wallClockTime < FirstLiveAt`.
 - Row has no wall time (takedown, retraction, alert): `preStart: false` (documented limit).
-- `Posts.IsSetupContent` sets `setup: true`; its scenario time is deliberately backdated history.
+- `Posts.IsSetupContent` sets `setup: true` on the post and on its takedown row; its scenario time is deliberately
+  backdated history.
 
 ## Acceptance Criteria
 - [x] Given an evaluator or controller enrolled on the resolved exercise, when they GET the timeline
@@ -111,6 +112,8 @@ orchestrator-owned**; it adds `builder.Services.AddEvaluation();` and `app.MapEv
   *Known limit (cold review, accepted for now):* rows with no wall clock (takedowns, retractions, alerts) that share
   one scenario instant form a single `(scenario, null)` tie, re-read whole with no cap at the cursor and at a capped
   source's boundary. Thousands of takedowns or alerts in one frozen instant would make each poll read them all.
+  *Known limit:* a setup post removed during preparation appears as a SETUP-labelled takedown; there is no stored
+  marker that tells a prep removal from a takedown.
 - Human names are read only for the acting-human ids on the returned page, with the same exercise and tenant bounds.
 - `ContentItem`, revisions and alerts are soft-delete filtered; soft-deleted rows stay hidden.
   `InjectItem` is not; include deleted items that had fired.
@@ -157,7 +160,7 @@ None unbuilt. The contract above is frozen for story 06.
 - `TimelineUnitTests.Position_IgnoresTheId_AndAgreesWithTheFullOrderOtherwise` (AC-6, the SQL part of the order)
 - `TimelineEndpointSqlTests.AnUnresolvableStoredZone_IsSentAsUtc_MatchingTheOffsets` (contract: `timeZone`)
 - `TimelineEndpointSqlTests.AnExpiredAlert_KeepsOneStableRow_AcrossTheRealExpirySweep_AndAStaffClearStaysCleared` (sources: alerts)
-- `TimelineEndpointSqlTests.ASetupPostRemovedDuringPrep_IsNotListed_ButATakedownOfASetupPostDuringTheExerciseIs` (sources: excluded prep removals)
+- `TimelineEndpointSqlTests.ASetupPostRemovedDuringPrep_IsListedAsASetupTakedown_LikeATakedownOfASetupPostDuringTheExercise` (sources: setup posts)
 - `TimelineEndpointSqlTests.InjectFired_WallClockIsTheFirstRelease_ElseTheEarliestChildPost` (sources: inject_fired)
 - `TimelineEndpointSqlTests.AVisibleRevisionOfAnEngineItem_NamesTheControllerWhoMadeIt_WhileAnEnginePostNamesNobody` (contract: `actingHumanName`)
 - `TimelineUnitTests.Query_FromAcceptsTheIsoShapes_ZAnOffsetOrNoneAsUtc`, `Query_FromRefusesANonIsoShape_WithAnIsoExample`
