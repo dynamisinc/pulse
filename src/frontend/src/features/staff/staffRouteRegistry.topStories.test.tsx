@@ -44,7 +44,7 @@ describe('the Top Stories board entry', () => {
     ['planner', true],
     ['evaluator', false],
     ['orgAdmin', false],
-  ] as const)('%s may open it: %s', (role: StaffSurfaceRole, allowed: boolean) => {
+  ] as const)('%s may open it: %s', async (role: StaffSurfaceRole, allowed: boolean) => {
     render(
       <MemoryRouter initialEntries={['/staff/top-stories']}>
         <Routes>
@@ -61,8 +61,8 @@ describe('the Top Stories board entry', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(screen.queryByTestId('stub-top-stories') !== null).toBe(allowed)
-    expect(screen.queryByTestId('staff-not-allowed-page') !== null).toBe(!allowed)
+    expect(await screen.findByTestId(allowed ? 'stub-top-stories' : 'staff-not-allowed-page')).toBeInTheDocument()
+    expect(screen.queryByTestId(allowed ? 'staff-not-allowed-page' : 'stub-top-stories')).not.toBeInTheDocument()
   })
 
   it('is nobody\'s home page', () => {

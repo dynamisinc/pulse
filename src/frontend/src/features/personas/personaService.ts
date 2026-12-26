@@ -62,6 +62,7 @@ import { api } from '@/core/services/api'
 // provider-less (unkeyed) path. The hook is the same one the barrel re-exports.
 import { useOptionalExerciseContext } from '@/core/exerciseContext/exerciseContext'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { registerSessionReset } from '@/core/auth/sessionReset'
 // MOCK-SCAFFOLD-ONLY dependency (WR-005 — see `withMockFollowEdges` below). It
 // is consumed exclusively inside the `USE_MOCK_PERSONAS` adapters, mirroring
 // the LIVE path where the server (`GetEdgeCountsAsync`, backend story 07)
@@ -450,6 +451,51 @@ function unloadedState<T extends Persona>(
   return { scopeKey, personas: null, error: undefined, settled: false }
 }
 
+interface SharedRead<T extends Persona> {
+  readonly scopeKey: string | undefined
+  readonly version: number
+  readonly promise: Promise<T[]>
+  consumers: number
+}
+
+/**
+ * One request for the reads that start together. A participant page mounts several consumers
+ * at once, and each used to download the same list. Only a read still IN FLIGHT is shared, and
+ * only for the same projection, exercise and version, so an invalidation or an exercise switch
+ * always reads again. It is forgotten when it settles, when its last consumer leaves (a request
+ * that hangs must not hold up the next page), and when the session changes (the next user never
+ * gets the last one's).
+ */
+const readsInFlight = new Map<() => Promise<Persona[]>, SharedRead<Persona>>()
+
+registerSessionReset(() => readsInFlight.clear(), import.meta.hot)
+
+function joinRead<T extends Persona>(
+  resolve: () => Promise<T[]>,
+  scopeKey: string | undefined,
+  version: number,
+): { readonly promise: Promise<T[]>; readonly leave: () => void } {
+  // Keyed by `resolve`, so an entry has this resolver's own type.
+  let read = readsInFlight.get(resolve) as SharedRead<T> | undefined
+  if (read === undefined || read.scopeKey !== scopeKey || read.version !== version) {
+    read = { scopeKey, version, promise: resolve(), consumers: 0 }
+    readsInFlight.set(resolve, read)
+  }
+  const joined = read
+  const forget = () => {
+    if (readsInFlight.get(resolve) === joined) readsInFlight.delete(resolve)
+  }
+  joined.consumers += 1
+  joined.promise.then(forget, forget)
+  return {
+    promise: joined.promise,
+    leave: () => {
+      joined.consumers -= 1
+      if (joined.consumers === 0) forget()
+    },
+  }
+}
+
 /**
  * Shared body for the two persona hooks: a thin useState/useEffect wrapper
  * over the supplied resolver (ordinary cacheable data; a later refactor may
@@ -489,7 +535,8 @@ function usePersonaResolution<T extends Persona>(
     // loading state again). An invalidation refetch for the SAME exercise keeps
     // the previous list visible until the new one lands.
     setState(previous => (previous.scopeKey === scopeKey ? previous : unloadedState(scopeKey)))
-    resolve()
+    const read = joinRead(resolve, scopeKey, version)
+    read.promise
       .then(resolved => {
         // `cancelled`: the exercise switched (or the hook re-ran / unmounted)
         // while this read was in flight - it answers for a scope we have left.
@@ -519,6 +566,7 @@ function usePersonaResolution<T extends Persona>(
       })
     return () => {
       cancelled = true
+      read.leave()
     }
   }, [resolve, version, scopeKey])
 
