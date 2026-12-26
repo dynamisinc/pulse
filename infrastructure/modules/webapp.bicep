@@ -27,6 +27,15 @@ param endLockedExerciseIds string = ''
 @description('CadenceLink:Enabled (#529): whether controllers can make a Cadence key and Cadence can use it. False by default: every key is refused.')
 param cadenceLinkEnabled bool = false
 
+@description('CadenceSignOn:Enabled (#529): lets staff who are signed in to Cadence open their Pulse exercise without signing in again. Needs cadenceLinkEnabled and a public key. False by default.')
+param cadenceSignOnEnabled bool = false
+
+@description('CadenceSignOn:PublicKeys:0 (#529): the public half of the key Cadence signs with, as base64 or PEM. Not a secret, but whoever can change it can sign in as any staff member.')
+param cadenceSignOnPublicKey string = ''
+
+@description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
+param cadenceSignOnSecondPublicKey string = ''
+
 // Post media (demo-polish/01, story I1). KEYLESS: the API reaches the private container with its
 // system-assigned identity (below) through DefaultAzureCredential, which holds Storage Blob Data
 // Contributor on the account (modules/storage.bicep). No connection string or account key exists.
@@ -404,6 +413,18 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'CadenceLink__Enabled'
           value: cadenceLinkEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'CadenceSignOn__Enabled'
+          value: cadenceSignOnEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'CadenceSignOn__PublicKeys__0'
+          value: cadenceSignOnPublicKey
+        }
+        {
+          name: 'CadenceSignOn__PublicKeys__1'
+          value: cadenceSignOnSecondPublicKey
         }
         {
           name: 'Authentication__Jwt__AccessTokenMinutes'
