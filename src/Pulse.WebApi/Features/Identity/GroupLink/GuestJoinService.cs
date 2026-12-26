@@ -286,6 +286,10 @@ public sealed class GuestJoinService
         // Exactly the session every participant sign-in mints; the issuer commits it.
         var issued = await _sessionIssuer.IssueAsync(ParticipantSessionRequests.For(account, exerciseId), cancellationToken);
 
+        // Both callers have ended their transaction, so the issuer cut the connections itself and this has nothing left
+        // to do. It keeps a later change that signs in before the commit from leaving a revoked session connected.
+        await _sessionIssuer.CutDeferredConnectionsAsync(issued, cancellationToken);
+
         account.LastLoginAt = time.WallClock;
         _dbContext.TelemetryEvents.Add(
             EasyLoginTelemetry.LoginSucceeded(exerciseId, account.Id, EasyLoginMethod.GroupLink, time));
