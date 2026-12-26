@@ -22,6 +22,8 @@ param deployBackend = true
 param deployCommunication = true
 param deploySignalR = false // the hub runs inside the API, as on UAT
 param deployAi = true // creates the endpoint only; see generationProviderLive
+// Stay on the model versions the sign-off was tested with. gpt-5.4-mini 2026-03-17 retires on 2027-09-21.
+param aiModelVersionUpgradeOption = 'NoAutoUpgrade'
 
 // --- Size -----------------------------------------------------------------------
 // P1v3 is the size the load-test plan prepares for (#1022). Confirm it against the 28 December result. It needs App
@@ -34,8 +36,8 @@ param sqlUseFreeLimit = false
 param sqlBackupStorageRedundancy = 'Geo'
 
 // --- AI generation: OFF until signed for production -------------------------------
-// PROVIDER-GOVERNANCE.md section 8 is signed for uat only. The signer sets the first three to true together, in one
-// reviewed commit, after signing for production. The last two are separate authorizations; uat's do not carry over.
+// PROVIDER-GOVERNANCE.md section 8 is signed for uat only. Production is its amendment 3, still unsigned. The signer sets the
+// first three to true together, in one reviewed commit, after signing it. The last two stay false: amendment 3 does not cover them.
 param generationProviderLive = false
 param generationTenantBounded = false
 param generationNoTrainingAttested = false

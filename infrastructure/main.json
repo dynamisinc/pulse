@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "3430624843487035728"
+      "templateHash": "5205225757770389041"
     }
   },
   "parameters": {
@@ -83,6 +83,18 @@
       "defaultValue": false,
       "metadata": {
         "description": "Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint."
+      }
+    },
+    "aiModelVersionUpgradeOption": {
+      "type": "string",
+      "defaultValue": "OnceNewDefaultVersionAvailable",
+      "allowedValues": [
+        "OnceNewDefaultVersionAvailable",
+        "OnceCurrentVersionExpired",
+        "NoAutoUpgrade"
+      ],
+      "metadata": {
+        "description": "How the Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on."
       }
     },
     "deployClaude": {
@@ -2453,6 +2465,9 @@
           "ambientModel": {
             "value": "[variables('generationAmbientModelName')]"
           },
+          "modelVersionUpgradeOption": {
+            "value": "[parameters('aiModelVersionUpgradeOption')]"
+          },
           "deployClaude": {
             "value": "[parameters('deployClaude')]"
           },
@@ -2470,7 +2485,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "1944602992015684687"
+              "templateHash": "3303058125120603325"
             }
           },
           "parameters": {
@@ -2545,6 +2560,18 @@
               "defaultValue": 100,
               "metadata": {
                 "description": "Ambient-tier capacity (thousands of tokens/min)."
+              }
+            },
+            "modelVersionUpgradeOption": {
+              "type": "string",
+              "defaultValue": "OnceNewDefaultVersionAvailable",
+              "allowedValues": [
+                "OnceNewDefaultVersionAvailable",
+                "OnceCurrentVersionExpired",
+                "NoAutoUpgrade"
+              ],
+              "metadata": {
+                "description": "How the two Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on."
               }
             },
             "deployClaude": {
@@ -2685,7 +2712,7 @@
                   "name": "[parameters('standardModel')]",
                   "version": "[parameters('standardModelVersion')]"
                 },
-                "versionUpgradeOption": "OnceNewDefaultVersionAvailable"
+                "versionUpgradeOption": "[parameters('modelVersionUpgradeOption')]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.CognitiveServices/accounts', parameters('aiFoundryName'))]"
@@ -2705,7 +2732,7 @@
                   "name": "[parameters('ambientModel')]",
                   "version": "[parameters('ambientModelVersion')]"
                 },
-                "versionUpgradeOption": "OnceNewDefaultVersionAvailable"
+                "versionUpgradeOption": "[parameters('modelVersionUpgradeOption')]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.CognitiveServices/accounts', parameters('aiFoundryName'))]",

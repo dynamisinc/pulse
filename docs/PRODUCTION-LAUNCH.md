@@ -23,6 +23,12 @@ the GitHub environment named `production`.
    Central US the P1v3 limit there is 1 ([load test report](demo/LOAD-TEST-REPORT.md)) and UAT uses it, so ask for 2. Check
    that the B1 limit leaves room for one more, for Cadence. UAT and production need separate service principals, each with
    roles on its own resource groups only.
+
+   Check the AI quota too, because the first deployment creates the AI models and fails without it. It needs 50 for `gpt-5.4`
+   and 100 for `gpt-5.4-mini` (thousands of tokens a minute, Data Zone Standard), on top of what UAT uses:
+   ```powershell
+   az cognitiveservices usage list -l centralus --query "[?contains(name.value, 'DataZoneStandard') && contains(name.value, '5.4')].{name:name.value, used:currentValue, limit:limit}" -o table
+   ```
 2. **Create both resource groups** and give the deployment service principal **Contributor** and **User Access Administrator**
    on the Pulse one, and **Contributor** on the Cadence one. Without the second role on Pulse the whole deployment fails.
    ```powershell
@@ -91,11 +97,35 @@ record.
 
 ## 6. Turn on the AI
 
-Production starts with the built-in stand-in, which makes no outside calls. UAT's approval does not cover production. To use
-the live model, sign [`PROVIDER-GOVERNANCE.md` section 8](features/engine-runtime/PROVIDER-GOVERNANCE.md) for production,
-then set the three `generation...` values together in `prod.bicepparam`, turn on `deployProviderAlerts`, add the
-`PULSE_ALERT_OWNER_EMAIL` secret, and run **Deploy Infrastructure**. Unreviewed AI posting (the two `...Authorized` values)
-needs its own approval. Then run the demo reset with `-AllowLiveProvider`.
+Production starts with the built-in stand-in, which makes no outside calls. The live model needs its own signature:
+[`PROVIDER-GOVERNANCE.md`, amendment 3](features/engine-runtime/PROVIDER-GOVERNANCE.md#amendment-3-production-not-signed). It
+says exactly what is approved. Allow a day before the rehearsal, because the turn-on restarts the API.
+
+1. **Collect the evidence**, once step 2 has created the servers. In PowerShell, from the repository root:
+   ```powershell
+   $rg = 'rg-pulse-prod-centralus'; $ai = 'aif-pulse-prod-dynamis'
+   $scope = az cognitiveservices account show -n $ai -g $rg --query id -o tsv
+   $app = az webapp identity show -n app-pulse-api-prod-dynamis -g $rg --query principalId -o tsv
+   # a: expect "Cognitive Services OpenAI User"
+   az role assignment list --assignee $app --scope $scope --query "[].roleDefinitionName" -o tsv
+   # b: expect true, centralus
+   az cognitiveservices account show -n $ai -g $rg --query "{keysDisabled:properties.disableLocalAuth, location:location}"
+   # c: expect gpt-5.4-mini, 2026-03-17, NoAutoUpgrade
+   az cognitiveservices account deployment show -n $ai -g $rg --deployment-name ambient --query "{model:properties.model.name, version:properties.model.version, upgrade:properties.versionUpgradeOption}"
+   # d and e: give yourself access, wait a few minutes, then run the live tests (under $1)
+   az role assignment create --role "Cognitive Services OpenAI User" --assignee (az ad signed-in-user show --query id -o tsv) --scope $scope
+   $env:PULSE_LIVE_FOUNDRY_ENDPOINT = "https://$ai.cognitiveservices.azure.com/"
+   dotnet test src/Pulse.Core.Tests -c Release -s eval/live-provider.runsettings --logger "console;verbosity=detailed" --filter "FullyQualifiedName~LiveInjectionRedTeamTests|FullyQualifiedName~MeasuredCostLatencyTests"
+   ```
+   To find problems early, run d and e against UAT first: leave `PULSE_LIVE_FOUNDRY_ENDPOINT` unset and grant yourself the
+   role on `aif-pulse-uat`.
+2. **Sign.** Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
+3. **Add the `PULSE_ALERT_OWNER_EMAIL` secret** to the `production` environment. The deployment fails without it.
+4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and
+   the two attestations) and the new alert rules. Stop if it shows anything else.
+5. **Send a test alert** (Azure portal, **Monitor**, **Alerts**, **Action groups**, **Test**) and check that the email arrives.
+6. **Run the demo reset** with `-AllowLiveProvider`. Then approve one AI draft in the console and check that it appears in the
+   feed.
 
 ## Check before anyone relies on it
 

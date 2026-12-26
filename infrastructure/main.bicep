@@ -47,6 +47,10 @@ param deployCommunication bool = false
 @description('Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint.')
 param deployAi bool = false
 
+@description('How the Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
+@allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
+param aiModelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
+
 @description('Also deploy the Claude-on-Foundry (serverless MaaS) model tiers alongside the Azure OpenAI ones (for the E8 provider comparison). Requires deployAi and a Claude-eligible subscription.')
 param deployClaude bool = false
 
@@ -586,6 +590,7 @@ module ai 'modules/ai.bicep' = if (deployAi) {
     // are provably identical (PROVIDER-GOVERNANCE.md §4 "verbatim").
     standardModel: generationStandardModelName
     ambientModel: generationAmbientModelName
+    modelVersionUpgradeOption: aiModelVersionUpgradeOption
     deployClaude: deployClaude
     claudeOrganizationName: claudeOrganizationName
     tags: tags
