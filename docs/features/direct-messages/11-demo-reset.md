@@ -10,7 +10,9 @@ the new DM tables, so rehearsal messages would still be in inboxes on demo day. 
 
 ## Acceptance Criteria
 - [x] Given rehearsal DMs, when the demo content is cleared, then those messages no longer appear to
-      participants or staff and are soft-deleted, not removed (XC-010).
+      participants or staff and are soft-deleted, not removed (XC-010). *Participants: holds (story 01's reads
+      go through the central soft-delete filter). Staff: covered by the same central filter, to be verified with
+      story 03, which is not built yet.*
 - [x] Only the target exercise's messages are touched (COR-001).
 - [x] `-WhatIf` reports the count and changes nothing; restoring from the manifest brings them back.
 - [ ] A conversation with no remaining messages does not show in either list. *Participant list: holds
@@ -36,4 +38,15 @@ above the marker) stays right, and a restore puts the archived ones back in plac
 Story 01 (table names).
 
 ## Tests
-`scripts/uat/Clear-DemoContent.Tests.ps1` additions.
+`scripts/uat/Clear-DemoContent.Tests.ps1` additions (a fourth `Describe`; no database, the SQL is pinned against a
+mock).
+
+**Manual check before the demo (AC 3), not yet run.** One round trip on a scratch copy of the database (with the
+DirectMessages migration applied), using `-ConnectionString`:
+1. Have a few DMs in the exercise, and remove one of them in the app (story 10's removal, or by hand: set its
+   `DeletedAt`), so it is archived before the clear with a different stamp.
+2. `Clear-DemoContent.ps1 -WhatIf`: the direct-message count matches the live messages; nothing changes.
+3. `Clear-DemoContent.ps1`: the messages are archived; the participant Messages list no longer shows those
+   conversations.
+4. `Clear-DemoContent.ps1 -RestoreManifest <that manifest>`: the cleared messages come back in place, and the
+   message removed in step 1 **stays removed** (the restore matches only the clear's own stamp).
