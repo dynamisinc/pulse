@@ -7,7 +7,10 @@
  * (`persona-dreyes_fh`), plus two quieter conversations. It mirrors the server
  * rules the UI depends on: tag stripping, the 1,000 code point limit,
  * `clientMessageId` idempotency, 404 when switched off, 403 when not eligible.
- * The `mockDm*` controls exist for tests.
+ * The fixtures are timed back from `scenarioNow()` when first asked for, so they
+ * share one timeline with new messages, and the list is ordered by a
+ * last-activity counter (the server's `LastMessageWallClock`), never by scenario
+ * time, which can jump or freeze. The `mockDm*` controls exist for tests.
  */
 
 import { AxiosError, type AxiosAdapter, type AxiosResponse } from 'axios'
@@ -31,6 +34,8 @@ interface MockConversation {
   readonly counterpartId: string
   readonly messages: MockMessage[]
   lastRead: number
+  /** Higher = more recently written to. */
+  activity: number
 }
 
 /** The mock session's bound persona (`core/auth/mockSession.ts`). */
@@ -38,14 +43,15 @@ const SELF_ID = 'persona-dreyes_fh'
 
 function seedMessages(
   conversationId: string,
-  lines: ReadonlyArray<readonly [time: string, fromSelf: boolean, body: string]>,
+  lines: ReadonlyArray<readonly [minutesAgo: number, fromSelf: boolean, body: string]>,
 ): MockMessage[] {
-  return lines.map(([time, fromSelf, body], index) => ({
+  const now = scenarioNow().getTime()
+  return lines.map(([minutesAgo, fromSelf, body], index) => ({
     id: `${conversationId}-${index + 1}`,
     sequence: index + 1,
     fromSelf,
     body,
-    scenarioTime: `2033-09-04T${time}:00Z`,
+    scenarioTime: new Date(now - minutesAgo * 60_000).toISOString(),
   }))
 }
 
@@ -55,47 +61,56 @@ function seed(): MockConversation[] {
       id: 'dm-newsline7',
       counterpartId: 'persona-newsline7',
       lastRead: 3,
+      activity: 3,
       messages: seedMessages('dm-newsline7', [
-        ['14:14', false, 'Hi Dana — Newsline 7 assignment desk. Can you confirm the advisory ' +
+        [16, false, 'Hi Dana — Newsline 7 assignment desk. Can you confirm the advisory ' +
           'zones for our 6 PM broadcast?'],
-        ['14:15', false, 'Also — is the "chemical spill" post going around accurate?'],
-        ['14:21', true, 'Advisory covers Zones 2–4 only. The spill post is false — it\'s not ' +
+        [15, false, 'Also — is the "chemical spill" post going around accurate?'],
+        [9, true, 'Advisory covers Zones 2–4 only. The spill post is false — it\'s not ' +
           'from the real utility account (no verification mark). Official guidance: ' +
           'fulco.gov/water.'],
-        ['14:27', false, 'Great, quoting that. Thanks.'],
+        [3, false, 'Great, quoting that. Thanks.'],
       ]),
     },
     {
       id: 'dm-mvega',
       counterpartId: 'persona-mvega_fh',
       lastRead: 1,
+      activity: 2,
       messages: seedMessages('dm-mvega', [
-        ['13:50', false, 'Thank you!! Sharing with the block group.'],
+        [40, false, 'Thank you!! Sharing with the block group.'],
       ]),
     },
     {
       id: 'dm-fulcoem',
       counterpartId: 'persona-fulcoem',
       lastRead: 1,
+      activity: 1,
       messages: seedMessages('dm-fulcoem', [
-        ['12:30', false, 'Advisory template is in the shared drive.'],
+        [120, false, 'Advisory template is in the shared drive.'],
       ]),
     },
   ]
 }
 
 interface MockState {
-  conversations: MockConversation[]
+  /** Seeded on first use, once the exercise clock is running. */
+  conversations: MockConversation[] | undefined
   enabled: boolean
   eligible: boolean
   failingSends: number
 }
 
 function initialState(): MockState {
-  return { conversations: seed(), enabled: true, eligible: true, failingSends: 0 }
+  return { conversations: undefined, enabled: true, eligible: true, failingSends: 0 }
 }
 
 let state = initialState()
+
+function conversations(): MockConversation[] {
+  state.conversations ??= seed()
+  return state.conversations
+}
 
 export function resetDmMock(): void {
   state = initialState()
@@ -109,10 +124,10 @@ export function mockDmConfigure(
 }
 
 function conversationWith(counterpartId: string): MockConversation {
-  let found = state.conversations.find(c => c.counterpartId === counterpartId)
+  let found = conversations().find(c => c.counterpartId === counterpartId)
   if (found === undefined) {
-    found = { id: `dm-${counterpartId}`, counterpartId, messages: [], lastRead: 0 }
-    state.conversations.push(found)
+    found = { id: `dm-${counterpartId}`, counterpartId, messages: [], lastRead: 0, activity: 0 }
+    conversations().push(found)
   }
   return found
 }
@@ -133,6 +148,7 @@ function append(
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
   }
   conversation.messages.push(message)
+  conversation.activity = Math.max(...conversations().map(c => c.activity)) + 1
   return message
 }
 
@@ -193,10 +209,9 @@ export const dmMockAdapter: AxiosAdapter = config => {
   const method = (config.method ?? 'get').toLowerCase()
 
   if (method === 'get' && url === '/dms/conversations') {
-    const newestFirst = [...state.conversations]
+    const newestFirst = conversations()
       .filter(c => c.messages.length > 0)
-      .sort((a, b) => (b.messages.at(-1)?.scenarioTime ?? '')
-        .localeCompare(a.messages.at(-1)?.scenarioTime ?? ''))
+      .sort((a, b) => b.activity - a.activity)
     return reply(200, newestFirst.map(toSummary))
   }
 
@@ -223,7 +238,7 @@ export const dmMockAdapter: AxiosAdapter = config => {
   const match = url.match(/^\/dms\/conversations\/([^/]+)\/(messages|read)$/)
   const conversation = match === null
     ? undefined
-    : state.conversations.find(c => c.id === decodeURIComponent(match[1] ?? ''))
+    : conversations().find(c => c.id === decodeURIComponent(match[1] ?? ''))
   if (match === null || conversation === undefined) return reply(404, null)
 
   if (match[2] === 'read') {
