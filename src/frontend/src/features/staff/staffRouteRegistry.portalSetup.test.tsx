@@ -44,7 +44,7 @@ describe('the portal setup entry', () => {
     ['planner', true],
     ['evaluator', false],
     ['orgAdmin', false],
-  ] as const)('%s may open it: %s', (role: StaffSurfaceRole, allowed: boolean) => {
+  ] as const)('%s may open it: %s', async (role: StaffSurfaceRole, allowed: boolean) => {
     render(
       <MemoryRouter initialEntries={['/staff/portal-setup']}>
         <Routes>
@@ -61,8 +61,8 @@ describe('the portal setup entry', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(screen.queryByTestId('stub-portal-setup') !== null).toBe(allowed)
-    expect(screen.queryByTestId('staff-not-allowed-page') !== null).toBe(!allowed)
+    expect(await screen.findByTestId(allowed ? 'stub-portal-setup' : 'staff-not-allowed-page')).toBeInTheDocument()
+    expect(screen.queryByTestId(allowed ? 'staff-not-allowed-page' : 'stub-portal-setup')).not.toBeInTheDocument()
   })
 
   it('is nobody\'s home page', () => {

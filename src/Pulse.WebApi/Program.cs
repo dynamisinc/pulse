@@ -66,6 +66,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // #1013: a console nobody is reading must never stop a request.
 builder.Services.AddNonBlockingConsoleLogging();
+builder.Services.AddApiCompression();
 
 // The engine's existing composition root (Pulse.Core, unmodified) — prompt assembler, tier policy,
 // and the config-selected generation provider. The committed default is Fake (see appsettings.json),
@@ -361,6 +362,9 @@ var app = builder.Build();
 // identity-auth-roles/18 (#480): MUST be the first middleware — before CORS, exercise resolution, session
 // authentication and the rate limiter — so every per-IP partition sees the real client, not the front end.
 app.UsePulseForwardedHeaders();
+
+// Outside everything that writes an answer, so refusals and lists alike are compressed.
+app.UseApiCompression();
 
 app.UseCors(FrontendCorsPolicy);
 
