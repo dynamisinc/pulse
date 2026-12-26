@@ -120,7 +120,7 @@ const CHECKBOX_SX = {
 /** Joined with the group link (story 15), so staff can tell who they did not add. */
 function GroupLinkMark() {
   return (
-    <Typography variant="caption" component="span" sx={{ display: 'block', color: MUTED_TEXT }}>
+    <Typography variant="caption" component="span" sx={{ display: 'block', whiteSpace: 'nowrap', color: MUTED_TEXT }}>
       Joined by group link
     </Typography>
   )

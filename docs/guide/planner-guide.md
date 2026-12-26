@@ -685,6 +685,30 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
 
+### To let people add themselves with one group link
+
+For a demo or an open session you may not know who is coming. If your server has it switched on, the
+**Group link** panel at the top of **Participants** gives you one link for everyone. Each guest opens
+it, types a name and is in, with a citizen persona.
+
+1. Select **Create group link**, then **Copy link**, and paste it in the meeting chat. **Show QR code**
+   gives you one to share on screen.
+2. Watch **12 of 60 joined** go up. To let in more people, change **Limit** (up to 200) and select
+   **Save limit**.
+3. When everyone is in, select **Close link**. Nobody new can join; people already in are not affected.
+   **Reopen link** lets latecomers in.
+
+- The link works only while the exercise is staged, live or paused. The panel shows when it expires.
+- If the link gets out, select **Replace link** and share the new one. The old one stops working.
+- To try it yourself, use a private window. In the same browser it signs you out of the staff pages.
+- Guests are on the roster, marked **Joined by group link**. You can **Disable** one, but while the link
+  is open that person could join again under another name, so close or replace it too.
+- **A guest who changes device, or comes back the next day, cannot reuse their name.** Select **Issue
+  link** on their row and send them that personal link. This signs them out where they are now, so they
+  use the new link on every device.
+
+No **Group link** panel? It is switched off on your server.
+
 ### To add one person
 
 1. Open **Participants**.

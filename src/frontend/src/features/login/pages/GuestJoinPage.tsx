@@ -317,6 +317,7 @@ export function GuestJoinPage() {
                 onChange={event => {
                   setName(event.target.value)
                   setNameError(null)
+                  if (draft) saveGuestJoinDraft({ ...draft, name: event.target.value })
                 }}
                 autoComplete="name"
                 autoCapitalize="words"

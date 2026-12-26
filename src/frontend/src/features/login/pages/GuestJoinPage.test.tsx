@@ -16,7 +16,8 @@ import { GuestJoinPage } from './GuestJoinPage'
 
 vi.mock('@/core/exerciseContext', async importOriginal => ({
   ...(await importOriginal<object>()),
-  resolveExerciseContext: vi.fn(() => Promise.resolve({ exerciseId: 'ex', exerciseName: 'Harbor Demo' })),
+  resolveExerciseContext: vi.fn(() =>
+    Promise.resolve({ exerciseId: 'ex', exerciseName: 'Harbor Demo' })),
 }))
 vi.mock('../services/currentIdentity', () => ({
   resolveCurrentIdentity: vi.fn(() => Promise.resolve({ kind: 'nobody' })),
@@ -75,7 +76,8 @@ describe('GuestJoinPage', () => {
     expect(post.mock.calls[0]?.[0]).toBe('/auth/guest')
     expect(bodyOf(0)).toMatchObject({ token: TOKEN, displayName: 'Maria Lopez' })
     expect(bodyOf(0).joinKey).toMatch(/^[\w-]{32}$/)
-    expect((post.mock.calls[0]?.[2] as AxiosRequestConfig).headers).toEqual({ Authorization: false })
+    expect((post.mock.calls[0]?.[2] as AxiosRequestConfig).headers)
+      .toEqual({ Authorization: false })
     expect(getAccessToken()).toBe('access')
     expect(readGuestJoinDraft()).toBeNull()
   })
@@ -85,6 +87,7 @@ describe('GuestJoinPage', () => {
     const first = open()
     await userEvent.type(await nameField(), 'Maria Lopez')
     expect(window.location.pathname).toBe('/join/guest')
+    expect(readGuestJoinDraft()?.name).toBe('Maria Lopez')
     await userEvent.click(screen.getByRole('button', { name: 'Join' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the session")
     first.unmount()
