@@ -136,6 +136,12 @@ public static class DmEndpoints
                 Results.Ok(ParticipantDmMessageDto.FromMessage(result.Message!, identities)),
             DmSendOutcome.Invalid => Results.BadRequest(new DmErrorDto { Error = result.Error! }),
             DmSendOutcome.ScopeUnresolved => Results.Unauthorized(),
+
+            // The key names a message that was removed: refuse with the house 409 {reason} shape (as a held world or a
+            // closed edit window is refused), never replay the removed body.
+            DmSendOutcome.Removed => Results.Json(
+                new DmRefusalDto { Reason = DmRefusalDto.MessageRemovedReason },
+                statusCode: StatusCodes.Status409Conflict),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
     }

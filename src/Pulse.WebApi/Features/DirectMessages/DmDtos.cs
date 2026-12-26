@@ -209,6 +209,19 @@ public sealed class MarkDmReadRequest
     public long? UpToSequence { get; init; }
 }
 
+/// <summary>
+/// A 409 refusal body: <c>{reason}</c>, the same shape a held world (<c>frozen</c>) or a closed edit window answers with.
+/// </summary>
+public sealed class DmRefusalDto
+{
+    /// <summary>A retry whose <c>clientMessageId</c> names a message that has since been removed.</summary>
+    public const string MessageRemovedReason = "message-removed";
+
+    /// <summary>Why the request was refused.</summary>
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+}
+
 /// <summary>A 400 body: <c>{error}</c>.</summary>
 public sealed class DmErrorDto
 {
