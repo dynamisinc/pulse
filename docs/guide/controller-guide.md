@@ -58,11 +58,27 @@ The console shows both, Cadence-style:
 
 To check what participants are seeing without leaving the console:
 
-1. Select **Preview as participant** in the staff header.
-2. The console is replaced by a read-only copy of the participant app, labelled
-   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real feed. You can open threads, profiles and
-   hashtags, but you cannot post, like or follow from it.
-3. Select **Exit preview** to return to the console.
+1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal setup**
+   and on the **Top Stories** board.
+2. The work area is replaced by a read-only copy of the participant app, labelled
+   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real content and alert bar. You can open
+   posts, profiles, pages and materials, but you cannot post, like or follow, and nothing you do is recorded
+   as participant activity.
+3. Choose **Social** or **Portal** at the top. The console opens on Social; Portal setup and Top Stories open
+   on Portal. The choice appears only where Portal is available.
+4. Select **Exit preview** to return to where you were.
+
+What to expect:
+
+- **Saved settings only.** The preview shows what has been saved. Anything you have typed but not saved is not
+  shown, and is still there when you exit.
+- **Links stay in the preview.** A link to Social, News or Weather opens that channel inside the preview, and
+  **Back in preview** returns. If the channel is off or not available, you see the participants' "not found" page and the
+  bar says why.
+- **Some links do not open**, for example the alerts history and links to other websites. The bar names what
+  it did not open.
+- **Portal turned off.** You can still preview it; the bar reads **Portal is off for this exercise:
+  participants cannot open it**.
 
 ## 2. Signing in and the console tour
 
@@ -129,6 +145,22 @@ your name.
 every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
 ([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
 evaluators keep their notes outside Pulse.
+
+**The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
+launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
+takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+
+- The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
+  marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
+  **SETUP** marks backdated set-up posts.
+- Removed rows keep their original text and are marked **TAKEN DOWN** or **RETRACTED**. An **EDITED** post
+  shows the text as first posted.
+- The list checks for new rows every 10 seconds. If you have scrolled down or are in the list, new rows wait
+  behind an **N new** button. **Load earlier** goes further back.
+- One limit: a post backdated during conduct to before the newest page of rows does not appear on
+  its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
+- Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
+  turn on **Show noise**.
 
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while

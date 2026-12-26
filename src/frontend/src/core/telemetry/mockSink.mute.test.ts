@@ -18,7 +18,7 @@ import {
   muteTelemetry,
   resetTelemetryBuffer,
 } from './mockSink'
-import type { TelemetryActor, TelemetryEventV0 } from './schema'
+import { KNOWN_TELEMETRY_EVENT_TYPES, type TelemetryActor, type TelemetryEventV0 } from './schema'
 
 const postMock = vi.fn()
 
@@ -211,5 +211,52 @@ describe('muteTelemetry -- holds', () => {
 
     expect(getEmittedTelemetryEvents()).toEqual([])
     fresh()
+  })
+})
+
+describe('muteTelemetry -- every event type has a mute decision (exercise-portal story 24)', () => {
+  const SYSTEM: TelemetryActor = { kind: 'system', actingHumanId: 'human-1', role: 'controller' }
+
+  /** Reader events: dropped while muted even from a `system` actor. */
+  const MUTED = [
+    'portal_view', 'portal_module_click', 'resource_view', 'article_view', 'content_dwell',
+    'content_video_play', 'content_video_progress', 'content_embed_open', 'content_share',
+  ]
+  /**
+   * Recorded while muted unless the actor is a participant: staff, server and engine records,
+   * and participant actions that never state `system`.
+   */
+  const ALLOWED = [
+    'post', 'reply', 'reaction', 'repost', 'quote', 'press_release', 'dm', 'login', 'logout',
+    'follow', 'unfollow', 'view', 'search', 'steering_action', 'content_published',
+    'content_revised', 'content_retracted', 'alert_issued', 'alert_cleared', 'outlet_action',
+    'content_schedule_failed', 'press_draft_created', 'press_embargo_set',
+    'press_embargo_cancelled', 'press_approval_requested', 'press_approval_approved',
+    'press_approval_returned', 'weather_zone_changed', 'portal_config_changed',
+    'display_command', 'display_session_started', 'press_crosspost_outcome',
+  ]
+
+  it('lists the whole vocabulary once: a new event type needs a decision', () => {
+    expect([...MUTED, ...ALLOWED].sort()).toEqual([...KNOWN_TELEMETRY_EVENT_TYPES].sort())
+  })
+
+  it.each(MUTED)('drops a system-kind %s while muted, and emits it after release', eventType => {
+    const release = muteTelemetry()
+    emitTelemetryEvent(makeEvent('muted', { eventType, actor: SYSTEM }))
+    expect(getEmittedTelemetryEvents()).toEqual([])
+    expect(postMock).not.toHaveBeenCalled()
+
+    release()
+    const after = makeEvent('after', { eventType, actor: SYSTEM })
+    emitTelemetryEvent(after)
+    expect(getEmittedTelemetryEvents()).toEqual([after])
+  })
+
+  it.each(ALLOWED)('records a system-kind %s while muted', eventType => {
+    const release = muteTelemetry()
+    const event = makeEvent('kept', { eventType, actor: SYSTEM })
+    emitTelemetryEvent(event)
+    expect(getEmittedTelemetryEvents()).toEqual([event])
+    release()
   })
 })

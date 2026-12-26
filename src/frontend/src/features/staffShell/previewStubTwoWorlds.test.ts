@@ -93,6 +93,12 @@ function stripComments(source: string): string {
 const hostFiles = import.meta.glob('./components/PreviewChannelHost.tsx', {
   eager: true, query: '?raw', import: 'default',
 })
+const routerFiles = import.meta.glob('./previewRouter.tsx', {
+  eager: true, query: '?raw', import: 'default',
+})
+const channelFiles = import.meta.glob('./previewChannels.ts', {
+  eager: true, query: '?raw', import: 'default',
+})
 const stripFiles = import.meta.glob('./components/PreviewAsParticipant.tsx', {
   eager: true, query: '?raw', import: 'default',
 })
@@ -126,11 +132,29 @@ describe('PreviewChannelHost (the participant half) -- no COBRA/Cadence token, n
     expect(violations).toEqual([])
   })
 
+  it('the preview router imports no staff chrome or MUI either (story 24)', () => {
+    const source = Object.values(routerFiles).join('\n')
+    expect(source).not.toBe('')
+    expect(extractImportSpecifiers(source).filter(specifier =>
+      FORBIDDEN_IN_PARTICIPANT_HOST.some(pattern => pattern.test(specifier)))).toEqual([])
+  })
+
+  it('the preview\'s channel loader imports no staff chrome or MUI either (story 24)', () => {
+    const source = Object.values(channelFiles).join('\n')
+    const imports = extractImportSpecifiers(source)
+    expect(imports).toContain('@/features/portal/PortalChannel')
+    expect(imports).toContain('@/features/portal/modules')
+    expect(imports.filter(specifier =>
+      FORBIDDEN_IN_PARTICIPANT_HOST.some(pattern => pattern.test(specifier)))).toEqual([])
+  })
+
   it('mounts the REAL channel and the providers it needs, not a stand-in (C6 AC1)', () => {
     const source = Object.values(hostFiles).join('\n')
     const imports = extractImportSpecifiers(source)
 
     expect(imports).toContain('@/features/social')
+    expect(imports).toContain('../previewChannels')
+    expect(imports).toContain('@/features/participant-shell/components/AlertBar/AlertBar')
     expect(imports).toContain('@/features/social/layout/SocialNavigationProvider')
     expect(imports).toContain('@/features/participant-shell/BrandThemeProvider')
     expect(imports).toContain('@/features/participant-shell/mountContract')

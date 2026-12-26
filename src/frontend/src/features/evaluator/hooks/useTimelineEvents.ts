@@ -1,31 +1,142 @@
 /**
  * features/evaluator/hooks/useTimelineEvents.ts
  * ---------------------------------------------------------------------------
- * Filterable event list for `TimelineExplorer` (D6-004): chip filters
- * (channel / origin / storyline / range) + actor search applied to the mock
- * event log. TODO(EVL-001/002): replace `TIMELINE_EVENTS` with a paginated
- * event-log query; keep the filter contract (`TimelineFilters`) identical so
- * `TimelineExplorer` doesn't change.
+ * The live timeline's data hook (evaluation-timeline story 06, EVL-001/002). React Query over
+ * `services/timelineService.ts`; the same hook serves mock builds (the service swaps in a mock
+ * adapter). STAFF world, read-only.
+ *
+ *  - The newest page is re-read every 10 s, not while the tab is hidden, and merged into the
+ *    held list by `services/timelineFeed.ts`.
+ *  - `loadEarlier` pages back with `before`; its progress and failure are kept per query key.
+ *  - While the reader is `holding` the list, polls do not trim it to the row cap; `trim` does,
+ *    when the list is released.
+ *  - A failed poll stays reported until a poll succeeds (a "Load earlier" does not clear it).
+ *    A superseded poll (Retry cancels the one in flight) is aborted and reports nothing.
+ *  - Exercise isolation (XC-001): `exerciseId` is in the query key (never in the request) and
+ *    nothing is cached past unmount (`gcTime: 0`), so a new scope starts from nothing.
  */
 
-import { useMemo } from 'react'
-import { useEvaluatorState } from '../contexts/EvaluatorStateContext'
-import { TIMELINE_EVENTS } from '../services/mockData'
-import type { TimelineEvent } from '../types'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useExerciseContext } from '@/core/exerciseContext'
+import {
+  appendEarlierPage,
+  capFeed,
+  mergeNewestPage,
+  type TimelineFeed,
+} from '../services/timelineFeed'
+import { fetchTimeline, type TimelineQuery } from '../services/timelineService'
 
-export function useTimelineEvents(): TimelineEvent[] {
-  const { timelineFilters } = useEvaluatorState()
+export const TIMELINE_QUERY_KEY = 'evaluation-timeline'
+export const TIMELINE_POLL_MS = 10_000
 
-  return useMemo(() => TIMELINE_EVENTS.filter(e => {
-    if (timelineFilters.channel !== 'All' && e.channel !== timelineFilters.channel) return false
-    if (timelineFilters.origin !== 'All' && !e.origin.startsWith(timelineFilters.origin)) return false
-    if (timelineFilters.storyline !== 'All' && e.storyline !== timelineFilters.storyline) return false
-    if (timelineFilters.range === 'First 30m' && e.t > 30) return false
-    if (timelineFilters.range === 'After advisory' && e.t < 31) return false
-    if (
-      timelineFilters.actorQuery
-      && !e.actor.toLowerCase().includes(timelineFilters.actorQuery.toLowerCase())
-    ) return false
-    return true
-  }), [timelineFilters])
+export interface UseTimelineEventsResult {
+  feed: TimelineFeed | undefined
+  /** No data yet and no failure to report. */
+  isLoading: boolean
+  /** The last read failed. Rows already loaded are still in `feed`. */
+  isError: boolean
+  retry: () => void
+  loadEarlier: () => Promise<void>
+  /** Applies the row cap that polls skipped while the list was held. */
+  trim: () => void
+  isLoadingEarlier: boolean
+  isEarlierError: boolean
+}
+
+type EarlierStatus = 'loading' | 'error' | 'idle'
+
+export function useTimelineEvents(
+  filters: TimelineQuery,
+  holding = false,
+): UseTimelineEventsResult {
+  const { exerciseId } = useExerciseContext()
+  const client = useQueryClient()
+  const filtersKey = JSON.stringify(filters)
+  const queryKey = [TIMELINE_QUERY_KEY, exerciseId, filters] as const
+
+  // Everything about one filter set is filed under this: a late settle cannot touch another.
+  const scopeKey = JSON.stringify([exerciseId, filtersKey])
+  const [pollFailed, setPollFailed] = useState<Readonly<Record<string, boolean>>>({})
+  const [earlier, setEarlier] = useState<Readonly<Record<string, EarlierStatus>>>({})
+  const inFlight = useRef(new Set<string>())
+  const holdingRef = useRef(holding)
+  useEffect(() => {
+    holdingRef.current = holding
+  }, [holding])
+
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      try {
+        const page = await fetchTimeline(filters, undefined, signal)
+        // Superseded: React Query discards the result, and so must the failure flag.
+        signal.throwIfAborted()
+        setPollFailed(failed => ({ ...failed, [scopeKey]: false }))
+        // Read what is held AFTER the request, so a "Load earlier" that landed meanwhile is kept.
+        return mergeNewestPage(client.getQueryData<TimelineFeed>(queryKey), page, {
+          trim: !holdingRef.current,
+        })
+      } catch (error) {
+        if (!signal.aborted) setPollFailed(failed => ({ ...failed, [scopeKey]: true }))
+        throw error
+      }
+    },
+    refetchInterval: TIMELINE_POLL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    // `mergeNewestPage` keeps unchanged row objects itself.
+    structuralSharing: false,
+  })
+
+  const loadEarlier = async () => {
+    const key = [TIMELINE_QUERY_KEY, exerciseId, filters] as const
+    const start = client.getQueryData<TimelineFeed>(key)
+    const before = start?.nextBefore
+    if (!start || !before || inFlight.current.has(scopeKey)) return
+    inFlight.current.add(scopeKey)
+    setEarlier(all => ({ ...all, [scopeKey]: 'loading' }))
+    let status: EarlierStatus = 'idle'
+    try {
+      const page = await fetchTimeline(filters, before)
+      const ids = new Set(start.items.map(row => row.id))
+      client.setQueryData<TimelineFeed>(key, held => {
+        // Dropped if the list was reset (or already paged) while this was in flight.
+        if (!held || held.generation !== start.generation || held.nextBefore !== before) {
+          return held
+        }
+        return appendEarlierPage(held, page, ids)
+      })
+    } catch {
+      status = 'error'
+    } finally {
+      inFlight.current.delete(scopeKey)
+      setEarlier(all => ({ ...all, [scopeKey]: status }))
+    }
+  }
+
+  const trim = () => {
+    client.setQueryData<TimelineFeed>(queryKey, held => (held ? capFeed(held) : held))
+  }
+
+  const { refetch } = query
+  const retry = useCallback(() => {
+    void refetch()
+  }, [refetch])
+
+  const isError = pollFailed[scopeKey] === true
+
+  return {
+    feed: query.data,
+    isLoading: query.data === undefined && !isError,
+    isError,
+    retry,
+    loadEarlier,
+    trim,
+    isLoadingEarlier: earlier[scopeKey] === 'loading',
+    isEarlierError: earlier[scopeKey] === 'error',
+  }
 }

@@ -11,8 +11,8 @@
  *
  * No client telemetry: the server emits `portal_config_changed` (XC-004).
  *
- * Preview-as-participant (COR-041) is NOT here: the staff preview host mounts Social only. It is a
- * follow-up in the story doc.
+ * Preview-as-participant (COR-041, story 24) is the route's: `PortalSetupRoute` stages it over this
+ * page, which stays mounted. The form and the resource editor report unsaved input to it.
  */
 
 import { Box } from '@mui/material'
