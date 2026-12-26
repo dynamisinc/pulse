@@ -8,7 +8,7 @@
  * board's order (story 22); here the test answers the list read.
  */
 import { fireEvent, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import { SessionProvider } from '@/core/auth'
 import { api } from '@/core/services/api'
 // Channels are registered by `App.tsx`; the portal shows a module only for a registered one.
@@ -72,6 +72,12 @@ async function previewedHeadlines() {
     .getAllByRole('heading', { level: 3 })
     .map(node => node.textContent)
 }
+
+// The host loads the portal on demand. Fetch it once up front, so a busy full run does not
+// spend a test's timeout transforming it.
+beforeAll(async () => {
+  await import('@/features/portal/PortalChannel')
+}, 60_000)
 
 describe('Top Stories board preview', () => {
   it('shows the module in the current order, Lead first, and the board survives', async () => {

@@ -44,9 +44,11 @@
  *     `resource_view`) is dropped. Staff audit records are not.
  *
  * ## Why nothing moves the staff page
- * The location lives in memory (`PreviewRouter`). It never reads or writes
- * `window.location` / `window.history`, and it stops every anchor activation
- * from reaching the browser.
+ * The location lives in memory (`PreviewRouter`). The router never reads or
+ * writes `window.location` / `window.history`, and it stops every anchor
+ * activation from reaching the browser. One channel part still touches history:
+ * the media viewer pushes a same-address entry when it opens and pops it when it
+ * closes (`social/components/media/useViewerHistory`).
  *
  * ## The alert bar
  * `AlertBar` is `position: fixed`. Its slot here is sticky at the top of the
@@ -70,10 +72,12 @@ import { useLocation } from 'react-router-dom'
 import { ReadOnlySessionScope } from '@/core/auth'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { muteTelemetry } from '@/core/telemetry'
-import { ChannelNotFound, ChannelPending, useEnabledChannels } from '@/features/channels/routing'
-// News, Weather and Press by their component, not their `index`: registering them (and the press
-// dev mock) is `App.tsx`'s job, and a staff surface's import must not do it.
-import { NewsChannel } from '@/features/news/NewsChannel'
+import {
+  ChannelNotFound,
+  ChannelPending,
+  lazyChannel,
+  useEnabledChannels,
+} from '@/features/channels/routing'
 import { AlertBar } from '@/features/participant-shell/components/AlertBar/AlertBar'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import {
@@ -84,12 +88,8 @@ import {
   type ShellVariant,
 } from '@/features/participant-shell/mountContract'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
-import { PortalChannel } from '@/features/portal'
-import { PressChannel } from '@/features/press/PressChannel'
 import { matchPressRoute } from '@/features/press/routeTable'
-import '@/features/press/skin'
 import { SocialChannel } from '@/features/social'
-import { WeatherChannel } from '@/features/weather/WeatherChannel'
 import { HOME_PATH, matchSocialRoute } from '@/features/social/layout/socialNavigation'
 import { SocialNavigationProvider } from '@/features/social/layout/SocialNavigationProvider'
 import { SocialBrandScope } from '@/features/social/theme/SocialBrandScope'
@@ -100,6 +100,29 @@ import { PreviewRouter, type PreviewRouterProps } from '../previewRouter'
 const PREVIEW_VARIANT: ShellVariant = 'preview'
 
 const PORTAL_PATH = '/portal'
+
+// The channels load on demand, as they do for participants, so they stay out of the staff
+// chunk. Each comes from its component file, never its `index`: registering channels (and the
+// press dev mock) is `App.tsx`'s job, and the lazy `index` files do not export the component.
+// The portal's modules register themselves on import, so they load with it.
+const PortalChannel = lazyChannel(async () => {
+  const [{ PortalChannel: Channel }] = await Promise.all([
+    import('@/features/portal/PortalChannel'),
+    import('@/features/portal/modules'),
+  ])
+  return Channel
+})
+const NewsChannel = lazyChannel(() => import('@/features/news/NewsChannel').then(m => m.NewsChannel))
+const WeatherChannel = lazyChannel(
+  () => import('@/features/weather/WeatherChannel').then(m => m.WeatherChannel),
+)
+const PressChannel = lazyChannel(async () => {
+  const [{ PressChannel: Channel }] = await Promise.all([
+    import('@/features/press/PressChannel'),
+    import('@/features/press/skin'),
+  ])
+  return Channel
+})
 
 /** A participant channel the preview can show, chosen or followed to. */
 export type PreviewedChannelId = 'social' | 'portal' | 'news' | 'weather' | 'press'

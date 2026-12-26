@@ -141,7 +141,8 @@ describe('PreviewChannelHost (the participant half) -- no COBRA/Cadence token, n
     const imports = extractImportSpecifiers(source)
 
     expect(imports).toContain('@/features/social')
-    expect(imports).toContain('@/features/portal')
+    expect(imports).toContain('@/features/portal/PortalChannel')
+    expect(imports).toContain('@/features/portal/modules')
     expect(imports).toContain('@/features/participant-shell/components/AlertBar/AlertBar')
     expect(imports).toContain('@/features/social/layout/SocialNavigationProvider')
     expect(imports).toContain('@/features/participant-shell/BrandThemeProvider')

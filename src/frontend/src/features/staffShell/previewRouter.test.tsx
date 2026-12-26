@@ -8,6 +8,7 @@
  * work inside it while `window.location` and history never move.
  */
 import { render, screen, fireEvent } from '@testing-library/react'
+import { useContext } from 'react'
 import userEvent from '@testing-library/user-event'
 import {
   createBrowserRouter,
@@ -18,6 +19,8 @@ import {
   useLocation,
   useNavigate,
   useParams,
+  UNSAFE_DataRouterContext,
+  UNSAFE_DataRouterStateContext,
 } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PreviewRouter } from './previewRouter'
@@ -51,10 +54,18 @@ function Home() {
 }
 
 function Channel() {
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const navigate = useNavigate()
+  const dataRouter = useContext(UNSAFE_DataRouterContext)
+  const dataState = useContext(UNSAFE_DataRouterStateContext)
+  const inDataRouter = dataRouter !== null || dataState !== null
   return (
     <>
       <output>{pathname}</output>
+      <p data-testid="router-facts">{`${key} ${inDataRouter ? 'data' : 'plain'}`}</p>
+      <button type="button" onClick={() => { void navigate('/portal/item/1', { replace: true }) }}>
+        replace
+      </button>
       <Routes>
         <Route path="/portal" element={<Home />} />
         <Route path="/portal/item/:id" element={<Item />} />
@@ -149,6 +160,34 @@ describe('PreviewRouter under createBrowserRouter', () => {
     mountAndWatch()
     const middle = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })
     expect(fireEvent(screen.getByText('link'), middle)).toBe(false)
+    expectStaffPageUnmoved()
+  })
+
+  it('follows a plain click whose handler stops propagation, with the default prevented', async () => {
+    mountAndWatch()
+    expect(fireEvent.click(screen.getByText('stopper'))).toBe(false)
+    expect(await screen.findByText('item 3')).toBeInTheDocument()
+    expectStaffPageUnmoved()
+  })
+
+  it('looks like a plain router, not a data router, to what it hosts', () => {
+    mountAndWatch()
+    expect(screen.getByTestId('router-facts')).toHaveTextContent('default plain')
+  })
+
+  it('keeps the first entry\'s key on a replace, so Back is not offered into nothing', async () => {
+    const user = userEvent.setup()
+    mountAndWatch()
+    await user.click(screen.getByText('replace'))
+    expect(screen.getByText('item 1')).toBeInTheDocument()
+    expect(screen.getByTestId('router-facts')).toHaveTextContent('default plain')
+  })
+
+  it('does not throw on a skip link with awkward characters', () => {
+    mountAndWatch()
+    const anchor = screen.getByText('plain anchor')
+    anchor.setAttribute('href', '#a"b\\c')
+    expect(fireEvent.click(anchor)).toBe(false)
     expectStaffPageUnmoved()
   })
 

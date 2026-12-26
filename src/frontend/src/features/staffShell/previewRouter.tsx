@@ -20,12 +20,17 @@
  * `createBrowserRouter`, so an upgrade that changes them fails a test rather
  * than the demo. `SocialRoutes.tsx` already resets `UNSAFE_RouteContext`.
  *
- * WHAT LEAVES THE PREVIEW: nothing. Every anchor activation inside is stopped
- * from reaching the browser. A React Router `Link` handles its own plain click
- * through this navigator; every other activation (a plain `<a href>` in a
- * resource body, a modifier click, a middle click) is caught here and turned
- * into the same in-memory navigation, or refused. `accepts` decides which paths
- * open; anything else is reported to `onRefused` and the preview stays put.
+ * WHAT LEAVES THE PREVIEW: no anchor activation. The browser default of every
+ * click on an `a[href]` is prevented in the CAPTURE phase, before any child
+ * handler runs, so a handler that calls `stopPropagation()` cannot let it
+ * through. A React Router `Link` sees `defaultPrevented` and does nothing, so
+ * the navigation is made here, from the anchor's href: when the click bubbles
+ * back, or on a zero timer when a child stopped it. It is skipped if a child
+ * handler navigated by itself meanwhile. A `Link`'s `state` / `replace` are
+ * therefore not applied (no participant `Link` uses them). `accepts` decides
+ * which paths open; anything else is reported to `onRefused` and the preview
+ * stays put. History entries pushed by a component itself (the media viewer)
+ * are outside this router.
  *
  * World: participant half of the preview. No COBRA, no MUI, no staff tokens.
  */
@@ -92,10 +97,12 @@ function reducer(history: History, action: Action): History {
     const index = Math.min(Math.max(history.index + action.delta, 0), history.entries.length - 1)
     return index === history.index ? history : { ...history, index }
   }
-  const next = toLocation(action.to, action.state, `preview-${history.nextKey}`)
+  const target = toLocation(action.to, action.state, `preview-${history.nextKey}`)
   const current = history.entries[history.index]
   const replace = action.type === 'replace'
-    || (current !== undefined && createPath(current) === createPath(next))
+    || (current !== undefined && createPath(current) === createPath(target))
+  // `default` is how a channel knows there is nothing to go back to: the first entry keeps it.
+  const next = replace && history.index === 0 ? { ...target, key: 'default' } : target
   const entries = replace
     ? history.entries.map((entry, i) => (i === history.index ? next : entry))
     : [...history.entries.slice(0, history.index + 1), next]
@@ -147,7 +154,10 @@ export function PreviewRouter({
     navigatedRef.current = onNavigated
   })
 
+  // Counts navigation attempts, so a click knows whether a child already navigated.
+  const movesRef = useRef(0)
   const move = useCallback((type: 'push' | 'replace', to: To, state?: unknown) => {
+    movesRef.current += 1
     const { pathname } = toLocation(to, null, '')
     if (acceptsRef.current(pathname)) dispatch({ type, to, state })
     else refusedRef.current(pathname)
@@ -168,15 +178,17 @@ export function PreviewRouter({
     })
   }, [location.key, location.pathname, canGoBack])
 
-  /** One anchor activation that must not reach the browser. */
-  const activate = (event: MouseEvent<HTMLElement>, anchor: Element) => {
-    event.preventDefault()
-    const href = anchor.getAttribute('href')
-    if (href === null || href === '') return
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  /** The click whose navigation is still owed. */
+  const pendingRef = useRef<{ readonly href: string; readonly moves: number } | null>(null)
+
+  /** Opens an anchor's href inside the preview, or refuses it. */
+  const follow = (href: string) => {
+    if (href === '') return
     if (href.startsWith('#')) {
       // A skip link: move inside the preview, never the staff page's address.
-      const target = event.currentTarget.querySelector<HTMLElement>(`[id="${href.slice(1)}"]`)
-      target?.focus()
+      const target = document.getElementById(href.slice(1))
+      if (target !== null && wrapperRef.current?.contains(target)) target.focus()
       return
     }
     let url: URL
@@ -190,33 +202,38 @@ export function PreviewRouter({
     else move('push', `${url.pathname}${url.search}${url.hash}`)
   }
 
+  const flush = () => {
+    const pending = pendingRef.current
+    pendingRef.current = null
+    if (pending !== null && pending.moves === movesRef.current) follow(pending.href)
+  }
+
   const anchorOf = (event: MouseEvent<HTMLElement>): Element | null =>
     event.target instanceof Element ? event.target.closest('a[href], area[href]') : null
 
-  // Modified and middle clicks are taken in the CAPTURE phase: no child can stop them first,
-  // and a `Link` that sees `defaultPrevented` leaves them alone.
   const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
     const anchor = anchorOf(event)
-    if (anchor !== null) activate(event, anchor)
+    if (anchor === null) return
+    event.preventDefault()
+    pendingRef.current = { href: anchor.getAttribute('href') ?? '', moves: movesRef.current }
+    // Only reached if a child stops the click before it bubbles back here.
+    window.setTimeout(flush, 0)
   }
   const onAuxClickCapture = (event: MouseEvent<HTMLDivElement>) => {
     const anchor = anchorOf(event)
-    if (anchor !== null && event.button === 1) activate(event, anchor)
-  }
-  // A plain click (and Enter) bubbles: whatever a `Link` or the channel already handled is left.
-  const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    const anchor = anchorOf(event)
-    if (anchor !== null && !event.defaultPrevented) activate(event, anchor)
+    if (anchor === null || event.button !== 1) return
+    event.preventDefault()
+    follow(anchor.getAttribute('href') ?? '')
   }
 
   return (
     <div
+      ref={wrapperRef}
       data-preview-router=""
       style={{ display: 'contents' }}
       onClickCapture={onClickCapture}
       onAuxClickCapture={onAuxClickCapture}
-      onClick={onClick}
+      onClick={flush}
     >
       <UNSAFE_DataRouterContext.Provider value={null}>
         <UNSAFE_DataRouterStateContext.Provider value={null}>

@@ -193,6 +193,16 @@ function PortalOffNotice() {
   )
 }
 
+/** Read by assistive tech, not seen. */
+const visuallyHidden = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const
+
 /** The strip's pill buttons (Back, Exit). */
 const stripButtonSx = {
   display: 'flex',
@@ -406,6 +416,10 @@ export function PreviewAsParticipant({
               {refusal.text}
               {refusal.count % 2 === 0 ? '\u00a0' : ''}
             </>
+          )}
+          {/* Why a followed channel is not there. The note above shows it; this announces it. */}
+          {!refusal.text && followed.blocked !== null && (
+            <Box component="span" sx={visuallyHidden}>{blockedText(followed)}</Box>
           )}
         </Typography>
       </Stack>

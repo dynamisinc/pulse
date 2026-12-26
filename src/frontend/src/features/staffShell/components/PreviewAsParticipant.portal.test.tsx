@@ -14,7 +14,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import { SessionProvider } from '@/core/auth'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
@@ -199,6 +199,12 @@ function expectStaffPageUnmoved() {
 
 const resourcesLink = () =>
   inFrame().getAllByRole('link').find(a => a.getAttribute('href') === '/portal/resources')
+
+// The host loads the portal on demand. Fetch it once up front, so a busy full run does not
+// spend a test's timeout transforming it.
+beforeAll(async () => {
+  await import('@/features/portal/PortalChannel')
+}, 60_000)
 
 describe('launch and pick', () => {
   it('opens on the portal and switches to Social, keeping the stage and Exit', async () => {
@@ -425,6 +431,8 @@ describe('links to other channels are followed inside the preview', () => {
     await portalReady()
     await user.click(await within(screen.getByTestId('pulse-alert-bar')).findByRole('link'))
     expect(await screen.findByTestId('preview-blocked')).toHaveTextContent(message)
+    // Announced too: the note alone is silent.
+    expect(screen.getByTestId('preview-refused')).toHaveTextContent(message)
     expect(frame().querySelector('[data-news-channel]')).toBeNull()
     expect(screen.queryByTestId('social-channel')).not.toBeInTheDocument()
     expect(within(frame()).getAllByRole('heading').length).toBeGreaterThan(0)

@@ -7,9 +7,11 @@
  * every opening. The real staff frame is used, so a remount of the work area
  * would fail here; only the header and toolstrip are stand-ins.
  */
-import { fireEvent, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest'
 import { SessionProvider } from '@/core/auth'
+import { useExerciseScopeRefresh } from '@/core/exerciseContext'
+import { resolveExerciseContext } from '@/core/exerciseContext/exerciseContextResolver'
 import { api } from '@/core/services/api'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { PortalSetupRoute } from './PortalSetupRoute'
@@ -21,6 +23,16 @@ vi.mock('@/features/staffShell/components/StaffHeader', () => ({
   ),
 }))
 vi.mock('@/features/staffShell/components/Toolstrip', () => ({ Toolstrip: () => null }))
+vi.mock('@/core/exerciseContext/exerciseContextResolver', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('@/core/exerciseContext/exerciseContextResolver')>()
+  return { ...actual, resolveExerciseContext: vi.fn(actual.resolveExerciseContext) }
+})
+
+function Switcher() {
+  const refresh = useExerciseScopeRefresh()
+  return <button type="button" onClick={() => { void refresh() }}>Switch exercise</button>
+}
 
 beforeEach(() => resetPortalSetupMock())
 afterEach(() => vi.restoreAllMocks())
@@ -35,6 +47,12 @@ const toggle = () =>
   fireEvent.click(screen.getByRole('button', { name: 'Preview as participant' }))
 const exit = () => fireEvent.click(screen.getByTestId('preview-exit'))
 const portalShown = () => screen.findByTestId('portal-masthead', {}, { timeout: 5000 })
+
+// The host loads the portal on demand. Fetch it once up front, so a busy full run does not
+// spend a test's timeout transforming it.
+beforeAll(async () => {
+  await import('@/features/portal/PortalChannel')
+}, 60_000)
 
 describe('Portal setup preview', () => {
   it('opens on the Portal and keeps unsaved input and scroll for Exit', async () => {
@@ -65,6 +83,43 @@ describe('Portal setup preview', () => {
     toggle()
     await portalShown()
     expect(screen.queryByTestId('preview-unsaved')).not.toBeInTheDocument()
+  })
+
+  it('reports an open resource editor\'s changes, and nothing while it has none', async () => {
+    await open()
+    fireEvent.click(await screen.findByTestId('resource-add'))
+    toggle()
+    await portalShown()
+    expect(screen.queryByTestId('preview-unsaved')).not.toBeInTheDocument()
+
+    exit()
+    const title = screen.getByRole('textbox', { name: /^Title/ })
+    fireEvent.change(title, { target: { value: 'Half written' } })
+    toggle()
+    await portalShown()
+    expect(screen.getByTestId('preview-unsaved')).toHaveTextContent(NOTICE)
+
+    exit()
+    expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveValue('Half written')
+  })
+
+  it('drops the typed draft and any staged preview when the exercise changes (XC-001)', async () => {
+    const scope = {
+      exerciseId: 'ex-a', exerciseName: 'A', timeZone: 'UTC', status: 'live' as const,
+    }
+    vi.mocked(resolveExerciseContext)
+      .mockResolvedValueOnce(scope)
+      .mockResolvedValue({ ...scope, exerciseId: 'ex-b', exerciseName: 'B' })
+    renderRunSheet(<SessionProvider><Switcher /><PortalSetupRoute /></SessionProvider>)
+    const city = await screen.findByRole('textbox', { name: /^City/ })
+    fireEvent.change(city, { target: { value: 'Exercise A draft' } })
+    toggle()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch exercise' }))
+    await waitFor(() => expect(screen.queryByTestId('preview-as-participant'))
+      .not.toBeInTheDocument())
+    expect(await screen.findByRole('textbox', { name: /^City/ }))
+      .not.toHaveValue('Exercise A draft')
   })
 
   it('reads the portal again on every opening, never from a kept cache', async () => {
