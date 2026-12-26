@@ -25,8 +25,8 @@ afterEach(() => {
 
 const SEED = '/portal/filler/seed'
 const GENERIC = 'The starter stories could not be added. Try again.'
-const ADDED = 'Added 13 stories: 4 published now, 9 scheduled.'
-const SKIPPED = 'No new stories: all 13 were added before. Removed stories are not restored.'
+const ADDED = 'Added 14 stories: 4 published now, 10 scheduled.'
+const SKIPPED = 'No new stories: all 14 were added before. Removed stories are not restored.'
 
 const refusal = (status: number, data: unknown) => Object.assign(new Error(String(status)), {
   isAxiosError: true,
@@ -51,6 +51,14 @@ describe('starter stories', () => {
     expect(button()).toHaveAccessibleDescription(/Safe to press again/)
     expect(button()).toHaveAccessibleDescription(/published now straight away/)
     expect(button()).toHaveAccessibleDescription(/Removed stories are not restored/)
+    // Seed near go-live (PO, 2026-12-26): the advice is part of the button's description.
+    expect(button()).toHaveAccessibleDescription(
+      new RegExp(
+        'Add them close to the start: before the exercise clock starts, the scheduled stories '
+        + 'count from now, so adding them early makes them all appear together when the clock '
+        + 'starts\\.',
+      ),
+    )
     const region = result()
     expect(region).toHaveAttribute('role', 'status')
     expect(region).toBeEmptyDOMElement()
@@ -73,7 +81,7 @@ describe('starter stories', () => {
   })
 
   it.each([
-    [{ created: 2, skipped: 11, published: 0, scheduled: 2 }, 'Added 2, skipped 11.'],
+    [{ created: 2, skipped: 12, published: 0, scheduled: 2 }, 'Added 2, skipped 12.'],
     [{ created: 0, skipped: 0, published: 0, scheduled: 0 }, 'No stories were added.'],
     [
       { created: 1, skipped: 0, published: 1, scheduled: 0 },
@@ -123,7 +131,7 @@ describe('starter stories', () => {
   })
 
   it('does not report success for an answer of the wrong shape', async () => {
-    vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { created: 13 } })
+    vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { created: 14 } })
     await open()
     fireEvent.click(button())
     await says(GENERIC)

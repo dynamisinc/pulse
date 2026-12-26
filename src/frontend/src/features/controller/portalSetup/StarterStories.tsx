@@ -67,8 +67,10 @@ export function StarterStories() {
       <Box id="portal-starter-help" sx={{ fontSize: 14 }}>
         Adds about a dozen everyday local-news stories, tagged background (staff only), some
         published now and the rest scheduled through the scenario, so quiet stretches don&apos;t
-        look empty. Participants see the stories published now straight away. Safe to press again
-        (it never duplicates or overwrites edits). Removed stories are not restored.
+        look empty. Participants see the stories published now straight away. Add them close to the
+        start: before the exercise clock starts, the scheduled stories count from now, so adding
+        them early makes them all appear together when the clock starts. Safe to press again (it
+        never duplicates or overwrites edits). Removed stories are not restored.
       </Box>
       <CobraSecondaryButton
         data-testid="starter-add"

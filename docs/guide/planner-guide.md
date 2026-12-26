@@ -8,6 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
+| **Portal Setup** | Planners and controllers |
 | **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
@@ -27,6 +28,7 @@ refuses it and nothing changes.
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
+| Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
@@ -60,6 +62,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Getting players signed in](#getting-players-signed-in)
 - [Managing personal links and access](#managing-personal-links-and-access)
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
+- [Portal setup](#portal-setup), including [starter stories](#starter-stories)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
 
@@ -982,6 +985,38 @@ item if the item has not fired yet. An item that has already fired is left alone
 
 ---
 
+## Portal setup
+
+**Portal Setup** is in the screen menu in the top-left corner. It sets the news portal's masthead,
+modules and resources. Planners and controllers can open it.
+
+### Starter stories
+
+Starter stories fill the news portal with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty.
+
+1. Open **Portal Setup** and go to **Starter stories**.
+2. Select **Add starter stories**. The line under the button says how many stories were added.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away, and participants see them at once.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart from your own stories. Participants see
+  ordinary news.
+
+**Add them close to go-live.** Until the exercise clock starts, the 10 scheduled times count from the
+moment you add the stories. If you add them hours or days early, those stories are all due when the
+clock starts, so they appear together instead of one an hour.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+
+Planners and controllers can add starter stories. Evaluators cannot.
+
+---
+
 ## Checking readiness before you stage
 
 Open **Readiness** (the first section in the list on the left) to see how close the exercise is to
@@ -1071,6 +1106,7 @@ Work through this list the day before the exercise and again on the morning.
       under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
 - [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
       controller is the **Lead**.
+- [ ] If you use the news portal, [starter stories](#starter-stories) are added shortly before StartEx.
 - [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is

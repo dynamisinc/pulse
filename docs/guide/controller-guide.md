@@ -97,7 +97,8 @@ If you have only one assignment the panel does not appear; the exercise name in 
 ### Other staff surfaces
 
 The **PULSE** lockup at the top left opens a menu of the staff surfaces your role can reach. For a controller these
-are **Controller Console**, **Exercise Management**, **Participants** and **Exercise Report**. Exercise Management
+are **Controller Console**, **Exercise Management**, **Participants**, **Portal Setup** and **Exercise Report**. Portal Setup's
+[starter stories](#starter-stories) are covered in section 3. Exercise Management
 and Participants are covered in the [Planner guide](planner-guide.md).
 
 ### Console tour
@@ -152,10 +153,33 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | The pause tier is what you expect. Many teams rest at **ENGINE PAUSED** before StartEx; it must **never** be **WORLD FROZEN** when players arrive | **Pause** pill |
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
+| ☐ | If you use the news portal, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
 | ☐ | Evaluators know they are view-only and that StartEx/EndEx are controller actions | Briefing |
 
 > **Note:** For a demo or a rehearsal, your Pulse administrator can also run a readiness check and reset the
 > demo content between runs. Ask them before the first rehearsal of the day.
+
+### Starter stories
+
+Starter stories fill the news portal with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty. To add them, open **Portal Setup** from the menu at the
+top left, go to **Starter stories** and select **Add starter stories**.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away, and participants see them at once.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart. Participants see ordinary news.
+
+**Add them close to go-live.** Until the exercise clock starts, the 10 scheduled times count from the
+moment you add the stories. If you add them hours or days early, those stories are all due when the
+clock starts, so they appear together instead of one an hour.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+
+Controllers and planners can add starter stories. Evaluators cannot.
 
 ### Starting the exercise (StartEx)
 

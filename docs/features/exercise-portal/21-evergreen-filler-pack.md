@@ -19,7 +19,7 @@ PRT-030: planners seed evergreen filler (human-interest, business features, "Get
   - Evidence: `PortalSetup.starter.test.tsx` ("says what the first press added, in a polite live region that was already there", "says a second press skipped everything", "words the answer %o", "says why for a %i, not to try again", "fails fast with the retry message when offline", "marks the content lists stale after a failure too", "shows the server's detail for a 409", "shows a retry message for %s, and a retry works", "does not report success for an answer of the wrong shape", "is disabled and busy while running, sends once, and gives focus back", "marks this exercise's content lists stale afterwards", "has no serious axe violation, before and after a press").
 
 ## Staff trigger (frontend)
-`features/controller/portalSetup/StarterStories.tsx` ("Starter stories" section of Portal setup), `seedStarterStories` in `portalSetupService.ts`, and a mock handler (first call creates 13: 4 published, 9 scheduled; then skips 13). Afterwards the content list and Top Stories board queries are invalidated. No client telemetry. Built against the contract with the mock only; not run against the server endpoint.
+`features/controller/portalSetup/StarterStories.tsx` ("Starter stories" section of Portal setup), `seedStarterStories` in `portalSetupService.ts`, and a mock handler (first call creates 14: 4 published, 10 scheduled; then skips 14). Afterwards the content list and Top Stories board queries are invalidated. No client telemetry. Built against the contract with the mock only; not run against the server endpoint.
 
 ## Out of Scope
 Authoring UI and the background tag control (F17), the news article editor (E4 17), crisis content, a media library for filler hero images (items ship without hero or with the existing demo media only), localization.
@@ -94,3 +94,6 @@ Files: `Features/Portal/Seed/**` plus the versioned pack `filler-pack.v1.json`. 
   the moment of the seed. If StartEx is hours or days later, those items are already due when the clock starts and
   publish together at go-live, stamped at their own earlier scheduled times, so they read as earlier news and sort below
   live content. Seeding close to StartEx (or after it) gives the intended hourly trickle.
+- **Product owner decision (2026-12-26).** Accepted for January: seed near go-live (the Portal setup help text and the
+  planner and controller guides say so). The per-story `content_published` / `content_scheduled` log is the audit (no
+  summary event). The narrow edit race (the residual under "One article at a time") stays.
