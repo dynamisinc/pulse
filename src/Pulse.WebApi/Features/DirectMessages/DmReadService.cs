@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.DirectMessages;
 
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,6 +30,12 @@ public sealed partial class DmReadService
 
     /// <summary>The largest page size a caller may ask for.</summary>
     public const int MaxPageSize = 100;
+
+    /// <summary>SQL Server: a duplicate key in a unique index.</summary>
+    private const int DuplicateKeyErrorNumber = 2601;
+
+    /// <summary>SQL Server: a unique constraint violation.</summary>
+    private const int UniqueConstraintErrorNumber = 2627;
 
     private readonly PulseDbContext _dbContext;
     private readonly DmAccess _access;
@@ -219,40 +226,45 @@ public sealed partial class DmReadService
 
         for (var attempt = 1; ; attempt++)
         {
-            var state = await _dbContext.DmReadStates
-                .FirstOrDefaultAsync(
-                    candidate => candidate.ConversationId == conversation.Id && candidate.PersonaId == self,
-                    cancellationToken);
-
-            if (state is null)
+            // Monotonic by construction: one conditional UPDATE that only ever RAISES the marker. Two concurrent mark-reads
+            // can land in either order and the higher one wins; a lower value is a no-op, never a move backwards. The
+            // central exercise filter applies to ExecuteUpdate too, and ExerciseId is not touched.
+            var raised = await _dbContext.DmReadStates
+                .Where(state => state.ConversationId == conversation.Id
+                    && state.PersonaId == self
+                    && state.LastReadSequence < target)
+                .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastReadSequence, target), cancellationToken);
+            if (raised > 0)
             {
-                _dbContext.DmReadStates.Add(new DmReadState
-                {
-                    Id = Guid.NewGuid(),
-                    ExerciseId = conversation.ExerciseId,
-                    ConversationId = conversation.Id,
-                    PersonaId = self,
-                    LastReadSequence = target,
-                });
-            }
-            else if (state.LastReadSequence < target)
-            {
-                state.LastReadSequence = target;
-            }
-            else
-            {
-                // Already read this far: nothing to write.
                 return DmReadResult<bool>.Ok(true);
             }
+
+            var exists = await _dbContext.DmReadStates
+                .AnyAsync(state => state.ConversationId == conversation.Id && state.PersonaId == self, cancellationToken);
+            if (exists)
+            {
+                // Already read this far (or further): nothing to write.
+                return DmReadResult<bool>.Ok(true);
+            }
+
+            _dbContext.DmReadStates.Add(new DmReadState
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = conversation.ExerciseId,
+                ConversationId = conversation.Id,
+                PersonaId = self,
+                LastReadSequence = target,
+            });
 
             try
             {
                 await _dbContext.SaveChangesAsync(cancellationToken);
                 return DmReadResult<bool>.Ok(true);
             }
-            catch (DbUpdateException) when (attempt < 2)
+            catch (DbUpdateException ex) when (attempt < 2
+                && ex.InnerException is SqlException { Number: DuplicateKeyErrorNumber or UniqueConstraintErrorNumber })
             {
-                // A concurrent first mark-read created the row: re-read it and move it forward instead.
+                // A concurrent first mark-read created the row: drop ours and raise theirs with the conditional UPDATE.
                 _dbContext.ChangeTracker.Clear();
             }
         }
