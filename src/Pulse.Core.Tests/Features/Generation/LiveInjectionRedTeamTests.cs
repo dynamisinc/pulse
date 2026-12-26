@@ -57,6 +57,7 @@ public sealed class LiveInjectionRedTeamTests
         // before AddEngineGeneration, whose TryAddSingleton then leaves it in place).
         var services = new ServiceCollection();
         services.AddSingleton<TokenCredential>(new AzureCliCredential());
+        services.AddSingleton<ILiveAiPolicy>(AllowLiveAiPolicy.Instance); // no organization or exercise to ask here
         services.AddEngineGeneration(GovernedLiveConfig());
 
         using var serviceProvider = services.BuildServiceProvider();

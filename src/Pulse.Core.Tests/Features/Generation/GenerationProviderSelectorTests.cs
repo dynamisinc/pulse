@@ -132,6 +132,31 @@ public sealed class GenerationProviderSelectorTests
             .Should().ThrowAsync<LiveAiOffException>("a host that forgot AddLiveAiControls must not egress");
     }
 
+    [Fact]
+    public async Task ACutThatLandsWhileTheSwitchesAreRead_StillKeepsTheCallOffTheLiveProvider()
+    {
+        var configured = new RecordingProvider("AzureOpenAI");
+        var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
+        var cuts = new GenerationProviderCutRegistry();
+        var selector = new GenerationProviderSelector(configured, fake, cuts, new CutDuringReadPolicy(cuts));
+        var exerciseId = Guid.NewGuid();
+
+        await selector.GenerateAsync(Request(exerciseId));
+
+        configured.Calls.Should().BeEmpty("the cut took effect before the call was dispatched");
+        fake.Calls.Should().ContainSingle().Which.Should().Be(exerciseId);
+    }
+
+    /// <summary>Allows live AI, but a controller cuts to Fake while the switches are being read.</summary>
+    private sealed class CutDuringReadPolicy(GenerationProviderCutRegistry cuts) : ILiveAiPolicy
+    {
+        public Task<bool> IsGenerationAllowedAsync(Guid exerciseId, CancellationToken cancellationToken = default)
+        {
+            cuts.Cut(exerciseId);
+            return Task.FromResult(true);
+        }
+    }
+
     /// <summary>Off for one exercise, or for every exercise when null.</summary>
     private sealed class OffForPolicy(Guid? off) : ILiveAiPolicy
     {

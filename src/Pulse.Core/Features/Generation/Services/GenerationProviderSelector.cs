@@ -101,6 +101,13 @@ public sealed class GenerationProviderSelector : IGenerationProvider
             throw new LiveAiOffException();
         }
 
+        // A controller may have cut to Fake while the switches were being read: look again, with nothing awaited between
+        // this and the dispatch. Only ever down: a provider that resolved to Fake above stays Fake.
+        if (provider is not FakeGenerationProvider)
+        {
+            provider = Resolve(request.ExerciseId);
+        }
+
         return await provider.GenerateAsync(request, cancellationToken).ConfigureAwait(false);
     }
 

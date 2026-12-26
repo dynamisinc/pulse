@@ -44,10 +44,12 @@ function settings(over: {
   level?: 'suggest' | 'delayed-auto' | null
   stopped?: boolean
   cut?: boolean
+  liveAiOff?: boolean
 }): EngineSettingsDto {
   return {
     ...MOCK_ENGINE_SETTINGS,
     providerCutToFake: over.cut ?? false,
+    liveAiOff: over.liveAiOff ?? false,
     timeoutAutoSendAuthorized: over.authorized ?? true,
     autonomy: {
       ...MOCK_ENGINE_SETTINGS.autonomy,
@@ -85,6 +87,7 @@ describe('useCardAutoSend — live (server-derived)', () => {
     ['swamped off', { swamped: false }],
     ['flag false', { authorized: false }],
     ['cut to Fake', { cut: true }],
+    ['live AI off', { liveAiOff: true }],
     ['server stopped', { stopped: true }],
     ['default lowered to Suggest', { level: 'suggest' as const }],
   ])('holds: %s', (_n, over) => {
