@@ -143,7 +143,10 @@ Deploy to UAT by merging, check it there, then run the backend and frontend work
 an exercise: a restart drops the engine's state, and the demo reset must run again.
 
 **If a deployment goes wrong:** choose **Re-run all jobs** on the last good production run. That puts back the code, not the
-database. To put back data, restore the database to a point in time under a new name, then swap the connection string.
+database. To put back data, keep the database's name, because the app, the deployments and the migrations all use it:
+stop the web app, restore to a point in time as `sqldb-pulse-prod-restored`, rename `sqldb-pulse-prod` to
+`sqldb-pulse-prod-old` and the restored one to `sqldb-pulse-prod` (`az sql db rename`), then start the app and run the demo
+reset. Keep the old database until the restored one is checked.
 
 ## After the demo
 
