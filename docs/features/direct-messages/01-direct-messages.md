@@ -1,6 +1,6 @@
 # Story: 1:1 DMs: data model and participant API
 
-**Feature:** Direct messages  ·  **Epic:** E2  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Direct messages  ·  **Epic:** E2  ·  **Phase:** 1  ·  **Status:** In Progress
 **Requirements:** SOC-060 (SOC-003, XC-002, XC-004, COR-001, COR-015, COR-053, NFR-004, NFR-009)   ·  **Design decisions:** none   ·  **Issue:** #114
 **Release scope:** Demo core (Wave 1)
 
@@ -80,6 +80,7 @@ on the migration.
 - `DmSendTests.EmptyAfterSanitizing_OrTooLong_OrMissingFields_Is400_AndWritesNothing (AC-5)`
 - `DmModelTests.WriteRoutes_AreRateLimitedPerSession_AndRequestSizeCapped (AC-5, AC-7)`
 - `DmSendTests.Sends_AreRateLimitedPerSession (AC-5)`
+- `DmSendTests.SpendingTheSendBurst_LeavesTheReadMarkerItsOwnBucket (AC-5)`
 - `DmSendTests.EachStoredMessage_EmitsExactlyOneDmEvent_WithoutTheBody (AC-6)`
 - `DmModelTests.Dm_IsAServerOwnedTelemetryType (AC-6)`
 - `DmSendTests.ClientForgedDmEvent_IsRefused (AC-6)`

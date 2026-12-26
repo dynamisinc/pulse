@@ -47,6 +47,9 @@ public sealed class DmAccessTests
         (await nonMember.Content.ReadAsStringAsync()).Should().Be(
             await unknown.Content.ReadAsStringAsync(), "a non-member's 404 is indistinguishable from an unknown id");
 
+        (await malloryClient.GetAsync($"{Dm.MessagesUri(conversation)}?before=0&limit=500")).StatusCode.Should().Be(
+            HttpStatusCode.NotFound, "membership is checked before paging, so a 400 never confirms the conversation exists");
+
         (await malloryClient.PostAsJsonAsync(Dm.ReadUri(conversation), new { upToSequence = 1 })).StatusCode
             .Should().Be(HttpStatusCode.NotFound, "a non-member cannot move a read marker either");
 

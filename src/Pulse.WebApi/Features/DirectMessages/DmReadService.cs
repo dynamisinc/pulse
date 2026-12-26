@@ -180,6 +180,14 @@ public sealed partial class DmReadService
     {
         ArgumentNullException.ThrowIfNull(identities);
 
+        // Membership first, as MarkReadAsync does: a non-member gets the bare 404 whatever its paging values, so a 400
+        // never confirms that the conversation exists.
+        var conversation = await _access.FindMemberConversationAsync(conversationId, identities, cancellationToken);
+        if (conversation is null)
+        {
+            return DmReadResult<IReadOnlyList<ParticipantDmMessageDto>>.NotFound();
+        }
+
         if (before is < 1)
         {
             return DmReadResult<IReadOnlyList<ParticipantDmMessageDto>>.Invalid("before must be a positive sequence.");
@@ -188,12 +196,6 @@ public sealed partial class DmReadService
         if (limit is < 1 or > MaxPageSize)
         {
             return DmReadResult<IReadOnlyList<ParticipantDmMessageDto>>.Invalid($"limit must be between 1 and {MaxPageSize}.");
-        }
-
-        var conversation = await _access.FindMemberConversationAsync(conversationId, identities, cancellationToken);
-        if (conversation is null)
-        {
-            return DmReadResult<IReadOnlyList<ParticipantDmMessageDto>>.NotFound();
         }
 
         var query = _dbContext.DmMessages
