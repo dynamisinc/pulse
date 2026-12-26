@@ -64,7 +64,21 @@ let muteGeneration = 0
 const MUTED_ACTOR_KIND: TelemetryEventV0['actor']['kind'] = 'participant'
 
 /**
- * Silences PARTICIPANT-kind events until the returned release function is called: while
+ * Participant VIEW events a mute also silences whatever the actor claims to be (exercise-portal
+ * story 24, XC-004). Under the preview's read-only session the portal's own emitters state
+ * `actor.kind: 'system'`, so the kind rule alone would let a staff preview report a portal view,
+ * a module click or a resource view. No staff path emits these types. Do NOT widen this to all
+ * `system` events: staff audit records are `system` too.
+ */
+const MUTED_EVENT_TYPES: ReadonlySet<TelemetryEventV0['eventType']> = new Set([
+  'portal_view',
+  'portal_module_click',
+  'resource_view',
+])
+
+/**
+ * Silences PARTICIPANT-kind events (and the participant view events in
+ * {@link MUTED_EVENT_TYPES}) until the returned release function is called: while
  * any holder is muted, `emitTelemetryEvent` drops an event whose `actor.kind` is
  * `participant` (it neither buffers, logs, counts nor POSTs it). EVERY OTHER KIND IS
  * UNTOUCHED -- buffered and POSTed as usual. The release is idempotent (a second call is a
@@ -112,7 +126,10 @@ export function muteTelemetry(): () => void {
  * is held ({@link muteTelemetry}); every other actor kind is emitted as usual.
  */
 export function emitTelemetryEvent(event: TelemetryEventV0): void {
-  if (muteDepth > 0 && event.actor.kind === MUTED_ACTOR_KIND) return
+  if (
+    muteDepth > 0
+    && (event.actor.kind === MUTED_ACTOR_KIND || MUTED_EVENT_TYPES.has(event.eventType))
+  ) return
 
   emittedCount++
   buffer.push(event)

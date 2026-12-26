@@ -63,6 +63,9 @@ import {
 } from 'react'
 import { scenarioNow } from '@/core/clock'
 
+/** A participant channel the preview can open on (exercise-portal story 24). */
+export type PreviewChannel = 'social' | 'portal'
+
 /** The four scenario moments the picker offers (AC2), in display order. */
 export type PreviewMoment = 'startex' | 'advisory' | 'burst' | 'now'
 

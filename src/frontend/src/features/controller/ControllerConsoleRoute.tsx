@@ -342,7 +342,9 @@ function ControllerConsoleContent() {
  */
 function ConsoleWorkArea() {
   const { active } = usePreview()
-  return active ? <PreviewAsParticipant /> : <ControllerConsoleContent />
+  return active
+    ? <PreviewAsParticipant defaultChannel="social" />
+    : <ControllerConsoleContent />
 }
 
 /**
