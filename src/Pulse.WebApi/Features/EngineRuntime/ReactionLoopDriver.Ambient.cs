@@ -219,6 +219,14 @@ public sealed partial class ReactionLoopDriver
         var registration = tick.Registration;
         var exerciseId = registration.ExerciseId;
 
+        // Story 08: live AI switched off while the burst was generating discards it, whichever path it was on.
+        if (await IsLiveAiOffAsync(tick.ScopedServices, exerciseId, cancellationToken).ConfigureAwait(false))
+        {
+            pendingEvents.Add(BuildAmbientGeneratedEvent(
+                ambientContext, draftId, generated, publishPath, EngineEventPayloads.HeldSafety));
+            return 0;
+        }
+
         // AC7: a guard (or diversity) failure publishes NOTHING; the engine.generated drop event is the count.
         if (generated.Disposition != GenerateDisposition.Accepted)
         {
@@ -292,8 +300,12 @@ public sealed partial class ReactionLoopDriver
 
         foreach (var post in burstPosts)
         {
-            // The ONE await before the re-check: the durable half of the lifecycle gate (Exercise.Status).
+            // The awaits before the re-check: the durable half of the lifecycle gate (Exercise.Status) and the live-AI switches.
             await gate.RefreshAsync(exerciseId, cancellationToken).ConfigureAwait(false);
+            if (await IsLiveAiOffAsync(tick.ScopedServices, exerciseId, cancellationToken).ConfigureAwait(false))
+            {
+                return (published, EngineEventPayloads.HeldSafety);
+            }
 
             // ---- NO await from here to the publisher call ----------------------------------------------------
             var held = PublishHold(

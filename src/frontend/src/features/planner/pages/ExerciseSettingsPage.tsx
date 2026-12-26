@@ -224,6 +224,7 @@ import {
   faIdBadge,
   faLock,
   faPenToSquare,
+  faRobot,
   faShieldHalved,
   faTriangleExclamation,
   faUsers,
@@ -240,6 +241,7 @@ import {
 } from '../exerciseSettingsSections'
 import { ExerciseSettingsPanel } from '../components/ExerciseSettingsPanel'
 import { ComplianceChromePanel } from '../components/ComplianceChromePanel'
+import { LiveAiPanel } from '@/features/liveAi'
 import { PracticeModePanel } from '../components/PracticeModePanel'
 import { AccountImport } from '../components/AccountImport'
 import { ReadinessPanel } from '../components/ReadinessPanel'
@@ -258,6 +260,7 @@ type ExerciseConfigSectionId =
   | 'readiness'
   | 'chrome'
   | 'practice'
+  | 'live-ai'
   | 'accounts'
   | 'personas'
   | 'staff'
@@ -328,6 +331,13 @@ const SECTIONS: readonly ExerciseConfigSection[] = [
     label: 'Practice / sandbox',
     icon: faFlask,
     content: { kind: 'panel', panel: <PracticeModePanel /> },
+  },
+  {
+    // autonomy-safety story 08: this exercise's live-AI switch.
+    id: 'live-ai',
+    label: 'Live AI',
+    icon: faRobot,
+    content: { kind: 'panel', panel: <LiveAiPanel scope="exercise" /> },
   },
   {
     // Label matches `AccountImport`'s own `h2` verbatim (same precedent as

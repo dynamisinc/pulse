@@ -36,7 +36,7 @@ public sealed class GenerationProviderSelectorTests
     {
         var configured = new RecordingProvider("AzureOpenAI");
         var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
-        var selector = new GenerationProviderSelector(configured, fake, new GenerationProviderCutRegistry());
+        var selector = new GenerationProviderSelector(configured, fake, new GenerationProviderCutRegistry(), AllowLiveAiPolicy.Instance);
         var exerciseId = Guid.NewGuid();
 
         var result = await selector.GenerateAsync(Request(exerciseId));
@@ -53,7 +53,7 @@ public sealed class GenerationProviderSelectorTests
         var configured = new RecordingProvider("AzureOpenAI");
         var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
         var cuts = new GenerationProviderCutRegistry();
-        var selector = new GenerationProviderSelector(configured, fake, cuts);
+        var selector = new GenerationProviderSelector(configured, fake, cuts, AllowLiveAiPolicy.Instance);
         var exerciseId = Guid.NewGuid();
 
         cuts.Cut(exerciseId).Should().BeTrue("the first cut changes the state");
@@ -71,7 +71,7 @@ public sealed class GenerationProviderSelectorTests
         var configured = new RecordingProvider("ClaudeFoundry");
         var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
         var cuts = new GenerationProviderCutRegistry();
-        var selector = new GenerationProviderSelector(configured, fake, cuts);
+        var selector = new GenerationProviderSelector(configured, fake, cuts, AllowLiveAiPolicy.Instance);
         var exerciseId = Guid.NewGuid();
 
         cuts.Cut(exerciseId);
@@ -88,6 +88,57 @@ public sealed class GenerationProviderSelectorTests
         selector.FakeProvider.Should().BeSameAs(fake);
     }
 
+    // ---- Story 08: the live-AI switches at the egress boundary ------------------------------------
+
+    [Fact]
+    public async Task LiveAiOff_Throws_AndNeitherProviderIsCalled()
+    {
+        var configured = new RecordingProvider("AzureOpenAI");
+        var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
+        var selector = new GenerationProviderSelector(
+            configured, fake, new GenerationProviderCutRegistry(), new OffForPolicy(null));
+
+        await FluentActions.Awaiting(() => selector.GenerateAsync(Request(Guid.NewGuid())))
+            .Should().ThrowAsync<LiveAiOffException>();
+
+        configured.Calls.Should().BeEmpty("live AI is off, so nothing may reach the live provider");
+        fake.Calls.Should().BeEmpty("off means no drafts, not canned ones");
+    }
+
+    [Fact]
+    public async Task LiveAiOff_ForOneExercise_LeavesItsSiblingLive()
+    {
+        var configured = new RecordingProvider("AzureOpenAI");
+        var off = Guid.NewGuid();
+        var on = Guid.NewGuid();
+        var selector = new GenerationProviderSelector(
+            configured, new FakeGenerationProvider(), new GenerationProviderCutRegistry(), new OffForPolicy(off));
+
+        await FluentActions.Awaiting(() => selector.GenerateAsync(Request(off))).Should().ThrowAsync<LiveAiOffException>();
+        await selector.GenerateAsync(Request(on));
+
+        configured.Calls.Should().ContainSingle().Which.Should().Be(on);
+    }
+
+    [Fact]
+    public async Task AddEngineGeneration_WithALiveProviderAndNoSwitchesWired_FailsClosed()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEngineGeneration(Config(GovernedAzureConfig));
+        await using var host = services.BuildServiceProvider();
+
+        await FluentActions.Awaiting(() => host.GetRequiredService<IGenerationProvider>().GenerateAsync(Request(Guid.NewGuid())))
+            .Should().ThrowAsync<LiveAiOffException>("a host that forgot AddLiveAiControls must not egress");
+    }
+
+    /// <summary>Off for one exercise, or for every exercise when null.</summary>
+    private sealed class OffForPolicy(Guid? off) : ILiveAiPolicy
+    {
+        public Task<bool> IsGenerationAllowedAsync(Guid exerciseId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(off is not null && off != exerciseId);
+    }
+
     // ---- AC6 / COR-001: the cut is per-exercise ---------------------------------------------------
 
     [Fact]
@@ -96,7 +147,7 @@ public sealed class GenerationProviderSelectorTests
         var configured = new RecordingProvider("AzureOpenAI");
         var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
         var cuts = new GenerationProviderCutRegistry();
-        var selector = new GenerationProviderSelector(configured, fake, cuts);
+        var selector = new GenerationProviderSelector(configured, fake, cuts, AllowLiveAiPolicy.Instance);
         var exerciseA = Guid.NewGuid();
         var exerciseB = Guid.NewGuid();
 
@@ -116,7 +167,7 @@ public sealed class GenerationProviderSelectorTests
     {
         var configured = new RecordingProvider("AzureOpenAI");
         var fake = new RecordingProvider(FakeGenerationProvider.ProviderName);
-        var selector = new GenerationProviderSelector(configured, fake, new GenerationProviderCutRegistry());
+        var selector = new GenerationProviderSelector(configured, fake, new GenerationProviderCutRegistry(), AllowLiveAiPolicy.Instance);
 
         await selector.GenerateAsync(Request(Guid.Empty));
 
@@ -132,7 +183,7 @@ public sealed class GenerationProviderSelectorTests
     {
         var configured = new RecordingProvider("AzureOpenAI", GenerationGovernance.InProcess with { Residency = "centralus" });
         var cuts = new GenerationProviderCutRegistry();
-        var selector = new GenerationProviderSelector(configured, new FakeGenerationProvider(), cuts);
+        var selector = new GenerationProviderSelector(configured, new FakeGenerationProvider(), cuts, AllowLiveAiPolicy.Instance);
         cuts.Cut(Guid.NewGuid());
 
         selector.Name.Should().Be(

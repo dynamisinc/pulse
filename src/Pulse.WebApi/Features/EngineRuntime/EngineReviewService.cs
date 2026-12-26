@@ -90,6 +90,7 @@ public sealed partial class EngineReviewService
     private readonly bool _timeoutAutoSendAuthorized;
     private readonly IEngineSteeringLeverRecorder _steeringLeverRecorder;
     private readonly EngineReviewTickSignal? _tickSignal;
+    private readonly ILiveAiPolicy? _liveAi;
 
     /// <summary>
     /// The 400 message <see cref="SetSwampedModeAsync"/> returns for an ON request while the governed
@@ -133,6 +134,10 @@ public sealed partial class EngineReviewService
     /// direct constructions keep compiling; when absent (never in the DI-built service — <c>AddEngineReview</c>
     /// registers it) nothing is woken.
     /// </param>
+    /// <param name="liveAi">
+    /// The organization and exercise live-AI switches (story 08). Optional so existing direct constructions keep
+    /// compiling; <c>AddLiveAiControls</c> registers it in the host.
+    /// </param>
     public EngineReviewService(
         IEngineReviewStore store,
         PulseDbContext dbContext,
@@ -150,7 +155,8 @@ public sealed partial class EngineReviewService
         EngineAmbientPolicyRegistry? ambientPolicy = null,
         IOptions<EngineAmbientGovernanceOptions>? governance = null,
         IEngineSteeringLeverRecorder? steeringLeverRecorder = null,
-        EngineReviewTickSignal? tickSignal = null)
+        EngineReviewTickSignal? tickSignal = null,
+        ILiveAiPolicy? liveAi = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -183,6 +189,7 @@ public sealed partial class EngineReviewService
         _timeoutAutoSendAuthorized = governance?.Value.TimeoutAutoSendAuthorized ?? false;
         _steeringLeverRecorder = steeringLeverRecorder ?? NullSteeringLeverRecorder.Instance;
         _tickSignal = tickSignal;
+        _liveAi = liveAi;
     }
 
     // ---- Queue read -----------------------------------------------------------------------------
@@ -640,7 +647,6 @@ public sealed partial class EngineReviewService
     /// <returns>The settings snapshot, or <see cref="EngineReviewOutcome.ScopeUnresolved"/> (fail closed).</returns>
     public async Task<EngineSettingsResult> GetSettingsAsync(CancellationToken cancellationToken = default)
     {
-        await Task.CompletedTask;
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!TryResolveScope(out var exerciseId))
@@ -648,7 +654,7 @@ public sealed partial class EngineReviewService
             return EngineSettingsResult.ScopeUnresolved();
         }
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     /// <summary>
@@ -770,7 +776,7 @@ public sealed partial class EngineReviewService
         await CommitSettingsEventAsync(
             EngineEventTypes.AutonomyDefaultChanged, exerciseId, input, payload, cancellationToken);
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     /// <summary>
@@ -875,7 +881,7 @@ public sealed partial class EngineReviewService
         await CommitSettingsEventAsync(
             EngineEventTypes.TierPolicyChanged, exerciseId, input, payload, cancellationToken);
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     // ---- Generation-provider cut (story 07: the runtime EGRESS lever, ADP-042) --------------------
@@ -939,7 +945,7 @@ public sealed partial class EngineReviewService
         // whether or not the configured provider was already Fake (the controller pulled the brake either way).
         await DemoteAutonomousAmbientAsync(exerciseId, input, cancellationToken);
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     /// <summary>
@@ -998,7 +1004,7 @@ public sealed partial class EngineReviewService
                 input, cancellationToken);
         }
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     /// <summary>Whether a provider name is the offline provider's (the cut destination / the already-Fake case).</summary>
@@ -1058,11 +1064,18 @@ public sealed partial class EngineReviewService
         // Defence in depth (PROVIDER-GOVERNANCE §8): with timeout auto-send unauthorised on this environment, swamped mode is read
         // as OFF, so an expired countdown HOLDs even if swamped mode is somehow on.
         var swamped = state.SwampedModeEnabled && _timeoutAutoSendAuthorized;
-        var cutToFake = _providerCut.IsCutToFake(exerciseId);
         var currentMinute = _clock.CurrentScenarioMinute(exerciseId);
 
         var queue = await _store.GetQueueAsync(cancellationToken);
-        foreach (var candidate in queue.Where(i => i.Disposition == DraftDisposition.CountingDown).ToList())
+        var countingDown = queue.Where(i => i.Disposition == DraftDisposition.CountingDown).ToList();
+        if (countingDown.Count == 0)
+        {
+            return;
+        }
+
+        // Live AI switched off (story 08) holds an expired draft for a human exactly as a cut does.
+        var generationCut = _providerCut.IsCutToFake(exerciseId) || await IsLiveAiOffAsync(exerciseId, cancellationToken);
+        foreach (var candidate in countingDown)
         {
             if (candidate.CountdownStartedScenarioMinute is not { } started
                 || candidate.CountdownMinutes is not { } minutes)
@@ -1079,7 +1092,7 @@ public sealed partial class EngineReviewService
                 candidate.CountdownDecision ?? ControllerDecision.None);
 
             var effective = state.ResolveEffective(candidate.StorylineId);
-            var evaluation = AutoHoldPolicy.Evaluate(countdown, effective, currentMinute, swamped, cutToFake);
+            var evaluation = AutoHoldPolicy.Evaluate(countdown, effective, currentMinute, swamped, generationCut);
 
             // Only an on-expiry, no-decision transition returns an event to act on here; while the countdown
             // is still running the display tick is driven client-side (the frozen useReviewQueue's own clock).
@@ -1184,6 +1197,9 @@ public sealed partial class EngineReviewService
         {
             var burst = await PrepareBurstAsync(item, exerciseId, input: null, leadTextOverride: null, cancellationToken);
 
+            // Story 08: the live-AI switches are a database read, so this is the last await before the re-decision.
+            var liveAiOff = await IsLiveAiOffAsync(exerciseId, cancellationToken);
+
             // NO await between this re-decision and the publisher call. The governed timeout-auto-send flag is a
             // synchronous field read (PROVIDER-GOVERNANCE §8): unauthorised reads swamped mode as OFF → HOLD.
             var state = _autonomy.GetOrCreate(exerciseId);
@@ -1192,7 +1208,7 @@ public sealed partial class EngineReviewService
                 state.ResolveEffective(item.StorylineId),
                 currentMinute,
                 state.SwampedModeEnabled && _timeoutAutoSendAuthorized,
-                _providerCut.IsCutToFake(exerciseId));
+                _providerCut.IsCutToFake(exerciseId) || liveAiOff);
             if (recheck.Disposition == TimeoutDisposition.Publish)
             {
                 publishResult = await _publisher.PublishBurstAsync(burst, cancellationToken);
@@ -1360,14 +1376,22 @@ public sealed partial class EngineReviewService
     /// REGISTRY here — per exercise — and put on the wire as its own field rather than left to be re-derived
     /// (WR-003).
     /// </remarks>
-    private EngineSettingsDto BuildSettings(Guid exerciseId) => EngineSettingsDto.From(
+    private async Task<EngineSettingsDto> BuildSettingsAsync(Guid exerciseId, CancellationToken cancellationToken) => EngineSettingsDto.From(
         _generationProvider.Name,
         _providerCut.IsCutToFake(exerciseId),
         _generationOptions,
         EngineAutonomyStateDto.From(_autonomy.GetOrCreate(exerciseId)),
         _tierPolicy.GetMode(exerciseId),
         _ambientPolicy.Snapshot(exerciseId),
-        _timeoutAutoSendAuthorized);
+        _timeoutAutoSendAuthorized,
+        liveAiOff: await IsLiveAiOffAsync(exerciseId, cancellationToken));
+
+    /// <summary>
+    /// Whether the organization or exercise switch has live AI off (story 08). Without a wired policy (direct
+    /// constructions only) this reads <c>false</c>: the egress boundary itself is <see cref="GenerationProviderSelector"/>.
+    /// </summary>
+    private async Task<bool> IsLiveAiOffAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        _liveAi is not null && !await _liveAi.IsGenerationAllowedAsync(exerciseId, cancellationToken);
 
     /// <summary>
     /// Whether <paramref name="mode"/> would force a tier this deployment has NOT bound to a deployment name —

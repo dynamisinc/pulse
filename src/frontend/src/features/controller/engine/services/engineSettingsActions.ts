@@ -168,6 +168,11 @@ export interface EngineSettingsDto {
    * server refuses swamped ON with 400, so the console disables its ON control.
    */
   readonly timeoutAutoSendAuthorized?: boolean
+  /**
+   * Whether the organization or this exercise has live AI switched off (story 08),
+   * so the engine drafts nothing. Optional: an older server omits it.
+   */
+  readonly liveAiOff?: boolean
 }
 
 /** Request context shared by both mutating endpoints — no client `exerciseId` (COR-001). */
@@ -261,7 +266,8 @@ function isWireEngineSettings(value: unknown): value is EngineSettingsDto {
     typeof s.inMemoryState === 'boolean' &&
     typeof s.inMemoryStateNote === 'string' &&
     (s.ambientPolicy === undefined || isWireAmbientPolicy(s.ambientPolicy)) &&
-    (s.timeoutAutoSendAuthorized === undefined || typeof s.timeoutAutoSendAuthorized === 'boolean')
+    (s.timeoutAutoSendAuthorized === undefined || typeof s.timeoutAutoSendAuthorized === 'boolean') &&
+    (s.liveAiOff === undefined || typeof s.liveAiOff === 'boolean')
   )
 }
 
