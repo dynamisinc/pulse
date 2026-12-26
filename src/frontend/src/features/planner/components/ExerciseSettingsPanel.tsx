@@ -925,7 +925,7 @@ function ExerciseSettingsForm({
             disabled={disabled}
             startIcon={
               save.isPending
-                ? <CircularProgress size={16} color="inherit" />
+                ? <CircularProgress size={16} color="inherit" aria-hidden="true" />
                 : <FontAwesomeIcon icon={faFloppyDisk} />
             }
           >
@@ -1049,7 +1049,7 @@ export function ExerciseSettingsPanel({
           data-testid="exercise-settings-loading"
           sx={{ alignItems: 'center', gap: 1, mt: 2 }}
         >
-          <CircularProgress size={16} />
+          <CircularProgress size={16} aria-hidden="true" />
           <Typography variant="body2">Loading exercise settings…</Typography>
         </Stack>
       ) : null}

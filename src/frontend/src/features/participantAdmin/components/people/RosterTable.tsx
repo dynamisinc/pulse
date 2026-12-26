@@ -307,6 +307,9 @@ export function RosterTable({
 
   return (
     <Box
+      role="group"
+      aria-label="People table"
+      tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
       sx={{
         border: '1px solid',
         borderColor: 'grid.main',

@@ -81,6 +81,11 @@ export const STAFF_TABLET_PORTRAIT_QUERY = `(max-width: ${STAFF_TABLET_LANDSCAPE
 /** CSS media-query keys for `sx` — the SAME bands, plus the independent touch gate. */
 export const STAFF_TABLET_MEDIA = `@media ${STAFF_TABLET_QUERY}`
 export const STAFF_TABLET_PORTRAIT_MEDIA = `@media ${STAFF_TABLET_PORTRAIT_QUERY}`
+/**
+ * Below a tablet: a zoomed desktop (1280 at 400% is 320 CSS px) or a phone. The header row wraps
+ * and scrolls away with the page, so nothing sits off screen (WCAG 1.4.10 Reflow).
+ */
+export const STAFF_NARROW_MEDIA = '@media (max-width: 767.95px)'
 export const STAFF_COARSE_POINTER_MEDIA = '@media (pointer: coarse)'
 
 // --- Navy header chrome — Pulse-staff-shell-specific (NOT in cobraTheme; see
@@ -92,6 +97,8 @@ const NAVY_HEADER_TEXT_PRIMARY = '#eef3f9'
 // `theme/cobraTheme.contrast.test.ts`). NOT `cobraTheme.palette.text.muted`: that is a dark
 // grey for light surfaces and would fail on navy.
 const NAVY_HEADER_TEXT_MUTED = '#93a8c2'
+// Muted ink for the identity badge, whose lighter fill drops `textMuted` to 3.7:1. This is 5.5:1.
+const NAVY_HEADER_BADGE_TEXT_MUTED = '#b7c7da'
 
 /**
  * The Cadence chrome tokens the staff shell frame (and stories 01–04) render
@@ -108,6 +115,8 @@ export const staffShellTokens = {
     textPrimary: NAVY_HEADER_TEXT_PRIMARY,
     /** Muted variant for secondary header text (e.g. role/cell under the lockup). */
     textMuted: NAVY_HEADER_TEXT_MUTED,
+    /** Muted text on the identity badge's lighter fill. */
+    badgeTextMuted: NAVY_HEADER_BADGE_TEXT_MUTED,
   },
   /**
    * Classification tag styling (`UNCLASSIFIED // FOUO`, mono, persistent on
@@ -154,6 +163,8 @@ export const staffShellTokens = {
   accent: {
     /** Cadence red — cobraTheme.palette.error.main. */
     cadenceRed: cobraTheme.palette.error.main,
+    /** The red for small TEXT on the light work area, where `cadenceRed` is 4.35:1. */
+    alertText: cobraTheme.palette.notifications.errorText,
     /** Secondary gray text — the COBRA muted-text token, cobraTheme.palette.text.muted (AA). */
     secondaryText: cobraTheme.palette.text.muted,
   },

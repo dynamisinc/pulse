@@ -336,9 +336,6 @@ export function PersonaPicker({
   return (
     <Stack
       data-testid="persona-picker"
-      role="combobox"
-      aria-expanded="true"
-      aria-owns="persona-picker-listbox"
       sx={{ gap: 1.25, width: '100%' }}
     >
       <CobraTextField
@@ -367,7 +364,11 @@ export function PersonaPicker({
           htmlInput: {
             'data-testid': 'persona-picker-search',
             'aria-label': 'Search personas',
-            'aria-controls': 'persona-picker-listbox',
+            role: 'combobox',
+            'aria-expanded': true,
+            'aria-haspopup': 'grid',
+            'aria-autocomplete': 'list',
+            'aria-controls': 'persona-picker-grid',
             'aria-activedescendant': flatRows[highlightedIndex]
               ? `persona-picker-option-${flatRows[highlightedIndex].persona.id}`
               : undefined,
@@ -397,59 +398,58 @@ export function PersonaPicker({
         ))}
       </Stack>
 
+      {resolutionFailed && (
+        // Icon + explicit text (never color-alone, NFR-001) and a live
+        // region so the failure is announced, not silently rendered.
+        <Stack
+          direction="row"
+          role="alert"
+          data-testid="persona-picker-error"
+          sx={{ alignItems: 'flex-start', gap: 0.75, px: 1, py: 1.5 }}
+        >
+          <FontAwesomeIcon icon={faTriangleExclamation} size="sm" style={{ marginTop: 2 }} />
+          <Typography sx={{ fontSize: 12.5, fontWeight: 600 }}>
+            Persona list unavailable — the staff persona read failed. No personas can be
+            selected until it succeeds.
+          </Typography>
+        </Stack>
+      )}
+
+      {resolutionLoading && flatRows.length === 0 && (
+        <Stack
+          direction="row"
+          role="status"
+          data-testid="persona-picker-loading"
+          sx={{ alignItems: 'center', gap: 0.75, px: 1, py: 1.5 }}
+        >
+          <FontAwesomeIcon icon={faSpinner} spin size="sm" />
+          <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+            Loading personas…
+          </Typography>
+        </Stack>
+      )}
+
+      {!resolutionFailed && !resolutionLoading && flatRows.length === 0 && (
+        <Typography
+          role="status"
+          data-testid="persona-picker-empty"
+          sx={{ px: 1, py: 1.5, fontSize: 12.5, color: 'text.secondary' }}
+        >
+          No personas match this search.
+        </Typography>
+      )}
+
+      {/* A grid, not a listbox: each row holds a second control (Pin); an `option` may not. */}
       <Box
-        component="ul"
-        id="persona-picker-listbox"
-        role="listbox"
+        id="persona-picker-grid"
+        role="grid"
         aria-label="Personas"
         data-testid="persona-picker-list"
-        sx={{ m: 0, p: 0, listStyle: 'none', maxHeight: 360, overflowY: 'auto' }}
+        sx={{ maxHeight: 360, overflowY: 'auto' }}
       >
-        {resolutionFailed && (
-          // Icon + explicit text (never color-alone, NFR-001) and a live
-          // region so the failure is announced, not silently rendered.
-          <Stack
-            component="li"
-            direction="row"
-            role="alert"
-            data-testid="persona-picker-error"
-            sx={{ alignItems: 'flex-start', gap: 0.75, px: 1, py: 1.5, listStyle: 'none' }}
-          >
-            <FontAwesomeIcon icon={faTriangleExclamation} size="sm" style={{ marginTop: 2 }} />
-            <Typography sx={{ fontSize: 12.5, fontWeight: 600 }}>
-              Persona list unavailable — the staff persona read failed. No personas can be
-              selected until it succeeds.
-            </Typography>
-          </Stack>
-        )}
-
-        {resolutionLoading && flatRows.length === 0 && (
-          <Stack
-            component="li"
-            direction="row"
-            role="status"
-            data-testid="persona-picker-loading"
-            sx={{ alignItems: 'center', gap: 0.75, px: 1, py: 1.5, listStyle: 'none' }}
-          >
-            <FontAwesomeIcon icon={faSpinner} spin size="sm" />
-            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-              Loading personas…
-            </Typography>
-          </Stack>
-        )}
-
-        {!resolutionFailed && !resolutionLoading && flatRows.length === 0 && (
-          <Typography
-            data-testid="persona-picker-empty"
-            sx={{ px: 1, py: 1.5, fontSize: 12.5, color: 'text.secondary' }}
-          >
-            No personas match this search.
-          </Typography>
-        )}
-
         {sections.map(section => (
           section.rows.length === 0 ? null : (
-            <Box key={section.key} component="li" sx={{ listStyle: 'none' }}>
+            <Box key={section.key} role="rowgroup" aria-label={section.label}>
               <Typography
                 aria-hidden="true"
                 data-testid={`persona-picker-section-${section.key}`}
@@ -465,7 +465,7 @@ export function PersonaPicker({
               >
                 {section.label.toUpperCase()}
               </Typography>
-              <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+              <Box role="presentation">
                 {section.rows.map(row => {
                   rowCursor += 1
                   const index = rowCursor
@@ -512,9 +512,9 @@ function TypeFilterChip({ label, icon, active, onClick }: TypeFilterChipProps) {
         py: 0.375,
         borderRadius: '999px',
         border: '1px solid',
-        borderColor: active ? 'primary.main' : 'divider',
+        borderColor: active ? 'text.primary' : 'divider',
         bgcolor: active ? 'action.selected' : 'transparent',
-        color: active ? 'primary.main' : 'text.secondary',
+        color: active ? 'text.primary' : 'text.secondary',
         fontSize: 11,
         fontWeight: 700,
         cursor: 'pointer',
@@ -547,10 +547,9 @@ function PersonaPickerRow({
 
   return (
     <Stack
-      component="li"
       id={`persona-picker-option-${persona.id}`}
       data-testid={`persona-picker-option-${persona.id}`}
-      role="option"
+      role="row"
       aria-selected={highlighted}
       direction="row"
       onClick={onSelect}
@@ -593,7 +592,7 @@ function PersonaPickerRow({
           : persona.initials}
       </Box>
 
-      <Stack sx={{ flex: 1, minWidth: 0, gap: '1px' }}>
+      <Stack role="gridcell" sx={{ flex: 1, minWidth: 0, gap: '1px' }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, minWidth: 0 }}>
           <Typography
             sx={{
@@ -632,33 +631,35 @@ function PersonaPickerRow({
         </Typography>
       </Stack>
 
-      <Box
-        component="button"
-        type="button"
-        data-testid={`persona-picker-pin-${persona.id}`}
-        aria-pressed={pinned}
-        aria-label={pinned ? `Unpin ${persona.displayName}` : `Pin ${persona.displayName}`}
-        onClick={event => {
-          event.stopPropagation()
-          onTogglePin()
-        }}
-        sx={{
-          flexShrink: 0,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 0.375,
-          border: 'none',
-          background: 'none',
-          cursor: 'pointer',
-          color: pinned ? 'primary.main' : 'text.disabled',
-          fontSize: 10,
-          fontWeight: 700,
-          justifyContent: 'center',
-          ...COARSE_TARGET_SX,
-        }}
-      >
-        <FontAwesomeIcon icon={faThumbtack} size="xs" />
-        {pinned ? 'Pinned' : 'Pin'}
+      <Box role="gridcell" sx={{ flexShrink: 0 }}>
+        <Box
+          component="button"
+          type="button"
+          data-testid={`persona-picker-pin-${persona.id}`}
+          aria-pressed={pinned}
+          aria-label={pinned ? `Unpin ${persona.displayName}` : `Pin ${persona.displayName}`}
+          onClick={event => {
+            event.stopPropagation()
+            onTogglePin()
+          }}
+          sx={{
+            flexShrink: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.375,
+            border: 'none',
+            background: 'none',
+            cursor: 'pointer',
+            color: pinned ? 'text.primary' : 'text.secondary',
+            fontSize: 10,
+            fontWeight: 700,
+            justifyContent: 'center',
+            ...COARSE_TARGET_SX,
+          }}
+        >
+          <FontAwesomeIcon icon={faThumbtack} size="xs" />
+          {pinned ? 'Pinned' : 'Pin'}
+        </Box>
       </Box>
     </Stack>
   )

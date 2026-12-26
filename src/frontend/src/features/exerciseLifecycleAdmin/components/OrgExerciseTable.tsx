@@ -93,6 +93,9 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
 
   return (
     <Box
+      role="group"
+      aria-label="Exercises table"
+      tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
       sx={{
         border: '1px solid',
         borderColor: 'grid.main',

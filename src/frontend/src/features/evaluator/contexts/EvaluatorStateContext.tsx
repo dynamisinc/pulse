@@ -442,7 +442,10 @@ export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps
       }
       const currentView: EvaluatorView = stateRef.current.view
         ?? (stateRef.current.exerciseState === 'hotwash' ? 'replay' : 'live')
-      if (e.key === ' ' && currentView === 'replay') {
+      // Space on a focused control is that control's own key (WCAG 2.1.1), never the shortcut.
+      const onControl = e.target instanceof Element
+        && e.target.closest('button, a[href], [role="button"]') !== null
+      if (e.key === ' ' && currentView === 'replay' && !onControl) {
         e.preventDefault()
         dispatch({ type: 'TOGGLE_PLAY' })
       }

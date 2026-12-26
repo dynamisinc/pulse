@@ -1,7 +1,8 @@
 # Operate (UAT)
 
-> Proportional to where Pulse actually is: UAT only, no production. This is the whole ceremony until prod
-> exists — do not write a production-shaped runbook the project can't honor.
+> **Production:** first launch and later deployments are in [`PRODUCTION-LAUNCH.md`](PRODUCTION-LAUNCH.md).
+
+> This file is about UAT.
 > Companion to [`ORCHESTRATION_MECHANICS.md`](ORCHESTRATION_MECHANICS.md) (the build/gate loop).
 
 ## Gate order
@@ -340,7 +341,8 @@ in the console are unchanged (#945): see
 
 ## Cadence connection (#529)
 
-Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** until this is set:
+Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** by default. For UAT,
+`cadenceLinkEnabled` in `infrastructure/parameters/uat.bicepparam` sets it, and **Deploy Infrastructure** applies it:
 
 | App setting | Meaning |
 |---|---|
@@ -353,8 +355,42 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
   **Disconnect** or makes a new key.
 - **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
 - **The Cadence server needs** `Pulse__BaseUrl` set to this API's address.
+- **After a rehearsal, reset both apps.** An item that has fired here is not posted again, so resetting the inject only in
+  Cadence and firing it again shows it as published and posts nothing. `Invoke-DemoReset.ps1` archives the items; then
+  reset the injects in Cadence and send them again.
 - **Already imported from a spreadsheet?** Cadence identifies its injects by their permanent id, a spreadsheet by Inject #.
   Delete the imported items before sending from Cadence, or each inject is on the run sheet twice.
+
+### Opening Pulse from Cadence without signing in again
+
+Staff can choose **Open in Pulse** on a connected exercise in Cadence and arrive signed in. It is **off** until these are set,
+on top of `CadenceLink__Enabled`:
+
+| App setting | Meaning |
+|---|---|
+| `CadenceSignOn__Enabled` | `true` accepts sign-ins from Cadence. Default `false` |
+| `CadenceSignOn__PublicKeys__0` | The public half of the key Cadence signs with. Not a secret, but whoever can change it can sign in as any staff member |
+| `CadenceSignOn__PublicKeys__1` | A second public key, only while the key is being replaced |
+
+- **Who gets in:** a person who is already staff on that exercise in Pulse, under the same email address as their Cadence
+  account, which Cadence must have verified. Their role is the one they hold in Pulse. No account is ever created.
+- **What the session can do:** everything their role allows in that one exercise. It cannot switch exercise or manage the
+  organization, its exercise list or its persona library; for that, sign in to Pulse directly. It ends after 12 hours at most.
+- **Make a key pair** on your own computer. The private key goes to Cadence only (`Pulse__SignOn__PrivateKey`):
+
+  ```bash
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out cadence-sign-on.key
+  openssl pkcs8 -topk8 -nocrypt -in cadence-sign-on.key -outform DER | base64 -w0   # Cadence: Pulse__SignOn__PrivateKey
+  openssl pkey -in cadence-sign-on.key -pubout -outform DER | base64 -w0            # Pulse: CadenceSignOn__PublicKeys__0
+  ```
+
+- **Replace the key:** add the new public key as `__1`, change the private key in Cadence, then remove the old public key.
+- **If the private key may have leaked:** set `CadenceSignOn__Enabled` to `false` first. That stops new sign-ins at once.
+  Sessions already open continue until they end; disable a person to end theirs.
+- **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
+- **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
+  Cadence writes to its own audit log. A refusal carries the real reason, which the person is not shown. When the statement
+  itself was not valid, or the setting is off, the event has the reason only, because nothing in the statement can be trusted.
 
 ## Trusted proxy (forwarded headers, #480)
 
