@@ -12,7 +12,7 @@ public interface IPairedPostTakedown
 {
     /// <summary>Takes one post down in the resolved exercise, through Social's takedown path.</summary>
     /// <param name="postId">The paired post.</param>
-    /// <param name="staffUserId">The acting staff user, when there is one (the takedown's log line only).</param>
+    /// <param name="staffUserId">The acting staff user, when there is one (the takedown's <c>post_taken_down</c> event and log line).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The takedown's outcome.</returns>
     Task<PostTakedownResult> TakeDownAsync(Guid postId, Guid? staffUserId, CancellationToken cancellationToken = default);

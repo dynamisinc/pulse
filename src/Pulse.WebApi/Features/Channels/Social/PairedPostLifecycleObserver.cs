@@ -235,7 +235,7 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
         };
     }
 
-    /// <summary>The acting human as a staff user id for the takedown's log line, when it is one.</summary>
+    /// <summary>The acting human as a staff user id for the takedown's record (its event and log line), when it is one.</summary>
     private static Guid? StaffUserIdOf(ContentCaller caller) =>
         Guid.TryParse(caller.ActingHumanId, out var id) ? id : null;
 

@@ -15,7 +15,8 @@ using Xunit;
 
 /// <summary>
 /// Behaviour of <c>DELETE /api/staff/posts/{postId}</c> for an authorized controller (demo-polish B6, story 09
-/// ACs "Soft delete", "Idempotent" and the broadcast half of "Live removal"; XC-010, COR-053, DP-9). Real
+/// ACs "Soft delete", "Idempotent" and the broadcast half of "Live removal"; XC-010, COR-053; DP-9 as revised by
+/// evaluation-timeline story 07). Real
 /// <c>Program</c> pipeline, real SQL, real session tokens. Only the <c>IFeedBroadcaster</c> is a recording double.
 /// </summary>
 [Collection(MsSqlCollection.Name)]
@@ -258,7 +259,8 @@ public sealed class TakedownEndpointTests
     public async Task TakeDown_Success_WritesOneStructuredLogLine_WithExercisePostStaffUserAndCategory(
         string? category, string expectedCategory)
     {
-        // Gate-1 L-5: an operational log line, not telemetry (DP-9 still holds: no TelemetryEvent row).
+        // Gate-1 L-5: an operational log line. Since evaluation-timeline story 07 the takedown ALSO writes its one
+        // post_taken_down event (TakedownRecordTests); the log line is separate from it.
         var exercise = await _seed.SeedExerciseAsync();
         var postId = await _seed.SeedPostAsync(exercise.Id);
         var (controller, staffUserId) = await _seed.SeedControllerWithIdAsync(exercise.Id);
@@ -280,14 +282,15 @@ public sealed class TakedownEndpointTests
             .And.Contain("PostId", postId)
             .And.Contain("StaffUserId", (Guid?)staffUserId)
             .And.Contain("Category", expectedCategory);
-        (await _seed.CountTelemetryAsync(exercise.Id)).Should().Be(0, "a log line is not an XC-004 telemetry event (DP-9)");
+        (await _seed.CountTakenDownEventsAsync(exercise.Id)).Should().Be(
+            1, "the one real takedown writes one post_taken_down event (story 07); the repeat writes none");
     }
 
     [RequiresDockerFact]
-    public async Task TakeDown_EmitsNoServerTelemetry()
+    public async Task TakeDown_EmitsOnlyItsOnePostTakenDownRecord()
     {
-        // DP-9: the console emits the single steering_action event (with the category); a server event would
-        // double-count the action.
+        // Evaluation-timeline story 07 reverses DP-9's "no server telemetry": the takedown writes exactly one server event,
+        // post_taken_down, and nothing else. The console's steering_action is a different type, and nothing counts both.
         var exercise = await _seed.SeedExerciseAsync();
         var postId = await _seed.SeedPostAsync(exercise.Id);
         var controller = await _seed.SeedControllerSessionAsync(exercise.Id);
@@ -298,7 +301,9 @@ public sealed class TakedownEndpointTests
         var response = await client.DeleteAsync(new Uri($"/api/staff/posts/{postId}?category=inappropriate", UriKind.Relative));
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await _seed.CountTelemetryAsync(exercise.Id)).Should().Be(0, "the takedown endpoint emits no telemetry (DP-9)");
+        (await _seed.CountTakenDownEventsAsync(exercise.Id)).Should().Be(1, "the takedown endpoint writes one record");
+        (await _seed.ReadTakenDownEventsAsync(postId)).Should().ContainSingle("for this post, in this exercise")
+            .Which.ExerciseId.Should().Be(exercise.Id);
     }
 
     [RequiresDockerFact]

@@ -1,12 +1,14 @@
 namespace Pulse.WebApi.Features.Evaluation;
 
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Social.Moderation;
 
 /// <summary>The outcome kind of a <see cref="TimelineService"/> read.</summary>
 public enum TimelineOutcome
@@ -29,8 +31,9 @@ public sealed record TimelineResult(TimelineOutcome Outcome, TimelinePageDto? Pa
 /// <summary>
 /// The evaluation timeline read model (evaluation-timeline story 05): one page of an exercise's history merged from its
 /// server-authored domain tables (posts, takedowns, content publishes, visible revisions, retractions, alerts and fired
-/// injects), newest first. Staff world only; it never reads <c>TelemetryEvents</c>, whose client-writable types and
-/// client-asserted times prove nothing. Scoped lifetime, matching the request's <see cref="PulseDbContext"/>.
+/// injects), newest first. Staff world only. It reads <c>TelemetryEvents</c> for one type only: the server-owned
+/// <c>post_taken_down</c> (story 07), to name who took a post down. Every other type there is client-writable or carries
+/// client-asserted times, so it proves nothing. Scoped lifetime, matching the request's <see cref="PulseDbContext"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -45,6 +48,16 @@ public sealed record TimelineResult(TimelineOutcome Outcome, TimelinePageDto? Pa
 /// <see cref="StaffUser"/> by the exercise's own tenant (<c>InOrganization</c>). The exercise row itself is read by the
 /// resolved id through <see cref="ExerciseFactsReader"/> (which also carries <c>FirstLiveAt</c>), once per read. The
 /// <c>before</c> cursor is only a position applied over rows already so confined.
+/// </para>
+/// <para>
+/// <b>Who took a post down (story 07).</b> For the <c>takedown</c> rows on the returned page only, one standalone read of
+/// <c>TelemetryEvents</c> (the central exercise filter applies; never composed with <c>IncludingSoftDeleted</c>) fetches
+/// the <c>post_taken_down</c> events targeting those posts. An event is used only when its target is the post AND its
+/// scenario time equals the post's <c>DeletedAt</c>; the type is refused over HTTP, so such a row is the server's own. Its
+/// acting human resolves through the same exercise-and-tenant-bounded lookup as every other name, and its category is
+/// taken only when it is in the takedown vocabulary. A takedown with no matching event (one from before story 07, a
+/// setup post removed during preparation) keeps a <c>null</c> name and no category. A takedown is a staff action, so it
+/// names the human even when the post itself is engine or noise content.
 /// </para>
 /// <para>
 /// <b>Paging.</b> One query per source, bounded by the filters and seeking past the cursor's <c>(scenarioTime,
@@ -258,7 +271,8 @@ public sealed class TimelineService
             }),
             query);
 
-        // takedown: Posts.DeletedAt (scenario time only); no "who" until story 07. A setup post's takedown is flagged setup
+        // takedown: Posts.DeletedAt (scenario time only); the "who" and category come from the server's post_taken_down
+        // record, read for the returned page only (ReadLookupsAsync, story 07). A setup post's takedown is flagged setup
         // too: a prep removal (PersonaHistoryService) and a real takedown can store the same DeletedAt, so neither is
         // hidden; the label tells the evaluator the post was setup content.
         yield return Confine(
@@ -559,12 +573,97 @@ public sealed class TimelineService
                 .Distinct()
                 .ToListAsync(cancellationToken)).ToHashSet();
 
-        var humanKeys = rows.Select(HumanKey).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        // Story 07: the server's takedown records for the takedown rows on this page (who, and why).
+        var takedownRows = rows.Where(IsTakedownRow).ToList();
+        var takedowns = takedownRows.Count == 0
+            ? new Dictionary<Guid, TakedownRecord>()
+            : await ReadTakedownRecordsAsync(takedownRows, cancellationToken);
+
+        var humanKeys = rows.Select(HumanKey)
+            .Concat(takedowns.Values.Select(record => record.ActingHumanId))
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         var humans = humanKeys.Length == 0
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : await ReadHumansAsync(exerciseId, organizationId, humanKeys, cancellationToken);
 
-        return new Lookups(personas, outlets, media, original, parents, revisedItems, humans);
+        return new Lookups(personas, outlets, media, original, parents, revisedItems, humans, takedowns);
+    }
+
+    /// <summary>
+    /// The <c>post_taken_down</c> records for <paramref name="takedownRows"/>, by post id: one standalone read through the
+    /// central exercise filter (never composed with <c>IncludingSoftDeleted</c>), keeping only an event whose target is the
+    /// post and whose scenario time equals the row's <c>DeletedAt</c>. Should two match, the earliest written wins.
+    /// </summary>
+    private async Task<Dictionary<Guid, TakedownRecord>> ReadTakedownRecordsAsync(
+        List<Candidate> takedownRows, CancellationToken cancellationToken)
+    {
+        var deletedAt = new Dictionary<Guid, DateTimeOffset>();
+        foreach (var row in takedownRows)
+        {
+            deletedAt.TryAdd(row.EntityId, row.ScenarioTime);
+        }
+
+        var targetIds = deletedAt.Keys.Select(id => id.ToString()).ToArray();
+        var events = await _dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.EventType == PostTakedownService.TakenDownEventType
+                && e.Target != null
+                && e.Target.EntityType == PostTakedownService.PostEntityType
+                && targetIds.Contains(e.Target.EntityId!))
+            .Select(e => new
+            {
+                EntityId = e.Target!.EntityId!,
+                e.ScenarioTime,
+                e.WallClockTime,
+                e.EventId,
+                e.Actor.ActingHumanId,
+                e.Payload,
+            })
+            .ToListAsync(cancellationToken);
+
+        var records = new Dictionary<Guid, TakedownRecord>();
+        foreach (var evt in events.OrderBy(e => e.WallClockTime).ThenBy(e => e.EventId, StringComparer.Ordinal))
+        {
+            if (Guid.TryParse(evt.EntityId, out var postId)
+                && deletedAt.TryGetValue(postId, out var at)
+                && evt.ScenarioTime == at)
+            {
+                records.TryAdd(
+                    postId,
+                    new TakedownRecord(
+                        string.IsNullOrWhiteSpace(evt.ActingHumanId) ? null : evt.ActingHumanId,
+                        TakedownCategoryOf(evt.Payload)));
+            }
+        }
+
+        return records;
+    }
+
+    /// <summary>The payload's <c>category</c> when it is one of <see cref="TakedownCategories.All"/>; otherwise <c>null</c>.</summary>
+    private static string? TakedownCategoryOf(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var json = JsonDocument.Parse(payload);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("category", out var category)
+                && category.ValueKind == JsonValueKind.String
+                && category.GetString() is { } value
+                && TakedownCategories.All.Contains(value, StringComparer.Ordinal)
+                ? value
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -619,7 +718,8 @@ public sealed class TimelineService
     {
         var origin = TimelineVocabulary.NormalizeOrigin(row.StoredOrigin);
         var isPost = IsPostRow(row);
-        var isPostish = isPost || string.Equals(row.Kind, TimelineVocabulary.KindTakedown, StringComparison.Ordinal);
+        var isPostish = isPost || IsTakedownRow(row);
+        var takedown = IsTakedownRow(row) ? lookups.Takedowns.GetValueOrDefault(row.EntityId) : null;
 
         string? actorName = null;
         string? handle = null;
@@ -662,7 +762,8 @@ public sealed class TimelineService
             ActorName = actorName,
             PersonaHandle = handle,
             Origin = origin,
-            ActingHumanName = ResolveHuman(row, origin, lookups),
+            ActingHumanName = ResolveHuman(row, origin, takedown, lookups),
+            TakedownCategory = takedown?.Category,
             Text = TimelineExcerpt.From(text),
             MediaCount = isPost ? lookups.Media.GetValueOrDefault(row.EntityId) : null,
             Flags = new TimelineFlagsDto
@@ -680,12 +781,19 @@ public sealed class TimelineService
     }
 
     /// <summary>
-    /// The human behind the row's ACTION. A visible revision is its own action, so it names the revision's acting human
-    /// even on an engine- or noise-origin item. Every other row's action is the content's own (the post, the publish, the
-    /// alert, the fire), so an engine or noise origin never names a human.
+    /// The human behind the row's ACTION. A takedown is a staff action of its own: it names the acting human of its
+    /// matched <c>post_taken_down</c> record (story 07), whatever the post's origin, and nobody without one. A visible
+    /// revision is its own action too, so it names the revision's acting human even on an engine- or noise-origin item.
+    /// Every other row's action is the content's own (the post, the publish, the alert, the fire), so an engine or noise
+    /// origin never names a human.
     /// </summary>
-    private static string? ResolveHuman(Candidate row, string origin, Lookups lookups)
+    private static string? ResolveHuman(Candidate row, string origin, TakedownRecord? takedown, Lookups lookups)
     {
+        if (IsTakedownRow(row))
+        {
+            return takedown?.ActingHumanId is { } actingHuman ? lookups.Humans.GetValueOrDefault(actingHuman) : null;
+        }
+
         var ownAction = string.Equals(row.Kind, TimelineVocabulary.KindContentRevised, StringComparison.Ordinal);
         if (!ownAction && origin is TimelineVocabulary.OriginEngine or TimelineVocabulary.OriginNoise)
         {
@@ -729,6 +837,9 @@ public sealed class TimelineService
     private static bool IsPostRow(Candidate row) =>
         row.Kind is TimelineVocabulary.KindPost or TimelineVocabulary.KindReply;
 
+    private static bool IsTakedownRow(Candidate row) =>
+        string.Equals(row.Kind, TimelineVocabulary.KindTakedown, StringComparison.Ordinal);
+
     private static bool IsAlertRow(Candidate row) =>
         row.Kind is TimelineVocabulary.KindAlertIssued or TimelineVocabulary.KindAlertCleared or TimelineVocabulary.KindAlertExpired;
 
@@ -746,7 +857,11 @@ public sealed class TimelineService
         IReadOnlyDictionary<Guid, string> OriginalText,
         IReadOnlySet<Guid> Parents,
         IReadOnlySet<Guid> RevisedItems,
-        IReadOnlyDictionary<string, string> Humans);
+        IReadOnlyDictionary<string, string> Humans,
+        IReadOnlyDictionary<Guid, TakedownRecord> Takedowns);
+
+    /// <summary>A takedown's server record (story 07): who did it (an acting-human id, or <c>null</c>) and the category.</summary>
+    private sealed record TakedownRecord(string? ActingHumanId, string? Category);
 
     /// <summary>
     /// One source row, projected in SQL to the columns every row kind needs. Internal state only (never serialized): the

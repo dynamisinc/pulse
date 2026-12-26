@@ -1,14 +1,19 @@
 namespace Pulse.WebApi.Features.Social.Moderation;
 
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social.Engagement;
 
 /// <summary>
 /// Controller takedown (demo-polish B6; CTL-025, XC-010, COR-001, XC-002). Soft-deletes one post in the
-/// caller's exercise by stamping <c>Post.DeletedAt</c> in scenario time, then tells the exercise's subscribers
+/// caller's exercise by stamping <c>Post.DeletedAt</c> in scenario time, records it as one server-written
+/// <c>post_taken_down</c> event (evaluation-timeline story 07, XC-004), then tells the exercise's subscribers
 /// to drop it (<c>PostRemoved</c>). Scoped lifetime, matching the <see cref="PulseDbContext"/> unit of work.
 /// </summary>
 /// <remarks>
@@ -26,10 +31,10 @@ using Pulse.WebApi.Features.Social.Engagement;
 /// </para>
 /// <para>
 /// <b>Idempotent, including under a race.</b> The update is conditional (<c>WHERE DeletedAt IS NULL</c>) and
-/// atomic, so only the first takedown stamps the row and broadcasts. A repeat, or a concurrent duplicate that
-/// lost the race, changes nothing, does not move <c>DeletedAt</c>, and does not broadcast again. The update
-/// writes only <c>DeletedAt</c>, never <c>ExerciseId</c>, so the <c>SaveChanges</c> scope guard has nothing to
-/// check here.
+/// atomic, so only the first takedown stamps the row, records it and broadcasts. A repeat, or a concurrent duplicate
+/// that lost the race, changes nothing, does not move <c>DeletedAt</c>, writes no event and does not broadcast
+/// again. The update writes only <c>DeletedAt</c>, never <c>ExerciseId</c>, so the <c>SaveChanges</c> scope guard
+/// (which <c>ExecuteUpdate</c> bypasses) has nothing to check there; the event it adds IS checked by it.
 /// </para>
 /// <para>
 /// <b>Scenario time (COR-053), never the wall clock.</b> <c>DeletedAt</c> follows the <c>FollowService</c>
@@ -57,17 +62,51 @@ using Pulse.WebApi.Features.Social.Engagement;
 /// is logged and swallowed like the removal itself; a top-level takedown pushes nothing new.
 /// </para>
 /// <para>
-/// <b>No telemetry (DP-9).</b> The console emits the one <c>steering_action</c> event, carrying the takedown
-/// category. A server event here would double-count the action. The service writes an operational log line
-/// instead (who took which post down, and why), which is not an XC-004 event.
+/// <b>One server-written record (evaluation-timeline story 07, XC-004; reverses DP-9).</b> DP-9 kept the server
+/// silent because the console's <c>steering_action</c> already carried the category and a second event "would
+/// double-count the action". But that client event can be lost or forged, so the evaluator timeline could never
+/// name who took a post down. The service now writes exactly one <c>post_taken_down</c> event
+/// (<see cref="TakenDownEventType"/>) per real takedown: the acting staff user (<c>actor.actingHumanId</c> on a
+/// <c>system</c> actor; omitted when there is none), the post target, the category (<c>payload.category</c>), the
+/// scenario time equal to <c>DeletedAt</c>, the server wall clock and the exercise's time zone. The type is
+/// server-owned (<c>ServerOwnedTelemetryEventTypes</c>), so <c>POST /api/telemetry</c> refuses it from any session.
+/// Double counting does not arise: the two are different event types, and nothing in the server, the reports or
+/// the exports counts takedowns from telemetry (the report's <c>postsTakenDown</c> counts <c>Post.DeletedAt</c>).
+/// A future takedown metric must count ONE of them, and should count this one. The operational log line stays.
+/// </para>
+/// <para>
+/// <b>Atomic with the soft delete.</b> The stamp is an <c>ExecuteUpdate</c>, not a <c>SaveChanges</c>, so the update
+/// and the event's insert run in one explicit transaction inside the context's execution strategy (so a retrying
+/// SQL strategy, if one is configured, replays the whole unit). A failure before the commit rolls back both: the
+/// post stays live and no event exists. A replay never carries a half-written event over from the failed attempt.
+/// </para>
+/// <para>
+/// <b>Participants never see it (XC-002).</b> The event is staff-side telemetry. <c>PostRemoved</c> still carries the
+/// post id only, and no participant read path changes: no actor and no category reaches a participant.
 /// </para>
 /// </remarks>
 public sealed partial class PostTakedownService
 {
+    /// <summary>
+    /// The server-owned XC-004 event type recorded once per real takedown (evaluation-timeline story 07). Refused over
+    /// HTTP (<c>ServerOwnedTelemetryEventTypes</c>), so a row of this type can only have come from this service.
+    /// </summary>
+    public const string TakenDownEventType = "post_taken_down";
+
+    /// <summary>The event's channel: the post is a social post.</summary>
+    public const string TakenDownChannel = "social";
+
+    /// <summary>The event's <c>target.entityType</c>.</summary>
+    public const string PostEntityType = "post";
+
+    private const string SystemActorKind = "system";
+    private const string FallbackTimeZone = "UTC";
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IOrganizationContext _organizationContext;
     private readonly IExerciseClock _exerciseClock;
+    private readonly ExerciseFactsReader _exerciseFacts;
     private readonly IFeedBroadcaster _feedBroadcaster;
     private readonly ILogger<PostTakedownService> _logger;
     private readonly IPostEngagementReader? _engagementReader;
@@ -77,8 +116,12 @@ public sealed partial class PostTakedownService
     /// <param name="exerciseContext">The server-resolved exercise scope (COR-001), the only scope source.</param>
     /// <param name="organizationContext">The server-resolved customer tenant, which bounds the one <c>Exercises</c> read.</param>
     /// <param name="exerciseClock">The native per-exercise scenario clock (COR-050).</param>
+    /// <param name="exerciseFacts">
+    /// The resolved exercise's row (its time zone, for the <c>post_taken_down</c> event), read by the
+    /// <see cref="IExerciseContext"/> id only.
+    /// </param>
     /// <param name="feedBroadcaster">The real-time fan-out that carries <c>PostRemoved</c>.</param>
-    /// <param name="logger">Operational log (the takedown record and broadcast failures). Never telemetry.</param>
+    /// <param name="logger">Operational log (the takedown record and broadcast failures).</param>
     /// <param name="engagementReader">
     /// The engagement read the feed projection uses, for a taken-down reply's parent push (DF-17). Optional: without
     /// it a takedown pushes no parent counts.
@@ -88,6 +131,7 @@ public sealed partial class PostTakedownService
         IExerciseContext exerciseContext,
         IOrganizationContext organizationContext,
         IExerciseClock exerciseClock,
+        ExerciseFactsReader exerciseFacts,
         IFeedBroadcaster feedBroadcaster,
         ILogger<PostTakedownService> logger,
         IPostEngagementReader? engagementReader = null)
@@ -96,6 +140,7 @@ public sealed partial class PostTakedownService
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(organizationContext);
         ArgumentNullException.ThrowIfNull(exerciseClock);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
         ArgumentNullException.ThrowIfNull(feedBroadcaster);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -103,6 +148,7 @@ public sealed partial class PostTakedownService
         _exerciseContext = exerciseContext;
         _organizationContext = organizationContext;
         _exerciseClock = exerciseClock;
+        _exerciseFacts = exerciseFacts;
         _feedBroadcaster = feedBroadcaster;
         _logger = logger;
         _engagementReader = engagementReader;
@@ -110,18 +156,20 @@ public sealed partial class PostTakedownService
 
     /// <summary>
     /// Takes down <paramref name="postId"/> in the caller's exercise. Live: stamp <c>DeletedAt</c> (scenario
-    /// time), log the takedown and broadcast <c>PostRemoved</c>. Already down: no-op. Unknown or another
-    /// exercise's: not found.
+    /// time) and write the one <c>post_taken_down</c> event in the same transaction, then log the takedown and
+    /// broadcast <c>PostRemoved</c>. Already down (or a lost race): no-op, no event. Unknown or another exercise's:
+    /// not found, nothing written.
     /// </summary>
     /// <param name="postId">The post to take down. Resolved only through the exercise-scoped post set.</param>
     /// <param name="category">
-    /// The validated takedown category (one of <see cref="TakedownCategories.All"/>). Used only in the log line;
-    /// never persisted (DP-9).
+    /// The validated takedown category (one of <see cref="TakedownCategories.All"/>). Recorded in the event's
+    /// payload and the log line; never sent to participants.
     /// </param>
     /// <param name="staffUserId">
-    /// The acting staff user, from the server-resolved session principal. Used only in the log line.
+    /// The acting staff user, from the server-resolved session principal, or <c>null</c> when there is none (a
+    /// retraction hide with no staff caller). Recorded as the event's <c>actor.actingHumanId</c> and in the log line.
     /// </param>
-    /// <param name="cancellationToken">Cancellation token for the lookup and the update.</param>
+    /// <param name="cancellationToken">Cancellation token for the lookup, the update and the event.</param>
     /// <returns>The outcome the endpoint maps to an HTTP status.</returns>
     public async Task<PostTakedownResult> TakeDownAsync(
         Guid postId,
@@ -158,23 +206,24 @@ public sealed partial class PostTakedownService
             return PostTakedownResult.AlreadyRemoved();
         }
 
-        // 3. Scenario time (COR-053), resolved server-side, never from the request and never the wall clock.
+        // 3. Scenario time (COR-053), resolved server-side, never from the request and never the wall clock. One
+        //    wall-clock read for the event, and the exercise's own zone (read by the resolved id only).
         var deletedAt = await ResolveScenarioTimeAsync(exerciseId, post.CreatedScenarioTime, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var facts = await _exerciseFacts.GetAsync(exerciseId, cancellationToken);
+        var timeZone = string.IsNullOrWhiteSpace(facts?.TimeZone) ? FallbackTimeZone : facts.TimeZone;
 
-        // 4. Soft delete (XC-010): an atomic, conditional UPDATE through the scoped set, never a DELETE. If a
-        //    concurrent takedown stamped the row after step 2, this matches zero rows and the call becomes the
-        //    same idempotent no-op as a repeat, so DeletedAt never moves and only one PostRemoved goes out.
-        var stamped = await _dbContext.Posts
-            .Where(candidate => candidate.Id == postId && candidate.DeletedAt == null)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(candidate => candidate.DeletedAt, (DateTimeOffset?)deletedAt),
-                cancellationToken);
-        if (stamped == 0)
+        // 4. Soft delete (XC-010) and its one event (XC-004), atomically: an explicit transaction inside the
+        //    execution strategy, because the stamp is an ExecuteUpdate that SaveChanges' own transaction never sees.
+        var stamped = await _dbContext.Database.CreateExecutionStrategy().ExecuteAsync(
+            ct => StampAndRecordAsync(exerciseId, postId, deletedAt, category, staffUserId, timeZone, now, ct),
+            cancellationToken);
+        if (!stamped)
         {
             return PostTakedownResult.AlreadyRemoved();
         }
 
-        // 5. The takedown has committed: record it (a log line, not telemetry; DP-9).
+        // 5. The takedown has committed (with its event): the operational log line.
         LogPostTakenDown(exerciseId, postId, staffUserId, category);
 
         // 6. Tell participants to drop it live: the post id only (XC-002), to this exercise's group only. The
@@ -199,6 +248,105 @@ public sealed partial class PostTakedownService
 
         return PostTakedownResult.Removed(deletedAt);
     }
+
+    /// <summary>
+    /// One attempt of the atomic unit: the conditional soft delete and, only when it stamped the row, the one
+    /// <c>post_taken_down</c> event, committed together. Returns whether this attempt took the post down.
+    /// </summary>
+    /// <remarks>
+    /// The update is an atomic, conditional <c>UPDATE</c> through the scoped set, never a <c>DELETE</c>. If a concurrent
+    /// takedown stamped the row after the caller's read, it matches zero rows: the transaction rolls back with nothing
+    /// written, so <c>DeletedAt</c> never moves, no second event exists and only one <c>PostRemoved</c> goes out. If the
+    /// insert or the commit fails, the transaction rolls back the stamp too, and the event is detached from the change
+    /// tracker so a replay by a retrying strategy (or any later <c>SaveChanges</c> on this context) never inserts it.
+    /// </remarks>
+    private async Task<bool> StampAndRecordAsync(
+        Guid exerciseId,
+        Guid postId,
+        DateTimeOffset deletedAt,
+        string category,
+        Guid? staffUserId,
+        string timeZone,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var stamped = await _dbContext.Posts
+            .Where(candidate => candidate.Id == postId && candidate.DeletedAt == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(candidate => candidate.DeletedAt, (DateTimeOffset?)deletedAt),
+                cancellationToken);
+        if (stamped == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var takenDown = BuildTakenDownEvent(exerciseId, postId, deletedAt, category, staffUserId, timeZone, now);
+        _dbContext.TelemetryEvents.Add(takenDown);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // The transaction's dispose rolls the stamp back; the event must not outlive it in the tracker.
+            Detach(takenDown);
+            throw;
+        }
+
+        return true;
+    }
+
+    /// <summary>Stops tracking <paramref name="takenDown"/> and its owned actor and target rows.</summary>
+    private void Detach(TelemetryEvent takenDown)
+    {
+        var entries = _dbContext.ChangeTracker.Entries()
+            .Where(entry => ReferenceEquals(entry.Entity, takenDown)
+                || ReferenceEquals(entry.Entity, takenDown.Actor)
+                || ReferenceEquals(entry.Entity, takenDown.Target))
+            .ToList();
+        foreach (var entry in entries)
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    /// <summary>
+    /// The one <c>post_taken_down</c> event, against the locked v0 envelope. Every field is stamped server-side: the
+    /// resolved exercise, the post target, the takedown's own scenario instant, the server wall clock and the
+    /// exercise's zone. The actor is the acting staff human on a <c>system</c> actor (the other staff-action events'
+    /// shape); with no human, <c>actingHumanId</c> is omitted (null), never an empty string. The payload carries the
+    /// category only: no post text, no names.
+    /// </summary>
+    private static TelemetryEvent BuildTakenDownEvent(
+        Guid exerciseId,
+        Guid postId,
+        DateTimeOffset deletedAt,
+        string category,
+        Guid? staffUserId,
+        string timeZone,
+        DateTimeOffset now) => new()
+        {
+            EventId = Guid.NewGuid().ToString(),
+            SchemaVersion = "v0",
+            ExerciseId = exerciseId,
+            EventType = TakenDownEventType,
+            Channel = TakenDownChannel,
+            Actor = new TelemetryActor
+            {
+                Kind = SystemActorKind,
+                ActingHumanId = staffUserId is { } staff && staff != Guid.Empty ? staff.ToString() : null,
+            },
+            WallClockTime = now,
+            ScenarioTime = deletedAt,
+            TimeZone = timeZone,
+            Target = new TelemetryTarget { EntityType = PostEntityType, EntityId = postId.ToString() },
+            Payload = JsonSerializer.Serialize(new TakenDownPayload(category)),
+            EmittedAt = now,
+        };
 
     /// <summary>
     /// Pushes <c>PostEngagementChanged</c> for a taken-down reply's parent (version first, then the shown counts).
@@ -285,4 +433,8 @@ public sealed partial class PostTakedownService
         Level = LogLevel.Warning,
         Message = "PostEngagementChanged push failed for taken-down reply's parent {PostId} in exercise {ExerciseId}. The takedown is committed; connected participants see the new count on their next read.")]
     private partial void LogParentEngagementBroadcastFailed(Exception exception, Guid exerciseId, Guid postId);
+
+    /// <summary>The <c>post_taken_down</c> payload: <c>{ "category": "..." }</c>.</summary>
+    /// <param name="Category">The takedown category (<see cref="TakedownCategories.All"/>).</param>
+    private sealed record TakenDownPayload([property: JsonPropertyName("category")] string Category);
 }
