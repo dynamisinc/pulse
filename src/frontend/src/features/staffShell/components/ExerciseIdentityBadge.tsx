@@ -105,6 +105,8 @@ function BadgeText({ exerciseName, role, cell }: BadgeTextProps) {
             fontSize: 12,
             fontWeight: 700,
             whiteSpace: 'nowrap',
+            // The desktop row is full at 1280: wrap rather than run over the scenario clock.
+            '@media (max-width: 1439.95px)': { whiteSpace: 'normal', lineHeight: 1.15 },
             // Tablet portrait: a long exercise name WRAPS (never clipped, never ellipsised) so the
             // identity badge shrinks instead of pushing the header past the viewport.
             [STAFF_TABLET_PORTRAIT_MEDIA]: { whiteSpace: 'normal', lineHeight: 1.15 },
@@ -118,7 +120,7 @@ function BadgeText({ exerciseName, role, cell }: BadgeTextProps) {
           fontSize: 9.5,
           fontWeight: 700,
           letterSpacing: '0.08em',
-          color: staffShellTokens.header.textMuted,
+          color: staffShellTokens.header.badgeTextMuted,
           whiteSpace: 'nowrap',
         }}
       >
@@ -359,7 +361,7 @@ function SwitchableBadge({
             data-testid="staff-header-switching"
             sx={{ alignItems: 'center', gap: 1, px: 2, py: 0.75, color: 'text.secondary', listStyle: 'none' }}
           >
-            <CircularProgress size={14} />
+            <CircularProgress size={14} aria-hidden="true" />
             <Typography variant="body2">Switching active exercise…</Typography>
           </Stack>
         )}
