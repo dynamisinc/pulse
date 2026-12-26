@@ -70,4 +70,11 @@ public sealed class Organization
     /// derives it with <see cref="OrganizationSlug.FromName"/>. Staff/platform only (XC-002).
     /// </summary>
     public required string Slug { get; set; }
+
+    /// <summary>
+    /// Whether this customer's exercises may use live AI (autonomy-safety story 08). Required, defaulting to
+    /// <c>false</c>: an org admin turns it on. It never enables AI on a deployment whose provider is offline.
+    /// Staff/platform only (XC-002).
+    /// </summary>
+    public bool LiveAiEnabled { get; set; }
 }

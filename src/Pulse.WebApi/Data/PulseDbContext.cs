@@ -303,6 +303,8 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.Slug).IsRequired().HasMaxLength(Organization.MaxSlugLength);
             entity.HasIndex(e => e.Slug).IsUnique();
 
+            entity.Property(e => e.LiveAiEnabled).IsRequired().HasDefaultValue(false);
+
             // NOT IOrganizationOwned / IOrganizationScoped: Organization IS the tenant scope, exactly as
             // Exercise is the exercise scope. It carries no filter of its own.
         });
@@ -380,6 +382,7 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ComplianceChromeEnabled).IsRequired().HasDefaultValue(true);
             entity.Property(e => e.WatermarkEnabled).IsRequired().HasDefaultValue(true);
             entity.Property(e => e.IsPracticeMode).IsRequired().HasDefaultValue(false);
+            entity.Property(e => e.LiveAiEnabled).IsRequired().HasDefaultValue(true);
 
             // demo-feedback/01 (DF-12): the white-noise level. Required-WITH-DEFAULT 'off' (the TimeZone/Status shape),
             // so the migration adds it NOT NULL to the existing table and every existing exercise reads 'off'. The CLR

@@ -73,6 +73,11 @@ const BANNER_COPY: Record<TimeoutAutoSendState, {
     detail:
       '— swamped mode is on, but auto-send is SUSPENDED while generation is cut to Fake; expired timers hold.',
   },
+  'live-ai-off': {
+    title: 'TIMEOUT AUTO-SEND IS SUSPENDED',
+    detail:
+      '— swamped mode is on, but live AI is off for this exercise or organization; expired timers hold.',
+  },
   stopped: {
     title: 'TIMEOUT AUTO-SEND IS SUSPENDED',
     detail:

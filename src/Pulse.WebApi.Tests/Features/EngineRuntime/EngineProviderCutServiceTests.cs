@@ -55,7 +55,7 @@ public sealed class EngineProviderCutServiceTests
         var exerciseId = Guid.NewGuid();
         var cuts = new GenerationProviderCutRegistry();
         var live = new RecordingLiveProvider();
-        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts);
+        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts, AllowLiveAiPolicy.Instance);
         await using var harness = Build(exerciseId, generationProvider: live, providerCut: cuts);
 
         var before = await selector.GenerateAsync(Request(exerciseId));
@@ -99,7 +99,7 @@ public sealed class EngineProviderCutServiceTests
         var exerciseId = Guid.NewGuid();
         var cuts = new GenerationProviderCutRegistry();
         var live = new RecordingLiveProvider();
-        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts);
+        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts, AllowLiveAiPolicy.Instance);
         await using var harness = Build(exerciseId, generationProvider: live, providerCut: cuts);
 
         await harness.Service.CutGenerationToFakeAsync(Input("controller-7"));
@@ -241,7 +241,7 @@ public sealed class EngineProviderCutServiceTests
         var exerciseB = Guid.NewGuid();
         var cuts = new GenerationProviderCutRegistry();
         var live = new RecordingLiveProvider();
-        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts);
+        var selector = new GenerationProviderSelector(live, new FakeGenerationProvider(), cuts, AllowLiveAiPolicy.Instance);
 
         await using var harnessA = Build(exerciseA, generationProvider: live, providerCut: cuts);
         await using var harnessB = Build(exerciseB, generationProvider: live, providerCut: cuts);

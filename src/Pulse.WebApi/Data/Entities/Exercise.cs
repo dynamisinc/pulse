@@ -335,4 +335,11 @@ public sealed class Exercise : IOrganizationOwned
     /// Staff-world only (XC-002).
     /// </summary>
     public ExerciseSignInMethods SignInMethods { get; set; } = ExerciseSignInMethods.All;
+
+    /// <summary>
+    /// Whether this exercise may use live AI when its organization allows it (autonomy-safety story 08). Required,
+    /// defaulting to <c>true</c>, so an exercise follows <see cref="Organization.LiveAiEnabled"/> until a planner turns
+    /// it off here. Both must be on. Staff-world only (XC-002).
+    /// </summary>
+    public bool LiveAiEnabled { get; set; } = true;
 }

@@ -97,7 +97,18 @@ public sealed class GenerateStage
             // or a burst that is later dropped is still counted.
             request.BeforeAttempt?.Invoke(attempt);
 
-            var result = await _provider.GenerateAsync(generationRequest, cancellationToken);
+            GenerationResult result;
+            try
+            {
+                result = await _provider.GenerateAsync(generationRequest, cancellationToken);
+            }
+            catch (LiveAiOffException) when (lastResult is not null)
+            {
+                // Live AI was switched off between attempts. An earlier paid call was made, so report the burst as
+                // dropped (never surfaced) rather than throw, which would lose that call from the usage report.
+                return GenerateStageResult.Dropped(lastResult, attempt - 1, lastFailingChecks);
+            }
+
             lastResult = result;
 
             var guard = ContentGuard.InspectBurst(result.Posts);
