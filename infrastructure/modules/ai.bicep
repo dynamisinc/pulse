@@ -36,6 +36,10 @@ param ambientModelVersion string = '2026-03-17'
 @description('Ambient-tier capacity (thousands of tokens/min).')
 param ambientCapacity int = 100
 
+@description('How the two Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
+@allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
+param modelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
+
 // ----------------------------------------------------------------------------
 // Claude on Azure AI Foundry (serverless MaaS) — the quality-preferred provider
 // (E8 architecture §3.1), deployed onto the SAME AIServices account as the Azure
@@ -120,7 +124,7 @@ resource standardDeployment 'Microsoft.CognitiveServices/accounts/deployments@20
       name: standardModel
       version: standardModelVersion
     }
-    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    versionUpgradeOption: modelVersionUpgradeOption
   }
 }
 
@@ -142,7 +146,7 @@ resource ambientDeployment 'Microsoft.CognitiveServices/accounts/deployments@202
       name: ambientModel
       version: ambientModelVersion
     }
-    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    versionUpgradeOption: modelVersionUpgradeOption
   }
 }
 

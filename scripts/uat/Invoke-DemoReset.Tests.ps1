@@ -249,6 +249,24 @@ Describe 'Invoke-DemoReset.ps1' {
             $byName['Test-DemoReady.ps1'].ContainsKey('SkipNews') | Should -BeFalse
         }
 
+        It 'passes -SqlServer and -Database to Clear-DemoContent only, and leaves them out when not given' {
+            Invoke-Reset | Out-Null
+            $clear = ($global:ResetFake.Scripts | Where-Object Name -EQ 'Clear-DemoContent.ps1')[0].Arguments
+            $clear.ContainsKey('SqlServer') | Should -BeFalse
+            $clear.ContainsKey('Database') | Should -BeFalse
+
+            $global:ResetFake = New-ResetFake
+            Invoke-Reset @{ SqlServer = 'sql.fake.test'; Database = 'db-fake' } | Out-Null
+            foreach ($script in $global:ResetFake.Scripts) {
+                $isClear = $script.Name -eq 'Clear-DemoContent.ps1'
+                $script.Arguments.ContainsKey('SqlServer') | Should -Be $isClear
+                $script.Arguments.ContainsKey('Database') | Should -Be $isClear
+            }
+            $clear = ($global:ResetFake.Scripts | Where-Object Name -EQ 'Clear-DemoContent.ps1')[0].Arguments
+            $clear['SqlServer'] | Should -Be 'sql.fake.test'
+            $clear['Database'] | Should -Be 'db-fake'
+        }
+
         It '-SkipNews leaves news out: Clear-DemoContent -KeepNews, no Seed-DemoNews, Test-DemoReady -SkipNews, and the pre-flight is still step 6' {
             $run = Invoke-Reset -Extra @{ SkipNews = $true }
             $run.Code | Should -Be 0

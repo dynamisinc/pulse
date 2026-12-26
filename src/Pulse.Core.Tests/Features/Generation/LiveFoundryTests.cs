@@ -19,7 +19,7 @@ using Xunit.Abstractions;
 public sealed class LiveFoundryTests
 {
     private const string EnableFlag = "PULSE_LIVE_FOUNDRY";
-    private const string Endpoint = "https://aif-pulse-uat.cognitiveservices.azure.com/";
+    private static readonly string Endpoint = LiveFoundryEndpoint.Value;
 
     private readonly ITestOutputHelper _output;
 

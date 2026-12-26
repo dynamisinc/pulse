@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Sessions;
@@ -125,6 +126,7 @@ public static class DayWordEndpoints
         // closed on its own with one bodyless 401, behind its own per-IP limiter and the 16 KiB login body bound. Its
         // 200 carries the session and refresh tokens, so every answer is no-store, as for /api/auth/join (Gate-2 S-3).
         endpoints.MapPost(WordSignInRoute, WordSignInAsync)
+            .RequireScopeLookup()
             .AddEndpointFilter<NoStoreEndpointFilter>()
             .RequireRateLimiting(WordSignInRateLimitPolicy)
             .WithLoginBodyLimit()
