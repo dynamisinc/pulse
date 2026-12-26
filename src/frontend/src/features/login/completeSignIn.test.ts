@@ -84,12 +84,13 @@ describe('completeSignIn - order and arguments', () => {
   })
 })
 
-describe('completeSignIn - the pages all finish through it', () => {
+describe('completeSignIn - the sign-in pages all finish through it', () => {
   const pages = import.meta.glob(
     [
       './pages/GuestJoinPage.tsx',
       './pages/JoinPage.tsx',
       './pages/ParticipantSignInPage.tsx',
+      './pages/StaffCadenceSignOnPage.tsx',
       './pages/StaffSignInPage.tsx',
     ],
     { eager: true, query: '?raw', import: 'default' },
@@ -104,6 +105,7 @@ describe('completeSignIn - the pages all finish through it', () => {
       './pages/GuestJoinPage.tsx',
       './pages/JoinPage.tsx',
       './pages/ParticipantSignInPage.tsx',
+      './pages/StaffCadenceSignOnPage.tsx',
       './pages/StaffSignInPage.tsx',
     ])
   })
@@ -112,6 +114,7 @@ describe('completeSignIn - the pages all finish through it', () => {
     './pages/GuestJoinPage.tsx',
     './pages/JoinPage.tsx',
     './pages/ParticipantSignInPage.tsx',
+    './pages/StaffCadenceSignOnPage.tsx',
     './pages/StaffSignInPage.tsx',
   ])('%s calls completeSignIn and never stores tokens or resets by itself', path => {
     const source = code(pages[path] ?? '')
@@ -131,7 +134,7 @@ describe('completeSignIn - the pages all finish through it', () => {
     ].includes(call ?? ''))).toEqual([])
   })
 
-  it('the participant pages persist and the staff page does not (read from the call itself)', () => {
+  it('the participant pages persist and the staff pages do not (read from the call itself)', () => {
     // Anchored to the `completeSignIn(...)` call's own argument list, not the whole file: a page
     // that merely MENTIONS `persist: true` elsewhere (a constant, a sibling call) must not pass.
     const persistOf = (path: string): string | undefined =>
@@ -141,6 +144,7 @@ describe('completeSignIn - the pages all finish through it', () => {
     expect(persistOf('./pages/JoinPage.tsx')).toBe('true')
     expect(persistOf('./pages/ParticipantSignInPage.tsx')).toBe('true')
     expect(persistOf('./pages/StaffSignInPage.tsx')).toBe('false')
+    expect(persistOf('./pages/StaffCadenceSignOnPage.tsx')).toBe('false')
   })
 
   it('the call-anchored scan is not fooled by a `persist` that sits outside the call', () => {

@@ -96,6 +96,7 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("POST", "/api/auth/login")]
     [InlineData("POST", "/api/auth/staff/login")]
     [InlineData("POST", "/api/auth/staff/login/choose")]
+    [InlineData("POST", "/api/auth/staff/cadence")]
     [InlineData("POST", "/api/auth/password/reset")]
     [InlineData("POST", "/api/auth/password/forgot")]
     [InlineData("POST", "/api/auth/participant/password/forgot")]

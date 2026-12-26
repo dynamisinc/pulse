@@ -86,6 +86,7 @@ import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInP
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
 import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
+import { StaffCadenceSignOnPage } from '@/features/login/pages/StaffCadenceSignOnPage'
 import {
   StaffInvitePage,
   StaffSetPasswordPage,
@@ -104,6 +105,7 @@ import {
   STAFF_LOGIN_PATH,
   STAFF_ORG_LOGIN_PATH,
   STAFF_RESET_PATH,
+  STAFF_SIGN_ON_PATH,
 } from './constants'
 
 /**
@@ -122,6 +124,7 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
       element: <StaffSignInPage />,
     },
     { path: STAFF_ORG_LOGIN_PATH, element: <StaffSignInPage /> }, // #835 org address (/o/{slug})
+    { path: STAFF_SIGN_ON_PATH, element: <StaffCadenceSignOnPage /> }, // opened from Cadence
     { path: STAFF_RESET_PATH, element: <StaffSetPasswordPage /> }, // #576 pre-auth set-password
     { path: STAFF_INVITE_PATH, element: <StaffInvitePage /> }, // #575b pre-auth invite
     { path: STAFF_FORGOT_PATH, element: <StaffForgotPasswordPage /> }, // #576 staff forgot password
