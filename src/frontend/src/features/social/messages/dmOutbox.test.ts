@@ -1,0 +1,49 @@
+/**
+ * features/social/messages/dmOutbox.test.ts
+ * How local sends are reconciled with the thread read: never shown twice.
+ */
+import { describe, expect, it } from 'vitest'
+import { mergeThread, type OutboxEntry } from './dmOutbox'
+import type { DmMessage } from './types'
+
+const server = (sequence: number, body: string, fromSelf = true): DmMessage => ({
+  id: `m${sequence}`,
+  sequence,
+  senderPersonaId: 'p',
+  fromSelf,
+  body,
+  scenarioTime: '2033-09-04T14:00:00Z',
+})
+
+const entry = (patch: Partial<OutboxEntry>): OutboxEntry => ({
+  clientMessageId: 'c1',
+  exerciseId: 'ex',
+  personaId: 'me',
+  recipientPersonaId: 'them',
+  body: 'ok',
+  scenarioTime: '2033-09-04T14:00:00Z',
+  afterSequence: 1,
+  status: 'failed',
+  unknownOutcome: true,
+  ...patch,
+})
+
+describe('mergeThread', () => {
+  it('drops an unanswered send once the server shows it was stored', () => {
+    const merged = mergeThread([server(1, 'hi', false), server(2, 'ok')], [entry({})])
+    expect(merged.rows).toHaveLength(2)
+    expect(merged.covered).toEqual(['c1'])
+  })
+
+  it('keeps a refused send, and an older identical message does not absorb a new one', () => {
+    expect(mergeThread([server(2, 'ok')], [entry({ unknownOutcome: false })]).rows).toHaveLength(2)
+    expect(mergeThread([server(1, 'ok')], [entry({})]).rows).toHaveLength(2)
+  })
+
+  it('does not let one stored message cover two identical sends', () => {
+    const first = entry({ clientMessageId: 'c0', status: 'sent', message: server(2, 'ok') })
+    const merged = mergeThread([server(2, 'ok')], [first, entry({})])
+    expect(merged.rows.map(row => row.pending?.clientMessageId)).toEqual([undefined, 'c1'])
+    expect(merged.covered).toEqual(['c0'])
+  })
+})
