@@ -143,6 +143,7 @@ function ArticleForm(props: ContentKindEditorProps) {
           label="Kicker"
           value={draft.kicker ?? ''}
           onChange={event => onChange({ kicker: orNull(event.target.value) })}
+          helperText="The short label above the headline."
           slotProps={{ htmlInput: readOnlyInput }}
         />
         <CobraTextField

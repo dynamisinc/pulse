@@ -148,8 +148,8 @@ export function PublishDialog({
       ) : null}
       {ownsDeliveryOptions ? (
         <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="publish-owns-delivery">
-          This kind sets its own alert and post delivery in the editor, so there are no extra
-          options here.
+          The alert and the social post are the ones set in the editor, under Delivery when it
+          publishes.
         </Box>
       ) : showOptions ? (
         <PublishOptionsFields

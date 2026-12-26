@@ -17,6 +17,9 @@ public static class PersonaHistoryMessages
     /// <summary>503: no generation provider is configured.</summary>
     public const string GenerationUnavailable = "AI generation isn't set up for this environment.";
 
+    /// <summary>503: the organization or the exercise has live AI switched off (autonomy-safety story 08).</summary>
+    public const string LiveAiOff = "AI is turned off for this exercise or its organization.";
+
     /// <summary>503: the generation provider failed (an outage, timeout or refusal); the fault itself is never echoed.</summary>
     public const string GenerationFailed = "AI generation failed. Try again in a minute.";
 

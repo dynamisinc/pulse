@@ -117,6 +117,15 @@ const CHECKBOX_SX = {
   '&:focus-visible': FOCUS_RING,
 } as const
 
+/** Joined with the group link (story 15), so staff can tell who they did not add. */
+function GroupLinkMark() {
+  return (
+    <Typography variant="caption" component="span" sx={{ display: 'block', whiteSpace: 'nowrap', color: MUTED_TEXT }}>
+      Joined by group link
+    </Typography>
+  )
+}
+
 /** "Not set", spoken; "—", shown. */
 function Dash() {
   return <Box component="span" role="img" aria-label="Not set" sx={{ color: MUTED_TEXT }}>—</Box>
@@ -225,6 +234,7 @@ const RosterRow = memo(function RosterRow(
       </Box>
       <Box component="th" scope="row" sx={{ ...CELL_SX, fontWeight: 700 }}>
         {entry.name}
+        {entry.joinedByGroupLink ? <GroupLinkMark /> : null}
       </Box>
       <Box component="td" sx={CELL_SX}><Text value={entry.agency} /></Box>
       <Box component="td" sx={CELL_SX}><Text value={entry.role} /></Box>

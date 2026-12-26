@@ -33,8 +33,8 @@
  * draft or the document: an upload in flight is cancelled and says so, a late result is ignored,
  * and every control is absent. (The body's own schema also refuses edits while read-only.)
  *
- * NOT BUILT HERE, shown as labelled disabled entries: the Beat asset picker (E9) and the Pulse post
- * embed picker (needs an in-exercise staff post search that does not exist yet).
+ * NOT BUILT HERE, and not shown until they are: the Beat asset picker (E9) and the Pulse post embed
+ * picker (needs an in-exercise staff post search that does not exist yet).
  */
 
 import { useEffect, useId, useRef, useState } from 'react'
@@ -47,7 +47,7 @@ import type {
   ContentMediaWriteRequest,
   ContentWriteRequest,
 } from '@/features/channels/contract'
-import { CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
+import { CobraTextField } from '@/theme/styledComponents'
 import { ACCEPT_ANY_MEDIA, MEDIA_ERROR_TEXT, useMediaUpload } from '@/core/media'
 import type { MediaAssetView } from '@/core/media'
 import {
@@ -457,24 +457,6 @@ export function MediaInserter({
               title={pending !== null ? PENDING_MESSAGE : undefined}
               describedBy={pending !== null ? blockedId : undefined}
             />
-            <CobraSecondaryButton
-              type="button"
-              size="small"
-              disabled
-              data-testid="article-beat-asset"
-              sx={{ fontSize: 13, fontWeight: 600 }}
-            >
-              Beat asset (Coming with E9)
-            </CobraSecondaryButton>
-            <CobraSecondaryButton
-              type="button"
-              size="small"
-              disabled
-              data-testid="article-post-embed"
-              sx={{ fontSize: 13, fontWeight: 600 }}
-            >
-              Embed a Pulse post (not available yet)
-            </CobraSecondaryButton>
           </Box>
 
           {pending !== null ? (

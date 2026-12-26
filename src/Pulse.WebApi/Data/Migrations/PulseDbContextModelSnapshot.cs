@@ -62,6 +62,10 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<int>("FailedLoginCount")
                         .HasColumnType("int");
 
+                    b.Property<string>("GuestJoinKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("JobRole")
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
@@ -91,6 +95,10 @@ namespace Pulse.WebApi.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("ExerciseId");
+
+                    b.HasIndex("ExerciseId", "GuestJoinKeyHash")
+                        .IsUnique()
+                        .HasFilter("[GuestJoinKeyHash] IS NOT NULL");
 
                     b.HasIndex("ExerciseId", "Username")
                         .IsUnique();
@@ -744,6 +752,11 @@ namespace Pulse.WebApi.Data.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("LiveAiEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Locale")
                         .HasMaxLength(35)
                         .HasColumnType("nvarchar(35)");
@@ -852,6 +865,57 @@ namespace Pulse.WebApi.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ExerciseDayWords");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseGroupLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("IssuedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("JoinedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxGuests")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProtectedToken")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExerciseId")
+                        .IsUnique();
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("ExerciseGroupLinks");
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseRuntimeState", b =>
@@ -1360,6 +1424,11 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("LiveAiEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("Name")
                         .IsRequired()

@@ -122,6 +122,10 @@ function BadgeText({ exerciseName, role, cell }: BadgeTextProps) {
           letterSpacing: '0.08em',
           color: staffShellTokens.header.badgeTextMuted,
           whiteSpace: 'nowrap',
+          // A long pill (WORLD FROZEN) squeezes this badge: trim the line, never run over the clock.
+          maxWidth: '100%',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }}
       >
         {cell ? `${role} · ${cell}` : role}

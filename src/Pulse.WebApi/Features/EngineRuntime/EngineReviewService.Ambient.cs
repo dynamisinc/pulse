@@ -216,7 +216,7 @@ public sealed partial class EngineReviewService
             return EngineSettingsResult.Invalid(AutonomousWhileSafetyHeldError);
         }
 
-        return EngineSettingsResult.Ok(BuildSettings(exerciseId));
+        return EngineSettingsResult.Ok(await BuildSettingsAsync(exerciseId, cancellationToken));
     }
 
     /// <summary>

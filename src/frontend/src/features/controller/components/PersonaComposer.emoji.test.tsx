@@ -299,9 +299,11 @@ describe('PersonaComposer — emoji picker (story 12b)', () => {
     expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
 
-    // With the picker closed, Escape from the text field is the dock's again.
+    // With the picker closed, Escape from the text field is the dock's again: it asks first,
+    // because there is a draft.
     input.focus()
     await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 

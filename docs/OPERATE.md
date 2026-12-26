@@ -435,6 +435,7 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | App setting | Routes | Default | 100 people, one address |
   |---|---|---|---|
   | `Authentication__EasyLogin__JoinPermitPerMinute` | `POST /api/auth/join` (personal link / QR) | 30 | **200** |
+  | `Authentication__EasyLogin__GuestJoinPermitPerMinute` | `POST /api/auth/guest` (group link, off by default) | 100 | 200 (not set) |
   | `Authentication__EasyLogin__WordPermitPerMinute` | `POST /api/auth/word` (day word) | 10 | **100** |
   | `Authentication__RateLimits__ParticipantLoginPerMinute` | `POST /api/auth/login`, participant forgot-password | 10 | **100** |
   | `Authentication__RateLimits__SharedLoginPerMinute` | `POST /api/auth/shared` (view-only code) | 5 | **100** |
@@ -465,6 +466,7 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | Credential | Per-account protection (unchanged) | Per address, per minute |
   |---|---|---|
   | Personal link | 128-bit random token, not guessable | 200 |
+  | Group link | 128-bit random token, not guessable; a leaked one is bounded by its guest limit | 100 |
   | View-only code | The code locks for 15 minutes after 10 wrong tries in a row (see below) | 100 |
   | Staff password | Person locked after 5 failures, 15 minutes and doubling | 10 |
   | Day word | **None, by design** (a lockout would let one script shut everyone out) | 100 |
@@ -617,6 +619,34 @@ against the old backend shows an error on **Delete** (the old backend has no suc
 becomes an ordinary disabled person with no email or password (they still cannot sign in, and their enrollments stay
 removed), and they reappear in the People directory. EF generates the rollback script with
 `dotnet ef migrations script 20261214142356_PersonSoftDelete 20261106153923_A2CredentialFoundation --project src/Pulse.WebApi`.
+
+### EasyLogin_GroupLink (easy-login/15): deploy, switch on and rollback
+
+Adds the `ExerciseGroupLinks` table and one nullable column with a filtered unique index,
+`Accounts.GuestJoinKeyHash`. Existing rows are unchanged. The migration takes a brief schema lock on `Accounts`, so
+deploy outside play. Backend and frontend in either order: against an older backend the new frontend shows no panel.
+
+**It ships switched off.** It lets guests create their own accounts, an exception to COR-011 approved on 2026-12-26.
+
+| App setting | Default | Meaning |
+|---|---|---|
+| `Authentication__EasyLogin__GroupLinkEnabled` | off | `true` switches it on; anything else is off |
+| `Authentication__EasyLogin__GuestJoinPermitPerMinute` | 100 | Joins a minute from one public address |
+| `Authentication__EasyLogin__GroupLinkValidDays` | 30 | Days a new or replaced link lasts (1 to 90) |
+
+- **Switch on** by setting it on the App Service. That restarts the API and drops the engine's in-memory state, so do
+  it at least 30 minutes before StartEx. `webapp.bicep` does not set it: add it there too, or the next Deploy
+  Infrastructure run may remove it.
+- **For a group behind one address** also check `Authentication__RateLimits__SessionPerMinute` (600 on UAT). Its
+  default of 60 is too low for 50 people arriving together.
+- **Stop new guests at once:** **Close link** on the Participants page, no restart. Setting it back to off stops every
+  exercise's link (with a restart). Neither signs out guests who are in; use **Disable** on the roster for that.
+
+**Rollback.** Switching it off is enough. An older backend also runs on the new schema, as it ignores both additions.
+`Down` drops the table and the column: links and the "Joined by group link" mark are lost, while guests keep their
+accounts and posts. EF generates the script with
+`dotnet ef migrations script 20261226152557_EasyLogin_GroupLink 20261225024247_CadenceLinkKeys --project src/Pulse.WebApi`
+(if another migration has landed between them, name that one instead).
 
 ### AccountTemporaryPassword (#576): deploy and rollback
 
@@ -786,6 +816,8 @@ minutes after the crowd leaves, so the serverless database can still auto-pause.
 | `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
 | `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
 | `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
+| `pulse.server.cpu_worst_second_pct` | near 100: the whole server ran out of processor for a second or more, which one-minute averages hide |
+| `pulse.server.steal_worst_second_pct` | well above 0: Azure withheld processor time from this server |
 
 ## Incident log
 

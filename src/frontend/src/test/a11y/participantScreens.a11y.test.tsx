@@ -15,6 +15,7 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock } from '@/core/clock'
 import { resetTelemetryBuffer } from '@/core/telemetry'
+import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { renderChannel } from '@/features/social/layout/renderChannel.testUtils'
@@ -55,6 +56,12 @@ describe('participant screens: no serious or critical axe violation', () => {
   it('join by link, with no link in the address', async () => {
     renderPage('/join', '/join', <JoinPage />)
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('group join link: the name form', async () => {
+    renderPage(`/join/guest/${'A'.repeat(22)}`, '/join/guest/:token', <GuestJoinPage />)
+    expect(await screen.findByRole('textbox', { name: /your name/i })).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

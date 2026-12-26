@@ -44,21 +44,24 @@ function renderAt(role: Role, useMock: boolean, entry: string) {
 }
 
 describe('/staff/evaluate on the real registry', () => {
+  // The surface roots load on demand (staffSurfaces.ts), so every positive check awaits.
   it.each([
     ['evaluator', false], ['controller', false], ['evaluator', true], ['controller', true],
-  ] as const)('%s reaches the dashboard (mock build: %s)', (role, useMock) => {
+  ] as const)('%s reaches the dashboard (mock build: %s)', async (role, useMock) => {
     renderAt(role, useMock, '/staff/evaluate')
-    expect(screen.getByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
     expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/staff\/evaluate$/)
   })
 
-  it.each([false, true])('refuses a planner (mock build: %s)', useMock => {
+  it.each([false, true])('refuses a planner (mock build: %s)', async useMock => {
     renderAt('planner', useMock, '/staff/evaluate')
+    // A registered path the role may not open shows the not-allowed page in place (DF-20).
+    expect(await screen.findByTestId('staff-not-allowed-page')).toBeInTheDocument()
     expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
   })
 
-  it.each([false, true])('a bare /staff/nope still goes to the console (mock: %s)', useMock => {
+  it.each([false, true])('a bare /staff/nope still goes to the console (mock: %s)', async useMock => {
     renderAt('evaluator', useMock, '/staff/nope')
-    expect(screen.getByTestId('stub-controller-console')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
   })
 })

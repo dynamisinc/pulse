@@ -19,17 +19,19 @@
  */
 
 import { createElement } from 'react'
-import { registerChannel } from '@/features/channels/routing'
-import { WeatherChannel, WeatherThemeScope } from './WeatherChannel'
+import { lazyChannel, registerChannel, UnskinnedScope } from '@/features/channels/routing'
+import './skin'
+
+const WeatherChannel = lazyChannel(() => import('./WeatherChannel').then(m => m.WeatherChannel))
 
 registerChannel({
   id: 'weather',
   pathPrefix: '/weather',
   element: createElement(WeatherChannel),
-  themeScope: WeatherThemeScope,
+  themeScope: UnskinnedScope,
+  preload: WeatherChannel.preload,
 }, import.meta.hot)
 
-export { WeatherChannel, WeatherThemeScope } from './WeatherChannel'
 export { WEATHER_ROUTES, matchWeatherRoute } from './routes/routeTable'
 export type { WeatherRouteMatch } from './routes/routeTable'
 export { weatherZonePath, WEATHER_SITE_PATH } from './routes/paths'

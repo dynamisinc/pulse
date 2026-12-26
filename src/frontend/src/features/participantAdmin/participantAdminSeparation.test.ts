@@ -100,8 +100,8 @@ describe('participantAdmin (staff roster) — source guards', () => {
     expect(offenders((_p, s) => specifiersOf(s).some(x => participantRoots.test(x)))).toEqual([])
   })
 
-  it('does not import the slot folders (dayWord/, cards/, email/): the props are the seam', () => {
-    const slotFolders = /(^|\/)(dayWord|cards|email)(\/|$)/
+  it('does not import the slot folders (dayWord/, cards/, email/, groupLink/): the props are the seam', () => {
+    const slotFolders = /(^|\/)(dayWord|cards|email|groupLink)(\/|$)/
     expect(offenders((_p, s) => specifiersOf(s).some(x => slotFolders.test(x)))).toEqual([])
   })
 
@@ -110,8 +110,8 @@ describe('participantAdmin (staff roster) — source guards', () => {
     // stories, and composition needs a home outside that set. This pins that the home is
     // ONE file: if a second file starts importing `dayWord/`, `cards/` or `email/` the seam
     // has begun to erode, and it should be a deliberate edit here, not a side effect.
-    const slotFolders = /(^|\/)(dayWord|cards|email)(\/|$)/
-    const insideSlotFolder = (path: string) => /^\.\/(dayWord|cards|email)\//.test(path)
+    const slotFolders = /(^|\/)(dayWord|cards|email|groupLink)(\/|$)/
+    const insideSlotFolder = (path: string) => /^\.\/(dayWord|cards|email|groupLink)\//.test(path)
     const composers = Object.entries(ALL)
       .filter(([path]) =>
         !insideSlotFolder(path)
@@ -126,6 +126,7 @@ describe('participantAdmin (staff roster) — source guards', () => {
     const surface = code(ALL['./ParticipantAdminSurface.tsx'] ?? '')
     expect(surface).toContain('<ParticipantAdminRoute')
     expect(surface).toContain('dayWordSlot=')
+    expect(surface).toContain('groupLinkSlot=')
     expect(surface).toContain('renderCardsAction')
     expect(surface).toContain('renderEmailAction')
   })

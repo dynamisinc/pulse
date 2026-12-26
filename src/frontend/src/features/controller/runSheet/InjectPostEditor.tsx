@@ -288,7 +288,7 @@ function InjectPostEditorImpl({
             checked={post.baselineOn}
             disabled={disabled}
             onChange={event => onChange({ baselineOn: event.target.checked })}
-            sx={{ color: chrome.inkMuted, '&.Mui-checked': { color: chrome.blue } }}
+            sx={{ color: chrome.inkMuted, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue } }}
           />
         }
         label={name('Set engagement baseline')}

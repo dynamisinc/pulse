@@ -910,6 +910,18 @@ describe('InjectItemEditor — edit, view and server feedback', () => {
     fillSingle()
     fireEvent.keyDown(field(/^Title/), { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    // Something is typed, so Esc asks first; "Keep writing" keeps it, "Discard" closes.
+    fireEvent.keyDown(field(/^Title/), { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep writing' }))
+    await waitFor(() => expect(screen.queryByTestId('discard-dialog')).toBeNull())
+    fireEvent.keyDown(field(/^Title/), { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('Esc on an untouched editor closes at once', () => {
+    const { onCancel } = renderEditor()
     fireEvent.keyDown(field(/^Title/), { key: 'Escape' })
     expect(onCancel).toHaveBeenCalledTimes(1)
   })

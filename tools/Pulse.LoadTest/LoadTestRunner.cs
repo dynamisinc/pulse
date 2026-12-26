@@ -358,7 +358,9 @@ internal sealed class LoadTestRunner : IDisposable
                 ? "no engine loop is registered for this exercise. Run New-LoadTestExercise.ps1 with -SeedEngine (a restart also drops the loop)."
                 : (string?)settings.Json["effectiveProvider"] is not { Length: > 0 } provider || provider.Equals("Fake", StringComparison.OrdinalIgnoreCase)
                     ? "the generation provider is Fake, so no model would be called."
-                    : null;
+                    : provider.Equals("Off", StringComparison.OrdinalIgnoreCase)
+                        ? "live AI is switched off for this exercise or its organization, so no model would be called."
+                        : null;
 
     /// <summary>The ids and post count of the drafts waiting in a review-queue answer.</summary>
     internal static (IReadOnlyList<string> Ids, int Posts) WaitingDrafts(JsonNode? queue)

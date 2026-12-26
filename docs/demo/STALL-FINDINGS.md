@@ -42,6 +42,11 @@ Insights from 15:23 to 15:26 UTC on 24 December.
 - It climbs by several threads during the spell: threads were blocked, which supports cause 2.
 - It stays flat: cause 2 is unlikely, and a busy or throttled B1 core is the better guess.
 
+A read-only look at UAT's data on 26 December found that SQL calls from the app took 40 to 350 ms during the spell while the
+database was at 8 to 10% CPU. The delay was on the app server or on the way to the database, and the cause is still unknown.
+One-minute CPU averages would hide a few seconds at full load, so the API now also sends the worst second of every 10
+(`pulse.server.cpu_worst_second_pct` and `pulse.server.steal_worst_second_pct`).
+
 ## The retest
 
 **1. 60 users on P1v3.** As planned in [#1040](https://github.com/dynamisinc/pulse/pull/1040), on a build that has this change.

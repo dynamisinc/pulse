@@ -21,6 +21,8 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
+| Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
@@ -51,6 +53,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
+- [Live AI](#live-ai)
 - [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
@@ -300,6 +303,7 @@ opens on **Identity & schedule**.
 | **Theming & outlets** | The brand and colours players see, and the outlet names |
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
+| **Live AI** | Whether the engine can use live AI in this exercise (see [below](#live-ai)) |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
 | **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
@@ -378,6 +382,32 @@ The panel shows the saved state in words:
 - **Real conduct**: "This exercise is not a rehearsal. Its data is included in evaluation exports."
 
 Players never see whether an exercise is in practice mode.
+
+---
+
+## Live AI
+
+Live AI drafts simulated posts in response to what players do. Two switches control it, and **both must
+be on**. A change takes effect straight away, with no save button.
+
+| Switch | Where | Who can change it | Starts |
+|---|---|---|---|
+| **Allow live AI in this organization** | **Exercise Management**, above the table | Organization administrator | Off |
+| **Use live AI in this exercise** | **Exercise Settings > Live AI** | Planner | On, so it follows the organization |
+
+An organization that already had exercises when these switches arrived starts with live AI allowed.
+
+While either switch is off:
+
+- The engine drafts nothing in that exercise.
+- A draft that was waiting on a countdown is held. A controller can still approve or veto it.
+- Injects, and posts written by people, work as usual.
+- The console's **ENGINE** panel tells controllers that live AI is off.
+- Drafting a persona's history with AI is unavailable.
+
+The text under each switch says what is happening. If it says live AI is not set up on this server, the
+engine is using built-in sample text and the switch has no effect yet. These switches cannot turn on live
+AI on a server that has not been approved for it.
 
 ---
 
@@ -685,6 +715,30 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
 
+### To let people add themselves with one group link
+
+For a demo or an open session you may not know who is coming. If your server has it switched on, the
+**Group link** panel at the top of **Participants** gives you one link for everyone. Each guest opens
+it, types a name and is in, with a citizen persona.
+
+1. Select **Create group link**, then **Copy link**, and paste it in the meeting chat. **Show QR code**
+   gives you one to share on screen.
+2. Watch **12 of 60 joined** go up. To let in more people, change **Limit** (up to 200) and select
+   **Save limit**.
+3. When everyone is in, select **Close link**. Nobody new can join; people already in are not affected.
+   **Reopen link** lets latecomers in.
+
+- The link works only while the exercise is staged, live or paused. The panel shows when it expires.
+- If the link gets out, select **Replace link** and share the new one. The old one stops working.
+- To try it yourself, use a private window. In the same browser it signs you out of the staff pages.
+- Guests are on the roster, marked **Joined by group link**. You can **Disable** one, but while the link
+  is open that person could join again under another name, so close or replace it too.
+- **A guest who changes device, or comes back the next day, cannot reuse their name.** Select **Issue
+  link** on their row and send them that personal link. This signs them out where they are now, so they
+  use the new link on every device.
+
+No **Group link** panel? It is switched off on your server.
+
 ### To add one person
 
 1. Open **Participants**.
@@ -847,10 +901,10 @@ Use the buttons in each row. Pulse asks you to confirm any action that signs som
 | **Revoke link** | Signs the person out everywhere and stops their link working. They can still sign in with today's word unless you also disable them. |
 | **Disable** | Signs the person out everywhere. Their link, today's word and password all stop working until you select **Enable**. |
 | **Enable** | Lets a disabled person sign in again. |
-| **Reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
+| **Password reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
 | **Temporary password** | Only for a person **with no email on file**. Creates a one-time password you give them directly (for example on their card). Pulse shows it once, with a **Copy password** button and when it expires. It works for **one sign-in only**: the person signs in with it, is asked to choose a new password, then signs in again. |
 
-If **Reset link** says "Reset links aren't available right now", this site's address is not set up:
+If **Password reset link** says "Reset links aren't available right now", this site's address is not set up:
 contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
 link** instead.
 

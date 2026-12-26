@@ -43,7 +43,7 @@ public sealed class ReactionLoopEnginePauseTests
 {
     private static readonly DateTimeOffset ScenarioStart = new(2033, 6, 1, 9, 0, 0, TimeSpan.Zero);
 
-    private static ServiceProvider BuildHost(TimeProvider timeProvider, CountingGenerationProvider provider, ReactionLoopHostOptions? options = null)
+    private static ServiceProvider BuildHost(TimeProvider timeProvider, CountingGenerationProvider provider, ReactionLoopHostOptions? options = null, ILiveAiPolicy? liveAi = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -64,6 +64,10 @@ public sealed class ReactionLoopEnginePauseTests
 
         // Registered after AddEngineGeneration so the generate stage resolves the counting wrapper.
         services.AddSingleton<IGenerationProvider>(provider);
+        if (liveAi is not null)
+        {
+            services.AddSingleton(liveAi);
+        }
 
         services.AddExerciseScoping();
         services.AddExerciseClock();
@@ -180,6 +184,28 @@ public sealed class ReactionLoopEnginePauseTests
         second.ScenarioMinute.Should().Be(35, "scenario time keeps moving under the Engine tier");
         storyline.MinutesSinceLastOfficialResponse.Should().Be(35, "the officials' silence still accrues in real scenario time");
         storyline.Phase.Should().Be(StorylinePhase.Escalating, "the world keeps living: the window still opened");
+    }
+
+    [Theory]
+    [InlineData(0, 0)] // off before the tick: no provider call
+    [InlineData(1, 1)] // switched off while the draft was generating: the draft is discarded
+    public async Task Tick_WithLiveAiSwitchedOff_QueuesNothing_ButTheWorldKeepsRunning(int allowedReads, int expectedCalls)
+    {
+        var exerciseId = Guid.NewGuid();
+        var manualTime = new ManualTimeProvider(ScenarioStart);
+        var provider = new CountingGenerationProvider();
+        await using var host = BuildHost(manualTime, provider, liveAi: new SwitchLiveAiPolicy { AllowedReads = allowedReads });
+        host.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        manualTime.Advance(TimeSpan.FromMinutes(25)); // past the 20-minute window
+        var cast = Cast("@rosa", "@marcus", "@lena");
+        var storyline = SeededStoryline(exerciseId, "Water main contamination fears", cast.Keys.ToList());
+
+        var result = await RunOneTickAsync(host, Registration(exerciseId, [storyline], cast));
+
+        result.ReviewItemsEnqueued.Should().Be(0, "live AI is off for this exercise");
+        provider.Calls.Should().Be(expectedCalls);
+        (await ReviewItemCountAsync(host, exerciseId)).Should().Be(0);
+        storyline.Phase.Should().Be(StorylinePhase.Escalating, "the scenario itself keeps moving");
     }
 
     [Fact]
