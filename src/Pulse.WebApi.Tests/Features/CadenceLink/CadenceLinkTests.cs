@@ -299,6 +299,93 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task Firing_AfterTheExerciseEnded_IsRefusedForGood()
+    {
+        await using var scene = await SceneAsync();
+        await using (var db = scene.Db())
+        {
+            await db.Exercises.Where(row => row.Id == scene.World.ExerciseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, "completed"));
+        }
+
+        await ShouldRefuseAsync(await scene.FireAsync(scene.Inject()), HttpStatusCode.Conflict, CadenceFireRefusals.Ended);
+        (await scene.PostCountAsync()).Should().Be(0);
+    }
+
+    // ---- what players answered ----
+
+    [RequiresDockerFact]
+    public async Task Responses_SayWhoAnsweredFirst_HowFast_AndHowMany()
+    {
+        await using var scene = await SceneAsync();
+        var answered = scene.Inject();
+        var silent = scene.Inject() with { InjectId = Guid.NewGuid(), Text = "Nobody answers this one" };
+        var unpublished = scene.Inject() with { InjectId = Guid.NewGuid() };
+        (await scene.FireAsync(answered)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await scene.PushAsync(unpublished)).Should().HaveCount(1);
+
+        await using (var db = scene.Db())
+        {
+            var delivery = await db.Posts.SingleAsync(post => post.Origin == "inject");
+            var player = new Persona
+            {
+                Id = Guid.NewGuid(), ExerciseId = scene.World.ExerciseId, DisplayName = "County OEM", Handle = $"oem{Guid.NewGuid():N}"[..20],
+                Kind = "human", PersonaType = "official",
+            };
+            db.Personas.Add(player);
+            Post Reply(double minutes, string body, string origin = "participant", Guid? parent = null) => new()
+            {
+                Id = Guid.NewGuid(), ExerciseId = scene.World.ExerciseId, AuthorPersonaId = player.Id, Body = body, Origin = origin,
+                ActingHumanId = "player", ParentPostId = parent,
+                CreatedScenarioTime = delivery.CreatedScenarioTime.AddMinutes(minutes), CreatedWallClock = delivery.CreatedWallClock.AddMinutes(minutes),
+            };
+            db.Posts.AddRange(
+                Reply(2, "Not about the inject"),
+                Reply(3, "A controller answering as someone", "persona", delivery.Id),
+                Reply(4, "Shelters are open.", parent: delivery.Id),
+                Reply(9, "More detail here.", parent: delivery.Id),
+                Reply(31, "Too late to count.", parent: delivery.Id));
+            await db.SaveChangesAsync();
+        }
+
+        (await scene.FireAsync(silent)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = await scene.Cadence.GetFromJsonAsync<JsonElement>($"{Api}/responses");
+
+        body.GetProperty("windowMinutes").GetInt32().Should().Be(30);
+        var injects = body.GetProperty("injects").EnumerateArray().ToDictionary(row => row.GetProperty("injectId").GetGuid());
+        injects.Keys.Should().BeEquivalentTo([answered.InjectId, silent.InjectId], "an unpublished inject has nothing to answer");
+        injects[answered.InjectId].GetProperty("count").GetInt32().Should().Be(2);
+        var first = injects[answered.InjectId].GetProperty("first");
+        first.GetProperty("name").GetString().Should().Be("County OEM");
+        first.GetProperty("text").GetString().Should().Be("Shelters are open.");
+        first.GetProperty("minutes").GetDouble().Should().Be(4);
+
+        await using (var db = scene.Db())
+        {
+            await db.Posts.Where(post => post.Body == "Shelters are open." && post.ExerciseId == scene.World.ExerciseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(post => post.DeletedAt, DateTimeOffset.UtcNow));
+        }
+
+        var later = await scene.Cadence.GetFromJsonAsync<JsonElement>($"{Api}/responses");
+        var hidden = later.GetProperty("injects").EnumerateArray().Single(row => row.GetProperty("injectId").GetGuid() == answered.InjectId);
+        hidden.GetProperty("first").GetProperty("minutes").GetDouble().Should().Be(4, "it was still the first answer");
+        hidden.GetProperty("first").GetProperty("text").ValueKind.Should().Be(JsonValueKind.Null, "a taken-down post is not repeated");
+    }
+
+    [RequiresDockerFact]
+    public async Task Responses_NeedTheKey_AndStayInItsExercise()
+    {
+        await using var scene = await SceneAsync();
+        await using var other = await SceneAsync();
+        (await other.FireAsync(other.Inject())).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await scene.ClientWithKey(null).GetAsync($"{Api}/responses")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var body = await scene.Cadence.GetFromJsonAsync<JsonElement>($"{Api}/responses");
+        body.GetProperty("injects").GetArrayLength().Should().Be(0, "the other exercise's injects are not this key's");
+    }
+
+    [RequiresDockerFact]
     public async Task Firing_ASkippedOrUnusableInject_SaysWhy()
     {
         await using var scene = await SceneAsync();

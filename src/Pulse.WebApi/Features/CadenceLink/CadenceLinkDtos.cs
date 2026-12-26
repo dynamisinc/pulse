@@ -167,3 +167,55 @@ public sealed class CadenceSignOnCodeRequest
     [JsonPropertyName("code")]
     public string? Code { get; init; }
 }
+
+/// <summary>How players answered the published Cadence injects.</summary>
+public sealed class CadenceResponsesDto
+{
+    /// <summary>An answer counts for this many scenario minutes after the inject's first post.</summary>
+    [JsonPropertyName("windowMinutes")]
+    public required int WindowMinutes { get; init; }
+
+    /// <summary>One entry per published inject, answered or not.</summary>
+    [JsonPropertyName("injects")]
+    public required IReadOnlyList<CadenceInjectResponseDto> Injects { get; init; }
+}
+
+/// <summary>How players answered one inject.</summary>
+public sealed class CadenceInjectResponseDto
+{
+    /// <summary>The Cadence inject.</summary>
+    [JsonPropertyName("injectId")]
+    public required Guid InjectId { get; init; }
+
+    /// <summary>How many player posts answered it.</summary>
+    [JsonPropertyName("count")]
+    public required int Count { get; init; }
+
+    /// <summary>The first answer, or null when nobody has answered.</summary>
+    [JsonPropertyName("first")]
+    public required CadenceFirstResponseDto? First { get; init; }
+}
+
+/// <summary>The first player post that answered an inject.</summary>
+public sealed class CadenceFirstResponseDto
+{
+    /// <summary>The account's display name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>The account's handle, without the @.</summary>
+    [JsonPropertyName("handle")]
+    public required string Handle { get; init; }
+
+    /// <summary>What it said, or null when the post was taken down since.</summary>
+    [JsonPropertyName("text")]
+    public required string? Text { get; init; }
+
+    /// <summary>Scenario minutes after the inject's first post.</summary>
+    [JsonPropertyName("minutes")]
+    public required double Minutes { get; init; }
+
+    /// <summary>The real time it was posted.</summary>
+    [JsonPropertyName("respondedAt")]
+    public required DateTimeOffset RespondedAt { get; init; }
+}
