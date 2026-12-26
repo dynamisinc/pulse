@@ -89,8 +89,8 @@ _Screenshots to follow (Android banner and iOS sheet via mock overrides)._
 - **Edit your own post** within 15 minutes of posting, using **Edit post**. Everyone can see that a
   post was **Edited** and can read its edit history. *(Rolling out. You may not see this yet.)*
 - **Follow** accounts, and use **Home**, **Explore**, **Notifications**, **Messages** and
-  **Profile** to find your way around (see *On a phone or tablet* below for where they are). A number on **Notifications**
-  shows how many you have not read yet.
+  **Profile** to find your way around (see *On a phone or tablet* below for where they are). A
+  number on **Notifications** shows how many you have not read yet.
 - **Read an account's earlier posts.** A profile lists the account's posts newest first. Older posts show a full date
   instead of "2d ago". Select **Load older posts** under the list to go further back. It works on every tab.
 - **Go further back anywhere.** **Home**, **Following** and hashtag pages start with the newest posts and have the same
@@ -112,7 +112,6 @@ messages.**
 - **A number on Messages** shows how many you have not read. Opening the conversation clears it.
 - **If you have scrolled up** and something new arrives, select **New messages** to jump to it.
 - On a phone you see the list first; open a conversation, and use **Back** to return.
-- Not every account is who it says it is. Check for the verified mark before you share anything.
 
 ![A post opened as a conversation, with replies below it.](img/participant-thread.png)
 
