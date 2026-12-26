@@ -151,6 +151,9 @@ jobs:
       - name: Validate UAT parameters
         run: az bicep build-params --file infrastructure/parameters/uat.bicepparam --stdout > /dev/null
 
+      - name: Validate production parameters
+        run: az bicep build-params --file infrastructure/parameters/prod.bicepparam --stdout > /dev/null
+
       # infrastructure/main.json is committed alongside main.bicep and must not drift from it. Compared as JSON
       # (keys sorted) with EVERY _generator block removed from both (top level and each nested module), so only
       # template content can fail the gate.

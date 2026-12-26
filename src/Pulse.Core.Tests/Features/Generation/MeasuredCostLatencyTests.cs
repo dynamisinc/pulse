@@ -20,7 +20,7 @@ using Xunit.Abstractions;
 public sealed class MeasuredCostLatencyTests
 {
     private const string EnableFlag = "PULSE_LIVE_FOUNDRY";
-    private const string Endpoint = "https://aif-pulse-uat.cognitiveservices.azure.com/";
+    private static readonly string Endpoint = LiveFoundryEndpoint.Value;
     private const int Iterations = 5;
 
     // Analog per-MTok pricing (Sonnet/Haiku tiers, from the spike) — gpt-5.4 Azure rates still to confirm.

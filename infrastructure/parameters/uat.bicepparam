@@ -128,6 +128,10 @@ param staticWebAppCustomDomain = 'pulse-uat.cobrasoftware.com'
 
 // --- Hosting (only used once deployBackend = true) ----------------------------
 param hostingModel = 'webapi'
+// UAT was moved from B1 to P1v3 by hand on 2026-12-24 for the load test and demo (#935). Declared here so an infrastructure
+// run does not put it back. To go back to B1, remove these two lines and redeploy; that restarts the API.
+param appServicePlanSkuName = 'P1v3'
+param appServicePlanSkuTier = 'PremiumV3'
 param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 
 // #941 (JD-16): End is turned off for the demo exercise(s), so a stray End cannot lose them (an ended exercise cannot
@@ -135,6 +139,11 @@ param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 // End again. Changing this restarts the API, which drops every exercise's in-memory engine state: change it only at a
 // quiet time, never during a run.
 param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
+
+// #529: Cadence can send social media injects to an exercise and fire them, once a controller there makes a key. Set to
+// false to refuse every key at once (the keys are kept). Changing this restarts the API, which drops every exercise's
+// in-memory engine state: change it only at a quiet time, never during a run, and run the demo reset afterwards.
+param cadenceLinkEnabled = true
 
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
