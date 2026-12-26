@@ -11,7 +11,10 @@
  *  - Polling never grows the list past its cap: the oldest rows are dropped and the older cursor
  *    moves back to the last row kept, so "Load earlier" reads them again. Cursors are opaque, so
  *    the list is only ever cut after a row the server has issued a cursor for (the last row of a
- *    page). The cap is `TIMELINE_MAX_ROWS` plus whatever "Load earlier" added.
+ *    page). The cap is `TIMELINE_MAX_ROWS` plus whatever "Load earlier" added. It is not applied
+ *    while the list is held for a reader; releasing the list applies it (`capFeed`).
+ *  - A held row newer than the newest page's oldest row, but absent from that page, is one the
+ *    server no longer returns: it is dropped. An EMPTY page changes nothing.
  */
 
 import type { TimelinePage, TimelineRow } from './timelineService'
@@ -44,7 +47,7 @@ function withCursor(
 }
 
 /** Drops the oldest rows past the cap, cutting after the deepest row that has a cursor. */
-function capped(feed: TimelineFeed): TimelineFeed {
+export function capFeed(feed: TimelineFeed): TimelineFeed {
   if (feed.items.length <= feed.cap) return feed
   for (let index = feed.cap - 1; index >= 0; index -= 1) {
     const last = feed.items[index]
@@ -114,8 +117,12 @@ function marked(row: TimelineRow, causes: readonly TimelineRow[]): TimelineRow {
   return result
 }
 
-/** Folds a newest-page read into what is held. */
-export function mergeNewestPage(held: TimelineFeed | undefined, page: TimelinePage): TimelineFeed {
+/** Folds a newest-page read into what is held. `trim: false` leaves the cap for later. */
+export function mergeNewestPage(
+  held: TimelineFeed | undefined,
+  page: TimelinePage,
+  { trim = true }: { trim?: boolean } = {},
+): TimelineFeed {
   if (held === undefined) {
     return {
       items: page.items,
@@ -127,6 +134,9 @@ export function mergeNewestPage(held: TimelineFeed | undefined, page: TimelinePa
       cap: TIMELINE_MAX_ROWS,
     }
   }
+
+  // An empty page says nothing about the rows held: not a gap, and nothing to drop.
+  if (page.items.length === 0 && held.items.length > 0) return held
 
   const byId = new Map(held.items.map(row => [row.id, row]))
   const arrived = page.items.filter(row => !byId.has(row.id))
@@ -150,18 +160,26 @@ export function mergeNewestPage(held: TimelineFeed | undefined, page: TimelinePa
   // Rows in the page already carry the server's flags; only the others need marking.
   const inPage = new Set(page.items.map(row => row.id))
   for (const row of page.items) byId.set(row.id, keep(byId.get(row.id), row))
+  // The page is every row down to its oldest, so a newer held row it omits is gone.
+  const oldest = page.items[page.items.length - 1]
+  if (oldest !== undefined) {
+    for (const row of held.items) {
+      if (!inPage.has(row.id) && newestFirst(row, oldest) < 0) byId.delete(row.id)
+    }
+  }
   const items = [...byId.values()]
     .map(row => (inPage.has(row.id) ? row : marked(row, arrived)))
     .sort(newestFirst)
 
-  return capped({
+  const merged: TimelineFeed = {
     ...held,
     items,
     // An empty list had no paging position of its own.
     nextBefore: held.items.length === 0 ? page.nextBefore : held.nextBefore,
     arrivals,
     cursors: withCursor(held.cursors, page),
-  })
+  }
+  return trim ? capFeed(merged) : merged
 }
 
 /**

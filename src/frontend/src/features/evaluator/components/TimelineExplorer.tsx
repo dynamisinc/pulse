@@ -9,7 +9,8 @@
  *    `mockTools` to add the STORYLINE filter, bookmarks and "View in situ".
  *  - While the list is scrolled, or focus is on it or on "N new", arrivals wait behind that
  *    button (`useHeldArrivals`) and are announced politely; focus and scroll do not move. The
- *    button never unmounts while it has focus.
+ *    button never unmounts while it has focus. A gap reset waits behind the same button.
+ *  - A control removed while focused (Retry, "Load earlier") hands focus to the list.
  *  - "All" channels means every OFFERED channel (`core/config/offeredFeatures`).
  *  - Loading, empty, nothing-matches and failed are separate states; a failed read keeps the rows
  *    already loaded.
@@ -17,7 +18,7 @@
  *    and data all start over when the session's exercise changes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -141,17 +142,30 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
     }
   }, [filters.channel, filters.origin, filters.includeNoise, from, to, search, timeZone])
 
-  const {
-    feed, isLoading, isError, retry, loadEarlier, isLoadingEarlier, isEarlierError,
-  } = useTimelineEvents(query)
-
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(false)
   const [focused, setFocused] = useState(false)
   const [newButtonFocused, setNewButtonFocused] = useState(false)
-  const { visible, pending, release, announcement } = useHeldArrivals(
-    feed, JSON.stringify(query), scrolled || focused,
-  )
+  const holding = scrolled || focused
+
+  const {
+    feed, isLoading, isError, retry, loadEarlier, trim, isLoadingEarlier, isEarlierError,
+  } = useTimelineEvents(query, holding)
+  const {
+    visible, pending, jumped, nextBefore, release, announcement,
+  } = useHeldArrivals(feed, JSON.stringify(query), holding)
+
+  // A focused control that leaves the DOM (Retry after a good read, "Load earlier" after the last
+  // page) would drop focus to <body>, with no reliable blur event. Hand it to the list instead.
+  const lastFocused = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    const last = lastFocused.current
+    if (!last || last.isConnected) return
+    lastFocused.current = null
+    if (document.activeElement === document.body) {
+      listRef.current?.focus({ preventScroll: true })
+    }
+  })
 
   const storyline = mockTools?.storyline.value
   const rows = storyline === undefined || storyline === 'All'
@@ -162,6 +176,16 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
     || query.from !== undefined || query.to !== undefined || query.q !== undefined
     || (storyline !== undefined && storyline !== 'All')
 
+  // What the view leaves out without the user having chosen a filter.
+  const hidden = [
+    ...(query.includeNoise ? [] : ['noise hidden']),
+    ...(TIMELINE_CHANNELS.every(isChannelOffered) ? [] : ['some channels not offered']),
+  ].join(', ')
+  const hiddenNote = hidden === '' ? '' : ` (${hidden})`
+  const emptyText = isFiltered
+    ? `No events match these filters${hiddenNote}.`
+    : hidden === '' ? 'No events in this exercise yet.' : `No events to show yet${hiddenNote}.`
+
   const toTop = () => {
     if (listRef.current) listRef.current.scrollTop = 0
     setScrolled(false)
@@ -169,6 +193,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
 
   const showNew = () => {
     release()
+    trim()
     toTop()
     // The button is about to disappear: hand focus to the list, never to <body>.
     // (If nothing is waiting any more it is still here only because it has focus.)
@@ -180,19 +205,19 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
     toTop()
   }
 
-  const loadMore = async () => {
-    const reachedEnd = await loadEarlier()
-    // The button goes away after the last page: hand its focus to the list. Not if the user
-    // has meanwhile moved somewhere else.
-    const list = listRef.current
-    const active = document.activeElement
-    if (reachedEnd && list && (active === document.body || list.contains(active))) {
-      list.focus({ preventScroll: true })
-    }
-  }
-
   return (
-    <Stack sx={{ gap: 1.5 }}>
+    <Stack
+      sx={{ gap: 1.5 }}
+      onFocus={e => { lastFocused.current = e.target }}
+      onBlur={e => {
+        // Forget a control the user left; one being removed is still needed above.
+        const left = e.target
+        queueMicrotask(() => {
+          if (left.isConnected && document.activeElement !== left
+            && lastFocused.current === left) lastFocused.current = null
+        })
+      }}
+    >
       <TimelineFilterBar
         value={filters}
         onChange={changeFilters}
@@ -238,7 +263,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
           >
             {feed ? `${rows.length} ${rows.length === 1 ? 'EVENT' : 'EVENTS'} LOADED` : ''}
           </Typography>
-          {(pending > 0 || newButtonFocused) && (
+          {(pending > 0 || jumped || newButtonFocused) && (
             <CobraSecondaryButton
               size="small"
               onClick={showNew}
@@ -249,7 +274,9 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
               }}
               startIcon={<FontAwesomeIcon icon={faArrowUp} />}
             >
-              {pending > 0 ? `${pending} new` : 'Up to date'}
+              {jumped
+                ? 'Timeline jumped ahead — show newest'
+                : pending > 0 ? `${pending} new` : 'Up to date'}
             </CobraSecondaryButton>
           )}
         </Stack>
@@ -277,9 +304,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
           {isLoading && <Typography sx={{ p: 2, fontSize: 13 }}>Loading the timeline…</Typography>}
           {feed && rows.length === 0 && pending === 0 && (
             <Typography sx={{ p: 2, fontSize: 13 }}>
-              {isFiltered
-                ? 'No events match these filters.'
-                : 'No events in this exercise yet.'}
+              {emptyText}
             </Typography>
           )}
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -294,18 +319,26 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
               />
             ))}
           </Box>
-          {feed?.nextBefore && (
+          {nextBefore && (
             <Stack sx={{ alignItems: 'center', gap: 0.75, p: 1.25 }}>
               {isEarlierError && (
                 <Typography role="alert" sx={{ fontSize: 12, color: '#b3261e' }}>
                   Could not load earlier events. Try again.
                 </Typography>
               )}
+              {jumped && (
+                <Typography id="timeline-earlier-blocked" sx={{ fontSize: 12 }}>
+                  Show the newest events before loading earlier ones.
+                </Typography>
+              )}
               {/* aria-disabled, not disabled: a disabled button would drop focus. */}
               <CobraSecondaryButton
                 size="small"
-                aria-disabled={isLoadingEarlier}
-                onClick={() => void loadMore()}
+                aria-disabled={isLoadingEarlier || jumped}
+                aria-describedby={jumped ? 'timeline-earlier-blocked' : undefined}
+                onClick={() => {
+                  if (!jumped) void loadEarlier()
+                }}
               >
                 {isLoadingEarlier ? 'Loading…' : 'Load earlier'}
               </CobraSecondaryButton>

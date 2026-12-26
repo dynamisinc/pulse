@@ -12,6 +12,7 @@
 
 import { memo, type ReactNode } from 'react'
 import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material'
+import { visuallyHidden } from '@mui/utils'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
@@ -60,14 +61,16 @@ const DANGER = '#b3261e'
 const AMBER = '#8a5300'
 const NEUTRAL = '#4a4f55'
 
-function Label({ icon, word, color, hint }: {
+/** `hint` is always in the text for screen readers; `note` is the short form shown to all. */
+function Label({ icon, word, color, hint, note }: {
   icon: IconDefinition
   word: string
   color: string
   hint: string
+  note?: string
 }) {
   return (
-    <Tooltip title={hint}>
+    <Tooltip title={hint} describeChild>
       <Stack
         direction="row"
         component="span"
@@ -86,6 +89,8 @@ function Label({ icon, word, color, hint }: {
       >
         <FontAwesomeIcon icon={icon} aria-hidden="true" />
         <span>{word}</span>
+        {note !== undefined && <span aria-hidden="true">{`· ${note}`}</span>}
+        <Box component="span" sx={visuallyHidden}>{`: ${hint}`}</Box>
       </Stack>
     </Tooltip>
   )
@@ -169,10 +174,15 @@ export const TimelineRowItem = memo(function TimelineRowItem({
             </Typography>
           )}
           {row.actingHumanName && (
-            <Tooltip title="Acting human behind this account (COR-018)">
+            <Tooltip title="Acting human behind this account (COR-018)" describeChild>
               <Chip
                 icon={<FontAwesomeIcon icon={faKeyboard} size="2xs" />}
-                label={row.actingHumanName}
+                label={(
+                  <>
+                    <Box component="span" sx={visuallyHidden}>Acting human: </Box>
+                    <span>{row.actingHumanName}</span>
+                  </>
+                )}
                 size="small"
                 sx={{
                   fontWeight: 600,
@@ -207,6 +217,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               word="PRE-START"
               color={AMBER}
               hint="Before the exercise first went live: the time shown is not exercise time"
+              note="time shown is not exercise time"
             />
           )}
           {flags.setup && (

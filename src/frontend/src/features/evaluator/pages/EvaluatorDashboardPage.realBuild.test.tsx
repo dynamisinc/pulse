@@ -34,7 +34,7 @@ describe('EvaluatorDashboardPage in a real build', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByText('No events in this exercise yet.')).toBeInTheDocument()
+    expect(await screen.findByText(/No events to show yet \(noise hidden/)).toBeInTheDocument()
     expect(screen.getByText(/Read-only — evaluators observe/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^(live|timeline|replay|metrics)$/i }))
       .not.toBeInTheDocument()

@@ -147,7 +147,7 @@ describe('polling', () => {
     expect(screen.queryByRole('button', { name: /new$/ })).not.toBeInTheDocument()
   })
 
-  it('does not unmount "N new" under focus when a gap reset empties it', async () => {
+  it('keeps the held rows over a gap reset until it is released', async () => {
     await renderExplorer()
     act(() => list().focus())
     serve(page([row('c', 3), row('b', 2)]))
@@ -158,12 +158,72 @@ describe('polling', () => {
     serve(page([row('z', 30), row('y', 29)]))
     await advance(10_000)
 
-    expect(button).toBeInTheDocument()
+    expect(rowIds()).toEqual(['b', 'a'])
     expect(button).toHaveFocus()
-    expect(button).toHaveTextContent('Up to date')
+    expect(button).toHaveTextContent('Timeline jumped ahead — show newest')
+    expect(screen.getByTestId('timeline-announcer')).toHaveTextContent('jumped ahead')
 
-    act(() => screen.getByLabelText('Search').focus())
-    expect(button).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(rowIds()).toEqual(['z', 'y'])
+    expect(list()).toHaveFocus()
+  })
+
+  it('blocks "Load earlier" while a gap reset is waiting', async () => {
+    serve(page([row('b', 2)], 'cur-1'))
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([row('z', 30)], 'cur-9'))
+    await advance(10_000)
+
+    const earlier = screen.getByRole('button', { name: 'Load earlier' })
+    expect(earlier).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(earlier)
+    await advance()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(rowIds()).toEqual(['b'])
+  })
+
+  it('does not wipe held rows on an empty newest page', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([]))
+    await advance(10_000)
+    expect(rowIds()).toEqual(['b', 'a'])
+    expect(screen.queryByRole('button', { name: /new|jumped/ })).not.toBeInTheDocument()
+  })
+
+  it('never trims a held list; the row cap applies on release', async () => {
+    serve(page([row('r1', 1), row('r0', 0)], 'after-r0'))
+    await renderExplorer()
+    act(() => list().focus())
+
+    // Six polls of 200, each overlapping the last by one row: 1,202 rows in all.
+    for (let newest = 201; newest <= 1201; newest += 200) {
+      serve(page(
+        Array.from({ length: 201 }, (_, i) => row(`r${newest - i}`, newest - i)),
+        `after-r${newest - 200}`,
+      ))
+      await advance(10_000)
+    }
+    expect(rowIds()).toEqual(['r1', 'r0'])
+
+    fireEvent.click(screen.getByRole('button', { name: /new$/ }))
+    await advance()
+    const ids = rowIds()
+    expect(ids[0]).toBe('r1201')
+    expect(ids.length).toBeLessThanOrEqual(1000)
+    expect(ids).not.toContain('r0')
+  }, 60_000)
+
+  it('keeps a row the server dropped on screen until release', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([row('c', 3), row('a', 1)]))
+    await advance(10_000)
+    expect(rowIds()).toEqual(['b', 'a'])
+
+    fireEvent.click(screen.getByRole('button', { name: '1 new' }))
+    expect(rowIds()).toEqual(['c', 'a'])
   })
 
   it('lets arrivals in once focus leaves the button and the list', async () => {
@@ -241,6 +301,82 @@ describe('polling', () => {
     await advance()
     expect(button).not.toBeInTheDocument()
     expect(list()).toHaveFocus()
+  })
+})
+
+describe('focus when a control is removed', () => {
+  it('moves to the list after Retry succeeds', async () => {
+    answer = () => null
+    await renderExplorer()
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    act(() => retry.focus())
+    serve(page([row('a', 1)]))
+    fireEvent.click(retry)
+    await advance()
+    expect(retry).not.toBeInTheDocument()
+    expect(list()).toHaveFocus()
+  })
+
+  it('moves to the list, still holding, when "Load earlier" goes after the last page', async () => {
+    serve(page([row('b', 2)], 'cur-1'))
+    await renderExplorer()
+    const button = screen.getByRole('button', { name: 'Load earlier' })
+    act(() => button.focus())
+    answer = params => (params.before ? page([]) : page([row('b', 2)]))
+    fireEvent.click(button)
+    await advance()
+    expect(button).not.toBeInTheDocument()
+    expect(list()).toHaveFocus()
+
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+    expect(rowIds()).toEqual(['b'])
+  })
+})
+
+describe('load earlier and errors', () => {
+  it('keeps the stale warning after a good "Load earlier", until a poll succeeds', async () => {
+    serve(page([row('b', 2)], 'cur-1'))
+    await renderExplorer()
+    answer = params => (params.before ? page([row('old', 0)], 'cur-2') : null)
+    await advance(10_000)
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await advance()
+    expect(rowIds()).toEqual(['b', 'old'])
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh')
+
+    serve(page([row('b', 2)], 'cur-1'))
+    await advance(10_000)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps "Load earlier" progress per filter set, with no duplicate request', async () => {
+    const waiting: { resolve: (value: { data: TimelinePage }) => void }[] = []
+    get.mockImplementation((_url, config) => {
+      if ((config?.params as Record<string, unknown> | undefined)?.before !== undefined) {
+        return new Promise(resolve => { waiting.push({ resolve }) })
+      }
+      return Promise.resolve({ data: page([row('b', 2)], 'cur-1') })
+    })
+    await renderExplorer()
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'SOCIAL' }))
+    await advance()
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await advance()
+    expect(waiting).toHaveLength(2)
+
+    // Filter A settles: B is still loading, and a second click asks for nothing.
+    await act(async () => waiting[0]?.resolve({ data: page([row('a-old', 0)]) }))
+    await advance()
+    const loading = screen.getByRole('button', { name: 'Loading…' })
+    fireEvent.click(loading)
+    await advance()
+    expect(waiting).toHaveLength(2)
+    expect(rowIds()).toEqual(['b'])
   })
 })
 
@@ -416,6 +552,9 @@ describe('rows', () => {
       expect(label.parentElement?.querySelector('svg')).not.toBeNull()
     }
     expect(within(rowOf('pre')).queryByTestId('timeline-wall-time')).not.toBeInTheDocument()
+    // The hints are in the text, not only behind hover.
+    expect(rowOf('pre')).toHaveTextContent('the time shown is not exercise time')
+    expect(rowOf('gone')).toHaveTextContent('Retracted; original text shown')
   })
 
   it('renders text as text, never as HTML, with handle, origin and acting human', async () => {
@@ -476,11 +615,23 @@ describe('states', () => {
     serve(page([]))
     await act(async () => release({ data: page([]) }))
     await advance()
+    expect(screen.getByText('No events to show yet (noise hidden).')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Show noise' }))
+    await advance()
     expect(screen.getByText('No events in this exercise yet.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'SOCIAL' }))
     await advance()
     expect(screen.getByText('No events match these filters.')).toBeInTheDocument()
+  })
+
+  it('says when channels are left out of an empty list', async () => {
+    hideChannels('press')
+    serve(page([]))
+    await renderExplorer()
+    expect(screen.getByText('No events to show yet (noise hidden, some channels not offered).'))
+      .toBeInTheDocument()
   })
 
   it('a failed first read offers Retry and never reads as "no events"', async () => {

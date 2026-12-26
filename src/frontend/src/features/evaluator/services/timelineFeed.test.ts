@@ -93,6 +93,15 @@ describe('mergeNewestPage', () => {
   })
 })
 
+describe('rows the server stops returning', () => {
+  it('drops one inside the newest page range, keeps older ones, ignores an empty page', () => {
+    const first = mergeNewestPage(undefined, page([row('c', 3), row('b', 2), row('a', 1)]))
+    const next = mergeNewestPage(first, page([row('d', 4), row('b', 2)]))
+    expect(ids(next.items)).toEqual(['d', 'b', 'a'])
+    expect(mergeNewestPage(next, page([]))).toBe(next)
+  })
+})
+
 describe('appendEarlierPage', () => {
   it('appends older rows and records them as earlier', () => {
     const feed = mergeNewestPage(undefined, page([row('b', 20)], 'c1'))

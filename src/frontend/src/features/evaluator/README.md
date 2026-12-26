@@ -21,12 +21,18 @@ Real rows show scenario time through `formatScenarioTime`; never use `scenarioCl
 - **Backdated during conduct.** The poll reads only the newest page. A post backdated to before
   that page's oldest row does not arrive by polling: it shows after a reload (or a filter change),
   or through "Load earlier" if it is older than everything already loaded.
-- **Restored retraction.** A retraction that is later restored leaves the loaded row marked
-  RETRACTED until a reload.
+- **Rows the server stops returning.** A loaded row is dropped when a poll shows it is gone: it is
+  newer than the newest page's oldest row and not in that page (on release, if the list is held).
+  Anything older stays until a reload or filter change: e.g. the RETRACTION row left after a
+  restore, an "alert expired" row after scenario time jumps back, or soft-deleted content. The
+  same applies when the newest page comes back empty.
+- **Restored retraction.** A restored story that is outside the newest page stays marked RETRACTED
+  until a reload.
 - **"Load earlier" racing a poll.** If the poll resets or trims the list while an earlier page is in
   flight, that page is dropped. Click again.
 - **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows plus those loaded with
-  "Load earlier"; the oldest drop off and "Load earlier" reads them again.
+  "Load earlier"; the oldest drop off and "Load earlier" reads them again. While the list is held
+  for a reader nothing is trimmed (memory grows) until it is released.
 
 In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
 (canned roster) are not mounted.
