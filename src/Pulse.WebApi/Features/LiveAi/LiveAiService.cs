@@ -75,6 +75,8 @@ public sealed class LiveAiService
             return null;
         }
 
+        // org-scope-exempt(TenantRoot): a by-id lookup of the caller's OWN organization, resolved by the server from their
+        // staff session and never named by the request.
         var organization = await _dbContext.Organizations
             .FirstOrDefaultAsync(o => o.Id == caller.OrganizationId, cancellationToken);
         if (organization is null)
@@ -148,6 +150,8 @@ public sealed class LiveAiService
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
+        // org-scope-exempt(TenantRoot): a by-id probe of the OWN organization of the server-resolved exercise above;
+        // only its yes/no is returned.
         var allowedByOwner = await _dbContext.Organizations
             .AnyAsync(o => o.Id == exercise.OrganizationId && o.LiveAiEnabled, cancellationToken);
 

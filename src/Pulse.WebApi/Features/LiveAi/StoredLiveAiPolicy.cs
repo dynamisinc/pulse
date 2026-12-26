@@ -55,6 +55,7 @@ public sealed class StoredLiveAiPolicy : ILiveAiPolicy
             .AnyAsync(
                 exercise => exercise.Id == exerciseId
                     && exercise.LiveAiEnabled
+                    // org-scope-exempt(TenantRoot): a by-id probe of that exercise's OWN organization, yes/no only.
                     && dbContext.Organizations.Any(o => o.Id == exercise.OrganizationId && o.LiveAiEnabled),
                 cancellationToken)
             .ConfigureAwait(false);
