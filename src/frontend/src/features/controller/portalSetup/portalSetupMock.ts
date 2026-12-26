@@ -7,6 +7,7 @@
  * must name the whole shelf). The starter-story seed (story 21) creates 13 the first time (4
  * published, 9 scheduled) and skips all 13 after that. It never sanitizes HTML: the server is the
  * only sanitizer (NFR-004) and this data never reaches a participant. STAFF world, data only.
+ * The seed mock returns counts only: it creates no content items.
  *
  * The mock exercise has News, Social and Weather on and Press Room off, so the console's
  * "channel is off" row is visible on the dev server.

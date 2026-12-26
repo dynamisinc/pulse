@@ -1,10 +1,12 @@
 /**
  * Portal setup, the starter stories (exercise-portal story 21): the first press, a repeat, the
- * 409 `detail`, a generic failure, the busy state, the live region and the content re-read. Runs
+ * 409 `detail`, the 401/403 words, a generic failure, offline, the busy state, the live region and
+ * the content re-read. Runs
  * against the in-memory mock.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
 import { api } from '@/core/services/api'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { contentKeys } from '../content/useContentData'
@@ -16,10 +18,15 @@ vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 
 beforeEach(() => resetPortalSetupMock())
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  onlineManager.setOnline(true)
+})
 
 const SEED = '/portal/filler/seed'
 const GENERIC = 'The starter stories could not be added. Try again.'
+const ADDED = 'Added 13 stories: 4 published now, 9 scheduled.'
+const SKIPPED = 'No new stories: all 13 were added before. Removed stories are not restored.'
 
 const refusal = (status: number, data: unknown) => Object.assign(new Error(String(status)), {
   isAxiosError: true,
@@ -41,13 +48,15 @@ describe('starter stories', () => {
     const post = vi.spyOn(api, 'post')
     await open()
     expect(screen.getByRole('region', { name: 'Starter stories' })).toContainElement(button())
-    expect(button()).toHaveAccessibleDescription(/safe to press again/)
+    expect(button()).toHaveAccessibleDescription(/Safe to press again/)
+    expect(button()).toHaveAccessibleDescription(/published now straight away/)
+    expect(button()).toHaveAccessibleDescription(/Removed stories are not restored/)
     const region = result()
     expect(region).toHaveAttribute('role', 'status')
     expect(region).toBeEmptyDOMElement()
 
     fireEvent.click(button())
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
     expect(result()).toBe(region)
     expect(post).toHaveBeenCalledTimes(1)
     expect(post.mock.calls[0]?.[0]).toBe(SEED)
@@ -58,17 +67,25 @@ describe('starter stories', () => {
   it('says a second press skipped everything', async () => {
     await open()
     fireEvent.click(button())
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
     fireEvent.click(button())
-    await says('All starter stories are already in this exercise (13 skipped).')
+    await says(SKIPPED)
   })
 
-  it('says both counts when only some were new', async () => {
-    vi.spyOn(api, 'post').mockResolvedValueOnce(
-      { data: { created: 2, skipped: 11, published: 0, scheduled: 2 } })
+  it.each([
+    [{ created: 2, skipped: 11, published: 0, scheduled: 2 }, 'Added 2, skipped 11.'],
+    [{ created: 0, skipped: 0, published: 0, scheduled: 0 }, 'No stories were added.'],
+    [
+      { created: 1, skipped: 0, published: 1, scheduled: 0 },
+      'Added 1 story: 1 published now, 0 scheduled.',
+    ],
+    [{ created: -1, skipped: 0, published: 0, scheduled: 0 }, GENERIC],
+    [{ created: 1.5, skipped: 0, published: 0, scheduled: 0 }, GENERIC],
+  ])('words the answer %o', async (data, text) => {
+    vi.spyOn(api, 'post').mockResolvedValueOnce({ data })
     await open()
     fireEvent.click(button())
-    await says('Added 2, skipped 11.')
+    await says(text)
   })
 
   it('shows the server\'s detail for a 409', async () => {
@@ -82,6 +99,17 @@ describe('starter stories', () => {
   })
 
   it.each([
+    [401, 'Your staff session has ended. Sign in again.'],
+    [403, 'Your role cannot make this change.'],
+  ])('says why for a %i, not to try again', async (status, text) => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(refusal(status, { detail: 'server words' }))
+    await open()
+    fireEvent.click(button())
+    await says(text)
+  })
+
+  it.each([
+    ['a 400', refusal(400, { detail: 'x' })],
     ['a server error', refusal(500, { detail: 'stack trace' })],
     ['a 409 with no detail', refusal(409, {})],
     ['a network failure', new Error('offline')],
@@ -91,7 +119,7 @@ describe('starter stories', () => {
     fireEvent.click(button())
     await says(GENERIC)
     fireEvent.click(button())
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
   })
 
   it('does not report success for an answer of the wrong shape', async () => {
@@ -99,6 +127,15 @@ describe('starter stories', () => {
     await open()
     fireEvent.click(button())
     await says(GENERIC)
+  })
+
+  it('fails fast with the retry message when offline', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('offline'))
+    await open()
+    onlineManager.setOnline(false)
+    fireEvent.click(button())
+    await says(GENERIC)
+    expect(post).toHaveBeenCalledTimes(1)
   })
 
   it('is disabled and busy while running, sends once, and gives focus back', async () => {
@@ -116,12 +153,18 @@ describe('starter stories', () => {
     fireEvent.click(button())
     await waitFor(() => expect(button()).toBeDisabled())
     expect(button()).toHaveTextContent('Adding stories…')
+    expect(result()).toHaveTextContent('Adding stories…')
     fireEvent.click(button())
     expect(post).toHaveBeenCalledTimes(1)
-    // jsdom keeps focus on a disabled button; browsers drop it.
-    button().blur()
+    // Browsers drop focus from a disabled button. jsdom keeps it, and `blur()` on a disabled
+    // button does nothing there, so move focus away through another element.
+    const elsewhere = document.body.appendChild(document.createElement('button'))
+    elsewhere.focus()
+    elsewhere.blur()
+    elsewhere.remove()
+    expect(document.body).toHaveFocus()
     release()
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
     expect(button()).toHaveTextContent('Add starter stories')
     expect(button()).toHaveFocus()
     expect(post).toHaveBeenCalledTimes(1)
@@ -131,7 +174,16 @@ describe('starter stories', () => {
     const view = await open()
     const invalidate = vi.spyOn(view.queryClient, 'invalidateQueries')
     fireEvent.click(button())
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: contentKeys.all('ex-mock-0001') })
+  })
+
+  it('marks the content lists stale after a failure too', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(refusal(500, {}))
+    const view = await open()
+    const invalidate = vi.spyOn(view.queryClient, 'invalidateQueries')
+    fireEvent.click(button())
+    await says(GENERIC)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: contentKeys.all('ex-mock-0001') })
   })
 
@@ -139,7 +191,7 @@ describe('starter stories', () => {
     const view = await open()
     expect(await seriousAxeViolations(view.container)).toEqual([])
     fireEvent.click(button())
-    await says('Added 13 stories: 4 published now, 9 scheduled.')
+    await says(ADDED)
     expect(await seriousAxeViolations(view.container)).toEqual([])
   })
 })

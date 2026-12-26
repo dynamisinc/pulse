@@ -26,8 +26,12 @@ export type PortalSetupErrorKind =
 export class PortalSetupError extends Error {
   readonly kind: PortalSetupErrorKind
 
-  constructor(kind: PortalSetupErrorKind, message: string) {
+  /** The server's ProblemDetails `detail`, when it sent one. */
+  readonly detail: string | undefined
+
+  constructor(kind: PortalSetupErrorKind, message: string, detail?: string) {
     super(message)
+    this.detail = detail
     this.name = 'PortalSetupError'
     this.kind = kind
   }

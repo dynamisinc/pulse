@@ -66,12 +66,12 @@ function toError(error: unknown): PortalSetupError {
   if (status === 413) return new PortalSetupError(kind, 'This is too large to save.')
   // The server's ProblemDetails `detail` is readable text; role refusals get our own words.
   const data: unknown = error.response?.data
-  const detail = typeof data === 'object' && data !== null && 'detail' in data
+  const raw = typeof data === 'object' && data !== null && 'detail' in data
     ? (data as { detail?: unknown }).detail
     : undefined
-  const useDetail = (kind === 'invalid' || kind === 'conflict')
-    && typeof detail === 'string' && detail.length > 0
-  return new PortalSetupError(kind, useDetail ? detail : FALLBACK[kind])
+  const detail = typeof raw === 'string' && raw.length > 0 ? raw : undefined
+  const useDetail = kind === 'invalid' || kind === 'conflict'
+  return new PortalSetupError(kind, (useDetail ? detail : undefined) ?? FALLBACK[kind], detail)
 }
 
 function transport(): AxiosRequestConfig | undefined {
@@ -161,7 +161,8 @@ function isFillerSeedResult(value: unknown): value is FillerSeedResult {
 
 /**
  * Seeds the starter stories; safe to repeat. A rejection's message is what staff should read:
- * the server's `detail` for a 409 (no news outlet), otherwise a generic retry message.
+ * the server's `detail` for a 409 (no news outlet), the usual words for an ended session (401) or
+ * a refused role (403), otherwise a generic retry message.
  */
 export async function seedStarterStories(): Promise<FillerSeedResult> {
   try {
@@ -170,9 +171,11 @@ export async function seedStarterStories(): Promise<FillerSeedResult> {
       isFillerSeedResult,
     )
   } catch (error) {
-    const { kind, message } = toError(error)
-    const hasDetail = kind === 'conflict' && message !== FALLBACK.conflict
-    throw new PortalSetupError(kind, hasDetail ? message : SEED_FAILED)
+    const refused = toError(error)
+    const { kind, detail } = refused
+    if (kind === 'unauthorized' || kind === 'forbidden') throw refused
+    const message = kind === 'conflict' ? detail : undefined
+    throw new PortalSetupError(kind, message ?? SEED_FAILED, detail)
   }
 }
 

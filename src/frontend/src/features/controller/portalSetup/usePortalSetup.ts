@@ -112,13 +112,15 @@ export function useEnabledChannelIds() {
 
 /**
  * The starter-story seed (story 21). Afterwards, success or not (a failed call may still have
- * created some), the content lists and the Top Stories board are re-read.
+ * created some), the content lists and the Top Stories board are re-read. `networkMode: 'always'`
+ * makes an offline press fail with the retry message rather than wait, paused, for a connection.
  */
 export function useSeedStarterStories() {
   const { exerciseId } = useExerciseContext()
   const client = useQueryClient()
   return useMutation({
     mutationFn: seedStarterStories,
+    networkMode: 'always',
     onSettled: () => {
       void client.invalidateQueries({ queryKey: contentKeys.all(exerciseId) })
     },

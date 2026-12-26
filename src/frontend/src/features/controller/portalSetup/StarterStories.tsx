@@ -5,9 +5,9 @@
  * filler pack through `POST /api/portal/filler/seed`. The server owns the pack, the idempotency
  * and the audit; this only triggers it and says what happened. STAFF world: COBRA.
  *
- * The result is text with an icon in one polite live region that stays mounted (never colour
- * only). It is cleared on each press, so the same answer twice is announced twice. No client
- * telemetry.
+ * The progress and the result are text with an icon in one polite live region that stays
+ * mounted (never colour only). It is cleared on each press, so the same answer twice is announced
+ * twice. No client telemetry.
  */
 
 import { useEffect, useRef } from 'react'
@@ -17,6 +17,7 @@ import {
   faCircleCheck,
   faCircleExclamation,
   faNewspaper,
+  faSpinner,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { COARSE_TARGET_SX } from '../consoleTouch'
@@ -27,7 +28,7 @@ function resultMessage({ created, skipped, published, scheduled }: FillerSeedRes
   if (created === 0) {
     return skipped === 0
       ? 'No stories were added.'
-      : `All starter stories are already in this exercise (${skipped} skipped).`
+      : `No new stories: all ${skipped} were added before. Removed stories are not restored.`
   }
   if (skipped > 0) return `Added ${created}, skipped ${skipped}.`
   const stories = created === 1 ? 'story' : 'stories'
@@ -66,7 +67,8 @@ export function StarterStories() {
       <Box id="portal-starter-help" sx={{ fontSize: 14 }}>
         Adds about a dozen everyday local-news stories, tagged background (staff only), some
         published now and the rest scheduled through the scenario, so quiet stretches don&apos;t
-        look empty; safe to press again (it never duplicates or overwrites edits).
+        look empty. Participants see the stories published now straight away. Safe to press again
+        (it never duplicates or overwrites edits). Removed stories are not restored.
       </Box>
       <CobraSecondaryButton
         data-testid="starter-add"
@@ -79,6 +81,12 @@ export function StarterStories() {
         {seed.isPending ? 'Adding stories…' : 'Add starter stories'}
       </CobraSecondaryButton>
       <Box role="status" data-testid="starter-result" sx={{ fontSize: 14, fontWeight: 700 }}>
+        {seed.isPending ? (
+          <>
+            <FontAwesomeIcon icon={faSpinner} aria-hidden="true" />
+            {' Adding stories…'}
+          </>
+        ) : null}
         {seed.isSuccess ? (
           <>
             <FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" />
