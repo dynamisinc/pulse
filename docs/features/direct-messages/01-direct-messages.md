@@ -19,7 +19,8 @@ act as: today exactly the one session-bound persona. Story 09 widens that set fo
       acting human come from the session, never the body. A retry with the same `clientMessageId` stores
       nothing new.
 - [ ] Isolation (COR-001): a recipient, conversation id or message from another exercise is answered 404
-      (400 for a recipient in a send body) and nothing is written or emitted.
+      (400 for a recipient in a send body) and nothing is written or emitted. An archived recipient gets
+      the same 400 as an unknown or cross-exercise one, so the refusal reveals nothing.
 - [ ] Per-conversation access: a session can list and read only conversations where one of its identities
       is a member. A non-member gets 404, the same answer as an unknown id. A read-only, observer (COR-015)
       or persona-less session gets 403 on every DM route; a staff session cannot send here.
@@ -58,8 +59,14 @@ on the migration.
 - `DmSendTests.RetryWithTheSameClientMessageId_StoresNothingNew (AC-1)`
 - `DmSendTests.RetryOfARemovedMessage_Is409_AndNeverReplaysTheBody (AC-1)`
 - `DmSendTests.ASecondMember_ReusingTheFirstMembersKey_SendsANewMessage (AC-1)`
-- `DmSendTests.ConcurrentSends_FromBothMembers_GetDistinctGapFreeSequences_InOneConversation (AC-1)`
+- `DmConcurrencyTests` and `DmConcurrencyRcsiTests` (the same suite on the default database and under
+  READ_COMMITTED_SNAPSHOT, as Azure SQL runs): `ConcurrentSends_FromBothMembers_GetDistinctGapFreeSequences_InOneConversation`,
+  `ConcurrentDoubleSubmits_IntoANewConversation_StoreOneMessage_AndLeaveNoGap`,
+  `ConcurrentDoubleSubmits_IntoAnOpenConversation_StoreOneMessage_AndLeaveNoGap`,
+  `ConcurrentRetriesOfARemovedMessage_AreAll409_AndLeaveNoGap` (AC-1), and
+  `ConcurrentMarkReads_NeverMoveTheMarkerBackwards` (the read marker only moves forward)
 - `DmIsolationTests.CrossExerciseRecipient_IsRefused_NothingWritten (AC-2)`
+- `DmIsolationTests.ArchivedRecipient_IsRefusedExactlyLikeAnUnknownOrForeignOne_NothingWritten (AC-2)`
 - `DmIsolationTests.CrossExerciseConversationRead_Returns404 (AC-2)`
 - `DmIsolationTests.CrossExerciseConversationSend_Returns404 (AC-2)`: the conversation-id write is the read marker
 - `DmAccessTests.NonMemberRead_Returns404 (AC-3)`
@@ -81,7 +88,7 @@ on the migration.
 - `DmSendTests.WithTheSwitchOff_EveryDmRoute_Is404 (AC-8)`
 - `DmModelTests.TheCommittedDefault_IsOff (AC-8)`
 - `DmSendTests.List_ShowsCounterpartPreviewFromSelfAndUnread_AndReadClearsUnread` (list and read-marker contract)
-- `DmSendTests.ConcurrentMarkReads_NeverMoveTheMarkerBackwards` (the read marker only moves forward)
+- `DmSendTests.List_OrdersNewestFirst_WithEachRowsLastMessageAndUnreadCount` (list order, last message, unread)
 - `DmSendTests.AConversationWithNoLiveMessage_IsNotListed` (the empty-conversation rule story 11 relies on)
 - Shared suites extended: `ExerciseLifecycleGatedRoutesTests` (`/api/dms`), `RoleMatrixTests` (two DM write rows,
   `ParticipantSim`), `ParticipantWriteRouteCoverageTests` (the two DM writes are known participant writes).

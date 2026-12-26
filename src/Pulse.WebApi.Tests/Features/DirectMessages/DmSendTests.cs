@@ -159,47 +159,6 @@ public sealed class DmSendTests
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be((1, 2, 0, 2), "two senders, two messages, two events");
     }
 
-    [RequiresDockerFact]
-    public async Task ConcurrentSends_FromBothMembers_GetDistinctGapFreeSequences_InOneConversation()
-    {
-        const int PerMember = 8; // inside one session's rate-limit burst
-        var world = await DmWorld.SeedAsync(_fixture);
-        var alice = await world.AddParticipantAsync();
-        var bob = await world.AddParticipantAsync();
-
-        await using var host = Dm.Host(_fixture);
-        using var aliceClient = host.ClientFor(world.Host, alice.Token);
-        using var bobClient = host.ClientFor(world.Host, bob.Token);
-
-        // No conversation exists yet, so both members' FIRST sends race to open it, alongside every later send.
-        var sends = Enumerable.Range(0, PerMember)
-            .SelectMany(i => new[]
-            {
-                Dm.SendAsync(aliceClient, bob.Persona, $"alice {i}", $"a-{i}"),
-                Dm.SendAsync(bobClient, alice.Persona, $"bob {i}", $"b-{i}"),
-            })
-            .ToList();
-        var responses = await Task.WhenAll(sends);
-
-        responses.Select(response => response.StatusCode).Should().OnlyContain(
-            status => status == HttpStatusCode.OK, "a lost race is retried, never surfaced");
-
-        var counts = await Dm.CountAsync(_fixture, world.ExerciseId);
-        counts.Conversations.Should().Be(1, "racing first sends still open exactly one conversation for the pair");
-        counts.Messages.Should().Be(PerMember * 2);
-        counts.DmEvents.Should().Be(PerMember * 2, "a discarded attempt's event is discarded with it");
-
-        var stored = await Dm.MessagesAsync(_fixture, world.ExerciseId);
-        stored.Select(message => message.Sequence).Should().Equal(
-            Enumerable.Range(1, PerMember * 2).Select(n => (long)n), "sequences are distinct and gap-free");
-        stored.Select(message => message.ConversationId).Distinct().Should().ContainSingle();
-        stored.Count(message => message.SenderPersonaId == alice.Persona).Should().Be(PerMember);
-
-        await using var read = _fixture.CreateContext();
-        (await read.DmConversations.IgnoreQueryFilters().SingleAsync(row => row.ExerciseId == world.ExerciseId))
-            .LastSequence.Should().Be(PerMember * 2);
-    }
-
     // ---- AC4: order by sequence ------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
@@ -500,40 +459,57 @@ public sealed class DmSendTests
     }
 
     [RequiresDockerFact]
-    public async Task ConcurrentMarkReads_NeverMoveTheMarkerBackwards()
+    public async Task List_OrdersNewestFirst_WithEachRowsLastMessageAndUnreadCount()
     {
-        const int Messages = 10; // inside one session's read-marker burst
         var world = await DmWorld.SeedAsync(_fixture);
-        var alice = await world.AddParticipantAsync();
-        var bob = await world.AddParticipantAsync();
+        var alice = await world.AddParticipantAsync("Alice");
+        var bob = await world.AddParticipantAsync("Bob");
+        var carol = await world.AddParticipantAsync("Carol");
+        var dan = await world.AddParticipantAsync("Dan");
 
         await using var host = Dm.Host(_fixture);
         using var aliceClient = host.ClientFor(world.Host, alice.Token);
         using var bobClient = host.ClientFor(world.Host, bob.Token);
+        using var carolClient = host.ClientFor(world.Host, carol.Token);
+        using var danClient = host.ClientFor(world.Host, dan.Token);
 
-        Guid conversation = default;
-        for (var i = 0; i < Messages; i++)
+        // Carol: one unread from Carol, then Alice replies last (unread 1, last message Alice's own).
+        await Dm.SendAsync(carolClient, alice.Persona, "carol one");
+        await Dm.SendAsync(aliceClient, carol.Persona, "alice to carol");
+
+        // Dan: Alice opens, Dan sends three, Alice reads up to the second of them (unread 1, last message Dan's).
+        await Dm.SendAsync(aliceClient, dan.Persona, "alice to dan");
+        await Dm.SendAsync(danClient, alice.Persona, "dan two");
+        var danThree = await Dm.JsonAsync(await Dm.SendAsync(danClient, alice.Persona, "dan three"));
+        await Dm.SendAsync(danClient, alice.Persona, "dan four");
+        (await aliceClient.PostAsJsonAsync(
+                Dm.ReadUri(danThree.GetProperty("conversationId").GetGuid()),
+                new { upToSequence = danThree.GetProperty("sequence").GetInt64() }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Bob: Alice opens, Bob sends two (unread 2, last message Bob's), and this is the newest activity.
+        await Dm.SendAsync(aliceClient, bob.Persona, "alice to bob");
+        await Dm.SendAsync(bobClient, alice.Persona, "bob two");
+        await Dm.SendAsync(bobClient, alice.Persona, "bob three");
+
+        var list = await Dm.JsonAsync(await aliceClient.GetAsync(Dm.ConversationsUri));
+        var rows = list.EnumerateArray().Select(row => new
         {
-            conversation = (await Dm.JsonAsync(await Dm.SendAsync(aliceClient, bob.Persona, $"m{i}")))
-                .GetProperty("conversationId").GetGuid();
-        }
+            Counterpart = row.GetProperty("counterpart").GetProperty("personaId").GetGuid(),
+            Preview = row.GetProperty("lastMessage").GetProperty("preview").GetString(),
+            FromSelf = row.GetProperty("lastMessage").GetProperty("fromSelf").GetBoolean(),
+            Unread = row.GetProperty("unreadCount").GetInt32(),
+        }).ToList();
 
-        // Every marker from the highest down, all at once (the first mark-read also races to create the row).
-        var marks = Enumerable.Range(1, Messages).Reverse()
-            .Select(n => bobClient.PostAsJsonAsync(Dm.ReadUri(conversation), new { upToSequence = n }))
-            .ToList();
-        (await Task.WhenAll(marks)).Select(response => response.StatusCode).Should().OnlyContain(
-            status => status == HttpStatusCode.NoContent);
-
-        await using var read = _fixture.CreateContext();
-        var state = await read.DmReadStates.IgnoreQueryFilters()
-            .SingleAsync(row => row.ExerciseId == world.ExerciseId && row.PersonaId == bob.Persona);
-        state.LastReadSequence.Should().Be(Messages, "a lower mark-read landing last never moves the marker backwards");
-
-        (await bobClient.PostAsJsonAsync(Dm.ReadUri(conversation), new { upToSequence = 1 })).StatusCode
-            .Should().Be(HttpStatusCode.NoContent);
-        (await read.DmReadStates.IgnoreQueryFilters().AsNoTracking().SingleAsync(row => row.Id == state.Id))
-            .LastReadSequence.Should().Be(Messages, "an older marker is a no-op");
+        rows.Should().Equal(
+            new[]
+            {
+                new { Counterpart = bob.Persona, Preview = (string?)"bob three", FromSelf = false, Unread = 2 },
+                new { Counterpart = dan.Persona, Preview = (string?)"dan four", FromSelf = false, Unread = 1 },
+                new { Counterpart = carol.Persona, Preview = (string?)"alice to carol", FromSelf = true, Unread = 1 },
+            },
+            "newest activity first; each row carries its own latest message and the counterpart's messages above the "
+            + "caller's marker (the caller's own messages never count as unread)");
     }
 
     [RequiresDockerFact]
