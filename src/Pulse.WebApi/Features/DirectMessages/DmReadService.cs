@@ -244,29 +244,15 @@ public sealed partial class DmReadService
         var target = Math.Min(requested, conversation.LastSequence);
         var self = DmAccess.SelfIn(conversation, identities);
 
-        for (var attempt = 1; ; attempt++)
+        // Monotonic by construction. Create the row if there is none; then, once it exists, raise it with ONE conditional
+        // UPDATE that only ever moves it UP (WHERE LastReadSequence < target). Concurrent mark-reads land in any order and
+        // the highest wins; a lower one is a no-op, never a move backwards. The UPDATE runs whenever the row was not
+        // created by THIS request, including when a concurrent request created it (lower, perhaps) a moment ago. The
+        // central exercise filter applies to ExecuteUpdate too, and ExerciseId is not touched.
+        var exists = await _dbContext.DmReadStates
+            .AnyAsync(state => state.ConversationId == conversation.Id && state.PersonaId == self, cancellationToken);
+        if (!exists)
         {
-            // Monotonic by construction: one conditional UPDATE that only ever RAISES the marker. Two concurrent mark-reads
-            // can land in either order and the higher one wins; a lower value is a no-op, never a move backwards. The
-            // central exercise filter applies to ExecuteUpdate too, and ExerciseId is not touched.
-            var raised = await _dbContext.DmReadStates
-                .Where(state => state.ConversationId == conversation.Id
-                    && state.PersonaId == self
-                    && state.LastReadSequence < target)
-                .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastReadSequence, target), cancellationToken);
-            if (raised > 0)
-            {
-                return DmReadResult<bool>.Ok(true);
-            }
-
-            var exists = await _dbContext.DmReadStates
-                .AnyAsync(state => state.ConversationId == conversation.Id && state.PersonaId == self, cancellationToken);
-            if (exists)
-            {
-                // Already read this far (or further): nothing to write.
-                return DmReadResult<bool>.Ok(true);
-            }
-
             _dbContext.DmReadStates.Add(new DmReadState
             {
                 Id = Guid.NewGuid(),
@@ -281,13 +267,20 @@ public sealed partial class DmReadService
                 await _dbContext.SaveChangesAsync(cancellationToken);
                 return DmReadResult<bool>.Ok(true);
             }
-            catch (DbUpdateException ex) when (attempt < 2
-                && ex.InnerException is SqlException { Number: DuplicateKeyErrorNumber or UniqueConstraintErrorNumber })
+            catch (DbUpdateException ex)
+                when (ex.InnerException is SqlException { Number: DuplicateKeyErrorNumber or UniqueConstraintErrorNumber })
             {
-                // A concurrent first mark-read created the row: drop ours and raise theirs with the conditional UPDATE.
+                // A concurrent first mark-read created the row: drop ours and raise theirs below.
                 _dbContext.ChangeTracker.Clear();
             }
         }
+
+        await _dbContext.DmReadStates
+            .Where(state => state.ConversationId == conversation.Id
+                && state.PersonaId == self
+                && state.LastReadSequence < target)
+            .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastReadSequence, target), cancellationToken);
+        return DmReadResult<bool>.Ok(true);
     }
 
     /// <summary>
