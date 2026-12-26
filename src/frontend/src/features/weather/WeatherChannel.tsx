@@ -32,7 +32,7 @@
  * ERRORS. `WeatherRouteBoundary` turns a render throw into the channel's retry state.
  */
 
-import { useRef, type ReactNode } from 'react'
+import { useRef } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useOutlets } from '@/features/channels'
 import { ChannelNotFound, ChannelPending } from '@/features/channels/routing'
@@ -44,11 +44,6 @@ import { WeatherRouteBoundary } from './routes/WeatherRouteBoundary'
 import { WeatherRouteView } from './routes/WeatherRouteView'
 import { WEATHER_SITE_PATH } from './routes/paths'
 import { matchWeatherRoute, type WeatherRouteMatch } from './routes/routeTable'
-
-/** No channel-wide scope: the Weather Desk's scope is mounted inside, once its outlet is known. */
-export function WeatherThemeScope({ children }: { readonly children: ReactNode }) {
-  return <>{children}</>
-}
 
 export function WeatherChannel() {
   const { pathname } = useLocation()

@@ -27,7 +27,7 @@ and the COR-004 guarantee that keeps participants off these URLs entirely.
 
 Shipped paths: `/staff/plan` (planner), `/staff/console` (controller and evaluator, read-only for the evaluator). `/staff/evaluate`
 (mock Evaluator Dashboard) exists in mock/dev builds only. **Adding surface #4** = build its route composition in its own feature,
-export it, add one entry. No routing-glue edit — `staffRouteRegistry.test.tsx` asserts the
+export it, add it to `staffSurfaces.ts` (its code then loads on demand, not with everyone's first page), add one entry. No routing-glue edit — `staffRouteRegistry.test.tsx` asserts the
 table's invariants and `features/app-shell/registryIsTheOnlySeam.test.ts` asserts the glue
 never names a surface.
 

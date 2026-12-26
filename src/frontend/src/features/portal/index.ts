@@ -21,15 +21,21 @@
  */
 
 import { createElement } from 'react'
-import { registerChannel } from '@/features/channels/routing'
-import { PortalChannel, PortalThemeScope } from './PortalChannel'
-import './modules'
+import { lazyChannel, registerChannel, UnskinnedScope } from '@/features/channels/routing'
+
+// The modules register themselves, so they load with the page that lists them.
+const PortalChannel = lazyChannel(async () => {
+  const [{ PortalChannel: Channel }] = await Promise.all([
+    import('./PortalChannel'),
+    import('./modules'),
+  ])
+  return Channel
+})
 
 registerChannel({
   id: 'portal',
   pathPrefix: '/portal',
   element: createElement(PortalChannel),
-  themeScope: PortalThemeScope,
+  themeScope: UnskinnedScope,
+  preload: PortalChannel.preload,
 }, import.meta.hot)
-
-export { PortalChannel, PortalThemeScope } from './PortalChannel'
