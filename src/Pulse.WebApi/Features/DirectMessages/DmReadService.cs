@@ -75,32 +75,43 @@ public sealed partial class DmReadService
         var selfIds = identities.PersonaIds.ToArray();
 
         // Every per-conversation part is a seek, never a scan of history (story 04 polls this list):
+        //  - the caller's read marker is a LEFT JOIN on the (ConversationId, PersonaId) unique index, keyed by the caller's
+        //    side of the pair (DmAccess.SelfIn, the row mark-read writes), so at most one row per conversation;
         //  - the latest LIVE message's id is a correlated scalar TOP 1 by sequence: a backward seek on the
         //    (ConversationId, Sequence) index that steps past removed rows (the soft-delete filter hides them). A scalar on
         //    purpose: projecting the whole row with FirstOrDefault makes EF number EVERY message in the exercise
         //    (ROW_NUMBER over the full table) instead;
-        //  - the caller's read marker is a seek on the (ConversationId, PersonaId) unique index;
-        //  - unread is the counterpart's live messages ABOVE that marker: a range seek over the unread tail only, covered
-        //    by the index's included columns. (LastSequence minus the marker is not exact: it would count the caller's own
-        //    messages and removed ones.)
-        // Then the latest messages themselves by primary key, in one more round trip.
-        var conversations = await _access.MemberConversations(identities)
-            .OrderByDescending(conversation => conversation.LastMessageWallClock)
-            .ThenBy(conversation => conversation.Id)
-            .Select(conversation => new
-            {
-                Conversation = conversation,
-                LastId = _dbContext.DmMessages
-                    .Where(message => message.ConversationId == conversation.Id)
-                    .OrderByDescending(message => message.Sequence)
-                    .Select(message => (Guid?)message.Id)
-                    .FirstOrDefault(),
-                Unread = _dbContext.DmMessages.Count(message => message.ConversationId == conversation.Id
-                    && !selfIds.Contains(message.SenderPersonaId)
-                    && message.Sequence > (_dbContext.DmReadStates
-                        .Where(state => state.ConversationId == conversation.Id && selfIds.Contains(state.PersonaId))
-                        .Max(state => (long?)state.LastReadSequence) ?? 0)),
-            })
+        //  - unread is the counterpart's live messages ABOVE the marker: a range seek over the unread tail only. The marker
+        //    must be a joined column, not a nested subquery: nested, SQL Server seeks the whole conversation and filters
+        //    the sequence afterwards. (LastSequence minus the marker is not exact: it would count the caller's own messages
+        //    and removed ones.)
+        // Both message parts stay inside that index (its included columns), with no lookup per message. Then the latest
+        // messages themselves by primary key, in one more round trip.
+        var conversations = await (
+                from conversation in _access.MemberConversations(identities)
+                join state in _dbContext.DmReadStates
+                    on new
+                    {
+                        ConversationId = conversation.Id,
+                        PersonaId = selfIds.Contains(conversation.PersonaLowId)
+                            ? conversation.PersonaLowId
+                            : conversation.PersonaHighId,
+                    }
+                    equals new { state.ConversationId, state.PersonaId } into states
+                from state in states.DefaultIfEmpty()
+                orderby conversation.LastMessageWallClock descending, conversation.Id
+                select new
+                {
+                    Conversation = conversation,
+                    LastId = _dbContext.DmMessages
+                        .Where(message => message.ConversationId == conversation.Id)
+                        .OrderByDescending(message => message.Sequence)
+                        .Select(message => (Guid?)message.Id)
+                        .FirstOrDefault(),
+                    Unread = _dbContext.DmMessages.Count(message => message.ConversationId == conversation.Id
+                        && message.Sequence > (state == null ? 0L : state.LastReadSequence)
+                        && !selfIds.Contains(message.SenderPersonaId)),
+                })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         if (conversations.Count == 0)
