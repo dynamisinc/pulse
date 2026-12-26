@@ -606,22 +606,7 @@ public sealed class TimelineService
         }
 
         var targetIds = deletedAt.Keys.Select(id => id.ToString()).ToArray();
-        var events = await _dbContext.TelemetryEvents
-            .AsNoTracking()
-            .Where(e => e.EventType == PostTakedownService.TakenDownEventType
-                && e.Target != null
-                && e.Target.EntityType == PostTakedownService.PostEntityType
-                && targetIds.Contains(e.Target.EntityId!))
-            .Select(e => new
-            {
-                EntityId = e.Target!.EntityId!,
-                e.ScenarioTime,
-                e.WallClockTime,
-                e.EventId,
-                e.Actor.ActingHumanId,
-                e.Payload,
-            })
-            .ToListAsync(cancellationToken);
+        var events = await TakedownRecordsQuery(_dbContext, targetIds).ToListAsync(cancellationToken);
 
         var records = new Dictionary<Guid, TakedownRecord>();
         foreach (var evt in events.OrderBy(e => e.WallClockTime).ThenBy(e => e.EventId, StringComparer.Ordinal))
@@ -640,6 +625,27 @@ public sealed class TimelineService
 
         return records;
     }
+
+    /// <summary>
+    /// The <c>post_taken_down</c> rows targeting <paramref name="targetIds"/>, through the central exercise filter. The event
+    /// type is a <c>const</c>, so EF inlines it as the literal <c>N'post_taken_down'</c>; that is what lets SQL Server use the
+    /// filtered <c>IX_TelemetryEvents_PostTakenDown</c> index (a parameter would not match its filter). Internal so the
+    /// generated SQL can be pinned by a test.
+    /// </summary>
+    internal static IQueryable<TakedownRecordRow> TakedownRecordsQuery(PulseDbContext dbContext, string[] targetIds) =>
+        dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.EventType == PostTakedownService.TakenDownEventType
+                && e.Target != null
+                && e.Target.EntityType == PostTakedownService.PostEntityType
+                && targetIds.Contains(e.Target.EntityId!))
+            .Select(e => new TakedownRecordRow(
+                e.Target!.EntityId!,
+                e.ScenarioTime,
+                e.WallClockTime,
+                e.EventId,
+                e.Actor.ActingHumanId,
+                e.Payload));
 
     /// <summary>The payload's <c>category</c> when it is one of <see cref="TakedownCategories.All"/>; otherwise <c>null</c>.</summary>
     private static string? TakedownCategoryOf(string? payload)
@@ -859,6 +865,15 @@ public sealed class TimelineService
         IReadOnlySet<Guid> RevisedItems,
         IReadOnlyDictionary<string, string> Humans,
         IReadOnlyDictionary<Guid, TakedownRecord> Takedowns);
+
+    /// <summary>One <c>post_taken_down</c> row as the timeline reads it (story 07).</summary>
+    internal sealed record TakedownRecordRow(
+        string EntityId,
+        DateTimeOffset ScenarioTime,
+        DateTimeOffset WallClockTime,
+        string EventId,
+        string? ActingHumanId,
+        string? Payload);
 
     /// <summary>A takedown's server record (story 07): who did it (an acting-human id, or <c>null</c>) and the category.</summary>
     private sealed record TakedownRecord(string? ActingHumanId, string? Category);

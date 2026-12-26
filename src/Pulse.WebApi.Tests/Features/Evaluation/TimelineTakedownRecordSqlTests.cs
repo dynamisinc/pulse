@@ -84,20 +84,28 @@ public sealed class TimelineTakedownRecordSqlTests
         var staffOfA = a.StaffUserId.ToString();
 
         var wrongTime = TakenDown(a, 40);
-        var wrongType = TakenDown(a, 41);
+        var wrongEntityType = TakenDown(a, 41);
         var otherExercise = TakenDown(a, 42);
         var matched = TakenDown(a, 43);
         var foreignHuman = TakenDown(a, 44);
         var badCategory = TakenDown(a, 45);
+        var clientSteering = TakenDown(a, 46);
+
+        // Gate 1 S-003: the console's client-writable steering_action, shaped as the console sends it (channel system,
+        // payload { action: takedown, category }), aimed at the same post at the same instant as DeletedAt.
+        var steering = Record(a.ExerciseId, clientSteering.Id, clientSteering.DeletedAt!.Value, staffOfA, "pii", eventType: "steering_action");
+        steering.Channel = "system";
+        steering.Payload = "{\"action\":\"takedown\",\"category\":\"pii\"}";
         await _seed.AddAsync(a.ExerciseId, db =>
         {
-            db.Posts.AddRange(wrongTime, wrongType, otherExercise, matched, foreignHuman, badCategory);
+            db.Posts.AddRange(wrongTime, wrongEntityType, otherExercise, matched, foreignHuman, badCategory, clientSteering);
             db.TelemetryEvents.AddRange(
                 Record(a.ExerciseId, wrongTime.Id, wrongTime.DeletedAt!.Value.AddMinutes(-1), staffOfA, "pii"),
-                Record(a.ExerciseId, wrongType.Id, wrongType.DeletedAt!.Value, staffOfA, "pii", entityType: "contentItem"),
+                Record(a.ExerciseId, wrongEntityType.Id, wrongEntityType.DeletedAt!.Value, staffOfA, "pii", entityType: "contentItem"),
                 Record(a.ExerciseId, matched.Id, matched.DeletedAt!.Value, staffOfA, "other"),
                 Record(a.ExerciseId, foreignHuman.Id, foreignHuman.DeletedAt!.Value, b.StaffUserId.ToString(), "pii"),
-                Record(a.ExerciseId, badCategory.Id, badCategory.DeletedAt!.Value, staffOfA, "<b>spam</b>"));
+                Record(a.ExerciseId, badCategory.Id, badCategory.DeletedAt!.Value, staffOfA, "<b>spam</b>"),
+                steering);
         });
 
         // Exercise B holds a record naming A's post at A's exact DeletedAt: A's read never sees it (XC-001).
@@ -113,7 +121,11 @@ public sealed class TimelineTakedownRecordSqlTests
 
         Name(page, wrongTime).Should().BeNull("a record whose scenario time is not the post's DeletedAt is not this takedown's");
         Category(page, wrongTime).Should().BeNull();
-        Name(page, wrongType).Should().BeNull("a record whose target is not a post is not this takedown's");
+        Name(page, wrongEntityType).Should().BeNull("a record whose target entity type is not a post is not this takedown's");
+        Category(page, wrongEntityType).Should().BeNull();
+        Name(page, clientSteering).Should().BeNull(
+            "a client-writable steering_action proves nothing, even with the same post target and scenario time");
+        Category(page, clientSteering).Should().BeNull("and gives no category");
         Name(page, otherExercise).Should().BeNull("another exercise's record is never read (central exercise filter)");
         Category(page, otherExercise).Should().BeNull();
         Name(page, foreignHuman).Should().BeNull("a human with no staff enrollment on this exercise is never named");
@@ -135,14 +147,21 @@ public sealed class TimelineTakedownRecordSqlTests
         return post;
     }
 
-    /// <summary>A <c>post_taken_down</c> row shaped exactly as <see cref="PostTakedownService"/> writes one.</summary>
+    /// <summary>A <c>post_taken_down</c> row shaped exactly as <see cref="PostTakedownService"/> writes one (or, with
+    /// <paramref name="eventType"/>, the same shape under another type).</summary>
     private static TelemetryEvent Record(
-        Guid exerciseId, Guid postId, DateTimeOffset scenarioTime, string? actingHumanId, string category, string entityType = "post") => new()
+        Guid exerciseId,
+        Guid postId,
+        DateTimeOffset scenarioTime,
+        string? actingHumanId,
+        string category,
+        string entityType = "post",
+        string eventType = PostTakedownService.TakenDownEventType) => new()
         {
             EventId = Guid.NewGuid().ToString(),
             SchemaVersion = "v0",
             ExerciseId = exerciseId,
-            EventType = PostTakedownService.TakenDownEventType,
+            EventType = eventType,
             Channel = PostTakedownService.TakenDownChannel,
             Actor = new TelemetryActor { Kind = "system", ActingHumanId = actingHumanId },
             WallClockTime = TimelineWorld.WallStart.AddMinutes(50),

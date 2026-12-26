@@ -1,6 +1,6 @@
 # Story: Timeline read API (backend)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Review
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Complete (merged as PR #1055, 36e22a8c)
 **Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-018  ·  **Design decisions:** D6-004  ·  **Issue:** —
 
 ## Context

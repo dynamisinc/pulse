@@ -2619,6 +2619,11 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.HasIndex("ExerciseId");
 
+                    b.HasIndex(new[] { "ExerciseId" }, "IX_TelemetryEvents_PostTakenDown")
+                        .HasFilter("[EventType] = N'post_taken_down'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ExerciseId" }, "IX_TelemetryEvents_PostTakenDown"), new[] { "ScenarioTime", "WallClockTime" });
+
                     b.ToTable("TelemetryEvents");
                 });
 

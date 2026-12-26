@@ -215,6 +215,10 @@ public sealed partial class PostTakedownService
 
         // 4. Soft delete (XC-010) and its one event (XC-004), atomically: an explicit transaction inside the
         //    execution strategy, because the stamp is an ExecuteUpdate that SaveChanges' own transaction never sees.
+        //    ASSUMPTION: no retrying execution strategy is configured (no EnableRetryOnFailure), so this runs once. If one
+        //    is ever enabled, a commit that succeeded but whose acknowledgement was lost would replay, match zero rows and
+        //    answer AlreadyRemoved, skipping the PostRemoved broadcast. Revisit then (e.g. ExecuteInTransactionAsync with a
+        //    verifySucceeded check that the post_taken_down row exists).
         var stamped = await _dbContext.Database.CreateExecutionStrategy().ExecuteAsync(
             ct => StampAndRecordAsync(exerciseId, postId, deletedAt, category, staffUserId, timeZone, now, ct),
             cancellationToken);
