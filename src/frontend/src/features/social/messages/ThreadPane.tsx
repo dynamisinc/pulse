@@ -12,7 +12,7 @@
  * REFUSED SENDS (paused writes and the like) get no Retry; as in the post
  * composer the text stays editable, so it goes back into an EMPTY composer, one
  * message at a time. Only that one's bubble is removed by the next send; the
- * others stay on screen until their turn.
+ * others stay on screen until their turn. Each can also be discarded.
  *
  * WRITES: without `canWrite` (the exercise has ended) there is no composer and
  * no Retry (D1-011: absent, not disabled).
@@ -53,11 +53,12 @@ const isDocumentVisible = () => document.visibilityState !== 'hidden'
 interface MessageRowProps {
   readonly row: ThreadRow
   readonly senderName: string
-  readonly canRetry: boolean
+  readonly canWrite: boolean
   readonly onRetry: (clientMessageId: string) => void
+  readonly onDiscard: (clientMessageId: string) => void
 }
 
-function MessageRow({ row, senderName, canRetry, onRetry }: MessageRowProps) {
+function MessageRow({ row, senderName, canWrite, onRetry, onDiscard }: MessageRowProps) {
   const { timeZone } = useExerciseContext()
   const time = useRelativeScenarioTime(row.scenarioTime, timeZone)
   const ended = useExerciseEndedFlag()
@@ -74,9 +75,13 @@ function MessageRow({ row, senderName, canRetry, onRetry }: MessageRowProps) {
         <p className={styles.failed}>
           <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
           <span role="status">{failure.message}</span>
-          {canRetry && failure.canRetry && (
-            <button type="button" className={styles.retry} onClick={() => onRetry(row.key)}>
-              Retry
+          {canWrite && (
+            <button
+              type="button"
+              className={styles.retry}
+              onClick={() => (failure.canRetry ? onRetry : onDiscard)(row.key)}
+            >
+              {failure.canRetry ? 'Retry' : 'Discard'}
             </button>
           )}
         </p>
@@ -226,6 +231,16 @@ export function ThreadPane({
     input.current?.focus()
     retryDm(client, clientMessageId)
   }
+  const discard = (clientMessageId: string) => {
+    input.current?.focus()
+    if (restored.current === clientMessageId) {
+      restored.current = undefined
+      // Take its text out of the composer too, unless it has been edited.
+      const body = mine.find(e => e.clientMessageId === clientMessageId)?.body
+      setDraft(current => (current === body ? '' : current))
+    }
+    forgetOutbox([clientMessageId])
+  }
 
   const remaining = DM_BODY_MAX - draft.length
   const showCount = remaining <= COUNT_FROM
@@ -260,8 +275,9 @@ export function ThreadPane({
               key={row.key}
               row={row}
               senderName={counterpart.displayName}
-              canRetry={canWrite}
+              canWrite={canWrite}
               onRetry={retry}
+              onDiscard={discard}
             />
           ))}
         </ol>

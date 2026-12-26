@@ -42,24 +42,33 @@ export function isDmRefusal(error: unknown): boolean {
 /**
  * The last failure, held until a read succeeds. React Query clears `error` while
  * it refetches a query that has no data, which would blink the error away (and
- * re-announce it) on every poll.
+ * re-announce it) on every poll. Held against its query key, so one
+ * conversation's failure is never shown for another.
  */
-function useLatchedError(query: {
-  readonly data: unknown
-  readonly error: unknown
-  readonly errorUpdateCount: number
-}): unknown {
-  const [latched, setLatched] = useState<unknown>(null)
-  if (query.error !== null && query.error !== latched) setLatched(query.error)
+function useLatchedError(
+  query: {
+    readonly data: unknown
+    readonly error: unknown
+    readonly errorUpdateCount: number
+  },
+  queryKey: readonly unknown[],
+): unknown {
+  const key = JSON.stringify(queryKey)
+  const [latched, setLatched] = useState<{ key: string, error: unknown }>()
+  if (query.error !== null && (latched?.key !== key || latched.error !== query.error)) {
+    setLatched({ key, error: query.error })
+  }
   if (query.error !== null) return query.error
-  return query.data === undefined && query.errorUpdateCount > 0 ? latched : null
+  if (query.data !== undefined || query.errorUpdateCount === 0 || latched?.key !== key) return null
+  return latched.error
 }
 
 const retryOnce = (count: number, error: unknown) => !isDmRefusal(error) && count < 1
 
 export function useConversationList(scope: DmScope | undefined) {
+  const key = scope === undefined ? ['dms', 'none'] : dmKeys.conversations(scope)
   const query = useQuery<DmConversation[]>({
-    queryKey: scope === undefined ? ['dms', 'none'] : dmKeys.conversations(scope),
+    queryKey: key,
     queryFn: listConversations,
     enabled: scope !== undefined,
     staleTime: 0,
@@ -68,7 +77,7 @@ export function useConversationList(scope: DmScope | undefined) {
     refetchInterval: query =>
       isDmRefusal(query.state.error) ? UNAVAILABLE_POLL_MS : LIST_POLL_MS,
   })
-  const error = useLatchedError(query)
+  const error = useLatchedError(query, key)
   return { data: query.data, error }
 }
 
@@ -76,7 +85,9 @@ export function useConversationList(scope: DmScope | undefined) {
  * Keeps already-loaded messages that have scrolled out of the newest page, so a
  * burst never removes rows above the reader's position (NFR-002). If more arrived
  * than one page holds, the older rows are dropped rather than shown with a
- * silent hole in the conversation.
+ * silent hole in the conversation. Sequences can themselves have gaps
+ * (soft-deleted messages), so rows are dropped only when the pages do not
+ * overlap or meet.
  */
 export function mergeNewestPage(previous: readonly DmMessage[], fresh: DmMessage[]): DmMessage[] {
   const oldest = fresh[0]
@@ -105,7 +116,7 @@ export function useThreadMessages(
     refetchOnWindowFocus: true,
     refetchInterval: THREAD_POLL_MS,
   })
-  const error = useLatchedError(query)
+  const error = useLatchedError(query, key)
   return {
     data: query.data,
     failed: error !== null,

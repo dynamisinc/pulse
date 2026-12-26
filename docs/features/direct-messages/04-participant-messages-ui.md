@@ -14,8 +14,10 @@ Participant world, social brand skin, mobile first.
       `/messages` shows the two panes on wide screens, and list then thread (with Back) on a phone.
   *Tests:* [MessagesPage.test](../../../src/frontend/src/features/social/messages/MessagesPage.test.tsx) ("two panes", "phone"), [NavRail.test](../../../src/frontend/src/features/social/layout/NavRail.test.tsx), [BottomTabBar.test](../../../src/frontend/src/features/social/layout/BottomTabBar.test.tsx).
 - [x] They can start a conversation from another profile's Message button, send with Enter or a Send
-      button, and see the message at once; a failed send stays visible with Retry and does not duplicate.
-  *Tests:* [MessagesPage.test](../../../src/frontend/src/features/social/messages/MessagesPage.test.tsx) ("sending", "refusals"), [dmOutbox.test](../../../src/frontend/src/features/social/messages/dmOutbox.test.ts). A send the server refuses (paused, ended) has no Retry, like the post composer.
+      button, and see the message at once. A failed send (network, 5xx, 408, 429) stays visible with
+      Retry and does not duplicate. A refused send (any other 4xx, paused, ended) has no Retry, puts the
+      text back in the composer and can be discarded.
+  *Tests:* [MessagesPage.test](../../../src/frontend/src/features/social/messages/MessagesPage.test.tsx) ("sending", "refusals"), [dmOutbox.test](../../../src/frontend/src/features/social/messages/dmOutbox.test.ts). After the exercise ends there is no composer, so no text to put back and no Discard.
 - [x] New messages arrive without reload (poll: open thread about 4 s, list about 10 s, paused when the tab
       is hidden). The nav item shows the unread count as text and in its accessible name; opening a thread
       clears it.

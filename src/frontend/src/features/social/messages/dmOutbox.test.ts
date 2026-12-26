@@ -2,8 +2,11 @@
  * features/social/messages/dmOutbox.test.ts
  * How local sends are reconciled with the thread read: never shown twice.
  */
+import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { mergeThread, type OutboxEntry } from './dmOutbox'
+import {
+  mergeThread, resetDmOutbox, settleOutbox, useDmClaimedIds, type OutboxEntry,
+} from './dmOutbox'
 import type { DmMessage } from './types'
 
 const server = (sequence: number, body: string, fromSelf = true): DmMessage => ({
@@ -70,5 +73,15 @@ describe('a failed repeat survives the next pass', () => {
     expect(merged.rows.map(row => row.pending?.clientMessageId))
       .toEqual([undefined, undefined, 'c1'])
     expect(merged.covered).toEqual([])
+  })
+})
+
+describe('claimed ids in the store', () => {
+  it('records what a settle claimed, and forgets it on reset', () => {
+    const { result } = renderHook(() => useDmClaimedIds())
+    act(() => settleOutbox([{ clientMessageId: 'c1', messageId: 'm2' }]))
+    expect([...result.current]).toEqual(['m2'])
+    act(() => resetDmOutbox())
+    expect(result.current.size).toBe(0)
   })
 })

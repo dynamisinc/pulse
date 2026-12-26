@@ -346,7 +346,7 @@ describe('refusals, counts and errors', () => {
     renderChannel({ entries: [NEWSLINE] })
     await exchangeLoaded()
     const times = [...history().querySelectorAll('time')].map(t => t.getAttribute('datetime'))
-    expect(times.at(-1)).toBe('2033-09-04T14:27:00Z')
+    expect(Date.parse(times.at(-1) ?? '')).toBe(Date.parse('2033-09-04T14:27:00Z'))
   })
 
   it('a failed first read says so, sized like the page', async () => {
@@ -471,5 +471,47 @@ describe('review folds', () => {
     fireEvent.scroll(scroller)
     act(() => resized.get(scroller)?.())
     expect(scroller.scrollTop).toBe(100)
+  })
+})
+
+describe('order and discarding', () => {
+  it('keeps the server order, moving a conversation up when it is written to', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: ['/messages?with=persona-fulcoem'] })
+    const list = await screen.findByRole('list', { name: 'Conversations' })
+    const first = () => within(list).getAllByRole('link')[0]
+    expect(first()).toHaveTextContent('Newsline 7')
+    await user.type(await composer(), 'Got it.{Enter}')
+    await waitFor(() => expect(first()).toHaveTextContent('Fulton County EM'))
+  })
+
+  async function refusedSend() {
+    const rendered = renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    vi.spyOn(api, 'post').mockRejectedValueOnce(
+      new AxiosError('x', 'E', undefined, undefined, { status: 409 } as AxiosResponse),
+    )
+    const box = await composer()
+    fireEvent.change(box, { target: { value: 'Never mind' } })
+    fireEvent.submit(box)
+    await within(history()).findByText(/wasn’t accepted/)
+    await waitFor(() => expect(box).toHaveValue('Never mind'))
+    return { ...rendered, box }
+  }
+
+  it('discards a refused message and its restored text without sending', async () => {
+    const user = userEvent.setup()
+    const { box } = await refusedSend()
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(history()).not.toHaveTextContent('Never mind')
+    expect(box).toHaveValue('')
+    expect(box).toHaveFocus()
+  })
+
+  it('offers no Discard when the session cannot write', async () => {
+    const { setShellMount } = await refusedSend()
+    setShellMount({ ended: true })
+    expect(history()).toHaveTextContent('Never mind')
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
   })
 })
