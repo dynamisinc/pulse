@@ -1,7 +1,8 @@
 # Operate (UAT)
 
-> Proportional to where Pulse actually is: UAT only, no production. This is the whole ceremony until prod
-> exists — do not write a production-shaped runbook the project can't honor.
+> **Production:** first launch and later deployments are in [`PRODUCTION-LAUNCH.md`](PRODUCTION-LAUNCH.md).
+
+> This file is about UAT.
 > Companion to [`ORCHESTRATION_MECHANICS.md`](ORCHESTRATION_MECHANICS.md) (the build/gate loop).
 
 ## Gate order

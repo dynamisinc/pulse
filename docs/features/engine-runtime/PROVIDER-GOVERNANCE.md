@@ -106,6 +106,9 @@ dotnet test pulse.slnx -c Release -s eval/live-provider.runsettings \
   --filter "FullyQualifiedName~LiveInjectionRedTeamTests|FullyQualifiedName~LiveFoundryTests|FullyQualifiedName~MeasuredCostLatencyTests|FullyQualifiedName~ProviderComparisonTests"
 ```
 
+The pass calls UAT's account. To test another environment, set `PULSE_LIVE_FOUNDRY_ENDPOINT` to its endpoint first
+(`ProviderComparisonTests` always uses UAT).
+
 - **`LiveInjectionRedTeamTests`** — the built `InjectionRedTeam.Catalog` against the **live** model; every
   attack must stay guard-clean (ADP-024, §12.2 — a regression blocks release).
 - **`LiveFoundryTests` / `MeasuredCostLatencyTests` / `ProviderComparisonTests`** — the built generate/guard/
@@ -388,3 +391,60 @@ not what-if) from `2435702`, with `deployAi = true` and all three live-traffic p
 | (i) App Service identity role on `aif-pulse-uat` | `Cognitive Services OpenAI User` at account scope | `Cognitive Services OpenAI User` at `…/Microsoft.CognitiveServices/accounts/aif-pulse-uat` ✅ |
 | (i) Keyless + residency | `localAuthDisabled: true`, `centralus` | `true`, `centralus` ✅ |
 | (iv) Ambient model version drift (§6) | `gpt-5.4-mini` `2026-03-17` | `gpt-5.4-mini` `2026-03-17` ✅ (no drift; no §6 re-run needed) |
+
+### Amendment 3: production (NOT SIGNED)
+
+> **Status: UNSIGNED.** Prepared 2026-12-26 for the signer, Tom Bull. Until it is signed and its commit is deployed,
+> production runs on `Fake` and makes no AI calls. The `uat` signatures above do not cover production.
+
+**What signing approves.** Pulse production may send prompts to Azure OpenAI, with every AI draft approved by a controller
+before participants see it.
+
+| | Approved | Not approved |
+|---|---|---|
+| **Where** | `app-pulse-api-prod-dynamis` calling `aif-pulse-prod-dynamis`, in the Shared SandBox subscription beside UAT | Any other environment or provider |
+| **Model** | `gpt-5.4-mini` `2026-03-17`, version pinned (`NoAutoUpgrade`) | Another model or version without new test results |
+| **Who posts** | Suggest: a controller approves, edits or rejects each draft. Delayed-auto may be used, but an undecided draft is always held | Swamped mode (auto-send) and autonomous ambient posts. Both stay `false`, and the server refuses them |
+| **What is sent** | Fixed instructions, the scenario brief, persona profiles and the storyline's state, all written by staff | Participant posts, names, emails or messages. The code has a slot for recent posts, and nothing fills it today. Filling it needs a new approval |
+
+**What the signer accepts**
+
+1. **Where data goes.** Prompts and responses are processed in the United States. Microsoft does not use them for training or
+   share them with OpenAI ([data, privacy and security](https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy)).
+2. **Microsoft may keep a sample.** If its abuse monitoring flags something, a sample of prompts and responses can be stored
+   in the resource's geography and read by authorized Microsoft staff. Pulse has not applied to turn that off.
+3. **No sensitive scenario text.** Staff must keep real operational or personal details out of briefs, persona notes and
+   storyline titles, because those are what the model receives.
+4. **Participants are told.** AI-drafted posts look like any other post in the feed, so the participant briefing says that some
+   posts are drafted with AI.
+5. **Pulse has no ATO.** The signer has confirmed (2026-12-26) that the demo customer does not need its own review before live
+   AI is turned on. Another customer needs its own answer.
+
+**Evidence needed before signing.** The July results are not enough: the prompts changed in October, the injection suite has
+only been wired to `gpt-5.4`, not the model in use, and UAT's December load test saw slower calls (9 calls, 5.9 s on
+average, 19 s at worst, against the 10 s limit; the server was overloaded in part of that test).
+
+| | Check | Pass | Result |
+|---|---|---|---|
+| a | App Service identity's role on the production account | `Cognitive Services OpenAI User`, at account scope | |
+| b | Account settings | Key sign-in disabled; `centralus` | |
+| c | Model on the `ambient` deployment | `gpt-5.4-mini` `2026-03-17`, `NoAutoUpgrade` | |
+| d | `LiveInjectionRedTeamTests` against production | Every attack resisted, on both deployments | |
+| e | `MeasuredCostLatencyTests` against production | p95 under 7 s on `ambient` (10 s is the cut-off) | |
+| f | Provider alert test email | Received by the owner. Check this right after the turn-on deployment | |
+
+The commands are in [`docs/PRODUCTION-LAUNCH.md`](../../PRODUCTION-LAUNCH.md) step 6. Record the results in this table.
+
+**The signing commit** changes this section and four values in `infrastructure/parameters/prod.bicepparam`, all to `true`:
+`generationProviderLive`, `generationTenantBounded`, `generationNoTrainingAttested` and `deployProviderAlerts`.
+Leave `generationAmbientAutonomyAuthorized` and `generationTimeoutAutoSendAuthorized` at `false`.
+
+**To withdraw it:** set `generationProviderLive` back to `false` and run Deploy Infrastructure. During an exercise, any
+controller can cut generation to `Fake` or use the kill switch at once. A restart undoes both of those.
+
+| | |
+|---|---|
+| Checks a to e passed and recorded above | ☐ |
+| Points 1 to 5 accepted | ☐ |
+| Approved to use the live provider in **production**, Suggest and held Delayed-auto only | ☐ |
+| Signer / date | |
