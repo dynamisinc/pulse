@@ -66,10 +66,11 @@ Previewing unsaved settings; the evaluator dashboard preview; an alerts-history 
 - `StaffShellFrame`'s work area is now always one element (with `role="main"` while not previewing), so a kept-mounted surface is not remounted.
 - Social inside the preview uses `SocialNavigationProvider kind="memory"`, so one history spans every channel.
 - The media viewer still pushes a same-URL history entry, as it did in the Social preview before this story.
+- The host imports channel components, not their `index` files: registration stays with `App.tsx`.
 - Following a link to Press shows its notice today; Press's public pages mount if the deployment offers it (not exercised against live data).
 
 ## Tests
-Files named against each AC above.
+Files named against each AC above. Last run (26 Dec 2026): 12,326 of 12,327 across the affected feature folders; the one failure, `social/explore/lightOnly.test.ts`, splits Windows paths on `/` and does not involve this story.
 - `features/staffShell/components/PreviewAsParticipant.portal.test.tsx`: choice and default, real portal, alert bar, channel off, links, focus, axe.
 - `features/staffShell/components/PreviewChannelHost.test.tsx` and `previewStubTwoWorlds.test.ts`: provider stack, no writes, no COBRA or MUI.
 - `core/telemetry/mockSink.mute.test.ts`: the three portal events dropped for `system` actors, staff records kept.
