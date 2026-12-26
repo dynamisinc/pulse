@@ -198,6 +198,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/login");
         PreAuth("POST /api/auth/staff/login");
         PreAuth("POST /api/auth/staff/login/choose"); // identity-auth-roles/15: org sign-in org choice (choice token)
+        PreAuth("POST /api/auth/staff/cadence"); // opened from Cadence (one-time code)
         PreAuth("POST /api/auth/password/reset");     // identity-auth-roles/21: set a password from a single-use link
         PreAuth("POST /api/auth/password/forgot");    // identity-auth-roles/21 (#576): staff forgot password (always 202)
         PreAuth("POST /api/auth/participant/password/forgot"); // identity-auth-roles/21 (#576): participant forgot (always 202)
@@ -329,6 +330,7 @@ public sealed class RoleMatrixTests
         Probe("DELETE /api/staff/cadence-link/", ControllerOnly);
         Probe("POST /api/integrations/cadence/injects", KeyOnly);
         Probe("POST /api/integrations/cadence/fire", KeyOnly);
+        Probe("POST /api/integrations/cadence/sign-on", KeyOnly);
         Probe("POST /api/alerts", ControllerOnly); // channels-foundation 10: raise an in-fiction alert
         Probe("POST /api/alerts/{id:guid}/clear", ControllerOnly);
 

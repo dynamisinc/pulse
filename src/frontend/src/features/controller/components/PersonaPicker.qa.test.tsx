@@ -90,7 +90,7 @@ describe('PersonaPicker — no-match empty state', () => {
     await user.type(screen.getByTestId('persona-picker-search'), 'zzz-no-such-persona')
 
     expect(screen.getByTestId('persona-picker-empty')).toBeInTheDocument()
-    expect(screen.getByTestId('persona-picker-list').querySelectorAll('[role="option"]')).toHaveLength(0)
+    expect(screen.getByTestId('persona-picker-list').querySelectorAll('[role="row"]')).toHaveLength(0)
   })
 })
 

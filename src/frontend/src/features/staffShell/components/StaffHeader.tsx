@@ -104,6 +104,7 @@ import { endSession } from '@/core/auth'
 import type { StaffRouteRegistry, StaffSurfaceRole } from '@/features/app-shell'
 import {
   STAFF_COARSE_POINTER_MEDIA,
+  STAFF_NARROW_MEDIA,
   STAFF_TABLET_PORTRAIT_QUERY,
   STAFF_TABLET_QUERY,
   STAFF_TOUCH_TARGET_PX,
@@ -421,6 +422,9 @@ export function StaffHeader({
         textOverflow: 'ellipsis',
         maxWidth: tablet ? STAFF_MARKING_MAX_WIDTH_TABLET_PX : STAFF_MARKING_MAX_WIDTH_PX,
         flex: 'none',
+        // At 1280 the desktop row is full: the tag takes two lines and stays whole
+        '@media (min-width: 1280px) and (max-width: 1439.95px)': { flex: '0 1 auto', minWidth: 120, whiteSpace: 'normal' },
+        [STAFF_NARROW_MEDIA]: { maxWidth: '100%', whiteSpace: 'normal' },
       }}
     >
       {marking}
@@ -572,6 +576,7 @@ export function StaffHeader({
           gap: portrait ? 1 : 1.5,
           px: portrait ? 1.5 : 2,
           minWidth: 0,
+          [STAFF_NARROW_MEDIA]: { height: 'auto', flexWrap: 'wrap', rowGap: 1, py: 1 },
         }}
       >
         <SurfaceLauncher
@@ -586,7 +591,12 @@ export function StaffHeader({
         {portrait ? (
           <Stack
             data-testid="staff-header-status-group"
-            sx={{ alignItems: 'flex-start', gap: '3px', flex: 'none' }}
+            sx={{
+              alignItems: 'flex-start',
+              gap: '3px',
+              flex: 'none',
+              [STAFF_NARROW_MEDIA]: { maxWidth: '100%' },
+            }}
           >
             {pill}
             {classificationTag}

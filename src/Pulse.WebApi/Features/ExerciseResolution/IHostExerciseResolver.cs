@@ -26,5 +26,6 @@ public interface IHostExerciseResolver
     /// The resolved exercise id, or <c>null</c> when the host is absent, malformed, or does not match any
     /// provisioned exercise <c>Hostname</c> or <c>BrandedDomain</c>.
     /// </returns>
+    /// <exception cref="ScopeLookupUnavailableException">The lookup could not be completed, so there is no answer.</exception>
     Task<Guid?> ResolveExerciseIdAsync(string? rawHost, CancellationToken cancellationToken);
 }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Sessions;
@@ -42,6 +43,7 @@ public static class JoinEndpoints
         // PRE-AUTH (PreAuthAllowlist, seam commit): this route ESTABLISHES the session, so it cannot require one. It
         // fails closed on its own with one bodyless 401, behind its own per-IP limiter and the login body limit.
         return endpoints.MapPost(JoinRoute, JoinAsync)
+            .RequireScopeLookup()
             .AddEndpointFilter<NoStoreEndpointFilter>()
             .RequireRateLimiting(JoinRateLimiterPolicy.PolicyName)
             .WithLoginBodyLimit()

@@ -112,7 +112,7 @@ const MODE_CYCLE: readonly EngineMode[] = ['live', 'suggest-only', 'stop']
 const MODE_COPY: Readonly<Record<EngineMode, { label: string; tone: string }>> = {
   live: { label: 'ENGINE · LIVE', tone: chrome.green },
   'suggest-only': { label: 'ENGINE · SUGGEST-ONLY', tone: chrome.amber },
-  stop: { label: 'ENGINE · STOPPED', tone: chrome.red },
+  stop: { label: 'ENGINE · STOPPED', tone: chrome.redText },
 }
 
 function nextMode(mode: EngineMode): EngineMode {

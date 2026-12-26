@@ -72,7 +72,7 @@ describe('PersonaPicker — default data source is useStaffPersonas() (COR-001)'
       screen.getByTestId('persona-picker-option-persona-exercise-scoped-only'),
     ).toBeInTheDocument()
     expect(
-      screen.getByTestId('persona-picker-list').querySelectorAll('[role="option"]'),
+      screen.getByTestId('persona-picker-list').querySelectorAll('[role="row"]'),
     ).toHaveLength(1)
   })
 })

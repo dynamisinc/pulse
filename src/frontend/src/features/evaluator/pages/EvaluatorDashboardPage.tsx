@@ -35,6 +35,16 @@ import { USE_MOCK_DATA } from '@/core/config/mockData'
 
 const TABS: EvaluatorView[] = ['live', 'timeline', 'replay', 'metrics']
 
+const visuallyHidden = {
+  position: 'absolute',
+  // Strings: in `sx` a bare 1 means 100%
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const
+
 function ReadOnlyCaption() {
   return (
     <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted, pb: 0.75 }}>
@@ -65,6 +75,7 @@ function LiveTimelinePage() {
     <Box sx={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
       <Box sx={{ position: 'absolute', inset: 0, overflow: 'auto' }}>
         <Stack sx={{ gap: 1.5, p: '18px 22px' }}>
+          <Typography component="h1" sx={visuallyHidden}>Evaluator dashboard</Typography>
           <ReadOnlyCaption />
           <TimelineExplorer />
         </Stack>
@@ -78,15 +89,18 @@ function EvaluatorDashboardContent() {
 
   return (
     <Stack sx={{ gap: 1.75, p: '18px 22px', minHeight: '100%' }}>
+      <Typography component="h1" sx={visuallyHidden}>Evaluator dashboard</Typography>
       <DevExerciseStateToggle />
 
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, borderBottom: '1px solid #dcdcdc', pb: 0 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5, borderBottom: '1px solid #dcdcdc', pb: 0 }}>
         {TABS.map(tab => {
           const active = view === tab
           return (
             <Box
               key={tab}
               component="button"
+              type="button"
+              aria-pressed={active}
               onClick={() => setView(tab)}
               sx={{
                 background: 'none',
@@ -110,7 +124,7 @@ function EvaluatorDashboardContent() {
       {view === 'live' && (
         <Stack sx={{ gap: 1.75 }}>
           <StorylineBoard />
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(0,1fr)', gap: 1.75, alignItems: 'start' }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.35fr) minmax(0,1fr)' }, gap: 1.75, alignItems: 'start' }}>
             <LiveStream />
             <WorldView />
           </Box>

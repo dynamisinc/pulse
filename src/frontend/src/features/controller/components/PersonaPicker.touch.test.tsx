@@ -53,7 +53,7 @@ describe('PersonaPicker — touch (story 14)', () => {
 
   it('the list scrolls and is capped in height', () => {
     renderPicker()
-    const list = screen.getByRole('listbox')
+    const list = screen.getByRole('grid')
     expect(getComputedStyle(list).overflowY).toBe('auto')
     expect(getComputedStyle(list).maxHeight).toBe('360px')
   })

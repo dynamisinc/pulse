@@ -120,7 +120,8 @@ export const TimelineRowItem = memo(function TimelineRowItem({
       data-testid={`timeline-row-${row.id}`}
       sx={{
         display: 'grid',
-        gridTemplateColumns: '168px 76px minmax(0,1fr) auto',
+        // One column on a narrow screen or at high zoom (WCAG 1.4.10 reflow).
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', md: '168px 76px minmax(0,1fr) auto' },
         gap: 1.5,
         alignItems: 'start',
         px: 2,
