@@ -125,9 +125,10 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
 4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and
    the two attestations) and the new alert rules. Stop if it shows anything else.
 5. **Send a test alert** (Azure portal, **Monitor**, **Alerts**, **Action groups**, **Test**) and check that the email arrives.
-6. **Allow live AI in the organization** ([#1050](https://github.com/dynamisinc/pulse/pull/1050)). Sign in as `orgadmin1`,
-   open **Exercise Management** and turn on **Allow live AI in this organization**. It can start off, and until it is on the
-   engine drafts nothing. Then, as `planner1`, check that **Exercise Settings > Live AI** is on for the demo exercise.
+6. **Allow live AI in the organization** ([#1050](https://github.com/dynamisinc/pulse/pull/1050)). Sign in as `orgadmin1`.
+   You start in the exercise, as a planner: check that **Exercise Settings > Live AI** is on. Then select the exercise badge in
+   the header, choose **Back to organization**, open **Exercise Management** and turn on **Allow live AI in this
+   organization**. It can start off, and until it is on the engine drafts nothing.
 7. **Run the demo reset** with `-AllowLiveProvider`. Then approve one AI draft in the console and check that it appears in the
    feed.
 
