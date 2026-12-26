@@ -26,6 +26,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Review;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
 
@@ -68,6 +69,7 @@ public sealed class ReactionLoopHost : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly ReactionLoopHostOptions _options;
     private readonly ILogger<ReactionLoopHost> _logger;
+    private readonly ScenarioLoopStarter? _scenarios;
 
     /// <summary>Cached high-performance log delegate for a per-exercise tick fault (avoids CA1848 boxing).</summary>
     private static readonly Action<ILogger, Guid, Exception?> LogTickFailed =
@@ -84,6 +86,7 @@ public sealed class ReactionLoopHost : BackgroundService
     /// <param name="timeProvider">The wall-clock source for the scheduler heartbeat.</param>
     /// <param name="options">The loop cadence options.</param>
     /// <param name="logger">Diagnostics logger.</param>
+    /// <param name="scenarios">Stores how far the story has got (engine-runtime/07); null when nothing persists it.</param>
     public ReactionLoopHost(
         IServiceScopeFactory scopeFactory,
         IReactionLoopRegistry registry,
@@ -91,7 +94,8 @@ public sealed class ReactionLoopHost : BackgroundService
         IExerciseClock exerciseClock,
         TimeProvider timeProvider,
         ReactionLoopHostOptions options,
-        ILogger<ReactionLoopHost> logger)
+        ILogger<ReactionLoopHost> logger,
+        ScenarioLoopStarter? scenarios = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(registry);
@@ -108,6 +112,7 @@ public sealed class ReactionLoopHost : BackgroundService
         _timeProvider = timeProvider;
         _options = options;
         _logger = logger;
+        _scenarios = scenarios;
     }
 
     /// <inheritdoc />
@@ -163,6 +168,12 @@ public sealed class ReactionLoopHost : BackgroundService
             }
 
             await _driver.RunTickAsync(registration, scope.ServiceProvider, stoppingToken).ConfigureAwait(false);
+
+            // engine-runtime/07: the story survives a restart from where it is.
+            if (_scenarios is not null)
+            {
+                await _scenarios.SaveProgressAsync(registration, stoppingToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {

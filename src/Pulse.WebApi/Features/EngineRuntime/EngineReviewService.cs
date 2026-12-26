@@ -18,6 +18,7 @@ using Pulse.Core.Features.Generation.Services;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Publishing;
 using Pulse.WebApi.Features.EngineRuntime.Review;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
@@ -91,6 +92,7 @@ public sealed partial class EngineReviewService
     private readonly bool _timeoutAutoSendAuthorized;
     private readonly IEngineSteeringLeverRecorder _steeringLeverRecorder;
     private readonly EngineReviewTickSignal? _tickSignal;
+    private readonly EngineSafetyStateStore? _safetyState;
     private readonly ILiveAiPolicy? _liveAi;
 
     /// <summary>
@@ -139,6 +141,7 @@ public sealed partial class EngineReviewService
     /// The organization and exercise live-AI switches (story 08). Optional so existing direct constructions keep
     /// compiling; <c>AddLiveAiControls</c> registers it in the host.
     /// </param>
+    /// <param name="safetyState">Stores the lowering controls so a restart keeps them (engine-runtime/07); null in tests without a database.</param>
     public EngineReviewService(
         IEngineReviewStore store,
         PulseDbContext dbContext,
@@ -157,7 +160,8 @@ public sealed partial class EngineReviewService
         IOptions<EngineAmbientGovernanceOptions>? governance = null,
         IEngineSteeringLeverRecorder? steeringLeverRecorder = null,
         EngineReviewTickSignal? tickSignal = null,
-        ILiveAiPolicy? liveAi = null)
+        ILiveAiPolicy? liveAi = null,
+        EngineSafetyStateStore? safetyState = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -191,6 +195,7 @@ public sealed partial class EngineReviewService
         _steeringLeverRecorder = steeringLeverRecorder ?? NullSteeringLeverRecorder.Instance;
         _tickSignal = tickSignal;
         _liveAi = liveAi;
+        _safetyState = safetyState;
     }
 
     // ---- Queue read -----------------------------------------------------------------------------
@@ -528,6 +533,7 @@ public sealed partial class EngineReviewService
         var state = _autonomy.GetOrCreate(exerciseId);
         var fromPosture = EngineSteeringLeverRecords.PostureOf(state);
         state.EngageKillSwitch(mode, input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId));
+        await PersistSafetyAsync(exerciseId);
 
         // Ambient-chatter 01 (AC6): either kill-switch mode LOWERS autonomous ambient posting to off, so a later
         // restore can never re-raise it; only a controller re-selecting the mode does.
@@ -593,9 +599,12 @@ public sealed partial class EngineReviewService
         if (lifted is not null && !await IsStillLeadAsync(exerciseId, sessionPersonId, CancellationToken.None)) // #618 W-B
         {
             ReimposeSafetyClamp(state, wasStopped, degradedReason, _clock.CurrentScenarioMinute(exerciseId));
+            await PersistSafetyAsync(exerciseId);
             return EngineAutonomyResult.Forbidden();
         }
 
+        // Stored only after the lead re-check, so a restart in between keeps the clamp.
+        await PersistSafetyAsync(exerciseId);
         await RecordAutonomyRestoredAsync(exerciseId, input, lifted is not null, wasStopped, state); // #618
         return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state));
     }
@@ -630,6 +639,9 @@ public sealed partial class EngineReviewService
             .Where(exercise => exercise.Id == exerciseId)
             .Select(exercise => (string?)exercise.Status)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Stores the lowering controls so a restart keeps them (engine-runtime story 07). Never throws.</summary>
+    private Task PersistSafetyAsync(Guid exerciseId) => _safetyState?.PersistAsync(exerciseId) ?? Task.CompletedTask;
 
     /// <summary>
     /// The Tier-2 M-1 post-write lead re-check shared by every raise path: whether the SESSION person still holds the
@@ -946,6 +958,7 @@ public sealed partial class EngineReviewService
             var changed = _providerCut.Cut(exerciseId);
             if (changed)
             {
+                await PersistSafetyAsync(exerciseId);
                 await CommitProviderChangeAsync(
                     exerciseId, configured, FakeProviderName, EngineEventPayloads.ProviderChanged.ReasonCut,
                     input, cancellationToken);
@@ -1007,8 +1020,12 @@ public sealed partial class EngineReviewService
             if (!await IsStillLeadAsync(exerciseId, sessionPersonId, cancellationToken))
             {
                 _providerCut.Cut(exerciseId);
+                await PersistSafetyAsync(exerciseId);
                 return EngineSettingsResult.Forbidden();
             }
+
+            // Stored only after the lead re-check, so a restart in between keeps the cut.
+            await PersistSafetyAsync(exerciseId);
 
             await CommitProviderChangeAsync(
                 exerciseId, FakeProviderName, configured, EngineEventPayloads.ProviderChanged.ReasonRestore,
@@ -2093,6 +2110,7 @@ public sealed class EngineAutonomyStateDto
 public sealed class EngineAutonomyRegistry
 {
     private readonly ConcurrentDictionary<Guid, EngineAutonomyState> _states = new();
+    private volatile bool _stopUnknown;
 
     // Per-exercise gates for the compare-and-set on the exercise default (Gate-1 WR-001). EngineAutonomyState (Core)
     // is not thread-safe and has no CAS of its own, so the check-and-write is serialized here, per exercise.
@@ -2108,7 +2126,25 @@ public sealed class EngineAutonomyRegistry
             throw new ArgumentException("Autonomy state is exercise-scoped (COR-001).", nameof(exerciseId));
         }
 
-        return _states.GetOrAdd(exerciseId, id => EngineAutonomyState.Create(id));
+        return _states.GetOrAdd(exerciseId, CreateState);
+    }
+
+    /// <summary>
+    /// From now on an exercise seen for the first time starts with generation stopped (engine-runtime story 07, Q7: the
+    /// stored safety state could not be read, so it is treated as the most restrictive one). A person lifts it per exercise
+    /// with the console's restore.
+    /// </summary>
+    internal void StopUnknownExercises() => _stopUnknown = true;
+
+    private EngineAutonomyState CreateState(Guid exerciseId)
+    {
+        var state = EngineAutonomyState.Create(exerciseId);
+        if (_stopUnknown)
+        {
+            state.EngageKillSwitch(KillSwitchMode.FullStop, "engine-state-unreadable", scenarioMinute: 0);
+        }
+
+        return state;
     }
 
     /// <summary>
@@ -2157,20 +2193,24 @@ public sealed class EngineAutonomyProviderHealthListener : IProviderHealthListen
 {
     private readonly EngineAutonomyRegistry _registry;
     private readonly IExerciseClock _clock;
+    private readonly EngineSafetyStateStore? _safetyState;
 
     /// <summary>Creates the fan-out listener over the autonomy registry and the scenario clock.</summary>
     /// <param name="registry">The per-exercise autonomy-state registry to clamp.</param>
     /// <param name="clock">The scenario clock stamping each degrade/recover transition (COR-050/051).</param>
-    public EngineAutonomyProviderHealthListener(EngineAutonomyRegistry registry, IExerciseClock clock)
+    /// <param name="safetyState">Stores the clamp so a restart keeps it (engine-runtime/07).</param>
+    public EngineAutonomyProviderHealthListener(
+        EngineAutonomyRegistry registry, IExerciseClock clock, EngineSafetyStateStore? safetyState = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(clock);
         _registry = registry;
         _clock = clock;
+        _safetyState = safetyState;
     }
 
     /// <inheritdoc />
-    public ValueTask OnDegradedAsync(string reason, CancellationToken cancellationToken = default)
+    public async ValueTask OnDegradedAsync(string reason, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var exerciseId in _registry.ActiveExercises)
@@ -2178,11 +2218,11 @@ public sealed class EngineAutonomyProviderHealthListener : IProviderHealthListen
             _registry.GetOrCreate(exerciseId).DegradeToSuggest(reason, _clock.CurrentScenarioMinute(exerciseId));
         }
 
-        return ValueTask.CompletedTask;
+        await PersistAsync();
     }
 
     /// <inheritdoc />
-    public ValueTask OnRecoveredAsync(CancellationToken cancellationToken = default)
+    public async ValueTask OnRecoveredAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var exerciseId in _registry.ActiveExercises)
@@ -2191,7 +2231,19 @@ public sealed class EngineAutonomyProviderHealthListener : IProviderHealthListen
             _registry.GetOrCreate(exerciseId).MarkProviderRecovered(_clock.CurrentScenarioMinute(exerciseId));
         }
 
-        return ValueTask.CompletedTask;
+        await PersistAsync();
+    }
+
+    // After every exercise is lowered in memory, so a slow database never delays the clamp itself.
+    private async Task PersistAsync()
+    {
+        if (_safetyState is not null)
+        {
+            foreach (var exerciseId in _registry.ActiveExercises)
+            {
+                await _safetyState.PersistAsync(exerciseId);
+            }
+        }
     }
 }
 

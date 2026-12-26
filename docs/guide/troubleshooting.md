@@ -290,7 +290,8 @@ What happens to the live run state depends on whether your server has the curren
 and no holding page. If you were frozen or paused, re-apply the pause in the Controller Console at
 once, and check the scenario clock.
 
-**In both cases, the AI engine's run settings are not restored.** After any restart, open the engine
+**The AI carries on with the same story**, and a stopped engine stays stopped. Anything that lets the AI
+post without a person goes back to off. After any restart, open the engine
 controls in the Controller Console and check the engine state and autonomy before you carry on. See
 the [Controller guide](controller-guide.md).
 

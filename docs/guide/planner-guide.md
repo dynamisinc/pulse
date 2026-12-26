@@ -409,6 +409,25 @@ The text under each switch says what is happening. If it says live AI is not set
 engine is using built-in sample text and the switch has no effect yet. These switches cannot turn on live
 AI on a server that has not been approved for it.
 
+### To tell the AI your scenario
+
+The AI writes the public's posts about one situation. Until you describe yours, it has no story, or it plays the
+built-in sample about a water problem.
+
+1. Go to **Exercise Settings > Live AI** and find **Scenario for the AI**.
+2. In **What has happened**, type the facts the public would know.
+3. In **What the public is worried about**, type one worry in the public's own words.
+4. In **What officials should say**, type the answer that calms people. Players never see it.
+5. Add a **Hashtag** if you want one, and set how long officials have to answer and how fast worry grows.
+6. Select **Save scenario**.
+
+The line above the form says whether the AI is playing it. Before the exercise is live, it starts when the exercise
+goes live. In a live exercise it starts at once, and **AI drafts already waiting for review are still about the old
+story**, so check them before you approve any. If the line says nobody can post for the AI, switch on
+**Include in AI cast** for at least one persona, then save the scenario again.
+
+The scenario survives a server restart, and stops when the exercise ends.
+
 ---
 
 ## Personas

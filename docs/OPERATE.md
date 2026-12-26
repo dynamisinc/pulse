@@ -443,8 +443,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | `Authentication__RateLimits__StaffLoginPerMinute` | `POST /api/auth/staff/login`, staff forgot-password, password reset | 10 | 10 (not set) |
 
   A missing, non-integer or non-positive value keeps the default, so a typo never disables a limiter. Changing an
-  app setting restarts the App Service worker, which also drops the engine's in-memory state for every exercise. Do
-  it at least 30 minutes before StartEx, never during play.
+  app setting restarts the App Service worker, which interrupts every exercise for a moment and turns off automatic
+  sending, swamped mode and ambient chatter. Do it at least 30 minutes before StartEx, never during play.
 
   **Where the numbers come from.** Two minutes is two windows, so a limit admits twice its value in that time.
   - *Sign-in:* one request per person on every route. 100 a minute admits everyone in the first window if nobody

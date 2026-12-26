@@ -242,6 +242,7 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
         Probe("PUT /api/staff/live-ai", PlannerOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
+        Probe("PUT /api/staff/scenario", PlannerOrController); // engine-content-seed/04 ({} is a 400: writes nothing)
         Probe("PUT /api/org/live-ai", OrgAdminOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/enrollments/{id:guid}/lead", PlannerOnly);
 

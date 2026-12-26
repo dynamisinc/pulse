@@ -23,6 +23,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import {
   getLiveAi,
+  liveAiQueryKey,
   setLiveAi,
   type LiveAiError,
   type LiveAiScope,
@@ -105,7 +106,7 @@ export function LiveAiPanel({ scope }: { readonly scope: LiveAiScope }) {
   const headingId = useId()
   const statusId = useId()
   const queryClient = useQueryClient()
-  const queryKey = ['staff', 'live-ai', scope]
+  const queryKey = liveAiQueryKey(scope)
   const query = useQuery<LiveAiState, LiveAiError>({ queryKey, queryFn: () => getLiveAi(scope) })
   const save = useMutation<LiveAiState, LiveAiError, boolean>({
     mutationFn: enabled => setLiveAi(scope, enabled),
