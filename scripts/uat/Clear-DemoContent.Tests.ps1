@@ -1195,7 +1195,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
         It '-WhatIf reports 0 direct messages and says why, runs no DM statement, and still previews the rest' {
             $run = Invoke-Clear -Arguments @{ WhatIf = $true }
 
-            $run.Text | Should -Match 'Direct messages to archive:\s+0\s+\(no DmMessages table: the DirectMessages migration is not applied here\)'
+            $run.Text | Should -Match 'Direct messages to archive:\s+0\s+\(no DmMessages table visible to this login: the DirectMessages migration may not be applied\)'
             $run.Text | Should -Match 'Posts to archive'
             $run.Text | Should -Match 'WhatIf: nothing changed\.'
             Get-Call '\bDmMessages\b' | Where-Object Sql -NotMatch 'OBJECT_ID' | Should -BeNullOrEmpty
@@ -1223,7 +1223,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
             (Get-Call '^UPDATE Posts SET DeletedAt = NULL').Count | Should -Be 1
             $global:ClearFake.Log | Should -Contain 'commit'
             $global:ClearFake.Log | Should -Not -Contain 'rollback'
-            $run.Text | Should -Match 'Direct messages: NOT restored\. The manifest archived 7 message\(s\), but this database has no DmMessages table'
+            $run.Text | Should -Match 'Direct messages: NOT restored\. The manifest archived 7 message\(s\), but no DmMessages table is visible to this login \(the DirectMessages migration may not be applied\)\. Skipped; the rest of the restore is done\.'
             $run.Text | Should -Not -Match 'Restored \d+ of 7 direct message'
         }
 

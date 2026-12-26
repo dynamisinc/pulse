@@ -70,7 +70,8 @@
          message in the show brings it back, numbered after the archived ones, with a correct unread count.
          SQL sends no live push, and an open conversation can keep the archived messages it already holds even
          after it polls: reload any open participant Messages tab after the clear. On a database
-         without the DirectMessages migration (no DmMessages table) it reports 0 direct messages, says why, and
+         where no DmMessages table is visible to the login (no DirectMessages migration, or no permission on the
+         table: OBJECT_ID returns NULL for both) it reports 0 direct messages, says why, and
          runs no DM statement; a restore there warns and skips the messages.
       7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
          vetoed and the items it archived, and the numbers of news articles, weather products, weather
@@ -264,7 +265,8 @@ $ArchiveDmSql = 'UPDATE DmMessages SET DeletedAt = @stamp WHERE ExerciseId = @ex
 $RestoreDmSql = 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
 # A database without the DirectMessages migration has no DmMessages table, and any statement on it would fail the
 # whole clear (-WhatIf included). So the DM part first asks whether the table is there: if not, it reports 0 messages
-# and runs no DM statement; a restore warns and skips the messages instead of failing.
+# and runs no DM statement; a restore warns and skips the messages instead of failing. OBJECT_ID is also NULL for a
+# login with no permission on the table, so the messages say "not visible to this login", not "not migrated".
 $DmTableSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
 function Open-DemoDatabase {
@@ -400,7 +402,7 @@ try {
             if ($scheduledBack -gt 0) { $notes.Add("$scheduledBack restored weather product(s) are SCHEDULED and publish themselves once the scenario clock passes their time: unschedule them in the console if you do not want that.") }
         }
         if ([int] $manifest.dmMessagesArchived -gt 0 -and $dmTableMissing) {
-            Write-Host "  Direct messages: NOT restored. The manifest archived $([int] $manifest.dmMessagesArchived) message(s), but this database has no DmMessages table (the DirectMessages migration is not applied). Skipped; the rest of the restore is done." -ForegroundColor Yellow
+            Write-Host "  Direct messages: NOT restored. The manifest archived $([int] $manifest.dmMessagesArchived) message(s), but no DmMessages table is visible to this login (the DirectMessages migration may not be applied). Skipped; the rest of the restore is done." -ForegroundColor Yellow
         }
         elseif ([int] $manifest.dmMessagesArchived -gt 0) {
             Write-Host "  Restored $dmBack of $([int] $manifest.dmMessagesArchived) direct message(s)." -ForegroundColor $(if ($dmBack -eq [int] $manifest.dmMessagesArchived) { 'Green' } else { 'Yellow' })
@@ -477,7 +479,7 @@ try {
     Write-Host "  Weather products to archive (any status, drafts too):      $($weatherToArchive.Count)   (kept, created since: $($weatherRows.Count - $weatherToArchive.Count))"
     foreach ($product in $weatherToArchive) { Write-Host "    $($product.Status): $(([string] $product.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
     Write-Host "  Weather alerts to archive:                                 $weatherAlertCount   (not cleared yet: $([int] $weatherAlerts.NotCleared))"
-    if ($dmTableMissing) { Write-Host "  Direct messages to archive:                                0   (no DmMessages table: the DirectMessages migration is not applied here)" -ForegroundColor Yellow }
+    if ($dmTableMissing) { Write-Host "  Direct messages to archive:                                0   (no DmMessages table visible to this login: the DirectMessages migration may not be applied)" -ForegroundColor Yellow }
     else { Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))" }
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
