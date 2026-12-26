@@ -144,6 +144,22 @@ every control that changes the exercise is absent. They can still export posts a
 ([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
 evaluators keep their notes outside Pulse.
 
+**The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
+launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
+takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+
+- The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
+  marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
+  **SETUP** marks backdated set-up posts.
+- Removed rows keep their original text and are marked **TAKEN DOWN** or **RETRACTED**. An **EDITED** post
+  shows the text as first posted.
+- The list checks for new rows every 10 seconds. If you have scrolled down or are in the list, new rows wait
+  behind an **N new** button. **Load earlier** goes further back.
+- One limit: a post backdated during conduct to before the newest page of rows does not appear on
+  its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
+- Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
+  turn on **Show noise**.
+
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
