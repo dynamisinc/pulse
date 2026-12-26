@@ -38,7 +38,7 @@ import { useOutlets } from '@/features/channels'
 import { ChannelNotFound, ChannelPending } from '@/features/channels/routing'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import './skin'
-import { WeatherError } from './layout/WeatherStates'
+import { WeatherEmpty, WeatherError } from './layout/WeatherStates'
 import { WeatherOutletContext } from './layout/weatherOutletContext'
 import { WeatherRouteBoundary } from './routes/WeatherRouteBoundary'
 import { WeatherRouteView } from './routes/WeatherRouteView'
@@ -75,7 +75,11 @@ function WeatherOutletFrame({ match }: WeatherOutletFrameProps) {
   const outlet = bySlug
     ? outlets.find(candidate => candidate.slug === match.outletSlug)
     : outlets[0]
-  if (outlet === undefined) return <ChannelNotFound />
+  if (outlet === undefined) {
+    // Weather is in the nav but nothing is set up yet: say so calmly. "Page not found" behind
+    // a tab the participant was just offered reads as a broken site.
+    return match.kind === 'site' && outlets.length === 0 ? <WeatherEmpty /> : <ChannelNotFound />
+  }
   if (match.kind === 'outletHome') return <Navigate to={WEATHER_SITE_PATH} replace />
 
   return (

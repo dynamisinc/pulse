@@ -161,9 +161,11 @@ public sealed class OrganizationScopeSweepTests
         // resolved exercise's EnabledChannels by the IExerciseContext id.
         // channels-foundation 05 (#701): +1 for ContentScheduleRunner.RunTickAsync — the scheduler's read of the exercises
         // its own trusted discovery read found (each one's tenant and persisted scenario time for its per-item scope).
+        // easy-login/15: +1 — GuestJoinService compares a guest's typed name with the names of the staff enrolled in the
+        // host-resolved exercise (Enrollment is exercise-scoped), so no other tenant's person can be read.
         // autonomy-safety/08: +2 for the live-AI switches: LiveAiService (the IExerciseContext exercise) and
         // StoredLiveAiPolicy (the id the reaction loop or the request scope resolved).
-        ["ResolvedScope"] = 38,
+        ["ResolvedScope"] = 39,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and

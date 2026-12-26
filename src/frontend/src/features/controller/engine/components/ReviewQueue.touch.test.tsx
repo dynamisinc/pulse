@@ -56,7 +56,7 @@ describe('ReviewQueue — touch parity (story 14)', () => {
   it('Batch approve (the B key) is a labelled 44px button', async () => {
     await renderQueue()
     const batch = screen.getByTestId('batch-approve')
-    expect(batch).toHaveTextContent(/batch approve/i)
+    expect(batch).toHaveTextContent(/approve all/i)
     expect44(batch)
   })
 

@@ -27,7 +27,7 @@ function renderWithTheme(ui: ReactNode) {
   return render(<ThemeProvider theme={cobraTheme}>{ui}</ThemeProvider>)
 }
 
-/** A palette with one extra focusable inside it, so Tab has somewhere to wrap. */
+/** A palette with a persona list: like the real picker, the list brings the search field. */
 function palette(extra?: ReactNode) {
   return (
     <>
@@ -35,16 +35,21 @@ function palette(extra?: ReactNode) {
       <CommandPalette
         open
         onClose={vi.fn()}
-        renderPersonaResults={() => <button type="button">last control</button>}
+        renderPersonaResults={() => (
+          <>
+            <input aria-label="Search personas" />
+            <button type="button">last control</button>
+          </>
+        )}
       />
     </>
   )
 }
 
 describe('CommandPalette - stands aside for another modal', () => {
-  it('CONTROL: with no other modal it focuses its search field and wraps Tab', () => {
+  it('CONTROL: with no other modal it takes focus into the dialog and wraps Tab', () => {
     renderWithTheme(palette())
-    expect(screen.getByLabelText('Search personas')).toHaveFocus()
+    expect(screen.getByTestId('command-palette')).toHaveFocus()
 
     const last = screen.getByRole('button', { name: 'last control' })
     last.focus()
@@ -60,7 +65,8 @@ describe('CommandPalette - stands aside for another modal', () => {
         <button type="button">inside the other modal</button>
       </div>,
     ))
-    // Focus was not moved into the palette's search field.
+    // Focus was not moved into the palette.
+    expect(screen.getByTestId('command-palette')).not.toHaveFocus()
     expect(screen.getByLabelText('Search personas')).not.toHaveFocus()
   })
 

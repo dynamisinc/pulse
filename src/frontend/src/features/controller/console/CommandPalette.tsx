@@ -188,7 +188,12 @@ export function CommandPalette({
     const panel = panelRef.current
     fallbacksRef.current = focusFallbacks(opener, panel)
     setQuery('')
-    if (panel === null || !hasOtherModalMounted(panel)) searchInputRef.current?.focus()
+    if (panel === null || !hasOtherModalMounted(panel)) {
+      searchInputRef.current?.focus()
+      // With a persona list supplied, ITS field autofocuses. If it did not, never leave focus
+      // outside a modal dialog (Esc is handled on the panel).
+      if (panel !== null && !panel.contains(document.activeElement)) panel.focus()
+    }
     return () => {
       const trigger = triggerRef.current
       if (trigger instanceof HTMLElement && trigger.isConnected) {
@@ -274,6 +279,7 @@ export function CommandPalette({
         aria-label="Console command palette"
         data-command-palette=""
         data-testid="command-palette"
+        tabIndex={-1}
         onKeyDown={handleKeyDown}
         sx={{
           width: '100%',
@@ -287,6 +293,7 @@ export function CommandPalette({
           borderRadius: '10px',
           boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
           overflow: 'hidden',
+          outline: 'none',
         }}
       >
         <Stack
@@ -299,24 +306,35 @@ export function CommandPalette({
             borderBottom: `1px solid ${staffShellTokens.toolstrip.borderColor}`,
           }}
         >
-          <FontAwesomeIcon
-            icon={faMagnifyingGlass}
-            aria-hidden="true"
-            color={staffShellTokens.accent.secondaryText}
-          />
-          <CobraTextField
-            inputRef={searchInputRef}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            placeholder="Search personas…"
-            variant="standard"
-            fullWidth
-            slotProps={{
-              input: { disableUnderline: true },
-              htmlInput: { 'aria-label': 'Search personas' },
-            }}
-            data-testid="command-palette-search"
-          />
+          {/* ONE search field. The supplied persona list brings its own (it filters the list and
+              owns arrows and Enter); a second field here took the focus on Ctrl+K, so typing a
+              name filtered nothing and Enter did nothing. */}
+          {renderPersonaResults ? (
+            <Typography component="h2" sx={{ flex: 1, fontSize: 14, fontWeight: 700 }}>
+              Post as a persona
+            </Typography>
+          ) : (
+            <>
+              <FontAwesomeIcon
+                icon={faMagnifyingGlass}
+                aria-hidden="true"
+                color={staffShellTokens.accent.secondaryText}
+              />
+              <CobraTextField
+                inputRef={searchInputRef}
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="Search personas…"
+                variant="standard"
+                fullWidth
+                slotProps={{
+                  input: { disableUnderline: true },
+                  htmlInput: { 'aria-label': 'Search personas' },
+                }}
+                data-testid="command-palette-search"
+              />
+            </>
+          )}
           {/* Touch twin of Esc (D5-024): visible, labelled, >= 44px. Coarse pointer only, so the
               desktop Tab order (search, then results) is exactly what it was. */}
           {coarse && <Box
@@ -346,7 +364,7 @@ export function CommandPalette({
 
         <Box sx={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
           <Box component="section" aria-label="Personas" data-testid="command-palette-personas">
-            <Stack
+            {!renderPersonaResults && <Stack
               direction="row"
               sx={{
                 alignItems: 'center',
@@ -372,7 +390,7 @@ export function CommandPalette({
               >
                 PERSONAS
               </Typography>
-            </Stack>
+            </Stack>}
 
             {renderPersonaResults
               ? renderPersonaResults({ query, onSelectPersona: handleSelectPersona })

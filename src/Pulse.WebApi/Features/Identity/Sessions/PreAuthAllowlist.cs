@@ -30,6 +30,11 @@ using Microsoft.AspNetCore.Routing;
 ///   story 05). Like the three above they ESTABLISH a session, answer every refusal with the same bodyless 401,
 ///   carry the 16 KiB login body limit and their own rate-limiter policy (<c>easy-login-join</c> /
 ///   <c>easy-login-word</c>), and take the exercise only from the Host-resolved scope.</description></item>
+///   <item><description><c>/api/auth/guest</c> (easy-login/15) — a group-link token and a typed name in the POST body.
+///   It ESTABLISHES a session, and is the ONE route here that creates an account: an exception to COR-011, refused
+///   outright unless <c>Authentication:EasyLogin:GroupLinkEnabled</c> is on, and bounded by the link's own guest limit.
+///   Same body limit and no-store as the two above, its own rate-limiter policy (<c>easy-login-guest</c>), and a bodyless
+///   401 for a token the exercise does not know.</description></item>
 ///   <item><description><c>/api/auth/refresh</c> — self-gating: the refresh token IS the credential, read from
 ///   the request body.</description></item>
 ///   <item><description><c>/api/auth/logout</c> — deliberately a no-op 204 with no session. A client whose
@@ -96,6 +101,7 @@ public static class PreAuthAllowlist
         "POST /api/auth/shared",
         "POST /api/auth/join",
         "POST /api/auth/word",
+        "POST /api/auth/guest",
         "POST /api/auth/refresh",
         "POST /api/auth/logout",
         $"{AnyMethod} /health",

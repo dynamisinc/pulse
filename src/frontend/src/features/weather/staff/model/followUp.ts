@@ -39,7 +39,7 @@ export interface FollowUpOption {
 const OPTIONS: Readonly<Record<FollowUpAction, FollowUpOption>> = {
   update: {
     action: 'update',
-    label: 'Update',
+    label: 'Draft an update',
     effect: 'Draft a new issuance that replaces this product.',
   },
   upgrade: {
@@ -49,7 +49,7 @@ const OPTIONS: Readonly<Record<FollowUpAction, FollowUpOption>> = {
   },
   cancel: {
     action: 'cancel',
-    label: 'Cancel',
+    label: 'Cancel this product',
     effect: 'Draft a cancellation. It ends this product and clears its alert when published.',
   },
 }

@@ -296,6 +296,7 @@ function parseEntry(value: unknown): RosterEntryDto | undefined {
     liveSessions: value.liveSessions,
     ...(lastSignInAt.value !== undefined ? { lastSignInAt: lastSignInAt.value } : {}),
     createdAt: value.createdAt,
+    ...(value.joinedByGroupLink === true ? { joinedByGroupLink: true } : {}),
   }
 }
 

@@ -34,6 +34,13 @@ export const LOGIN_PATH = '/login'
 export const JOIN_PATH = '/join'
 
 /**
+ * The group-link page (easy-login story 15): `${GUEST_JOIN_PATH}/:token`, and bare once the page
+ * has taken the token out of the address bar. Under {@link JOIN_PATH} so it gets the same
+ * no-referrer / no-store headers.
+ */
+export const GUEST_JOIN_PATH = `${JOIN_PATH}/guest`
+
+/**
  * Where a staff/controller member signs in (feature: login, story 03, wired by
  * story 04). Deliberately a SEPARATE path from {@link LOGIN_PATH} rather than a
  * role-aware redirect target: a fail-closed case fires precisely when the role

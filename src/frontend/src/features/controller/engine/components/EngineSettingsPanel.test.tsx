@@ -344,7 +344,7 @@ describe('EngineSettingsPanel — generation-provider cut/restore lever (story 0
     // SAME way assistive tech does (resolving `aria-describedby`), so this
     // proves the programmatic link rather than merely both facts being true
     // independently.
-    expect(cutButton).toHaveAccessibleDescription(/already Fake/i)
+    expect(cutButton).toHaveAccessibleDescription(/no AI service is connected/i)
 
     // Belt-and-braces: assert the association directly too — the id the
     // button's aria-describedby points at resolves to the note element.

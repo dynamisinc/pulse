@@ -23,6 +23,16 @@ still in the right place.
 
 **Your link is personal.** Do not share it or post it. Anyone who has it can sign in as you.
 
+### Got one link for the whole group?
+
+Sometimes staff share one link with everybody, for example in a meeting chat.
+
+1. Open the link and type **your name**. Everyone in the session will see it.
+2. Select **Join**.
+
+If it says your name is taken, add an initial. Keep using the same browser: to switch to another device,
+add Pulse to an iPhone's home screen, or come back the next day, ask staff for your own link first.
+
 ## 2. No link? Sign in with today's word
 
 ![The sign-in page with the Today's word option selected.](img/participant-signin-word.png)
@@ -179,5 +189,6 @@ Common fixes:
 
 - **"This link isn't working any more."** Ask staff for a new link, or sign in with today's word.
 - **"That name or word wasn't recognized."** Check your sign-in name and today's word with staff.
+- **"Joining is closed right now"** or **"This session is full."** Ask your host, then select **Try again**.
 - **"Too many tries."** Wait a minute, then try again.
 - **"Reconnecting…"** Your connection dropped, but you are still signed in. Select **Try again**.

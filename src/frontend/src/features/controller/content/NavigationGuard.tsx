@@ -15,8 +15,7 @@
  *     one is present (`useInDataRouter`, in `useLeaveGuards.ts`); a bare `<MemoryRouter>` in a
  *     test simply has no guard.
  *
- * There was no `useBlocker` precedent in this codebase (the planner settings page documents having
- * deliberately none); this is the first, kept inside this folder.
+ * The planner's settings page mounts it too, with `allowSamePath` (its sections are `?section=`).
  */
 
 import { useEffect, useState } from 'react'
@@ -33,10 +32,13 @@ export interface NavigationGuardProps {
   readonly why: string
   /** Throws the pending changes away (called just before a confirmed navigation proceeds). */
   readonly onDiscard: () => void
+  /** Let a navigation that stays on this path (a `?section=` change) through unasked. */
+  readonly allowSamePath?: boolean
 }
 
-export function NavigationGuard({ active, flush, why, onDiscard }: NavigationGuardProps) {
-  const blocker = useBlocker(active)
+export function NavigationGuard({ active, flush, why, onDiscard, allowSamePath = false }: NavigationGuardProps) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    active && !(allowSamePath && currentLocation.pathname === nextLocation.pathname))
   const [asking, setAsking] = useState(false)
   const blocked = blocker.state === 'blocked'
 

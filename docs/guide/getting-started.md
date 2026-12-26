@@ -119,17 +119,17 @@ the zone named, because staff need real times for troubleshooting.
    follow **Sign in here** under "Staff or controller?" at the bottom of the player sign-in page.
 2. What you see first depends on the address:
    - On **an exercise's address** (`<exercise address>/staff/login`), the page opens on **Username**
-     and **Secret** for that exercise. If you sign in with an email and password instead, select
+     and **Password** for that exercise. If you sign in with an email and password instead, select
      **Sign in with email instead**.
    - On your **organization's address** (`<address>/o/<your organization>`) or on the platform's own
      address, the page opens on **Email** and **Password**. If you were given a username and a secret
-     for one exercise, select **Use a username and secret instead**.
+     for one exercise, select **Use a username and password instead**.
 3. Enter your details and select **Sign in**. (Accounts without an email, such as a shared break-glass
    login, type their username in the **Email** field.) If your email belongs to you in more than one
    organization, Pulse asks you to choose one first. See
    [Signing in to your organization](#signing-in-to-your-organization).
 
-> **Org admins:** sign in with your email and password. Signing in with a username and secret on an
+> **Org admins:** sign in with your email and password. Signing in with a username and password on an
 > exercise's address gives you that exercise only, not **Exercise Management** with the create form.
 >
 > If you are an org admin and the address you were given is a shared exercise address, the page opens on

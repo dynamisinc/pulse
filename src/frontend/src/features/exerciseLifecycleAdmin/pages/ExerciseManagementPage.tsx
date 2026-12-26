@@ -115,8 +115,9 @@ export function ExerciseManagementPage() {
           </Typography>
         </Stack>
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: 860 }}>
-          Every exercise your organization owns, and the place to create a new one. You only ever
-          see your own organization&rsquo;s exercises here.
+          {canCreate
+            ? 'Every exercise your organization owns, and the place to create a new one.'
+            : 'Every exercise your organization owns. An org admin creates new ones.'}
         </Typography>
         <Divider sx={{ mt: 2 }} />
       </Box>

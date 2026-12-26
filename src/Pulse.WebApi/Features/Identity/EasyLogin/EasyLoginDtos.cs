@@ -214,6 +214,11 @@ public sealed class RosterEntryDto
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
 
+    /// <summary><c>true</c> when this person made their own account with the group link (story 15); omitted otherwise.</summary>
+    [JsonPropertyName("joinedByGroupLink")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? JoinedByGroupLink { get; init; }
+
     /// <summary>
     /// Plain-words warnings about what adding the participant also did, e.g. that their org persona was taken out of the
     /// AI cast (persona-management 07, #971). Only on the <c>POST /api/staff/roster</c> response, and omitted when there

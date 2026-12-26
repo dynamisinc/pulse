@@ -38,6 +38,7 @@ public class QueryFilterModelTests
     [InlineData(typeof(PostReaction))]   // demo-polish B1
     [InlineData(typeof(ParticipantLink))] // easy-login/01
     [InlineData(typeof(ExerciseDayWord))] // easy-login/01
+    [InlineData(typeof(ExerciseGroupLink))] // easy-login/15
     [InlineData(typeof(NoisePost))]       // demo-feedback/01
     [InlineData(typeof(ExerciseRuntimeState))] // demo-feedback/17
     [InlineData(typeof(PostEdit))]        // demo-feedback/17

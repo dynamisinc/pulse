@@ -716,9 +716,8 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
                 >
                   <FontAwesomeIcon icon={faCircleInfo} color={chrome.inkFaint} aria-hidden="true" />
                   <Typography sx={{ fontSize: 10.5, color: chrome.inkFaint, lineHeight: 1.4 }}>
-                    This exercise's configured provider is already Fake — cutting has nothing to
-                    change. The lever becomes active once a real (egressing) provider is
-                    configured.
+                    No AI service is connected here. Drafts come from built-in sample text, so there
+                    is nothing to cut off.
                   </Typography>
                 </Stack>
               )}
@@ -796,7 +795,7 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
               </Typography>
               {settings.tiers.length === 0 && (
                 <Typography sx={{ fontSize: 11, color: chrome.inkFaint }}>
-                  No governed tiers are configured for this environment.
+                  No AI models are set up here.
                 </Typography>
               )}
               {settings.tiers.map(tier => (

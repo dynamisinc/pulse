@@ -14,6 +14,8 @@
   padding: 32px 16px 48px;
   box-sizing: border-box;
   color: var(--pulse-brand-on-surface, #1c1c1c);
+  /* The shell resets its content region, so an unset font falls to the browser's serif. */
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 .title {

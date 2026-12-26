@@ -87,7 +87,7 @@ async function renderExerciseForm() {
   )
   // The page opens on email + password unless the host resolved an exercise (#835).
   if (!screen.queryByLabelText(/username/i)) {
-    fireEvent.click(screen.getByRole('button', { name: /use a username and secret instead/i }))
+    fireEvent.click(screen.getByRole('button', { name: /use a username and password instead/i }))
   }
   return result
 }
@@ -95,7 +95,7 @@ async function renderExerciseForm() {
 async function fillAndSubmit(username: string, secret: string) {
   const user = userEvent.setup()
   await user.type(screen.getByLabelText(/username/i), username)
-  await user.type(screen.getByLabelText(/secret/i), secret)
+  await user.type(screen.getByLabelText(/^password/i), secret)
   await user.click(screen.getByRole('button', { name: /^sign in$/i }))
   return user
 }
@@ -126,7 +126,7 @@ describe('StaffSignInPage — AC1: renders a COBRA-styled form with username + s
     await renderExerciseForm()
 
     expect(screen.getByLabelText(/username/i)).toBeInTheDocument()
-    const secretField = screen.getByLabelText(/secret/i)
+    const secretField = screen.getByLabelText(/^password/i)
     expect(secretField).toBeInTheDocument()
     expect(secretField).toHaveAttribute('type', 'password')
     expect(screen.queryByLabelText(/exercise/i)).not.toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('StaffSignInPage — AC1: renders a COBRA-styled form with username + s
     await renderExerciseForm()
 
     await user.type(screen.getByLabelText(/username/i), 'planner1')
-    await user.type(screen.getByLabelText(/secret/i), 'secret-1')
+    await user.type(screen.getByLabelText(/^password/i), 'secret-1')
     await user.keyboard('{Enter}')
 
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1))
@@ -233,7 +233,7 @@ describe('StaffSignInPage — AC2: an unresolved exercise context blocks submiss
       vi.advanceTimersByTime(3100) // the 3 s wait for the host context ends: the email form shows
     })
     fireEvent.click(
-      await screen.findByRole('button', { name: /use a username and secret instead/i }),
+      await screen.findByRole('button', { name: /use a username and password instead/i }),
     )
 
     await fillAndSubmit('planner1', 'secret-1')
@@ -260,9 +260,9 @@ describe('StaffSignInPage — AC4: a 401 shows ONE generic message and clears ON
     await fillAndSubmit('planner1', 'wrong-secret')
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/weren't recognized/i)
+    expect(alert).toHaveTextContent(/don't match/i)
     expect(screen.getByLabelText(/username/i)).toHaveValue('planner1')
-    expect(screen.getByLabelText(/secret/i)).toHaveValue('')
+    expect(screen.getByLabelText(/^password/i)).toHaveValue('')
   })
 })
 
@@ -279,9 +279,9 @@ describe('StaffSignInPage — AC5: a 403 shows a DISTINCT not-assigned message',
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/not assigned to this exercise/i)
-    expect(alert).not.toHaveTextContent(/weren't recognized/i)
+    expect(alert).not.toHaveTextContent(/don't match/i)
     expect(screen.getByLabelText(/username/i)).toHaveValue('planner1')
-    expect(screen.getByLabelText(/secret/i)).toHaveValue('correct-secret')
+    expect(screen.getByLabelText(/^password/i)).toHaveValue('correct-secret')
   })
 })
 

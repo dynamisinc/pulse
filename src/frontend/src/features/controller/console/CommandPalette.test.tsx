@@ -127,13 +127,17 @@ describe('CommandPalette', () => {
     renderWithTheme(
       <PaletteHarness
         renderPersonaResults={({ onSelectPersona }) => (
-          <button
-            type="button"
-            data-testid="persona-option"
-            onClick={() => onSelectPersona('persona-1')}
-          >
-            Persona One
-          </button>
+          <>
+            {/* The real picker brings the one search field and autofocuses it. */}
+            <input aria-label="Search personas" autoFocus />
+            <button
+              type="button"
+              data-testid="persona-option"
+              onClick={() => onSelectPersona('persona-1')}
+            >
+              Persona One
+            </button>
+          </>
         )}
       />,
     )

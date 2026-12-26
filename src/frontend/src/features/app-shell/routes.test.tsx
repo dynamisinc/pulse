@@ -35,6 +35,7 @@ import { api } from '@/core/services/api'
 import { createRoleAwareRoutes } from './routes'
 import type { RoleAwareEntryProps } from './RoleAwareEntry'
 import {
+  GUEST_JOIN_PATH,
   JOIN_PATH,
   LOGIN_PATH,
   PARTICIPANT_FORGOT_PATH,
@@ -140,6 +141,8 @@ describe('createRoleAwareRoutes', () => {
       STAFF_FORGOT_PATH, // #576
       PARTICIPANT_FORGOT_PATH, // #576
       PARTICIPANT_RESET_PATH, // #576
+      `${GUEST_JOIN_PATH}/:token`, // easy-login 15
+      GUEST_JOIN_PATH,
       `${JOIN_PATH}/:token`,
       JOIN_PATH,
       '*',
