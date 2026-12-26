@@ -98,9 +98,14 @@
     tbull-workstation firewall rule for this machine's IP. -ConnectionString connects to another database
     instead (a scratch copy, to try the script out). It is never printed: the undo hint asks for the same
     -ConnectionString again. It's an ops action outside the app, so no telemetry event records it. -WhatIf
-    previews the counts and changes nothing.
+    previews the counts of a clear and changes nothing. It has no restore preview: -WhatIf with
+    -RestoreManifest is refused before the script connects, and nothing is changed.
 
     Rehearsal order: Clear-DemoContent.ps1, then Reset-DemoState.ps1 (which seeds a new storyline).
+
+.PARAMETER WhatIf
+    Preview a clear: print the counts and change nothing. Not supported with -RestoreManifest: that combination
+    stops with an error before connecting, and nothing is changed.
 
 .PARAMETER KeepNews
     Leave the news articles alone: no news statement is run, neither a count nor a write.
@@ -139,6 +144,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Common.ps1"
+
+# A restore has no preview. -WhatIf used to be ignored there, so the restore ran and committed. Refuse the
+# combination before connecting: no read, no transaction, no write.
+if ($WhatIf -and $RestoreManifest) { throw '-WhatIf is not supported with -RestoreManifest; nothing was changed. Run the restore without -WhatIf, or -WhatIf alone to preview a clear.' }
 
 $Vetoed = 4                  # DraftDisposition.Vetoed  (Pulse.Core Features/Autonomy/Models/EngineReviewItem.cs)
 $Clearable = @(0, 2)         # DraftDisposition.Queued, DraftDisposition.Held

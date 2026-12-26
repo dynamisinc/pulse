@@ -21,6 +21,7 @@
       - the summary lists the imported items, the ones mid-publish, and a stuck claim (older than the lease);
         -WhatIf writes nothing;
       - the manifest records the database, and the drafts and items the UPDATEs changed (their OUTPUT);
+      - -RestoreManifest with -WhatIf is refused before connecting (no read, no transaction, no write);
       - -RestoreManifest refuses another database, restores the items, warns about a restored firing item, skips
         and reports an item whose Inject # a live item holds (or that is no longer archived by that run), and an
         older manifest still restores posts and drafts;
@@ -551,6 +552,19 @@ WHERE i.Id = @id AND i.ExerciseId = @ex AND i.DeletedAt = @stamp AND i.ExternalR
 
             "$($run.Error)" | Should -Match 'That manifest is for exercise'
             $global:ClearFake.Log | Should -Not -Contain 'begin'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        }
+
+        It '-WhatIf with -RestoreManifest is refused before connecting: no UPDATE, no begin, no commit' {
+            $global:ClearFake.DmBack = 7
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3 -Dm 7); WhatIf = $true } -AllowError
+
+            "$($run.Error)" | Should -Match '-WhatIf is not supported with -RestoreManifest; nothing was changed\.'
+            Should -Invoke Open-DemoDatabase -Times 0 -Exactly
+            $global:ClearFake.Calls | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'begin'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
             Get-Call '^UPDATE' | Should -BeNullOrEmpty
         }
     }
