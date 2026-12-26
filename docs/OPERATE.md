@@ -1,7 +1,8 @@
 # Operate (UAT)
 
-> Proportional to where Pulse actually is: UAT only, no production. This is the whole ceremony until prod
-> exists — do not write a production-shaped runbook the project can't honor.
+> **Production:** first launch and later deployments are in [`PRODUCTION-LAUNCH.md`](PRODUCTION-LAUNCH.md).
+
+> This file is about UAT.
 > Companion to [`ORCHESTRATION_MECHANICS.md`](ORCHESTRATION_MECHANICS.md) (the build/gate loop).
 
 ## Gate order
@@ -340,7 +341,8 @@ in the console are unchanged (#945): see
 
 ## Cadence connection (#529)
 
-Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** until this is set:
+Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** by default. For UAT,
+`cadenceLinkEnabled` in `infrastructure/parameters/uat.bicepparam` sets it, and **Deploy Infrastructure** applies it:
 
 | App setting | Meaning |
 |---|---|
@@ -353,6 +355,9 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
   **Disconnect** or makes a new key.
 - **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
 - **The Cadence server needs** `Pulse__BaseUrl` set to this API's address.
+- **After a rehearsal, reset both apps.** An item that has fired here is not posted again, so resetting the inject only in
+  Cadence and firing it again shows it as published and posts nothing. `Invoke-DemoReset.ps1` archives the items; then
+  reset the injects in Cadence and send them again.
 - **Already imported from a spreadsheet?** Cadence identifies its injects by their permanent id, a spreadsheet by Inject #.
   Delete the imported items before sending from Cadence, or each inject is on the run sheet twice.
 
