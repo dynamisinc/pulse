@@ -58,7 +58,7 @@ The console shows both, Cadence-style:
 
 To check what participants are seeing without leaving the console:
 
-1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal setup**
+1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal Setup**
    and on the **Top Stories** board.
 2. The work area is replaced by a read-only copy of the participant app, labelled
    **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real content and alert bar. You can open
@@ -113,8 +113,9 @@ If you have only one assignment the panel does not appear; the exercise name in 
 ### Other staff surfaces
 
 The **PULSE** lockup at the top left opens a menu of the staff surfaces your role can reach. For a controller these
-are **Controller Console**, **Exercise Management**, **Participants**, **Exercise Report**, **Channel content**,
-**Weather Zones**, **Persona Library**, **Portal Setup** and **Top Stories**. Portal Setup's
+are **Controller Console**, **Exercise Management**, **Participants**, **Exercise Report**,
+**Evaluator Dashboard**, **Channel content**, **Weather Zones**, **Persona Library**, **Portal Setup**
+and **Top Stories**. Portal Setup's
 [starter stories](#starter-stories) are covered in section 3. Exercise Management
 and Participants are covered in the [Planner guide](planner-guide.md).
 

@@ -114,8 +114,9 @@ Management**, and invites staff and issues their sign-in links through **People*
 **Organization persona.** A persona for an agency or organization, such as a county emergency
 management office. A player can be given one to operate. The roster marks it **Org**.
 
-**Participant.** A player in the exercise. Participants use whichever of the exercise's social network, news, portal and
-weather pages are turned on, and never see a staff screen. See the [Participant guide](participant-guide.md).
+**Participant.** A player in the exercise. Participants use whichever of the exercise's social
+network, news, portal and weather pages are turned on, and never see a staff screen. See the
+[Participant guide](participant-guide.md).
 
 **Pause tiers.** The three levels of hold in the Controller Console:
 **Pause injects** (the world keeps living), **Pause engine** (no new AI content) and **Freeze world**

@@ -1115,7 +1115,7 @@ Work through this list the day before the exercise and again on the morning.
       controller is the **Lead**.
 - [ ] If your exercise uses News, [starter stories](#starter-stories) are added shortly before StartEx.
 - [ ] Use **Preview as participant** in the staff header to see Social and, where available, the Portal as
-      players will see them. From **Portal setup** and **Top Stories** it opens on the Portal. It shows saved
+      players will see them. From **Portal Setup** and **Top Stories** it opens on the Portal. It shows saved
       settings only, and links stay inside the preview (see the
       [Controller guide](controller-guide.md#preview-as-participant)).
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
