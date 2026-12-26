@@ -1,0 +1,256 @@
+namespace Pulse.WebApi.Tests.Features.Portal.Seed;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Data.Extensions;
+using Pulse.WebApi.Features.Channels;
+using Pulse.WebApi.Features.Channels.Content.Read;
+using Pulse.WebApi.Features.Channels.Content.Staff;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.ExerciseConfiguration;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Identity.Staff;
+using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.News;
+using Pulse.WebApi.Features.Portal;
+using Pulse.WebApi.Features.Realtime;
+using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Tests.Features.Identity.Staff;
+using Pulse.WebApi.Tests.Features.Social;
+using Pulse.WebApi.Tests.Helpers;
+
+/// <summary>
+/// A TestServer host wired the way <c>Program.cs</c> wires the starter-pack seed (exercise-portal story 21): persistence +
+/// exercise scoping, the exercise clock, <c>AddChannels()</c> (the REAL publish funnel), <c>AddNewsChannel()</c> (the REAL
+/// article kind and its <c>article-rich</c> body profile) and <c>AddPortal()</c> + <c>MapPortal()</c> behind the shipped
+/// staff and role filters, plus the participant read (<c>MapContentRead()</c>) and the staff content API
+/// (<c>MapStaffContent()</c>) to look at the result from both worlds, against the shared real-SQL database. Only the edges
+/// are doubled: the caller's identity and scope (switchable per call), a frozen wall clock (so the exercise clock does not
+/// move), the media URL signer and the broadcaster.
+/// </summary>
+internal sealed class FillerSeedTestHost : IAsyncDisposable
+{
+    /// <summary>The scenario instant the exercise clock is started at, far from the wall clock.</summary>
+    public static readonly DateTimeOffset ScenarioStart = new(2033, 9, 4, 8, 0, 0, TimeSpan.Zero);
+
+    private readonly WebApplication _app;
+    private readonly CallerHolder _caller;
+
+    private FillerSeedTestHost(WebApplication app, CallerHolder caller, string connectionString)
+    {
+        _app = app;
+        _caller = caller;
+        ConnectionString = connectionString;
+        Client = app.GetTestClient();
+    }
+
+    public HttpClient Client { get; }
+
+    public string ConnectionString { get; }
+
+    public IServiceProvider Services => _app.Services;
+
+    public RecordingBroadcaster Broadcaster => _app.Services.GetRequiredService<RecordingBroadcaster>();
+
+    public IExerciseClock Clock => _app.Services.GetRequiredService<IExerciseClock>();
+
+    /// <summary>Makes every following request act in <paramref name="exerciseId"/> as <paramref name="staffUserId"/> (null = a participant).</summary>
+    public void ActAs(Guid? exerciseId, Guid? staffUserId)
+    {
+        _caller.ExerciseId = exerciseId;
+        _caller.StaffUserId = staffUserId;
+    }
+
+    public static async Task<FillerSeedTestHost> StartAsync(string connectionString)
+    {
+        var caller = new CallerHolder();
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+
+        builder.Services.AddDbContext<PulseDbContext>(options => options.UseSqlServer(connectionString));
+        builder.Services.AddExerciseScoping();
+        builder.Services.AddExerciseClock();
+        builder.Services.AddExerciseConfiguration();
+        builder.Services.AddChannels();
+        builder.Services.AddNewsChannel();
+        builder.Services.AddExerciseLifecycle();
+        builder.Services.AddPortal();
+
+        builder.Services.RemoveAll<TimeProvider>();
+        builder.Services.AddSingleton<TimeProvider>(new ManualTimeProvider(DateTimeOffset.UtcNow));
+        builder.Services.AddSingleton<SignerProbe>();
+        builder.Services.AddScoped<IMediaUrlSigner>(sp =>
+            new FakeMediaUrlSigner(sp.GetRequiredService<IExerciseContext>(), sp.GetRequiredService<SignerProbe>()));
+        builder.Services.AddSingleton<RecordingBroadcaster>();
+        builder.Services.RemoveAll<IFeedBroadcaster>();
+        builder.Services.AddSingleton<IFeedBroadcaster>(sp => sp.GetRequiredService<RecordingBroadcaster>());
+
+        builder.Services.AddScoped<StaffAssignmentService>();
+        builder.Services.RemoveAll<ICurrentStaffSessionAccessor>();
+        builder.Services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(
+            caller.StaffUserId is { } staff
+                ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff }
+                : null));
+        builder.Services.RemoveAll<IExerciseContext>();
+        builder.Services.AddScoped<IExerciseContext>(_ => new ExerciseContext { CurrentExerciseId = caller.ExerciseId });
+
+        var app = builder.Build();
+
+        app.UseExerciseLifecycleGating();
+        app.MapPortal();
+        app.MapContentRead();
+        app.MapStaffContent();
+        await app.StartAsync();
+
+        return new FillerSeedTestHost(app, caller, connectionString);
+    }
+
+    /// <summary>A context outside any request, scoped to <paramref name="exerciseId"/>.</summary>
+    public PulseDbContext Db(Guid? exerciseId)
+    {
+        var options = new DbContextOptionsBuilder<PulseDbContext>().UseSqlServer(ConnectionString).Options;
+        return new PulseDbContext(options, new ExerciseContext { CurrentExerciseId = exerciseId });
+    }
+
+    /// <summary>
+    /// Seeds an exercise with one staff user in <paramref name="role"/>, a news outlet unless told otherwise, and its clock
+    /// started at <see cref="ScenarioStart"/> unless told otherwise.
+    /// </summary>
+    public async Task<SeededExercise> SeedExerciseAsync(
+        string role = "controller",
+        string enabledChannels = "social,portal,news,press,weather",
+        bool withNewsOutlet = true,
+        bool startClock = true,
+        string status = "live")
+    {
+        var exerciseId = Guid.NewGuid();
+        var staffUserId = Guid.NewGuid();
+        await using (var db = Db(exerciseId))
+        {
+            db.Exercises.Add(new Exercise
+            {
+                OrganizationId = Organization.DefaultOrganizationId,
+                Id = exerciseId,
+                Name = "Fairhaven water",
+                TimeZone = "UTC",
+                Status = status,
+                EnabledChannels = enabledChannels,
+            });
+            db.StaffUsers.Add(StaffTenantSeed.StaffUserFor(staffUserId));
+            db.Enrollments.Add(NewEnrollment(exerciseId, staffUserId, role));
+            if (withNewsOutlet)
+            {
+                db.Outlets.Add(ChannelRows.Outlet(exerciseId, slug: "metro-desk-9"));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        if (startClock)
+        {
+            Clock.Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        }
+
+        return new SeededExercise(exerciseId, staffUserId);
+    }
+
+    /// <summary>Enrolls another staff user in the exercise.</summary>
+    public async Task<Guid> AddStaffAsync(Guid exerciseId, string role)
+    {
+        var staffUserId = Guid.NewGuid();
+        await using var db = Db(exerciseId);
+        db.StaffUsers.Add(StaffTenantSeed.StaffUserFor(staffUserId));
+        db.Enrollments.Add(NewEnrollment(exerciseId, staffUserId, role));
+        await db.SaveChangesAsync();
+        return staffUserId;
+    }
+
+    public async Task AddOutletAsync(Guid exerciseId, string slug, string channelId)
+    {
+        await using var db = Db(exerciseId);
+        db.Outlets.Add(ChannelRows.Outlet(exerciseId, slug, channelId));
+        await db.SaveChangesAsync();
+    }
+
+    public async Task SetCityNameAsync(Guid exerciseId, string cityName)
+    {
+        await using var db = Db(exerciseId);
+        db.PortalConfigs.Add(new PortalConfig
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            LayoutKey = "anchor",
+            ModulesJson = "[]",
+            CityName = cityName,
+            Version = 1,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Every content item in the exercise, soft-deleted ones included.</summary>
+    public async Task<List<ContentItem>> ItemsAsync(Guid exerciseId)
+    {
+        await using var db = Db(exerciseId);
+        return await db.IncludingSoftDeleted<ContentItem>().AsNoTracking().ToListAsync();
+    }
+
+    /// <summary>Every content item that names <paramref name="exerciseId"/>, read past the filter (to prove isolation).</summary>
+    public async Task<List<ContentItem>> ItemsIgnoringFiltersAsync(Guid exerciseId)
+    {
+        await using var db = Db(null);
+        return await db.ContentItems.IgnoreQueryFilters().AsNoTracking().Where(item => item.ExerciseId == exerciseId).ToListAsync();
+    }
+
+    public async Task<List<TelemetryEvent>> ContentEventsAsync(Guid exerciseId)
+    {
+        await using var db = Db(exerciseId);
+        return await db.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.EventType.StartsWith("content_"))
+            .ToListAsync();
+    }
+
+    public Task<HttpResponseMessage> SeedAsync() =>
+        Client.PostAsync(new Uri("/api/portal/filler/seed", UriKind.Relative), content: null);
+
+    public Task<HttpResponseMessage> GetAsync(string path) => Client.GetAsync(new Uri(path, UriKind.Relative));
+
+    public async ValueTask DisposeAsync()
+    {
+        Client.Dispose();
+        await _app.DisposeAsync();
+    }
+
+    private static Enrollment NewEnrollment(Guid exerciseId, Guid staffUserId, string role) => new()
+    {
+        Id = Guid.NewGuid(),
+        PersonId = staffUserId,
+        ExerciseId = exerciseId,
+        Role = role,
+        CreatedAt = DateTimeOffset.UtcNow,
+    };
+
+    private sealed class CallerHolder
+    {
+        public Guid? ExerciseId { get; set; }
+
+        public Guid? StaffUserId { get; set; }
+    }
+}
+
+/// <summary>An exercise this host seeded and its staff user.</summary>
+internal sealed record SeededExercise(Guid ExerciseId, Guid StaffUserId);
