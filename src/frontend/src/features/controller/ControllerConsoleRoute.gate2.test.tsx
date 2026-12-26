@@ -339,7 +339,8 @@ describe('Ctrl+K then typing - the palette has ONE search field and it filters',
     await user.keyboard('{Control>}k{/Control}')
     const list = await screen.findByTestId('persona-picker-list')
     await waitFor(() => expect(within(list).getAllByTestId(/^persona-picker-option-/).length).toBeGreaterThan(1))
-    expect(within(screen.getByTestId('command-palette')).getAllByRole('textbox')).toHaveLength(1)
+    const open = within(screen.getByTestId('command-palette'))
+    expect([...open.queryAllByRole('textbox'), ...open.queryAllByRole('combobox')]).toHaveLength(1)
 
     await user.keyboard('FairhavenWaterUpd')
     await waitFor(() => expect(within(list).getAllByTestId(/^persona-picker-option-/)).toHaveLength(1))
