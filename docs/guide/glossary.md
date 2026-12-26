@@ -29,8 +29,8 @@ its countdown ends.
 to write today's word on. Print cards from **Participants > Print cards**. Sometimes called a join
 card.
 
-**Channel.** One part of the player world. Only the social network is available today. News, TV,
-newspaper, wire, press room and weather are not available yet.
+**Channel.** One part of the player world: Social, Portal, News (with its outlets) or Weather. Each
+exercise chooses which are turned on. The Press Room is not available yet.
 
 **Citizen persona.** The persona Pulse creates for a player who is not operating an organization
 account. It is named after them, for example `@jane_smith`. The roster marks it **Auto citizen**.

@@ -332,7 +332,7 @@ the form with unsaved changes, the section list shows a notice.
      blank if the dates are not fixed. These are planning dates only. They do not start or end the
      exercise.
 2. Select **Channels**. Under **Enabled channels**, tick the channels players can use. At least one
-   must be on. *Only the social network is available today.*
+   must be on. *Social, Portal, News and Weather are available. The Press Room is not available yet.*
 3. Select **Theming & outlets** and set:
    - **Brand name**: the name players see across every channel.
    - **Primary color**, **Accent color**, **Surface color** and **On-surface color**: hex values such
@@ -1012,6 +1012,9 @@ clock starts, so they appear together instead of one an hour.
 - **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  Ask a controller to open **Channel content** from the screen menu, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet.
 
 Planners and controllers can add starter stories. Evaluators cannot.
 

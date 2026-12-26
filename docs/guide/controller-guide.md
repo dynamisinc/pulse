@@ -178,6 +178,9 @@ clock starts, so they appear together instead of one an hour.
 - **Pressing the button again is safe.** It adds nothing twice and never overwrites edits.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  To fix it, open **Channel content** from the menu at the top left, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet, so a planner needs to ask you.
 
 Controllers and planners can add starter stories. Evaluators cannot.
 
