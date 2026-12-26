@@ -68,7 +68,8 @@
          (DmReadStates) have no DeletedAt column and are left as they are. The app does not list a conversation
          with no live message, so a conversation whose every message was archived drops out of the lists; a new
          message in the show brings it back, numbered after the archived ones, with a correct unread count.
-         SQL sends no live push: an open inbox drops the messages at its next poll or refresh. On a database
+         SQL sends no live push, and an open conversation can keep the archived messages it already holds even
+         after it polls: reload any open participant Messages tab after the clear. On a database
          without the DirectMessages migration (no DmMessages table) it reports 0 direct messages, says why, and
          runs no DM statement; a restore there warns and skips the messages.
       7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
