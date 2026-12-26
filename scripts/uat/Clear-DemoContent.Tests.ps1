@@ -1022,3 +1022,141 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         @($global:ClearFake.Calls | Where-Object { $_.Parameters['@channel'] -ceq 'weather' }) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Clear-DemoContent.ps1: direct messages (story 11)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        $global:ClearFake.DmMessages = 7
+        $global:ClearFake.DmConversations = 3
+        $global:ClearFake.DmKept = 2
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll { Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue }
+
+    It '-WhatIf reports the count, the conversations and the ones kept, and changes nothing' {
+        $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+        $run.Text | Should -Match 'Direct messages to archive:\s+7\s+\(in 3 conversation\(s\); kept, created since: 2\)'
+        $run.Text | Should -Match 'WhatIf: nothing changed\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Not -Contain 'begin'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'the preview is one pinned read of this exercise''s live messages, split at -Before' {
+        Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+        $preview = @(Get-Call '\bFROM DmMessages\b')
+        $preview.Count | Should -Be 1
+        Format-Sql $preview[0].Sql | Should -BeExactly (Format-Sql @'
+SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Messages,
+       COUNT(DISTINCT CASE WHEN CreatedWallClock < @before THEN ConversationId END) AS Conversations,
+       COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept
+FROM DmMessages
+WHERE ExerciseId = @ex AND DeletedAt IS NULL
+'@)
+        $preview[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $preview[0].Parameters['@before'] | Should -Be $script:Before
+    }
+
+    It 'soft-deletes the messages with a pinned UPDATE, in the posts'' transaction and with their stamp, before the commit' {
+        $run = Invoke-Clear
+
+        $fake = $global:ClearFake
+        $archive = @(Get-Call '^UPDATE DmMessages')
+        $archive.Count | Should -Be 1
+        Format-Sql $archive[0].Sql | Should -BeExactly 'UPDATE DmMessages SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+        $archive[0].NonQuery | Should -BeTrue -Because 'the count is the statement''s own rows affected'
+        $archive[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $archive[0].Parameters['@before'] | Should -Be $script:Before
+        $archive[0].Parameters['@stamp'] | Should -Be (Get-Call '^UPDATE Posts SET DeletedAt = @stamp')[0].Parameters['@stamp']
+        [object]::ReferenceEquals($archive[0].Transaction, $fake.Transaction) | Should -BeTrue
+        $log = @($fake.Log)
+        [array]::IndexOf($log, ($log | Where-Object { $_ -match '^UPDATE DmMessages' })) | Should -BeLessThan ([array]::IndexOf($log, 'commit'))
+
+        $manifest = Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json
+        $manifest.dmMessagesArchived | Should -Be 7
+        $run.Text | Should -Match 'Archived 7 direct message\(s\)\.'
+    }
+
+    It 'only DmMessages of this exercise is touched: no conversation or read-marker statement, and no DELETE' {
+        Invoke-Clear | Out-Null
+        $global:ClearFake.DmBack = 7
+        Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -Dm 7) } | Out-Null
+
+        $onDm = @($global:ClearFake.Calls | Where-Object Sql -Match '\bDm\w+')
+        $onDm.Count | Should -Be 3      # preview, archive; then the restore
+        foreach ($call in $onDm) {
+            $call.Sql | Should -Match '\bDmMessages\b' -Because $call.Sql
+            $call.Sql | Should -Match 'WHERE ExerciseId = @ex AND' -Because $call.Sql
+            $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
+        }
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\b(DmConversations|DmReadStates)\b') | Should -BeNullOrEmpty
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty
+    }
+
+    It 'direct messages alone are enough to clear, and a second run then finds nothing' {
+        $fake = $global:ClearFake
+        $fake.OldPosts = 0; $fake.Drafts = @(); $fake.VetoedDrafts = @(); $fake.ImportedItems = @(); $fake.ArchivedItems = @()
+
+        (Invoke-Clear).Text | Should -Match 'Archived 7 direct message\(s\)\.'
+        $fake.DmMessages = 0; $fake.DmConversations = 0; $fake.Calls.Clear()
+        (Invoke-Clear).Text | Should -Match 'Nothing to clear\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+    }
+
+    It 'no messages to archive: no UPDATE on DmMessages, and the manifest records 0' {
+        $global:ClearFake.DmMessages = 0
+        $global:ClearFake.DmConversations = 0
+
+        (Invoke-Clear).Text | Should -Match 'Archived 0 direct message\(s\)\.'
+        Get-Call '^UPDATE DmMessages' | Should -BeNullOrEmpty
+        (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).dmMessagesArchived | Should -Be 0
+    }
+
+    It 'a failing message archive rolls the whole clear back and leaves no manifest' {
+        $global:ClearFake.Fail = '^UPDATE DmMessages SET DeletedAt = @stamp'
+
+        (Invoke-Clear -AllowError).Error | Should -Not -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Contain 'rollback'
+        $global:ClearFake.Log | Should -Not -Contain 'commit'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'a restore un-archives this exercise''s messages of that run''s stamp, inside the restore''s transaction' {
+        $global:ClearFake.DmBack = 7
+
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 7) }
+
+        $restore = @(Get-Call '^UPDATE DmMessages SET DeletedAt = NULL')
+        $restore.Count | Should -Be 1
+        Format-Sql $restore[0].Sql | Should -BeExactly 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+        $restore[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $restore[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+        [object]::ReferenceEquals($restore[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        $global:ClearFake.Log | Should -Contain 'commit'
+        $run.Text | Should -Match 'Restored 7 of 7 direct message\(s\)\.'
+    }
+
+    It 'says so when fewer messages come back than the run archived' {
+        $global:ClearFake.DmBack = 5
+
+        (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 7) }).Text | Should -Match 'Restored 5 of 7 direct message\(s\)\.'
+    }
+
+    It 'a manifest without dmMessagesArchived (an older one), or with 0, runs no DM statement' -ForEach @(@{ Dm = -1 }, @{ Dm = 0 }) {
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm $Dm) }
+
+        Get-Call '\bDmMessages\b' | Should -BeNullOrEmpty
+        $run.Text | Should -Not -Match 'direct message'
+    }
+}
