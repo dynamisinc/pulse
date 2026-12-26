@@ -687,7 +687,7 @@ export function ControllerConsole(
                 its own scroll; if the area is too short, this box overflows and
                 the region itself scrolls instead. */}
                 <Stack sx={{ gap: 1.5, p: '18px 22px', height: '100%', boxSizing: 'border-box' }}>
-                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                     <FontAwesomeIcon
                       icon={faTowerBroadcast}
                       color={staffShellTokens.header.background}

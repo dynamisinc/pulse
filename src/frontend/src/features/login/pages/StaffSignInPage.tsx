@@ -844,6 +844,7 @@ export function StaffSignInPage() {
   return (
     <ThemeProvider theme={cobraTheme}>
       <Box
+        component="main"
         sx={{
           display: 'flex',
           minHeight: '100vh',
