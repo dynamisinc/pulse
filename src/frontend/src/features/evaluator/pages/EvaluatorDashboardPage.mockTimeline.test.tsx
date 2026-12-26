@@ -49,4 +49,18 @@ describe('EvaluatorDashboardPage in a mock build — Timeline', () => {
     expect(older.items).toHaveLength(3)
     expect(older.items.some(item => seen.has(item.id))).toBe(false)
   })
+
+  it('writes rows as the server does', () => {
+    const { items } = mockTimelinePage({ includeNoise: true })
+    for (const item of items) {
+      expect(item.scenarioTime).toMatch(/-04:00$/)
+      expect(item.wallClockTime ?? '+00:00').toMatch(/\+00:00$/)
+      expect(item.personaHandle ?? '').not.toContain('@')
+      const isPost = item.kind === 'post' || item.kind === 'reply'
+      expect(item.mediaCount === null).toBe(!isPost)
+    }
+    expect(items.some(item => item.actorName === null)).toBe(true)
+    const system = mockTimelinePage({ channel: ['system'] }).items
+    expect(system.some(item => item.kind === 'inject_fired')).toBe(true)
+  })
 })

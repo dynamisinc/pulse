@@ -39,6 +39,7 @@ import {
   type TimelineFilterState,
 } from './timeline/timelineFilterState'
 import { TimelineRowItem } from './timeline/TimelineRowItem'
+import { actorLabel } from './timeline/actorLabel'
 import { useHeldArrivals } from './timeline/useHeldArrivals'
 
 export const TIMELINE_SEARCH_DEBOUNCE_MS = 300
@@ -64,10 +65,14 @@ function useDebounced(value: string, delayMs: number): string {
   return debounced
 }
 
-/** The typed range in the exercise zone, as inclusive ISO bounds (the To minute included). */
+/**
+ * The typed range in the exercise zone, as inclusive ISO bounds (the To minute included). A
+ * reversed range is not sent: the server refuses it.
+ */
 function rangeBounds(from: string, to: string, timeZone: string): { from?: string; to?: string } {
   const start = from === '' ? null : zonedLocalToInstant(from, timeZone)
   const end = to === '' ? null : zonedLocalToInstant(to, timeZone)
+  if (start && end && start > end) return {}
   return {
     ...(start ? { from: start.toISOString() } : {}),
     ...(end ? { to: new Date(end.getTime() + 59_999).toISOString() } : {}),
@@ -86,9 +91,9 @@ function MockRowActions({ row, timeZone, tools }: {
       <Tooltip title="Bookmark (B)">
         <IconButton
           size="small"
-          aria-label={`Bookmark ${row.actorName}`}
+          aria-label={`Bookmark ${actorLabel(row)}`}
           onClick={() => tools.onBookmark(
-            `${row.actorName} · ${formatScenarioTime(row.scenarioTime, timeZone)}`,
+            `${actorLabel(row)} · ${formatScenarioTime(row.scenarioTime, timeZone)}`,
           )}
           sx={{ border: '1px solid #c4c4c4', borderRadius: '6px' }}
         >

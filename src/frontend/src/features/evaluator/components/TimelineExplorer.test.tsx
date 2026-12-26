@@ -324,6 +324,34 @@ describe('filters', () => {
     expect(lastParams()).toEqual({ channel: ['social', 'news', 'weather', 'system'] })
   })
 
+  it('does not send a reversed range, and says so', async () => {
+    await renderExplorer()
+    fireEvent.change(screen.getByLabelText('From (scenario)'), {
+      target: { value: '2031-03-05T11:00' },
+    })
+    fireEvent.change(screen.getByLabelText('To (scenario)'), {
+      target: { value: '2031-03-05T10:00' },
+    })
+    await advance(300)
+    expect(lastParams()).toEqual({})
+    expect(screen.getByText('To is before From: range not applied')).toBeInTheDocument()
+  })
+
+  it('caps the search at the server limit', async () => {
+    await renderExplorer()
+    expect(screen.getByLabelText('Search')).toHaveAttribute('maxlength', '100')
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'a'.repeat(140) } })
+    await advance(300)
+    expect(lastParams()).toEqual({ q: 'a'.repeat(100) })
+  })
+
+  it('offers inject rows under SYSTEM / INJECTS', async () => {
+    await renderExplorer()
+    fireEvent.click(screen.getByRole('button', { name: 'SYSTEM / INJECTS' }))
+    await advance()
+    expect(lastParams()).toEqual({ channel: ['system'] })
+  })
+
   it('debounces the search', async () => {
     await renderExplorer()
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'fl' } })
@@ -353,7 +381,7 @@ describe('filters', () => {
     await renderExplorer()
     const channels = within(screen.getByRole('group', { name: 'CHANNEL' }))
     expect(channels.getAllByRole('button').map(b => b.textContent))
-      .toEqual(['All', 'SOCIAL', 'NEWS', 'SYSTEM'])
+      .toEqual(['All', 'SOCIAL', 'NEWS', 'SYSTEM / INJECTS'])
     expect(screen.queryByRole('group', { name: 'STORYLINE' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /view in situ|bookmark/i })).not.toBeInTheDocument()
   })
@@ -406,6 +434,35 @@ describe('rows', () => {
     expect(within(item).getByText('D. Reyes')).toBeInTheDocument()
     expect(within(item).getByText('PERSONA')).toBeInTheDocument()
     expect(within(item).getByText(/2 attachments/)).toBeInTheDocument()
+  })
+})
+
+describe('server row shapes', () => {
+  it('names an unresolved actor, and shows no attachment line for a null media count', async () => {
+    serve(page([
+      row('p', 3, { actorName: null, mediaCount: null }),
+      row('c', 2, { kind: 'content_published', channel: 'news', actorName: null, mediaCount: null }),
+    ]))
+    await renderExplorer()
+    expect(within(rowOf('p')).getByText('Unknown account')).toBeInTheDocument()
+    expect(within(rowOf('c')).getByText('Unknown outlet')).toBeInTheDocument()
+    expect(screen.queryByText(/attachment/)).not.toBeInTheDocument()
+  })
+
+  it('renders an inject row on the system channel as text', async () => {
+    serve(page([row('inject_fired:i', 2, {
+      kind: 'inject_fired',
+      channel: 'system',
+      origin: 'inject',
+      actorName: 'Inject 041',
+      mediaCount: null,
+      target: { type: 'injectItem', id: 'i' },
+    })]))
+    await renderExplorer()
+    const item = rowOf('inject_fired:i')
+    for (const word of ['SYSTEM', 'INJECT FIRED', 'INJECT', 'Inject 041']) {
+      expect(within(item).getByText(word)).toBeInTheDocument()
+    }
   })
 })
 

@@ -6,11 +6,11 @@
  * through the same hook and components as a real one. Honours the server filters and paging.
  * The `mock` extras on each row (storyline, replay jump, D6 decorations) exist only here.
  *
- * Three rows are added so the taken-down, setup / pre-start and noise renderings are visible.
+ * Times, null fields and handles are written as the server writes them. Rows are added so the
+ * taken-down, setup / pre-start, noise, inject, alert and unresolved-actor renderings are visible.
  */
 
 import { AxiosHeaders, type AxiosAdapter } from 'axios'
-import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import type { TimelineEvent } from '../types'
 import { TIMELINE_EVENTS } from './mockData'
 import { scenarioClock } from './scenarioTime'
@@ -26,6 +26,8 @@ import type {
 /** The zone of the mock exercise context, so rows read as the D6 clock times. */
 const MOCK_TIME_ZONE = 'America/New_York'
 const MOCK_SCENARIO_DATE = '2026-08-18'
+/** New York's offset on that date. */
+const MOCK_ZONE_OFFSET = '-04:00'
 const MOCK_WALL_START = Date.parse('2026-12-01T14:00:00Z')
 const DEFAULT_LIMIT = 200
 
@@ -39,8 +41,11 @@ const NO_FLAGS: TimelineRowFlags = {
 }
 
 function scenarioIso(t: number): string {
-  const local = `${MOCK_SCENARIO_DATE}T${scenarioClock(t)}`
-  return (zonedLocalToInstant(local, MOCK_TIME_ZONE) ?? new Date(0)).toISOString()
+  return `${MOCK_SCENARIO_DATE}T${scenarioClock(t)}:00.0000000${MOCK_ZONE_OFFSET}`
+}
+
+function wallIso(t: number): string {
+  return new Date(MOCK_WALL_START + t * 60_000).toISOString().replace('Z', '0000+00:00')
 }
 
 function originOf(origin: string): TimelineRowOrigin {
@@ -67,13 +72,13 @@ function toRow(event: TimelineEvent): TimelineRow {
     kind: channel === 'news' || channel === 'press' ? 'content_published' : 'post',
     channel,
     scenarioTime: scenarioIso(event.t),
-    wallClockTime: new Date(MOCK_WALL_START + event.t * 60_000).toISOString(),
+    wallClockTime: wallIso(event.t),
     actorName: handleAt > 0 ? event.actor.slice(0, handleAt) : event.actor,
-    personaHandle: handleAt > 0 ? event.actor.slice(handleAt + 1) : null,
+    personaHandle: handleAt > 0 ? event.actor.slice(handleAt + 2) : null,
     origin: originOf(event.origin),
     actingHumanName: event.humanAttribution,
     text: event.text,
-    mediaCount: 0,
+    mediaCount: channel === 'news' || channel === 'press' ? null : 0,
     flags: NO_FLAGS,
     target: { type: isPost ? 'post' : 'contentItem', id: event.id },
     mock: {
@@ -99,6 +104,7 @@ function buildRows(): TimelineRow[] {
       kind: 'takedown',
       scenarioTime: scenarioIso(24),
       wallClockTime: null,
+      mediaCount: null,
       mock: { storyline: 'Millbrook Rumor', t: 24, replayChannel: 'pulse' },
     })
   }
@@ -107,9 +113,9 @@ function buildRows(): TimelineRow[] {
     kind: 'post',
     channel: 'social',
     scenarioTime: scenarioIso(t),
-    wallClockTime: new Date(MOCK_WALL_START + t * 60_000).toISOString(),
+    wallClockTime: wallIso(t),
     actorName: 'Dana Reyes',
-    personaHandle: '@dreyes_fh',
+    personaHandle: 'dreyes_fh',
     origin: 'persona',
     actingHumanName: null,
     text: '',
@@ -125,6 +131,40 @@ function buildRows(): TimelineRow[] {
       flags: { ...NO_FLAGS, setup: true, preStart: true },
     }),
     extra('post:mock-noise', 12, { text: 'Anyone else see the line at the coffee place?', origin: 'noise' }),
+  )
+  // Rows as the server writes them: no handle, no media count; alerts have no wall time.
+  const other = (
+    kind: TimelineRow['kind'],
+    channel: TimelineRowChannel,
+    t: number,
+    target: TimelineRow['target'],
+    overrides: Partial<TimelineRow>,
+  ) => extra(`${kind}:${target.id}`, t, {
+    kind,
+    channel,
+    target,
+    personaHandle: null,
+    mediaCount: null,
+    mock: { storyline: 'All', t, replayChannel: channel === 'social' ? 'pulse' : 'portal' },
+    ...overrides,
+  })
+  rows.push(
+    other('inject_fired', 'system', 13, { type: 'injectItem', id: 'mock-inject-41' }, {
+      actorName: 'Inject 041',
+      origin: 'inject',
+      actingHumanName: 'K. Ward',
+      text: 'Chlorine odor reports reach local media',
+    }),
+    other('alert_issued', 'news', 31, { type: 'alert', id: 'mock-alert' }, {
+      actorName: 'Advisory alert',
+      wallClockTime: null,
+      text: 'Boil water advisory for Zones 2 to 4.',
+    }),
+    other('content_published', 'news', 35, { type: 'contentItem', id: 'mock-unresolved' }, {
+      actorName: null,
+      origin: 'engine',
+      text: 'Schools switch to bottled water.',
+    }),
   )
   return rows.sort(newestFirst)
 }
@@ -149,7 +189,7 @@ export function mockTimelinePage(params: Record<string, unknown>): TimelinePage 
     if (params.includeNoise !== true && row.origin === 'noise') return false
     if (from !== null && at < from) return false
     if (to !== null && at > to) return false
-    return `${row.actorName} ${row.personaHandle ?? ''} ${row.text}`.toLowerCase().includes(q)
+    return `${row.actorName ?? ''} ${row.personaHandle ?? ''} ${row.text}`.toLowerCase().includes(q)
   })
 
   const before = typeof params.before === 'string' ? params.before : null

@@ -32,6 +32,8 @@ import type {
   TimelineRowChannel,
   TimelineRowKind,
 } from '../../services/timelineService'
+import { actorLabel } from './actorLabel'
+import { CHANNEL_CHIP_WORD } from './timelineFilterState'
 
 const CHANNEL_PALETTE: Record<TimelineRowChannel, { bg: string; fg: string }> = {
   social: { bg: '#eef3f9', fg: '#1e3a5f' },
@@ -105,9 +107,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
   const { flags } = row
   const takenDown = flags.takenDown || row.kind === 'takedown'
   const retracted = flags.retracted || row.kind === 'content_retracted'
-  const handle = row.personaHandle === null || row.personaHandle === ''
-    ? null
-    : `@${row.personaHandle.replace(/^@/, '')}`
+  const handle = row.personaHandle ? `@${row.personaHandle}` : null
 
   return (
     <Box
@@ -145,7 +145,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
       </Stack>
       <Box>
         <Chip
-          label={row.channel.toUpperCase()}
+          label={CHANNEL_CHIP_WORD[row.channel] ?? String(row.channel).toUpperCase()}
           size="small"
           sx={{
             fontWeight: 800,
@@ -162,7 +162,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
           <Typography sx={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: NEUTRAL }}>
             {row.mock?.tag ?? KIND_WORD[row.kind] ?? String(row.kind).toUpperCase()}
           </Typography>
-          <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{row.actorName}</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{actorLabel(row)}</Typography>
           {handle && (
             <Typography sx={{ fontSize: 11, color: cobraTheme.palette.text.muted }}>
               {handle}
@@ -261,7 +261,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
         >
           {row.text}
         </Typography>
-        {row.mediaCount > 0 && (
+        {row.mediaCount !== null && row.mediaCount > 0 && (
           <Typography sx={{ fontSize: 10.5, color: cobraTheme.palette.text.muted }}>
             <FontAwesomeIcon icon={faPaperclip} aria-hidden="true" />
             {` ${row.mediaCount} ${row.mediaCount === 1 ? 'attachment' : 'attachments'}`}

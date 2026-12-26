@@ -15,7 +15,11 @@ import {
   TIMELINE_QUERY_MAX_CHARS,
   type TimelineRowOrigin,
 } from '../../services/timelineService'
-import { TIMELINE_CHANNELS, type TimelineFilterState } from './timelineFilterState'
+import {
+  CHANNEL_FILTER_WORD,
+  TIMELINE_CHANNELS,
+  type TimelineFilterState,
+} from './timelineFilterState'
 
 const ORIGINS: readonly TimelineRowOrigin[] = ['participant', 'persona', 'inject', 'engine', 'noise']
 const MOCK_STORYLINES = ['All', '#WaterIssues', 'Boil Advisory', 'Millbrook Rumor']
@@ -120,7 +124,7 @@ export function TimelineFilterBar(props: TimelineFilterBarProps) {
         {TIMELINE_CHANNELS.filter(isChannelOffered).map(channel => (
           <FilterChip
             key={channel}
-            label={channel.toUpperCase()}
+            label={CHANNEL_FILTER_WORD[channel]}
             selected={value.channel.includes(channel)}
             onClick={() => set({ channel: toggled(value.channel, channel) })}
           />
@@ -171,7 +175,7 @@ export function TimelineFilterBar(props: TimelineFilterBarProps) {
           onChange={e => set({ to: e.target.value })}
           slotProps={{ inputLabel: { shrink: true } }}
           error={reversed}
-          helperText={reversed ? 'To is before From' : undefined}
+          helperText={reversed ? 'To is before From: range not applied' : undefined}
           sx={{ width: 200 }}
         />
         <Typography sx={{ fontSize: 10, color: cobraTheme.palette.text.muted }}>

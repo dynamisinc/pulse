@@ -27,6 +27,7 @@ export type TimelineRowKind =
   | 'alert_expired'
   | 'inject_fired'
 
+/** `system`: inject firings, and anything whose stored channel the server does not know. */
 export type TimelineRowChannel = 'social' | 'news' | 'press' | 'weather' | 'system'
 
 export type TimelineRowOrigin = 'participant' | 'persona' | 'inject' | 'engine' | 'noise'
@@ -43,7 +44,8 @@ export interface TimelineRowFlags {
 export interface TimelineRowTarget {
   type: 'post' | 'contentItem' | 'alert' | 'injectItem'
   id: string
-  parentId?: string | null
+  /** Omitted when there is no parent, or it is outside the exercise. */
+  parentId?: string
 }
 
 /** Mock-build-only extras (never sent by the server): storyline, replay jump, D6 decorations. */
@@ -62,14 +64,18 @@ export interface TimelineRow {
   id: string
   kind: TimelineRowKind
   channel: TimelineRowChannel
+  /** ISO 8601 with the exercise zone's offset (e.g. `-04:00`), not `Z`. */
   scenarioTime: string
+  /** ISO 8601 UTC (`+00:00`); `null` where the source keeps none. */
   wallClockTime: string | null
-  actorName: string
+  /** `null` when the persona or outlet does not resolve in the exercise. */
+  actorName: string | null
   personaHandle: string | null
   origin: TimelineRowOrigin
   actingHumanName: string | null
   text: string
-  mediaCount: number
+  /** A number on `post` and `reply` rows only. */
+  mediaCount: number | null
   flags: TimelineRowFlags
   target: TimelineRowTarget
   mock?: TimelineMockExtras
@@ -95,7 +101,11 @@ export interface TimelineQuery {
 
 export const TIMELINE_QUERY_MAX_CHARS = 100
 
-/** Query params: only what differs from the server's defaults is sent. */
+/**
+ * Query params: only what differs from the server's defaults is sent. `channel` and `origin` go out
+ * as repeated keys and everything else once (the server answers 400 otherwise); `q` is cut to the
+ * server's limit.
+ */
 export function timelineParams(query: TimelineQuery, before?: string): Record<string, unknown> {
   return {
     ...(before !== undefined ? { before } : {}),
@@ -103,7 +113,7 @@ export function timelineParams(query: TimelineQuery, before?: string): Record<st
     ...(query.origin.length > 0 ? { origin: query.origin } : {}),
     ...(query.from !== undefined ? { from: query.from } : {}),
     ...(query.to !== undefined ? { to: query.to } : {}),
-    ...(query.q !== undefined ? { q: query.q } : {}),
+    ...(query.q !== undefined ? { q: query.q.slice(0, TIMELINE_QUERY_MAX_CHARS) } : {}),
     ...(query.includeNoise ? { includeNoise: true } : {}),
   }
 }

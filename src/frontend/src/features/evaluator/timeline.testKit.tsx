@@ -7,13 +7,20 @@
 
 import type { TimelinePage, TimelineRow } from './services/timelineService'
 
+/** An instant as the server writes a scenario time: the zone's offset (EST here), 7 digits. */
+function scenarioWire(utcMs: number): string {
+  return new Date(utcMs - 5 * 3_600_000).toISOString().replace('Z', '0000-05:00')
+}
+
 export function row(id: string, minute: number, overrides: Partial<TimelineRow> = {}): TimelineRow {
   return {
     id,
     kind: 'post',
     channel: 'social',
-    scenarioTime: new Date(Date.UTC(2031, 2, 5, 15, minute)).toISOString(),
-    wallClockTime: new Date(Date.UTC(2026, 11, 2, 20, minute)).toISOString(),
+    scenarioTime: scenarioWire(Date.UTC(2031, 2, 5, 15, minute)),
+    wallClockTime: new Date(Date.UTC(2026, 11, 2, 20, minute))
+      .toISOString()
+      .replace('Z', '0000+00:00'),
     actorName: `Actor ${id}`,
     personaHandle: null,
     origin: 'participant',

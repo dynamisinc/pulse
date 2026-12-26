@@ -63,20 +63,31 @@ function capped(feed: TimelineFeed): TimelineFeed {
   return feed
 }
 
+/** The digits past the millisecond: the server writes and orders by 100 ns, `Date` keeps 1 ms. */
+function subMillis(iso: string): number {
+  return Number((/\.\d{3}(\d{1,4})/.exec(iso)?.[1] ?? '').padEnd(4, '0'))
+}
+
+/** Positive when `a` is later than `b`. Any offset. */
+function compareInstants(a: string, b: string): number {
+  return Date.parse(a) - Date.parse(b) || subMillis(a) - subMillis(b)
+}
+
 /**
  * The server's order (story 05), newest first: scenario time, then wall clock with NO wall clock
  * first within a tie (takedowns, retractions and alerts must not sink under a clock freeze),
  * then id descending.
  */
 export function newestFirst(a: TimelineRow, b: TimelineRow): number {
-  const scenario = Date.parse(b.scenarioTime) - Date.parse(a.scenarioTime)
+  const scenario = compareInstants(b.scenarioTime, a.scenarioTime)
   if (scenario !== 0) return scenario
   if (a.wallClockTime !== b.wallClockTime) {
     if (a.wallClockTime === null) return -1
     if (b.wallClockTime === null) return 1
-    const wall = Date.parse(b.wallClockTime) - Date.parse(a.wallClockTime)
+    const wall = compareInstants(b.wallClockTime, a.wallClockTime)
     if (wall !== 0) return wall
   }
+  // Ordinal (code unit) comparison, as the server's; never `localeCompare`.
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
 }
 

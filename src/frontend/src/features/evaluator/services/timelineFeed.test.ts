@@ -38,6 +38,20 @@ describe('mergeNewestPage', () => {
     expect(ids(next.items)).toEqual(['none-z', 'none', 'later', 'old-z', 'old'])
   })
 
+  it('compares instants across offsets and below a millisecond, and ids ordinally', () => {
+    const at = (id: string, scenarioTime: string) => row(id, 0, { scenarioTime })
+    const feed = mergeNewestPage(undefined, page([at('anchor', '2031-03-05T09:00:00.0000000-05:00')]))
+    const next = mergeNewestPage(feed, page([
+      at('anchor', '2031-03-05T09:00:00.0000000-05:00'),
+      at('a', '2031-03-05T10:00:00.0000001-05:00'),
+      at('B', '2031-03-05T15:00:00.0000001+00:00'),
+      at('z', '2031-03-05T10:00:00.0000000-05:00'),
+      at('tick', '2031-03-05T10:00:00.0000002-05:00'),
+    ]))
+    // Ordinal, descending: 'a' is after 'B'.
+    expect(ids(next.items)).toEqual(['tick', 'a', 'B', 'z', 'anchor'])
+  })
+
   it('marks the loaded original when a takedown or a retraction arrives', () => {
     const story = row('content_published:x', 2, {
       kind: 'content_published',
