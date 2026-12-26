@@ -654,7 +654,9 @@ function LiveWorldPanel({
           gap: 1.5,
           flexWrap: 'wrap',
           px: '10px',
-          py: '6px',
+          // 10px on top: the select's floating "Filter" label sits above its box.
+          pt: '10px',
+          pb: '6px',
           bgcolor: liveWorldTokens.toolbar,
           borderBottom: `1px solid ${liveWorldTokens.hairline}`,
         }}

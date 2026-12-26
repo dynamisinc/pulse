@@ -72,12 +72,12 @@ To check what participants are seeing without leaving the console:
    address ends in `/staff/login`.
 2. Sign in the way your account was set up:
    - **Email and password.** This is how staff who were invited by an org admin sign in. On an exercise's address
-     the page opens on **Username** and **Secret**: select **Sign in with email instead**, then enter your
+     the page opens on **Username** and **Password**: select **Sign in with email instead**, then enter your
      **Email** and **Password**.
-   - **Username and secret** for one exercise. Enter your **Username** and **Secret**.
+   - **Username and password** for one exercise. Enter your **Username** and **Password**.
 3. Select **Sign in**. Pulse opens the **Controller Console** for the exercise you are assigned to.
 
-There is no exercise field to fill in. With a username and secret, the exercise is set by the address you sign in
+There is no exercise field to fill in. With a username and password, the exercise is set by the address you sign in
 at. For first-time sign-in with an invite link, choosing a password, and signing in to an organization, see
 [Signing in as staff](getting-started.md#signing-in-as-staff). To leave, select **Sign out** in the staff header.
 

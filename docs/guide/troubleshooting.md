@@ -169,13 +169,13 @@ When a new version is ready, the player sees a small banner, **A fresh version i
 | Message | What it means | What to do |
 |---|---|---|
 | "Those credentials weren't recognized." | The username or secret is wrong. | Check both and try again. The secret field clears after a failed attempt. |
-| "You're not assigned to this exercise. Contact your planner." | Your username and secret are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
+| "You're not assigned to this exercise. Contact your planner." | Your username and password are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
 | "Too many sign-in attempts from here. Wait a minute, then try again." | Too many sign-in attempts came from your network in the last minute. | Wait a minute and try again. |
 | "This address isn't configured for staff sign-in — check the URL your planner gave you." | The web address does not belong to an exercise. | Check the address. Staff sign-in is the exercise address followed by `/staff/login`. |
 | "That email and password don't match, or your account is locked." | An email sign-in was refused. Pulse shows the same message whatever the reason: a wrong email or password, or an account locked after five wrong passwords. | Check both and try again. If you may be locked, wait at least 15 minutes. If you have forgotten the password, ask your org admin for a **Reset link**. |
 
 **The page asks for a Username and Secret, but you have an email and password?** On an exercise's
-address the page opens on **Username** and **Secret**. Select **Sign in with email instead**.
+address the page opens on **Username** and **Password**. Select **Sign in with email instead**.
 
 **"You are no longer an org admin, so there is no organization view to return to."** (after **Back to
 organization**): your org admin role was removed while you were working in an exercise. Carry on in the
@@ -199,7 +199,7 @@ email. Pulse always answers "If that email has a Pulse account, we've sent a res
 switched on everywhere yet, so if nothing arrives ask your organization admin for a **Reset link**.
 "Too many requests from here" means wait a minute. Players: select **Forgot password?** on the
 **Password** tab of the sign-in page; if nothing arrives, ask your exercise controller, who can create
-a **Reset link** on the roster (**Participants** > **Reset link** on the person's row).
+a **Password reset link** on the roster (**Participants** > **Password reset link** on the person's row).
 
 **A player has a temporary password (the card workflow)?** For a player with no email, the roster's
 **Temporary password** action creates a one-time password to hand over on their card. They sign in with
