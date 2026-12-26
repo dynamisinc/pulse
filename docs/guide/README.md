@@ -51,7 +51,8 @@ So that you can plan around them:
 
 - **Only the social network is available.** The news site, TV, newspaper, wire service, press room
   and weather service in the Pulse design are not available yet.
-- **No direct messages.** Players cannot message each other privately yet.
+- **Direct messages are rolling out.** One-to-one, text only, and switched off on a server until
+  it is turned on. Exercise staff can see them.
 - **No mobile apps.** Players use Pulse in the web browser on their phone, tablet or computer. There
   is nothing to install.
 - **No evaluator workspace.** Evaluators use the read-only Controller Console and the exercise

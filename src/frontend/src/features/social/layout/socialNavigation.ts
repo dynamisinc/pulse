@@ -79,6 +79,9 @@ export const EXPLORE_PATH = '/explore'
 /** The Notifications route (demo-polish F7: derived, client-side notifications). */
 export const NOTIFICATIONS_PATH = '/notifications'
 
+/** Direct messages (direct-messages story 04). `?with=<personaId>` opens a conversation. */
+export const MESSAGES_PATH = '/messages'
+
 /**
  * The alerts "Details" route (PRT-012) -- the shell alert bar's link target. The
  * shell owns the path constant (its bar links to it); re-exported here so the
@@ -99,7 +102,7 @@ export const THREAD_HANDLE_PLACEHOLDER = 'i'
 
 /**
  * First path segments that are NEVER a persona handle: routes the channel owns
- * (`home`, `explore`, `notifications`, `alerts`, `hashtag`), and the app-level
+ * (`home`, `explore`, `notifications`, `messages`, `alerts`, `hashtag`), and the app-level
  * `login` / `staff` prefixes (a participant typing `/staff` must land on Home, not
  * on an "account doesn't exist" profile -- COR-004). Compared case-insensitively.
  */
@@ -107,6 +110,7 @@ export const SOCIAL_RESERVED_SEGMENTS: readonly string[] = [
   'home',
   'explore',
   'notifications',
+  'messages',
   'alerts',
   'hashtag',
   'login',
@@ -147,6 +151,7 @@ export const SOCIAL_ROUTE_PATTERNS = {
   home: HOME_PATH,
   explore: EXPLORE_PATH,
   notifications: NOTIFICATIONS_PATH,
+  messages: MESSAGES_PATH,
   // The shell's route, not one of SocialRoutes' (ChannelRouter resolves it first).
   alerts: ALERTS_PATH,
   hashtag: '/hashtag/:tag',
@@ -159,6 +164,10 @@ export const socialPaths = {
   home: (): string => HOME_PATH,
   explore: (): string => EXPLORE_PATH,
   notifications: (): string => NOTIFICATIONS_PATH,
+  /** `withPersonaId` opens (or starts) the conversation with that account. */
+  messages: (withPersonaId?: string): string => (withPersonaId === undefined
+    ? MESSAGES_PATH
+    : `${MESSAGES_PATH}?with=${encodeURIComponent(withPersonaId)}`),
   alerts: (): string => ALERTS_PATH,
   /** `tag` is the normalized tag (no leading `#`). */
   hashtag: (tag: string): string => `/hashtag/${encodeURIComponent(tag)}`,
@@ -199,6 +208,7 @@ export type SocialRouteKind =
   | 'home'
   | 'explore'
   | 'notifications'
+  | 'messages'
   | 'alerts'
   | 'hashtag'
   | 'thread'
@@ -245,6 +255,7 @@ export function matchSocialRoute(pathname: string): SocialRouteKind {
   if (matchPath(SOCIAL_ROUTE_PATTERNS.home, pathname)) return 'home'
   if (matchPath(SOCIAL_ROUTE_PATTERNS.explore, pathname)) return 'explore'
   if (matchPath(SOCIAL_ROUTE_PATTERNS.notifications, pathname)) return 'notifications'
+  if (matchPath(SOCIAL_ROUTE_PATTERNS.messages, pathname)) return 'messages'
   if (matchPath(SOCIAL_ROUTE_PATTERNS.alerts, pathname)) return 'alerts'
   const hashtag = matchPath(SOCIAL_ROUTE_PATTERNS.hashtag, pathname)
   if (hashtag) {

@@ -1,0 +1,287 @@
+/**
+ * features/social/messages/MessagesPage.test.tsx
+ * ---------------------------------------------------------------------------
+ * Story 04 through the whole channel on the mock API (`dmMock`): layouts, unread,
+ * send and retry, who gets DMs at all, inert bodies, reading position, polling.
+ */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { focusManager } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MOCK_SESSION_BASE } from '@/core/auth/mockSession'
+import { api } from '@/core/services/api'
+import { resetExerciseClock } from '@/core/clock'
+import { resetTelemetryBuffer } from '@/core/telemetry'
+import { PHONE_QUERY } from '../layout/frameMetrics'
+import { renderChannel } from '../layout/renderChannel.testUtils'
+import { mockDmConfigure, mockDmReceive, resetDmMock } from './dmMock'
+import { resetDmOutbox } from './dmOutbox'
+import { LIST_POLL_MS, THREAD_POLL_MS } from './dmQueries'
+
+const NEWSLINE = '/messages?with=persona-newsline7'
+
+function stubPhone() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === PHONE_QUERY,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}
+
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const history = () => screen.getByRole('group', { name: 'Message history' })
+const composer = () => screen.findByRole('textbox', { name: /^Message to / })
+const route = () => screen.getByTestId('social-main').getAttribute('data-route')
+const messagesLink = () => screen.findByRole('link', { name: /^Messages/ })
+const exchangeLoaded = () => screen.findByText('Great, quoting that. Thanks.', {
+  selector: 'p',
+})
+
+beforeEach(() => {
+  resetDmMock()
+  resetDmOutbox()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  focusManager.setFocused(undefined)
+  Object.assign(MOCK_SESSION_BASE, { isReadOnly: false })
+  resetExerciseClock()
+  resetTelemetryBuffer()
+})
+
+describe('two panes (wide)', () => {
+  it('lists conversations beside a placeholder, with the disclosure and no right rail', async () => {
+    renderChannel({ entries: ['/messages'] })
+    const list = await screen.findByRole('list', { name: 'Conversations' })
+    expect(within(list).getAllByRole('link')).toHaveLength(3)
+    expect(screen.getByText('Select a conversation.')).toBeInTheDocument()
+    expect(screen.getByTestId('dm-disclosure')).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Messages' })).toBeInTheDocument()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  })
+
+  it('shows unread as text in the list and the nav name, and opening clears it', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: ['/messages'] })
+    const link = await messagesLink()
+    expect(link).toHaveAccessibleName('Messages, 1 unread')
+    expect(screen.getByTestId('messages-badge')).toHaveTextContent('1')
+    expect(screen.getByTestId('dm-unread')).toHaveTextContent('1 unread')
+
+    await user.click(screen.getByRole('link', { name: /Newsline 7/ }))
+    await exchangeLoaded()
+    expect(history()).toHaveTextContent('Can you confirm the advisory zones')
+    expect(screen.getByRole('list', { name: 'Conversations' })).toBeInTheDocument()
+    await waitFor(() => expect(link).toHaveAccessibleName('Messages'))
+    expect(screen.queryByTestId('dm-unread')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('messages-badge')).not.toBeInTheDocument()
+    expect(screen.getByTestId('dm-disclosure')).toBeVisible()
+  })
+})
+
+describe('phone', () => {
+  it('shows the list, then the thread with Back, the disclosure in both', async () => {
+    stubPhone()
+    const user = userEvent.setup()
+    renderChannel({ entries: ['/messages'] })
+    const row = await screen.findByRole('link', { name: /Newsline 7/ })
+    expect(screen.queryByRole('group', { name: 'Message history' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('dm-disclosure')).toBeVisible()
+    expect(within(screen.getByTestId('bottom-tab-bar'))
+      .getByRole('link', { name: 'Messages, 1 unread' })).toBeInTheDocument()
+
+    await user.click(row)
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Newsline 7' })
+    expect(heading).toHaveFocus()
+    expect(screen.queryByTestId('dm-list-pane')).not.toBeInTheDocument()
+    expect(screen.getByTestId('dm-disclosure')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('link', { name: /Newsline 7/ })).toHaveFocus()
+    expect(screen.queryByRole('group', { name: 'Message history' })).not.toBeInTheDocument()
+  })
+})
+
+describe('sending', () => {
+  it('sends on Enter, shows the message at once, and only once', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const post = vi.spyOn(api, 'post')
+    await user.type(await composer(), 'Zones 2-4 only.{Enter}')
+    expect(within(history()).getByText('Zones 2-4 only.')).toBeInTheDocument()
+    expect(await composer()).toHaveValue('')
+    await waitFor(() => expect(within(history()).queryByText('Sending…')).not.toBeInTheDocument())
+    expect(within(history()).getAllByText('Zones 2-4 only.')).toHaveLength(1)
+    expect(post.mock.calls.filter(([url]) => url === '/dms/messages')).toHaveLength(1)
+  })
+
+  it('keeps a failed message with Retry, reusing the id so it cannot duplicate', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const post = vi.spyOn(api, 'post')
+    mockDmConfigure({ failingSends: 1 })
+    await user.type(await composer(), 'Stand by.')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(history()).toHaveTextContent('Stand by.')
+    expect(history()).toHaveTextContent('Not sent.')
+
+    await user.click(retry)
+    await waitFor(() => expect(history()).not.toHaveTextContent('Not sent.'))
+    expect(within(history()).getAllByText('Stand by.')).toHaveLength(1)
+    const ids = post.mock.calls
+      .filter(([url]) => url === '/dms/messages')
+      .map(([, body]) => (body as { clientMessageId: string }).clientMessageId)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+  })
+
+  it('starts a conversation from another profile’s Message button', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: ['/kwardFH'] })
+    await user.click(await screen.findByRole('button', { name: /^Message Keisha/ }))
+    expect(route()).toBe('messages')
+    await user.type(await composer(), 'Are you on the north side?{Enter}')
+    const list = await screen.findByRole('list', { name: 'Conversations' })
+    expect(await within(list).findByRole('link', { name: /Keisha/ }))
+      .toHaveAttribute('aria-current', 'true')
+  })
+
+  it('has no Message button on the viewer’s own profile', async () => {
+    renderChannel({ entries: ['/dreyes_fh'] })
+    await messagesLink()
+    expect(screen.queryByRole('button', { name: /^Message / })).not.toBeInTheDocument()
+  })
+
+  it('keeps script and markup inert', async () => {
+    mockDmReceive('persona-newsline7', '<img src=x onerror="alert(1)"> hi')
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await within(await screen.findByTestId('dm-scroller'))
+      .findByText('<img src=x onerror="alert(1)"> hi')
+    expect(history().querySelector('img')).toBeNull()
+    await user.type(await composer(), '<script>alert(1)</script>{Enter}')
+    expect(history()).not.toHaveTextContent('alert(1)</script>')
+    expect(screen.getByText('That message can’t be sent.')).toBeInTheDocument()
+    expect(history().querySelector('script')).toBeNull()
+  })
+})
+
+describe('absent, not disabled', () => {
+  async function expectNoDms() {
+    await waitFor(() => expect(route()).toBe('home'))
+    await screen.findAllByTestId('post-card')
+    expect(screen.queryByRole('link', { name: /^Messages/ })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('messages-page')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /^Message to / })).not.toBeInTheDocument()
+  }
+
+  it.each(['readOnly', 'preview', 'kiosk'] as const)(
+    '%s mount: no item, /messages goes Home, and the list is never asked for',
+    async variant => {
+      const get = vi.spyOn(api, 'get')
+      renderChannel({ entries: [NEWSLINE], variant })
+      await expectNoDms()
+      expect(get.mock.calls.some(([url]) => url.startsWith('/dms'))).toBe(false)
+    },
+  )
+
+  it('read-only session: nothing', async () => {
+    Object.assign(MOCK_SESSION_BASE, { isReadOnly: true })
+    renderChannel({ entries: [NEWSLINE] })
+    await expectNoDms()
+  })
+
+  it.each([
+    ['switched off (404)', { enabled: false }],
+    ['not eligible (403)', { eligible: false }],
+  ])('%s: no entry point anywhere', async (_name, patch) => {
+    mockDmConfigure(patch)
+    renderChannel({ entries: [NEWSLINE] })
+    await expectNoDms()
+  })
+
+  it('switched off: no Message button on a profile', async () => {
+    mockDmConfigure({ enabled: false })
+    renderChannel({ entries: ['/FulcoEM'] })
+    await screen.findAllByTestId('post-card')
+    expect(screen.queryByRole('button', { name: /^Message / })).not.toBeInTheDocument()
+  })
+
+  it('after the exercise ends: readable, but no composer and no Message button', async () => {
+    const { setShellMount } = renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    await composer()
+    setShellMount({ ended: true })
+    expect(screen.queryByRole('textbox', { name: /^Message to / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+    expect(history()).toHaveTextContent('Great, quoting that.')
+  })
+})
+
+describe('arriving messages', () => {
+  /** jsdom lays nothing out: give the scroll region a size. */
+  function sizeScroller(element: HTMLElement) {
+    Object.defineProperties(element, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+      scrollTop: { configurable: true, writable: true, value: 100 },
+    })
+  }
+
+  it('holds the reading position when scrolled up and offers New messages', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const scroller = screen.getByTestId('dm-scroller')
+    sizeScroller(scroller)
+    fireEvent.scroll(scroller)
+
+    for (let i = 0; i < 20; i += 1) mockDmReceive('persona-newsline7', `burst ${i}`)
+    await advance(THREAD_POLL_MS)
+    await within(scroller).findByText('burst 19')
+    expect(scroller.scrollTop).toBe(100)
+    const jump = screen.getByRole('button', { name: 'New messages' })
+    // Unread while the reader is scrolled away from them.
+    await advance(LIST_POLL_MS)
+    expect(await messagesLink()).toHaveAccessibleName('Messages, 20 unread')
+
+    fireEvent.click(jump)
+    expect(scroller.scrollTop).toBe(1000)
+    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument()
+    await waitFor(async () => expect(await messagesLink()).toHaveAccessibleName('Messages'))
+  })
+
+  it('announces through one polite region, batched', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const live = screen.getByTestId('dm-live')
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(live).toHaveTextContent('')
+    for (let i = 0; i < 5; i += 1) mockDmReceive('persona-newsline7', `burst ${i}`)
+    await advance(THREAD_POLL_MS)
+    await waitFor(() => expect(live).toHaveTextContent('5 new messages from Newsline 7'))
+  })
+
+  it('stops polling while the tab is hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const get = vi.spyOn(api, 'get')
+    const dmReads = () => get.mock.calls.filter(([url]) => url.startsWith('/dms')).length
+
+    await advance(LIST_POLL_MS + 100)
+    expect(dmReads()).toBeGreaterThanOrEqual(3)
+    act(() => focusManager.setFocused(false))
+    const before = dmReads()
+    await advance(LIST_POLL_MS * 3)
+    expect(dmReads()).toBe(before)
+  })
+})
