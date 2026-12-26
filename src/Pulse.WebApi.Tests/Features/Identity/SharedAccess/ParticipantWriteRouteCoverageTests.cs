@@ -111,6 +111,8 @@ public sealed class ParticipantWriteRouteCoverageTests
         "POST /api/personas/{personaId:guid}/follow",
         "DELETE /api/personas/{personaId:guid}/follow",
         "POST /api/media",
+        "POST /api/dms/messages",
+        "POST /api/dms/conversations/{conversationId:guid}/read",
     ];
 
     [Fact]

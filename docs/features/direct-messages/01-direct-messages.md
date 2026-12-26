@@ -50,10 +50,32 @@ None beyond shipped E1 (sessions, exercise scope, clock) and the post sanitizer.
 on the migration.
 
 ## Tests
-`Pulse.WebApi.Tests/Features/DirectMessages/`
-- `DmIsolationTests`: `CrossExerciseRecipient_IsRefused_NothingWritten`,
-  `CrossExerciseConversationRead_Returns404`, `CrossExerciseConversationSend_Returns404`
-- `DmAccessTests`: `NonMemberRead_Returns404`, `ReadOnlySession_Returns403`, `StaffSession_CannotSend`
-- `DmWireShapeTests`: `ParticipantDto_HasNoOriginActingHumanOrWallClock`
-- `DmSendTests` (sanitize, stored script, length, idempotency, telemetry, client-forged `dm` refused,
-  paused, switch off)
+`Pulse.WebApi.Tests/Features/DirectMessages/` (ACs numbered in order, AC-1 to AC-8). Real-SQL tests are
+`[RequiresDockerFact]`; model-only ones are `[Fact]`.
+- `DmSendTests.Send_CreatesOneConversationPerPair_WithSequence_AndServerSideAttribution (AC-1)`
+- `DmSendTests.RetryWithTheSameClientMessageId_StoresNothingNew (AC-1)`
+- `DmIsolationTests.CrossExerciseRecipient_IsRefused_NothingWritten (AC-2)`
+- `DmIsolationTests.CrossExerciseConversationRead_Returns404 (AC-2)`
+- `DmIsolationTests.CrossExerciseConversationSend_Returns404 (AC-2)`: the conversation-id write is the read marker
+- `DmAccessTests.NonMemberRead_Returns404 (AC-3)`
+- `DmAccessTests.ReadOnlySession_Returns403 (AC-3)`
+- `DmAccessTests.StaffSession_CannotSend (AC-3)`
+- `DmAccessTests.PersonalessParticipantSession_Returns403_AndAnonymousIs401 (AC-3)`
+- `DmWireShapeTests.ParticipantDto_HasNoOriginActingHumanOrWallClock (AC-4)`
+- `DmWireShapeTests.ParticipantDtoTypes_DeclareNoStaffOnlyField_AndPinEveryWireName (AC-4)`
+- `DmSendTests.Messages_AreOrderedBySequence_NotTime_AndPage (AC-4)`
+- `DmSendTests.Body_IsSanitized_AndAStoredScriptIsStripped (AC-5)`
+- `DmSendTests.EmptyAfterSanitizing_OrTooLong_OrMissingFields_Is400_AndWritesNothing (AC-5)`
+- `DmSendTests.SendRoute_IsRateLimitedPerSession_AndRequestSizeCapped (AC-5, AC-7)`
+- `DmSendTests.Sends_AreRateLimitedPerSession (AC-5)`
+- `DmSendTests.EachStoredMessage_EmitsExactlyOneDmEvent_WithoutTheBody (AC-6)`
+- `DmSendTests.Dm_IsAServerOwnedTelemetryType (AC-6)`
+- `DmSendTests.ClientForgedDmEvent_IsRefused (AC-6)`
+- `DmSendTests.ParticipantSend_WhilePaused_Is409_AndWritesNothing (AC-7)`
+- `DmSendTests.DmRoutes_FollowTheLifecycleGate (AC-7)`
+- `DmSendTests.WithTheSwitchOff_EveryDmRoute_Is404 (AC-8)`
+- `DmSendTests.TheCommittedDefault_IsOff (AC-8)`
+- `DmSendTests.List_ShowsCounterpartPreviewFromSelfAndUnread_AndReadClearsUnread` (list and read-marker contract)
+- `DmSendTests.AConversationWithNoLiveMessage_IsNotListed` (the empty-conversation rule story 11 relies on)
+- Shared suites extended: `ExerciseLifecycleGatedRoutesTests` (`/api/dms`), `RoleMatrixTests` (two DM write rows,
+  `ParticipantSim`), `ParticipantWriteRouteCoverageTests` (the two DM writes are known participant writes).
