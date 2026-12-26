@@ -40,7 +40,7 @@ amendment.
 | 03 | Replay player (honest fidelity) | EVL-003, COR-053 | D6-005, D6-006 | In Progress: mock UI only | — |
 | 04 | Hotwash mode switch (participant-visible replay) | EVL-014, EVL-033, COR-054 | D6-007 | In Progress: mock UI only | — |
 | 05 | Timeline read API (backend) | EVL-001/002/004 (partial), COR-018 | D6-004 | Not Started | — |
-| 06 | Live timeline on the real route | EVL-001/002/004 (partial), COR-053 | D6-002, D6-004 | Not Started | — |
+| 06 | Live timeline on the real route | EVL-001/002/004 (partial), COR-053 | D6-002, D6-004 | In Review | — |
 | 07 | Server-authored takedown record *(optional)* | EVL-001, CTL-025, XC-004 | none | Not Started | — |
 
 **Status (24 Dec 2026).** Stories 01-04 exist only as a mock UI in `features/evaluator/` on

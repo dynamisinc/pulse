@@ -2,9 +2,9 @@
  * features/staff/staffRouteRegistry.landing.test.tsx
  * ---------------------------------------------------------------------------
  * The REAL registry table, built for a non-mock and a mock build, rendered through the REAL
- * `StaffRouteTree`. Pins the evaluator-landing fix end to end: in a non-mock build a typed
- * `/staff/evaluate` (or a sub-path) must redirect to the console (no loop, no blank page); in a
- * mock build the dashboard is still reachable. Only the two heavy surface roots are stubbed.
+ * `StaffRouteTree`. In both builds `/staff/evaluate` reaches the dashboard for an evaluator or a
+ * controller and refuses a planner, while the evaluator's home stays the console. Only the two
+ * heavy surface roots are stubbed.
  */
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -24,9 +24,11 @@ function LocationProbe() {
   return <div data-testid="pathname">{useLocation().pathname}</div>
 }
 
-function renderEvaluatorAt(useMock: boolean, entry: string) {
+type Role = 'evaluator' | 'controller' | 'planner'
+
+function renderAt(role: Role, useMock: boolean, entry: string) {
   const routes = buildStaffRouteRegistry(useMock)
-  const defaultPath = resolveDefaultStaffRoute(routes, 'evaluator')?.path ?? '/login'
+  const defaultPath = resolveDefaultStaffRoute(routes, role)?.path ?? '/login'
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <LocationProbe />
@@ -34,33 +36,29 @@ function renderEvaluatorAt(useMock: boolean, entry: string) {
         <Route path="/login" element={<div data-testid="login-sentinel" />} />
         <Route
           path="*"
-          element={<StaffRouteTree routes={routes} role="evaluator" defaultPath={defaultPath} />}
+          element={<StaffRouteTree routes={routes} role={role} defaultPath={defaultPath} />}
         />
       </Routes>
     </MemoryRouter>,
   )
 }
 
-describe('evaluator landing on the real registry', () => {
-  it.each(['/staff/evaluate', '/staff/evaluate/anything'])(
-    'non-mock build: %s lands on the console',
-    entry => {
-      renderEvaluatorAt(false, entry)
-      expect(screen.getByTestId('stub-controller-console')).toBeInTheDocument()
-      expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/staff\/console$/)
-      expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('login-sentinel')).not.toBeInTheDocument()
-    },
-  )
-
-  it('mock build: /staff/evaluate still reaches the dashboard', () => {
-    renderEvaluatorAt(true, '/staff/evaluate')
+describe('/staff/evaluate on the real registry', () => {
+  it.each([
+    ['evaluator', false], ['controller', false], ['evaluator', true], ['controller', true],
+  ] as const)('%s reaches the dashboard (mock build: %s)', (role, useMock) => {
+    renderAt(role, useMock, '/staff/evaluate')
     expect(screen.getByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
     expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/staff\/evaluate$/)
   })
 
-  it('mock build: a bare /staff/nope still goes to the console, not the dashboard', () => {
-    renderEvaluatorAt(true, '/staff/nope')
+  it.each([false, true])('refuses a planner (mock build: %s)', useMock => {
+    renderAt('planner', useMock, '/staff/evaluate')
+    expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])('a bare /staff/nope still goes to the console (mock: %s)', useMock => {
+    renderAt('evaluator', useMock, '/staff/nope')
     expect(screen.getByTestId('stub-controller-console')).toBeInTheDocument()
   })
 })

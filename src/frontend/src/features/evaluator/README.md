@@ -1,8 +1,23 @@
 # Evaluator Dashboard (D6)
 
-> **Mock/dev builds only.** This dashboard runs on canned data. `buildStaffRouteRegistry` leaves
-> it out of non-mock builds (no launcher entry; `/staff/evaluate` redirects to the console), and
-> it is nobody's default: evaluators land on the read-only controller console.
+> **Real builds show the live Timeline only** (evaluation-timeline story 06). `/staff/evaluate` is
+> open to evaluators and controllers in every build, and is nobody's default: evaluators land on
+> the read-only controller console. The other D6 views and tools run on canned data and exist in
+> mock/dev builds only.
+
+## Live timeline
+
+| File | Role |
+|---|---|
+| `services/timelineService.ts` | The only owner of the wire shape of `GET /api/evaluation/timeline` (story 05): row type, params, request |
+| `services/timelineFeed.ts` | Pure merge rules: by id, takedown / retraction marking, gap reset, older pages |
+| `services/timelineMock.ts` | Mock-build adapter: `mockData.ts` events in the server's row shape, plus `mock` extras |
+| `hooks/useTimelineEvents.ts` | React Query: 10 s poll (not while hidden), `loadEarlier`, keyed by exercise id |
+| `components/TimelineExplorer.tsx`, `components/timeline/` | Filters, rows, "N new" holding, states |
+
+Real rows show scenario time through `formatScenarioTime`; never use `scenarioClock` for them.
+In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
+(canned roster) are not mounted.
 
 Staff surface — COBRA theme, dense-on-purpose, desktop-first. **Never** apply participant
 skins to this surface's own chrome; the one place participant styling legitimately appears is
@@ -93,7 +108,7 @@ hook bodies to React Query calls against `core/services/api.ts`; component props
 (`types/index.ts`) are the intended stable contract:
 
 - `useStorylineTiles` / `useLiveStream` → exercise-context + telemetry (XC-004)
-- `useTimelineEvents` → event-log query (EVL-001/002)
+- `useTimelineEvents` → live (see "Live timeline" above)
 - `useWorldStage` / `useReplayTrack` → replay-bundle query (EVL-003)
 - `useMetrics` → metrics query (EVL-010…015); coverage confirm/dismiss stays evaluator-owned
   mutation state in `EvaluatorStateContext` (it's a judgment call, not engine output)

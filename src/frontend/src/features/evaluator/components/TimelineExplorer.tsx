@@ -1,217 +1,287 @@
 /**
  * features/evaluator/components/TimelineExplorer.tsx
  * ---------------------------------------------------------------------------
- * Filterable event explorer (D6-004, EVL-001/002): chip filters (channel /
- * origin / storyline / range) + actor search. Rows behind a shared org
- * account carry a visible (not hover-only) "⌨ D. Reyes" attribution chip
- * (COR-018); off-platform responses are first-class rows tagged
- * "☎ OFF-PLATFORM · CTL-026". "View in situ →" deep-links into Replay at
- * that scenario moment.
+ * The evaluator timeline (D6-004, EVL-001/002; evaluation-timeline story 06): filters and a live,
+ * newest-first list of everything the exercise's history holds. STAFF world (COBRA), read-only
+ * (COR-013).
  *
- * With Portal switched out (#936) the channel filter has no PORTAL chip and a row jumps to the
- * Pulse tab; the (mock) rows themselves are unchanged.
+ *  - Real and mock builds render through this one path (`useTimelineEvents`). Mock builds pass
+ *    `mockTools` to add the STORYLINE filter, bookmarks and "View in situ".
+ *  - While the list is scrolled or holds focus, arrivals wait behind "N new" (`useHeldArrivals`)
+ *    and are announced politely; focus and scroll do not move.
+ *  - Loading, empty, nothing-matches and failed are separate states; a failed read keeps the rows
+ *    already loaded.
+ *  - Exercise isolation (XC-001): the whole view is keyed by exercise id, so filters, held rows
+ *    and data all start over when the session's exercise changes.
  */
 
-import { Box, Stack, Typography, Chip, Button, IconButton, Tooltip } from '@mui/material'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material'
+import { visuallyHidden } from '@mui/utils'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFlag, faArrowRight, faKeyboard } from '@fortawesome/free-solid-svg-icons'
-import { CobraTextField } from '@/theme/styledComponents'
-import { useEvaluatorState } from '../contexts/EvaluatorStateContext'
-import { useTimelineEvents } from '../hooks/useTimelineEvents'
-import { scenarioClock } from '../services/scenarioTime'
-import type { TimelineChannel, TimelineFilters, WorldChannel } from '../types'
-import { isWorldChannelOffered, offeredWorldChannel } from '../offeredWorldChannels'
+import { faArrowRight, faArrowUp, faFlag } from '@fortawesome/free-solid-svg-icons'
+import { CobraSecondaryButton } from '@/theme/styledComponents'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { formatScenarioTime } from '@/core/clock'
+import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { cobraTheme } from '@/theme/cobraTheme'
+import { useTimelineEvents } from '../hooks/useTimelineEvents'
+import type { TimelineQuery, TimelineRow } from '../services/timelineService'
+import { offeredWorldChannel } from '../offeredWorldChannels'
+import type { WorldChannel } from '../types'
+import { TimelineFilterBar, type StorylineFilter } from './timeline/TimelineFilterBar'
+import { INITIAL_TIMELINE_FILTERS, type TimelineFilterState } from './timeline/timelineFilterState'
+import { TimelineRowItem } from './timeline/TimelineRowItem'
+import { useHeldArrivals } from './timeline/useHeldArrivals'
 
-const CHANNEL_PALETTE: Record<TimelineChannel, { bg: string; fg: string }> = {
-  PULSE: { bg: '#eef3f9', fg: '#1e3a5f' },
-  PORTAL: { bg: '#fdf3e3', fg: '#8a5300' },
-  WIRE: { bg: '#eef7f0', fg: '#256b43' },
-  STAFF: { bg: '#fff3dd', fg: '#8a5300' },
-  'OFF-PLATFORM': { bg: '#efeaf7', fg: '#5b4a7a' },
+export const TIMELINE_SEARCH_DEBOUNCE_MS = 300
+
+/** The D6 features that exist only on mock data. */
+export interface TimelineMockTools {
+  storyline: StorylineFilter
+  onBookmark: (anchor: string) => void
+  onViewInSitu: (t: number, channel: WorldChannel) => void
 }
 
-function replayChannelFor(channel: TimelineChannel): WorldChannel {
-  return offeredWorldChannel(channel === 'PORTAL' ? 'portal' : 'pulse')
+export interface TimelineExplorerProps {
+  mockTools?: TimelineMockTools
 }
 
-/** A filter chip is shown unless it is the channel filter's PORTAL chip and Portal is hidden. */
-function isOptionOffered(group: FilterGroup, option: string): boolean {
-  return group.key !== 'channel' || option !== 'PORTAL' || isWorldChannelOffered('portal')
+function useDebounced(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs)
+    return () => window.clearTimeout(timer)
+  }, [value, delayMs])
+  return debounced
 }
 
-interface FilterGroup {
-  key: keyof TimelineFilters;
-  label: string;
-  options: string[];
+/** The typed range in the exercise zone, as inclusive ISO bounds (the To minute included). */
+function rangeBounds(from: string, to: string, timeZone: string): { from?: string; to?: string } {
+  const start = from === '' ? null : zonedLocalToInstant(from, timeZone)
+  const end = to === '' ? null : zonedLocalToInstant(to, timeZone)
+  return {
+    ...(start ? { from: start.toISOString() } : {}),
+    ...(end ? { to: new Date(end.getTime() + 59_999).toISOString() } : {}),
+  }
 }
 
-const FILTER_GROUPS: FilterGroup[] = [
-  { key: 'channel', label: 'CHANNEL', options: ['All', 'PULSE', 'PORTAL', 'WIRE', 'OFF-PLATFORM'] },
-  { key: 'origin', label: 'ORIGIN', options: ['All', 'ENGINE', 'INJ', 'SIMCELL', 'PARTICIPANT', 'CONTROLLER'] },
-  { key: 'storyline', label: 'STORYLINE', options: ['All', '#WaterIssues', 'Boil Advisory', 'Millbrook Rumor'] },
-  { key: 'range', label: 'RANGE', options: ['All', 'First 30m', 'After advisory'] },
-]
+function MockRowActions({ row, timeZone, tools }: {
+  row: TimelineRow
+  timeZone: string
+  tools: TimelineMockTools
+}) {
+  const extras = row.mock
+  if (!extras) return null
+  return (
+    <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
+      <Tooltip title="Bookmark (B)">
+        <IconButton
+          size="small"
+          aria-label={`Bookmark ${row.actorName}`}
+          onClick={() => tools.onBookmark(
+            `${row.actorName} · ${formatScenarioTime(row.scenarioTime, timeZone)}`,
+          )}
+          sx={{ border: '1px solid #c4c4c4', borderRadius: '6px' }}
+        >
+          <FontAwesomeIcon icon={faFlag} size="2xs" />
+        </IconButton>
+      </Tooltip>
+      <Button
+        size="small"
+        onClick={() => tools.onViewInSitu(extras.t, offeredWorldChannel(extras.replayChannel))}
+        title="Open Replay at this moment — see it as participants did (EVL-002)"
+        endIcon={<FontAwesomeIcon icon={faArrowRight} size="2xs" />}
+        sx={{
+          border: '1px solid #b9c7d8',
+          borderRadius: '6px',
+          color: '#1e3a5f',
+          fontWeight: 600,
+          fontSize: 10.5,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        View in situ
+      </Button>
+    </Stack>
+  )
+}
 
-export function TimelineExplorer() {
+function TimelineView({ mockTools }: TimelineExplorerProps) {
+  const { timeZone } = useExerciseContext()
+  const [filters, setFilters] = useState<TimelineFilterState>(INITIAL_TIMELINE_FILTERS)
+  const search = useDebounced(filters.search.trim(), TIMELINE_SEARCH_DEBOUNCE_MS)
+
+  const query = useMemo<TimelineQuery>(() => ({
+    channel: filters.channel,
+    origin: filters.origin,
+    includeNoise: filters.includeNoise,
+    ...rangeBounds(filters.from, filters.to, timeZone),
+    ...(search !== '' ? { q: search } : {}),
+  }), [
+    filters.channel, filters.origin, filters.includeNoise, filters.from, filters.to,
+    search, timeZone,
+  ])
+
   const {
-    timelineFilters, setTimelineFilter, openAnnotation, jumpToReplayMoment,
-  } = useEvaluatorState()
-  const events = useTimelineEvents()
+    feed, isLoading, isError, retry, loadEarlier, isLoadingEarlier, isEarlierError,
+  } = useTimelineEvents(query)
+
+  const listRef = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const { visible, pending, release, announcement } = useHeldArrivals(
+    feed, JSON.stringify(query), scrolled || focused,
+  )
+
+  const storyline = mockTools?.storyline.value
+  const rows = storyline === undefined || storyline === 'All'
+    ? visible
+    : visible.filter(row => row.mock?.storyline === storyline)
+
+  const isFiltered = filters.channel.length > 0 || filters.origin.length > 0
+    || query.from !== undefined || query.to !== undefined || query.q !== undefined
+    || (storyline !== undefined && storyline !== 'All')
+
+  const toTop = () => {
+    if (listRef.current) listRef.current.scrollTop = 0
+    setScrolled(false)
+  }
+
+  const showNew = () => {
+    release()
+    toTop()
+    // The button is about to disappear: hand focus to the list, never to <body>.
+    listRef.current?.focus({ preventScroll: true })
+  }
+
+  const changeFilters = (next: TimelineFilterState) => {
+    setFilters(next)
+    toTop()
+  }
+
+  const loadMore = async () => {
+    listRef.current?.focus({ preventScroll: true })
+    await loadEarlier()
+  }
 
   return (
     <Stack sx={{ gap: 1.5 }}>
-      <Stack
-        direction="row"
-        sx={{ alignItems: 'center', gap: 2, flexWrap: 'wrap', bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: '10px', px: 1.75, py: 1.25 }}
-      >
-        {FILTER_GROUPS.map(group => (
-          <Stack key={group.key} direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
-            <Typography sx={{ font: '800 9px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.12em', color: cobraTheme.palette.text.muted }}>
-              {group.label}
-            </Typography>
-            {group.options.filter(option => isOptionOffered(group, option)).map(option => {
-              const selected = timelineFilters[group.key] === option
-              return (
-                <Chip
-                  key={option}
-                  label={option}
-                  size="small"
-                  clickable
-                  onClick={() => setTimelineFilter(group.key, option)}
-                  sx={{
-                    fontWeight: 600,
-                    fontSize: 11,
-                    borderRadius: '999px',
-                    border: `1px solid ${selected ? '#1e3a5f' : '#c4c4c4'}`,
-                    bgcolor: selected ? '#1e3a5f' : 'transparent',
-                    color: selected ? '#fff' : '#4a4f55',
-                  }}
-                />
-              )
-            })}
-          </Stack>
-        ))}
-        <CobraTextField
-          size="small"
-          placeholder="actor / handle…"
-          value={timelineFilters.actorQuery}
-          onChange={e => setTimelineFilter('actorQuery', e.target.value)}
-          sx={{ width: 150, '& .MuiOutlinedInput-root': { borderRadius: '999px' } }}
-        />
-        <Box sx={{ flex: 1 }} />
-        <Typography sx={{ font: '600 10.5px ui-monospace,Menlo,monospace', color: cobraTheme.palette.text.muted }}>
-          {events.length} EVENTS
+      <TimelineFilterBar
+        value={filters}
+        onChange={changeFilters}
+        timeZone={timeZone}
+        storyline={mockTools && {
+          value: mockTools.storyline.value,
+          onChange: name => {
+            mockTools.storyline.onChange(name)
+            toTop()
+          },
+        }}
+      />
+
+      {isError && (
+        <Alert
+          severity="error"
+          action={<CobraSecondaryButton size="small" onClick={retry}>Retry</CobraSecondaryButton>}
+        >
+          {feed
+            ? 'Could not refresh the timeline. The rows below may be out of date.'
+            : 'Could not read the timeline.'}
+        </Alert>
+      )}
+
+      {/* Fixed height, so the "N new" button appearing never shifts the list. */}
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
+        <Typography
+          sx={{
+            font: '600 10.5px ui-monospace,Menlo,monospace',
+            color: cobraTheme.palette.text.muted,
+          }}
+        >
+          {feed ? `${rows.length} ${rows.length === 1 ? 'EVENT' : 'EVENTS'} LOADED` : ''}
         </Typography>
+        {pending > 0 && (
+          <CobraSecondaryButton
+            size="small"
+            onClick={showNew}
+            startIcon={<FontAwesomeIcon icon={faArrowUp} />}
+          >
+            {`${pending} new`}
+          </CobraSecondaryButton>
+        )}
       </Stack>
 
-      <Box sx={{ bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: '10px', overflow: 'hidden' }}>
-        {events.map(event => {
-          const palette = CHANNEL_PALETTE[event.channel]
-          return (
-            <Box
-              key={event.id}
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: '74px 84px minmax(0,1fr) auto',
-                gap: 1.5,
-                alignItems: 'start',
-                px: 2,
-                py: '11px',
-                borderBottom: '1px solid #eceff2',
-                bgcolor: event.isDial ? '#fffaf0' : 'transparent',
-                '&:hover': { bgcolor: '#f4f7fa' },
-              }}
-            >
-              <Typography sx={{ font: '700 11px ui-monospace,Menlo,monospace', color: '#4a4f55', pt: 0.25 }}>
-                {scenarioClock(event.t)}
+      <Box role="status" data-testid="timeline-announcer" sx={visuallyHidden}>
+        <span key={announcement.id}>{announcement.text}</span>
+      </Box>
+
+      <Box
+        ref={listRef}
+        role="region"
+        aria-label="Timeline events"
+        aria-busy={isLoading}
+        tabIndex={0}
+        onScroll={e => setScrolled(e.currentTarget.scrollTop > 4)}
+        onFocus={() => setFocused(true)}
+        onBlur={e => {
+          // Switching window leaves the element focused: keep holding.
+          const list = e.currentTarget
+          if (list.contains(e.relatedTarget) || list.contains(document.activeElement)) return
+          setFocused(false)
+        }}
+        sx={{
+          bgcolor: '#fff',
+          border: '1px solid #dcdcdc',
+          borderRadius: '10px',
+          overflow: 'auto',
+          maxHeight: 'max(320px, calc(100vh - 320px))',
+          '&:focus-visible': { outline: '2px solid #1e3a5f', outlineOffset: 2 },
+        }}
+      >
+        {isLoading && <Typography sx={{ p: 2, fontSize: 13 }}>Loading the timeline…</Typography>}
+        {feed && rows.length === 0 && pending === 0 && (
+          <Typography sx={{ p: 2, fontSize: 13 }}>
+            {isFiltered
+              ? 'No events match these filters.'
+              : 'No events in this exercise yet.'}
+          </Typography>
+        )}
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {rows.map(row => (
+            <TimelineRowItem
+              key={row.id}
+              row={row}
+              timeZone={timeZone}
+              actions={mockTools && (
+                <MockRowActions row={row} timeZone={timeZone} tools={mockTools} />
+              )}
+            />
+          ))}
+        </Box>
+        {feed?.nextBefore && (
+          <Stack sx={{ alignItems: 'center', gap: 0.75, p: 1.25 }}>
+            {isEarlierError && (
+              <Typography role="alert" sx={{ fontSize: 12, color: '#b3261e' }}>
+                Could not load earlier events. Try again.
               </Typography>
-              <Box>
-                <Chip
-                  label={event.channel}
-                  size="small"
-                  sx={{
-                    fontWeight: 800,
-                    fontSize: 9,
-                    letterSpacing: '.08em',
-                    borderRadius: '5px',
-                    bgcolor: palette.bg,
-                    color: palette.fg,
-                    height: 20,
-                  }}
-                />
-              </Box>
-              <Box sx={{ minWidth: 0 }}>
-                <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                  <Typography sx={{ font: '700 12px ui-sans-serif,system-ui,sans-serif', color: event.isDial ? '#8a5300' : '#1a1a1a' }}>
-                    {event.actor}
-                  </Typography>
-                  {event.humanAttribution && (
-                    <Tooltip title="Shared org account — per-human attribution (COR-018)">
-                      <Chip
-                        icon={<FontAwesomeIcon icon={faKeyboard} size="2xs" />}
-                        label={event.humanAttribution}
-                        size="small"
-                        sx={{
-                          fontWeight: 600,
-                          fontSize: 10,
-                          color: '#1e3a5f',
-                          bgcolor: '#eef3f9',
-                          border: '1px solid #b9c7d8',
-                          borderRadius: '999px',
-                          height: 20,
-                        }}
-                      />
-                    </Tooltip>
-                  )}
-                  {event.isOffPlatform && (
-                    <Chip
-                      label="☎ OFF-PLATFORM · CTL-026"
-                      size="small"
-                      sx={{
-                        fontWeight: 700,
-                        fontSize: 9,
-                        letterSpacing: '.04em',
-                        color: '#5b4a7a',
-                        bgcolor: '#efeaf7',
-                        border: '1px solid #c9b8e8',
-                        borderRadius: '4px',
-                        height: 20,
-                      }}
-                    />
-                  )}
-                  <Typography sx={{ font: '600 9.5px ui-monospace,Menlo,monospace', color: cobraTheme.palette.text.muted }}>
-                    {event.origin}
-                  </Typography>
-                </Stack>
-                <Typography sx={{ font: '400 12px/1.5 ui-sans-serif,system-ui,sans-serif', mt: 0.25, color: '#1a1a1a' }}>
-                  {event.text}
-                </Typography>
-              </Box>
-              <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
-                <Tooltip title="Bookmark (B)">
-                  <IconButton
-                    size="small"
-                    onClick={() => openAnnotation(`${event.actor} · ${scenarioClock(event.t)}`)}
-                    sx={{ border: '1px solid #c4c4c4', borderRadius: '6px', color: cobraTheme.palette.text.muted, '&:hover': { color: '#1e3a5f', borderColor: '#1e3a5f' } }}
-                  >
-                    <FontAwesomeIcon icon={faFlag} size="2xs" />
-                  </IconButton>
-                </Tooltip>
-                <Button
-                  size="small"
-                  onClick={() => jumpToReplayMoment(event.t, replayChannelFor(event.channel))}
-                  title="Open Replay at this moment — see it as participants did (EVL-002)"
-                  endIcon={<FontAwesomeIcon icon={faArrowRight} size="2xs" />}
-                  sx={{ border: '1px solid #b9c7d8', borderRadius: '6px', color: '#1e3a5f', fontWeight: 600, fontSize: 10.5, whiteSpace: 'nowrap' }}
-                >
-                  View in situ
-                </Button>
-              </Stack>
-            </Box>
-          )
-        })}
+            )}
+            {/* aria-disabled, not disabled: a disabled button would drop focus. */}
+            <CobraSecondaryButton
+              size="small"
+              aria-disabled={isLoadingEarlier}
+              onClick={() => void loadMore()}
+            >
+              {isLoadingEarlier ? 'Loading…' : 'Load earlier'}
+            </CobraSecondaryButton>
+          </Stack>
+        )}
       </Box>
     </Stack>
   )
+}
+
+export function TimelineExplorer({ mockTools }: TimelineExplorerProps) {
+  const { exerciseId } = useExerciseContext()
+  return <TimelineView key={exerciseId} mockTools={mockTools} />
 }

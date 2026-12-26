@@ -1,0 +1,99 @@
+/**
+ * The live timeline's merge rules (story 06): merge by id, propagation of takedown / retraction to
+ * the loaded original, gap reset, and older pages.
+ */
+import { describe, expect, it } from 'vitest'
+import { page, row } from '../timeline.testKit'
+import { appendEarlierPage, mergeNewestPage } from './timelineFeed'
+
+const ids = (items: { id: string }[]) => items.map(item => item.id)
+
+describe('mergeNewestPage', () => {
+  it('takes the first page as it is', () => {
+    const feed = mergeNewestPage(undefined, page([row('b', 2), row('a', 1)], 'c1'))
+    expect(ids(feed.items)).toEqual(['b', 'a'])
+    expect(feed.nextBefore).toBe('c1')
+    expect(feed.arrivals).toEqual({ seq: 0, count: 0 })
+  })
+
+  it('merges by id, newest first, keeping unchanged row objects and the paging position', () => {
+    const first = mergeNewestPage(undefined, page([row('b', 2), row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([row('c', 3), row('b', 2)], 'c2'))
+    expect(ids(next.items)).toEqual(['c', 'b', 'a'])
+    expect(next.items[1]).toBe(first.items[0])
+    expect(next.nextBefore).toBe('c1')
+    expect(next.arrivals).toEqual({ seq: 1, count: 1 })
+    expect(next.generation).toBe(0)
+  })
+
+  it('orders a shared scenario instant by wall time, with no wall time last', () => {
+    const feed = mergeNewestPage(undefined, page([row('old', 5)]))
+    const next = mergeNewestPage(feed, page([
+      row('old', 5),
+      row('none', 5, { wallClockTime: null }),
+      row('later', 5, { wallClockTime: '2026-12-02T23:00:00Z' }),
+    ]))
+    expect(ids(next.items)).toEqual(['later', 'old', 'none'])
+  })
+
+  it('marks the loaded original when a takedown or a retraction arrives', () => {
+    const story = row('content_published:x', 2, {
+      kind: 'content_published',
+      channel: 'news',
+      target: { type: 'contentItem', id: 'x' },
+    })
+    const first = mergeNewestPage(undefined, page([row('anchor', 3), story, row('post:p', 1, {
+      target: { type: 'post', id: 'p' },
+    })]))
+    const next = mergeNewestPage(first, page([
+      row('takedown:p', 5, { kind: 'takedown', target: { type: 'post', id: 'p' } }),
+      row('content_retracted:x', 4, {
+        kind: 'content_retracted',
+        channel: 'news',
+        target: { type: 'contentItem', id: 'x' },
+      }),
+      row('anchor', 3),
+    ]))
+    const held = (id: string) => next.items.find(item => item.id === id)
+    expect(held('post:p')?.flags.takenDown).toBe(true)
+    expect(held('content_published:x')?.flags.retracted).toBe(true)
+    expect(held('anchor')?.flags).toMatchObject({ takenDown: false, retracted: false })
+  })
+
+  it('resets to the newest page when it shares no row with what is held', () => {
+    const first = mergeNewestPage(undefined, page([row('b', 2), row('a', 1)], 'c1'))
+    const next = mergeNewestPage(first, page([row('z', 30), row('y', 29)], 'c9'))
+    expect(ids(next.items)).toEqual(['z', 'y'])
+    expect(next.nextBefore).toBe('c9')
+    expect(next.generation).toBe(1)
+  })
+
+  it('fills an empty list without calling it a gap', () => {
+    const first = mergeNewestPage(undefined, page([]))
+    const next = mergeNewestPage(first, page([row('a', 1)], 'c1'))
+    expect(next.generation).toBe(0)
+    expect(next.nextBefore).toBe('c1')
+    expect(next.arrivals.count).toBe(1)
+  })
+})
+
+describe('appendEarlierPage', () => {
+  it('appends older rows and records them as earlier', () => {
+    const feed = mergeNewestPage(undefined, page([row('b', 20)], 'c1'))
+    const next = appendEarlierPage(feed, page([row('a', 10)], null), new Set(['b']))
+    expect(ids(next.items)).toEqual(['b', 'a'])
+    expect(next.nextBefore).toBeNull()
+    expect(next.earlierIds.has('a')).toBe(true)
+  })
+
+  it('marks older rows from a takedown that arrived while they were in flight', () => {
+    const first = mergeNewestPage(undefined, page([row('b', 20)], 'c1'))
+    const polled = mergeNewestPage(first, page([
+      row('takedown:p', 30, { kind: 'takedown', target: { type: 'post', id: 'p' } }),
+      row('b', 20),
+    ]))
+    const older = row('post:p', 10, { target: { type: 'post', id: 'p' } })
+    const next = appendEarlierPage(polled, page([older]), new Set(['b']))
+    expect(next.items.find(item => item.id === 'post:p')?.flags.takenDown).toBe(true)
+  })
+})

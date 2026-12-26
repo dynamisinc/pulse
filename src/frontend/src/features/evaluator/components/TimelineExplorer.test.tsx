@@ -1,0 +1,352 @@
+/**
+ * The live timeline (evaluation-timeline story 06): polling and merge, "N new" without moving
+ * focus, filters as request parameters, row labelling, the separate load / empty / error states
+ * and exercise isolation. The exercise scope and the HTTP client are stubbed; `USE_MOCK_DATA` is
+ * off, so this is the path a real build takes.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { ThemeProvider } from '@mui/material/styles'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cobraTheme } from '@/theme/cobraTheme'
+import { api } from '@/core/services/api'
+import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
+import { page, row } from '../timeline.testKit'
+import type { TimelinePage } from '../services/timelineService'
+import { TimelineExplorer } from './TimelineExplorer'
+
+const scope = vi.hoisted(() => ({ exerciseId: 'ex-a' }))
+
+vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
+vi.mock('@/core/exerciseContext', () => ({
+  useExerciseContext: () => ({ exerciseId: scope.exerciseId, timeZone: 'America/New_York' }),
+}))
+vi.mock('@/core/services/api', () => ({ api: { get: vi.fn() } }))
+
+const get = vi.mocked(api.get)
+
+/** What the stub server answers next; `null` fails the read. */
+let answer: ((params: Record<string, unknown>) => TimelinePage | null)
+
+function serve(next: TimelinePage) {
+  answer = () => next
+}
+
+const lastParams = () => (get.mock.calls.at(-1)?.[1]?.params ?? {}) as Record<string, unknown>
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  resetOfferedFeatures()
+  scope.exerciseId = 'ex-a'
+  serve(page([row('b', 2), row('a', 1)]))
+  get.mockReset()
+  get.mockImplementation((_url, config) => {
+    const data = answer((config?.params ?? {}) as Record<string, unknown>)
+    return data ? Promise.resolve({ data }) : Promise.reject(new Error('down'))
+  })
+})
+
+afterEach(() => {
+  focusManager.setFocused(undefined)
+  vi.useRealTimers()
+})
+
+async function advance(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+  // React Query batches its notifications on a 0 ms timer; let one scheduled at the edge run.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+}
+
+async function renderExplorer() {
+  const client = new QueryClient()
+  const ui = () => (
+    <QueryClientProvider client={client}>
+      <ThemeProvider theme={cobraTheme}>
+        <TimelineExplorer />
+      </ThemeProvider>
+    </QueryClientProvider>
+  )
+  const view = render(ui())
+  await advance()
+  return { rerender: () => view.rerender(ui()) }
+}
+
+const list = () => screen.getByRole('region', { name: 'Timeline events' })
+const rowIds = () => within(list())
+  .queryAllByTestId(/^timeline-row-/)
+  .map(element => element.getAttribute('data-testid')?.replace('timeline-row-', ''))
+const rowOf = (id: string) => screen.getByTestId(`timeline-row-${id}`)
+
+describe('polling', () => {
+  it('re-reads every 10 s and merges, without sending an exercise id', async () => {
+    await renderExplorer()
+    expect(rowIds()).toEqual(['b', 'a'])
+
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+
+    expect(rowIds()).toEqual(['c', 'b', 'a'])
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(get.mock.calls)).not.toContain('ex-a')
+    expect(screen.getByTestId('timeline-announcer')).toHaveTextContent('1 new event')
+  })
+
+  it('does not poll while the tab is hidden', async () => {
+    await renderExplorer()
+    focusManager.setFocused(false)
+    await advance(60_000)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds arrivals behind "N new" while the list has focus, without moving focus', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+
+    serve(page([row('d', 4), row('c', 3), row('b', 2)]))
+    await advance(10_000)
+
+    expect(rowIds()).toEqual(['b', 'a'])
+    expect(document.activeElement).toBe(list())
+    expect(screen.getByTestId('timeline-announcer')).toHaveTextContent('2 new events waiting')
+
+    fireEvent.click(screen.getByRole('button', { name: '2 new' }))
+    expect(rowIds()).toEqual(['d', 'c', 'b', 'a'])
+    expect(document.activeElement).toBe(list())
+    expect(screen.queryByRole('button', { name: /new$/ })).not.toBeInTheDocument()
+  })
+
+  it('holds arrivals while the list is scrolled, leaving the scroll position', async () => {
+    await renderExplorer()
+    list().scrollTop = 120
+    fireEvent.scroll(list())
+
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+
+    expect(rowIds()).toEqual(['b', 'a'])
+    expect(list().scrollTop).toBe(120)
+    expect(screen.getByRole('button', { name: '1 new' })).toBeInTheDocument()
+
+    list().scrollTop = 0
+    fireEvent.scroll(list())
+    expect(rowIds()).toEqual(['c', 'b', 'a'])
+  })
+
+  it('labels the loaded original when its takedown arrives', async () => {
+    serve(page([row('b', 2), row('post:p', 1, { target: { type: 'post', id: 'p' } })]))
+    await renderExplorer()
+
+    serve(page([
+      row('takedown:p', 5, { kind: 'takedown', target: { type: 'post', id: 'p' } }),
+      row('b', 2),
+    ]))
+    await advance(10_000)
+
+    expect(within(rowOf('post:p')).getByText('TAKEN DOWN')).toBeInTheDocument()
+    expect(within(rowOf('post:p')).getByText('Text of post:p')).toBeInTheDocument()
+  })
+
+  it('pages back with `before`', async () => {
+    answer = params => (params.before === 'cur-1'
+      ? page([row('old', 0)])
+      : page([row('b', 2)], 'cur-1'))
+    await renderExplorer()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await advance()
+
+    expect(lastParams()).toEqual({ before: 'cur-1' })
+    expect(rowIds()).toEqual(['b', 'old'])
+    expect(screen.queryByRole('button', { name: 'Load earlier' })).not.toBeInTheDocument()
+  })
+})
+
+describe('exercise isolation (XC-001)', () => {
+  it('keeps no row, filter or held arrival of the previous exercise after a scope change', async () => {
+    const view = await renderExplorer()
+    fireEvent.click(screen.getByRole('button', { name: 'SOCIAL' }))
+    await advance()
+    act(() => list().focus())
+
+    let release: (value: { data: TimelinePage }) => void = () => {}
+    get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    scope.exerciseId = 'ex-b'
+    view.rerender()
+
+    // Before the new exercise has answered: nothing of the old one is on screen.
+    expect(rowIds()).toEqual([])
+    expect(screen.getByRole('button', { name: 'SOCIAL' })).toHaveAttribute('aria-pressed', 'false')
+
+    await act(async () => release({ data: page([row('other', 1)]) }))
+    await advance()
+    expect(rowIds()).toEqual(['other'])
+  })
+})
+
+describe('filters', () => {
+  it('sends channel, origin, range and search to the server, repeatable', async () => {
+    await renderExplorer()
+    expect(lastParams()).toEqual({})
+
+    fireEvent.click(screen.getByRole('button', { name: 'SOCIAL' }))
+    fireEvent.click(screen.getByRole('button', { name: 'NEWS' }))
+    fireEvent.click(screen.getByRole('button', { name: 'INJECT' }))
+    fireEvent.change(screen.getByLabelText('From (scenario)'), {
+      target: { value: '2031-03-05T10:00' },
+    })
+    fireEvent.change(screen.getByLabelText('To (scenario)'), {
+      target: { value: '2031-03-05T11:00' },
+    })
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: ' reyes ' } })
+    await advance(300)
+
+    // America/New_York is UTC-5 on 5 March 2031; the To minute is included.
+    expect(lastParams()).toEqual({
+      channel: ['social', 'news'],
+      origin: ['inject'],
+      from: '2031-03-05T15:00:00.000Z',
+      to: '2031-03-05T16:00:59.999Z',
+      q: 'reyes',
+    })
+    expect(get.mock.calls.at(-1)?.[1]?.paramsSerializer).toEqual({ indexes: null })
+  })
+
+  it('debounces the search', async () => {
+    await renderExplorer()
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'fl' } })
+    await advance(200)
+    expect(get).toHaveBeenCalledTimes(1)
+    await advance(100)
+    expect(lastParams()).toEqual({ q: 'fl' })
+  })
+
+  it('hides noise by default; choosing NOISE turns the toggle on', async () => {
+    await renderExplorer()
+    const toggle = screen.getByRole('switch', { name: 'Show noise' })
+    expect(toggle).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: 'NOISE' }))
+    await advance()
+    expect(toggle).toBeChecked()
+    expect(lastParams()).toEqual({ origin: ['noise'], includeNoise: true })
+
+    fireEvent.click(toggle)
+    await advance()
+    expect(lastParams()).toEqual({})
+  })
+
+  it('never offers a hidden channel, and has no STORYLINE or View in situ', async () => {
+    hideChannels('press', 'weather')
+    await renderExplorer()
+    const channels = within(screen.getByRole('group', { name: 'CHANNEL' }))
+    expect(channels.getAllByRole('button').map(b => b.textContent))
+      .toEqual(['All', 'SOCIAL', 'NEWS', 'SYSTEM'])
+    expect(screen.queryByRole('group', { name: 'STORYLINE' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /view in situ|bookmark/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('rows', () => {
+  it('leads with scenario time in the exercise zone; wall time is second and labelled', async () => {
+    await renderExplorer()
+    const scenario = within(rowOf('b')).getByTestId('timeline-scenario-time')
+    expect(scenario).toHaveTextContent('Mar 5, 2031, 10:02 AM')
+    expect(scenario).not.toHaveTextContent('2026')
+    const wall = within(rowOf('b')).getByTestId('timeline-wall-time')
+    expect(wall).toHaveTextContent(/^Wall .*2026/)
+    expect(scenario.compareDocumentPosition(wall) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('labels PRE-START, SETUP, TAKEN DOWN, RETRACTED and EDITED with word and icon', async () => {
+    const flags = row('x', 0).flags
+    serve(page([
+      row('pre', 5, { flags: { ...flags, preStart: true }, wallClockTime: null }),
+      row('setup', 4, { flags: { ...flags, setup: true } }),
+      row('down', 3, { flags: { ...flags, takenDown: true, edited: true } }),
+      row('gone', 2, { kind: 'content_published', flags: { ...flags, retracted: true } }),
+    ]))
+    await renderExplorer()
+
+    for (const [id, word] of [
+      ['pre', 'PRE-START'], ['setup', 'SETUP'], ['down', 'TAKEN DOWN'],
+      ['down', 'EDITED'], ['gone', 'RETRACTED'],
+    ]) {
+      const label = within(rowOf(id ?? '')).getByText(word ?? '')
+      expect(label.parentElement?.querySelector('svg')).not.toBeNull()
+    }
+    expect(within(rowOf('pre')).queryByTestId('timeline-wall-time')).not.toBeInTheDocument()
+  })
+
+  it('renders text as text, never as HTML, with handle, origin and acting human', async () => {
+    serve(page([row('h', 1, {
+      text: '<img src=x onerror=alert(1)><b>bold</b>',
+      personaHandle: 'FulcoEM',
+      actingHumanName: 'D. Reyes',
+      origin: 'persona',
+      mediaCount: 2,
+    })]))
+    await renderExplorer()
+    const item = rowOf('h')
+    expect(within(item).getByText('<img src=x onerror=alert(1)><b>bold</b>')).toBeInTheDocument()
+    expect(item.querySelector('img, b')).toBeNull()
+    expect(within(item).getByText('@FulcoEM')).toBeInTheDocument()
+    expect(within(item).getByText('D. Reyes')).toBeInTheDocument()
+    expect(within(item).getByText('PERSONA')).toBeInTheDocument()
+    expect(within(item).getByText(/2 attachments/)).toBeInTheDocument()
+  })
+})
+
+describe('states', () => {
+  it('shows loading, then an empty exercise, then nothing-matches under a filter', async () => {
+    let release: (value: { data: TimelinePage }) => void = () => {}
+    get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    await renderExplorer()
+    expect(screen.getByText('Loading the timeline…')).toBeInTheDocument()
+
+    serve(page([]))
+    await act(async () => release({ data: page([]) }))
+    await advance()
+    expect(screen.getByText('No events in this exercise yet.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'SOCIAL' }))
+    await advance()
+    expect(screen.getByText('No events match these filters.')).toBeInTheDocument()
+  })
+
+  it('a failed first read offers Retry and never reads as "no events"', async () => {
+    answer = () => null
+    await renderExplorer()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the timeline.')
+    expect(screen.queryByText(/No events/)).not.toBeInTheDocument()
+
+    await advance(10_000)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    serve(page([row('a', 1)]))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await advance()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(rowIds()).toEqual(['a'])
+  })
+
+  it('a failed refresh keeps the rows already loaded', async () => {
+    await renderExplorer()
+    answer = () => null
+    await advance(10_000)
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh')
+    expect(rowIds()).toEqual(['b', 'a'])
+  })
+
+  it('a 200 that is not a timeline page is a failure, not an empty exercise', async () => {
+    get.mockResolvedValueOnce({ data: '<!doctype html>' })
+    await renderExplorer()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText(/No events/)).not.toBeInTheDocument()
+  })
+})

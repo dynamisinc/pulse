@@ -8,10 +8,14 @@
  * shell-owned toolstrip dock (`EvaluatorToolstripRegistration`, D7-011)
  * rather than drawing a strip of its own.
  *
- * Four views: Live (storyline board + live stream + read-only world view),
- * Timeline (filterable event explorer), Replay (video-scrubber over the
- * exercise), Metrics (latency / coverage / sentiment). Read-only throughout
- * (COR-013) — steering lives in the Controller Console.
+ * REAL (non-mock) builds show the live Timeline ONLY (evaluation-timeline
+ * story 06): no tabs, no dev toggle, no Annotations / AAR tools, no keyboard
+ * shortcuts and no mock state — `EvaluatorStateProvider` is not mounted.
+ *
+ * MOCK builds keep four views: Live (storyline board + live stream + read-only
+ * world view), Timeline, Replay (video-scrubber over the exercise), Metrics
+ * (latency / coverage / sentiment). Read-only throughout (COR-013) — steering
+ * lives in the Controller Console.
  */
 
 import { Box, Stack, Typography } from '@mui/material'
@@ -27,8 +31,47 @@ import { ReplayPlayer } from '../components/replay/ReplayPlayer'
 import { MetricsViews } from '../components/metrics/MetricsViews'
 import type { EvaluatorView } from '../types'
 import { cobraTheme } from '@/theme/cobraTheme'
+import { USE_MOCK_DATA } from '@/core/config/mockData'
 
 const TABS: EvaluatorView[] = ['live', 'timeline', 'replay', 'metrics']
+
+function ReadOnlyCaption() {
+  return (
+    <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted, pb: 0.75 }}>
+      Read-only — evaluators observe; steering lives in the Controller Console (COR-013)
+    </Typography>
+  )
+}
+
+/** The mock build's Timeline: the shared explorer plus the D6 mock-only features. */
+function MockTimeline() {
+  const {
+    timelineStoryline, setTimelineStoryline, openAnnotation, jumpToReplayMoment,
+  } = useEvaluatorState()
+  return (
+    <TimelineExplorer
+      mockTools={{
+        storyline: { value: timelineStoryline, onChange: setTimelineStoryline },
+        onBookmark: openAnnotation,
+        onViewInSitu: jumpToReplayMoment,
+      }}
+    />
+  )
+}
+
+/** What a real build shows: the timeline and nothing else. */
+function LiveTimelinePage() {
+  return (
+    <Box sx={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
+      <Box sx={{ position: 'absolute', inset: 0, overflow: 'auto' }}>
+        <Stack sx={{ gap: 1.5, p: '18px 22px' }}>
+          <ReadOnlyCaption />
+          <TimelineExplorer />
+        </Stack>
+      </Box>
+    </Box>
+  )
+}
 
 function EvaluatorDashboardContent() {
   const { view, setView } = useEvaluatorState()
@@ -61,9 +104,7 @@ function EvaluatorDashboardContent() {
           )
         })}
         <Box sx={{ flex: 1 }} />
-        <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted, pb: 0.75 }}>
-          Read-only — evaluators observe; steering lives in the Controller Console (COR-013)
-        </Typography>
+        <ReadOnlyCaption />
       </Stack>
 
       {view === 'live' && (
@@ -76,7 +117,7 @@ function EvaluatorDashboardContent() {
         </Stack>
       )}
 
-      {view === 'timeline' && <TimelineExplorer />}
+      {view === 'timeline' && <MockTimeline />}
       {view === 'replay' && <ReplayPlayer />}
       {view === 'metrics' && <MetricsViews />}
     </Stack>
@@ -84,6 +125,8 @@ function EvaluatorDashboardContent() {
 }
 
 export function EvaluatorDashboardPage() {
+  if (!USE_MOCK_DATA) return <LiveTimelinePage />
+
   return (
     <EvaluatorStateProvider>
       {/* The frame's work-area column is the positioning context; the surface
