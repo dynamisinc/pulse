@@ -155,6 +155,7 @@ const SECTIONS = [
   { id: 'theming', nav: 'Theming & outlets', heading: 'Theming & outlets' },
   { id: 'chrome', nav: 'Compliance chrome', heading: 'Compliance chrome' },
   { id: 'practice', nav: 'Practice / sandbox', heading: 'Practice / sandbox' },
+  { id: 'live-ai', nav: 'Live AI', heading: 'Live AI' },
   { id: 'accounts', nav: 'Import participant accounts', heading: 'Import participant accounts' },
   { id: 'personas', nav: 'Personas', heading: 'Personas' },
 ] as const

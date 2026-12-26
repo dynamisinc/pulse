@@ -842,6 +842,10 @@ The **ENGINE** panel shows **RUNNING ON:** and the provider in use. **Cut to Fak
 offline generator without a restart; it is greyed out today because the exercise is already on Fake. The **USAGE**
 tool shows the provider, model and call counts; select **Refresh** to update it.
 
+If the panel reads **LIVE AI IS OFF for this exercise or organization**, the engine drafts nothing and expired
+countdowns are held for you. An organization administrator or a planner controls this; see
+[Live AI](planner-guide.md#live-ai).
+
 While the exercise is cut to Fake, Swamped mode does not post anything on its own: a burst whose countdown ends is
 **held** for you, as if Swamped mode were off. Bursts you approve still post. A burst held during a cut stays held
 after you restore the provider; approve or veto it yourself.

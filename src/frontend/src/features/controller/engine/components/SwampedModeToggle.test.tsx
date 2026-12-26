@@ -421,6 +421,7 @@ describe('SwampedModeToggle — banner follows the inputs expiries really use (S
   /** Full-enough settings for the banner: authorized, and the autonomy fields it reads. */
   function stubBanner(
     over: {
+      liveAiOff?: boolean
       providerCutToFake?: boolean
       timeoutAutoSendAuthorized?: boolean
       autonomy?: {
@@ -449,6 +450,12 @@ describe('SwampedModeToggle — banner follows the inputs expiries really use (S
   const cases: ReadonlyArray<[string, Parameters<typeof stubBanner>[0], string, RegExp]> = [
     ['healthy', {}, 'TIMEOUT AUTO-SEND IS ACTIVE', /publish instead of holding/],
     ['cut to Fake', { providerCutToFake: true }, 'TIMEOUT AUTO-SEND IS SUSPENDED', /cut to Fake/],
+    [
+      'live AI switched off',
+      { liveAiOff: true },
+      'TIMEOUT AUTO-SEND IS SUSPENDED',
+      /live AI is off/,
+    ],
     [
       'kill switch full stop',
       { autonomy: { generationStopped: true } },

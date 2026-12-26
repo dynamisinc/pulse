@@ -21,6 +21,8 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
+| Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
@@ -51,6 +53,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
+- [Live AI](#live-ai)
 - [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
@@ -300,6 +303,7 @@ opens on **Identity & schedule**.
 | **Theming & outlets** | The brand and colours players see, and the outlet names |
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
+| **Live AI** | Whether the engine can use live AI in this exercise (see [below](#live-ai)) |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
 | **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
@@ -378,6 +382,32 @@ The panel shows the saved state in words:
 - **Real conduct**: "This exercise is not a rehearsal. Its data is included in evaluation exports."
 
 Players never see whether an exercise is in practice mode.
+
+---
+
+## Live AI
+
+Live AI drafts simulated posts in response to what players do. Two switches control it, and **both must
+be on**. A change takes effect straight away, with no save button.
+
+| Switch | Where | Who can change it | Starts |
+|---|---|---|---|
+| **Allow live AI in this organization** | **Exercise Management**, above the table | Organization administrator | Off |
+| **Use live AI in this exercise** | **Exercise Settings > Live AI** | Planner | On, so it follows the organization |
+
+An organization that already had exercises when these switches arrived starts with live AI allowed.
+
+While either switch is off:
+
+- The engine drafts nothing in that exercise.
+- A draft that was waiting on a countdown is held. A controller can still approve or veto it.
+- Injects, and posts written by people, work as usual.
+- The console's **ENGINE** panel tells controllers that live AI is off.
+- Drafting a persona's history with AI is unavailable.
+
+The text under each switch says what is happening. If it says live AI is not set up on this server, the
+engine is using built-in sample text and the switch has no effect yet. These switches cannot turn on live
+AI on a server that has not been approved for it.
 
 ---
 

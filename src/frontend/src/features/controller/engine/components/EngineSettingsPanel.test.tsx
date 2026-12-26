@@ -288,6 +288,25 @@ describe('EngineSettingsPanel — generation-provider cut/restore lever (story 0
     expect(screen.queryByTestId('provider-lever-cut')).not.toBeInTheDocument()
   })
 
+  it('says live AI is switched off instead of naming a provider (story 08)', async () => {
+    engineSettingsStore.setForTests(
+      EXERCISE_ID,
+      dto({
+        provider: 'AzureOpenAI',
+        effectiveProvider: 'Off',
+        providerCutToFake: false,
+        alreadyFake: false,
+        liveAiOff: true,
+      }),
+    )
+    renderPanel(true)
+
+    await screen.findByTestId('engine-settings-panel')
+    const label = screen.getByTestId('provider-effective-label')
+    expect(label).toHaveTextContent('LIVE AI IS OFF')
+    expect(label).not.toHaveTextContent('RUNNING ON')
+  })
+
   it('renders the CUT control (never RESTORE) with a plain "RUNNING ON" label when no cut is active', async () => {
     engineSettingsStore.setForTests(
       EXERCISE_ID,

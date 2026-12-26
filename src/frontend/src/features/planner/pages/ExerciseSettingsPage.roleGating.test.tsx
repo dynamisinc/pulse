@@ -23,6 +23,9 @@ vi.mock('../components/ExerciseSettingsPanel', () => ({
 vi.mock('../components/ComplianceChromePanel', () => ({
   ComplianceChromePanel: () => <div data-testid="stub-chrome-panel" />,
 }))
+vi.mock('@/features/liveAi', () => ({
+  LiveAiPanel: () => <div data-testid="stub-live-ai-panel" />,
+}))
 vi.mock('../components/PracticeModePanel', () => ({
   PracticeModePanel: () => <div data-testid="stub-practice-panel" />,
 }))

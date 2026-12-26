@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Credentials;    // #576
+using Pulse.WebApi.Features.LiveAi;
 using Pulse.WebApi.Features.Org.PeopleDirectory;             // #574
 using Pulse.WebApi.Features.Identity.DayWord;        // easy-login 05
 using Pulse.WebApi.Features.Identity.EasyLogin;      // easy-login 01
@@ -199,6 +200,7 @@ builder.Services.AddLinkEmail();
 // rather than a hard order) and reads the tenant off the IOrganizationContext that AddExerciseScoping
 // registers. Its pipeline half — app.UseOrganizationResolution(), below — IS order-critical.
 builder.Services.AddExerciseLifecycleAdmin();
+builder.Services.AddLiveAiControls();   // autonomy-safety/08: org + exercise live-AI switches (replaces the fail-closed default)
 builder.Services.AddCredentials();   // #576 CredentialToken lifecycle, password policy, no-op IPulseMailer, password reset
 builder.Services.AddOrgPeople();     // #574 org directory: people list, org-admin grant/revoke, disable/enable
 
@@ -532,6 +534,7 @@ app.MapExerciseLifecycleEndpoints();    // story 03 — GET /api/staff/exercise-
 // resolved by app.UseOrganizationResolution() — so there is no IDOR surface on the org axis. Role-gated by
 // OrgAdminAuthorizationFilter: planner, orgAdmin OR controller (DF-20) on the two exercise routes, orgAdmin ALONE on the
 // staff-assignment read (COR-076 — orgAdmin is its own authorization family, not a bigger staff role).
+app.MapLiveAiEndpoints();  // autonomy-safety/08 GET/PUT /api/org/live-ai, /api/staff/live-ai
 app.MapExerciseLifecycleAdminEndpoints();  // COR-074/075/076 POST+GET /api/org/exercises, GET /api/org/staff-assignments
 
 // Identity + exercise-resolution endpoints (Phase B2 Waves 1–3). Scope comes only from the resolved
