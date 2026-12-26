@@ -10,6 +10,9 @@ rumours, agencies post updates, and lookalike accounts spread false information.
 environment for an exercise, so that public information officers, EOC staff and leaders can practise
 working in it.
 
+Players can have a social network (Social), a news portal (Portal), news sites (News) and a weather
+service (Weather). Each exercise chooses which to turn on. The Press Room is not available yet.
+
 Pulse belongs to the Dynamis family of exercise tools, alongside **Cadence**, which builds the MSEL,
 and **COBRA**. You can load a Cadence MSEL into Pulse. See
 [Importing a Cadence MSEL](planner-guide.md#importing-a-cadence-msel-run-sheet).
@@ -29,7 +32,7 @@ Pulse has two separate sides, and they are kept apart on purpose.
 | | Participant world (the fiction) | Staff world (the machine) |
 |---|---|---|
 | Who sees it | Players | Planners, controllers, evaluators, org admins |
-| What it looks like | A familiar consumer social network, branded for your exercise | Dense, plain operator screens in the COBRA style |
+| What it looks like | Familiar consumer social, news and weather apps, branded for your exercise | Dense, plain operator screens in the COBRA style |
 | Times shown | Scenario time only | Scenario time and real time |
 | Help and instructions | None inside the app | Built into the screens |
 
@@ -55,7 +58,7 @@ controller in another.
 | **Org admin** | Open **Exercise Management** to create exercises and see every exercise the organization owns. Open **People** to invite staff to the organization and give them a sign-in. Org admins do not run or configure an individual exercise. |
 | **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** to manage the roster, links, today's word and the view-only code, and **Exercise Management** to see the organization's exercises. They cannot create, rename or archive an exercise. |
 | **Evaluator** | Read everything and change nothing. Evaluators land on a read-only **Controller Console**, marked with a **View only** chip, and can open the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
-| **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Participants can never reach a staff screen. |
+| **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Read its portal, news and weather pages where it has them. Participants can never reach a staff screen. |
 
 Some participant accounts have the **PIO** role. For now a PIO uses the social network exactly as a
 participant does.
@@ -71,7 +74,7 @@ Every exercise moves through these states, in this order. The state appears as a
 | State | What it means | What players see |
 |---|---|---|
 | **Build** | You are preparing content. Every new exercise starts here. | Nothing. Players cannot get in. |
-| **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The exercise's social network. |
+| **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The channels the exercise has turned on. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
 | **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
 | **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |

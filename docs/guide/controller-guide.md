@@ -58,7 +58,7 @@ The console shows both, Cadence-style:
 
 To check what participants are seeing without leaving the console:
 
-1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal setup**
+1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal Setup**
    and on the **Top Stories** board.
 2. The work area is replaced by a read-only copy of the participant app, labelled
    **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real content and alert bar. You can open
@@ -113,7 +113,10 @@ If you have only one assignment the panel does not appear; the exercise name in 
 ### Other staff surfaces
 
 The **PULSE** lockup at the top left opens a menu of the staff surfaces your role can reach. For a controller these
-are **Controller Console**, **Exercise Management**, **Participants** and **Exercise Report**. Exercise Management
+are **Controller Console**, **Exercise Management**, **Participants**, **Exercise Report**,
+**Evaluator Dashboard**, **Channel content**, **Weather Zones**, **Persona Library**, **Portal Setup**
+and **Top Stories**. Portal Setup's
+[starter stories](#starter-stories) are covered in section 3. Exercise Management
 and Participants are covered in the [Planner guide](planner-guide.md).
 
 ### Console tour
@@ -144,6 +147,22 @@ every control that changes the exercise is absent. They can still export posts a
 ([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
 evaluators keep their notes outside Pulse.
 
+**The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
+launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
+takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+
+- The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
+  marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
+  **SETUP** marks backdated set-up posts.
+- Removed rows keep their original text and are marked **TAKEN DOWN** or **RETRACTED**. An **EDITED** post
+  shows the text as first posted.
+- The list checks for new rows every 10 seconds. If you have scrolled down or are in the list, new rows wait
+  behind an **N new** button. **Load earlier** goes further back.
+- One limit: a post backdated during conduct to before the newest page of rows does not appear on
+  its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
+- Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
+  turn on **Show noise**.
+
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
@@ -168,10 +187,40 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | The pause tier is what you expect. Many teams rest at **ENGINE PAUSED** before StartEx; it must **never** be **WORLD FROZEN** when players arrive | **Pause** pill |
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
+| ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
 | ☐ | Evaluators know they are view-only and that StartEx/EndEx are controller actions | Briefing |
 
 > **Note:** For a demo or a rehearsal, your Pulse administrator can also run a readiness check and reset the
 > demo content between runs. Ask them before the first rehearsal of the day.
+
+### Starter stories
+
+Starter stories fill the news pages with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty. To add them, open **Portal Setup** from the menu at the
+top left, go to **Starter stories** and select **Add starter stories**.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart. Participants see ordinary news.
+
+Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
+if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
+
+**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+you add them, but they are published only while the exercise is live. Any scheduled story whose time
+passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
+about 10 hours of scenario time, the later stories never appear.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  To fix it, open **Channel content** from the menu at the top left, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet, so a planner needs to ask you.
+
+Controllers and planners can add starter stories. Evaluators cannot.
 
 ### Starting the exercise (StartEx)
 

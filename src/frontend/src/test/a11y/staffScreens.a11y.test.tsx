@@ -119,6 +119,10 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('heading', { level: 1, name: 'Evaluator dashboard' }))
       .toBeInTheDocument()
+    // The timeline reads its rows: check it with them drawn, not while it loads.
+    if (tab === 'TIMELINE') {
+      expect((await screen.findAllByTestId(/^timeline-row-/)).length).toBeGreaterThan(0)
+    }
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

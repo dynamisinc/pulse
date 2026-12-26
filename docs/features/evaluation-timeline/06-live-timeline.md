@@ -1,6 +1,6 @@
 # Story: Live evaluator timeline on the real route (frontend)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Review
 **Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-013, COR-018, COR-053  ·  **Design decisions:** D6-002, D6-004  ·  **Issue:** —
 
 ## Context
@@ -10,31 +10,31 @@ that view outside mock builds. Staff world (COBRA). Built on the defaults in `fe
 "Open decisions (Tom)".
 
 ## Acceptance Criteria
-- [ ] Given a non-mock build, when an evaluator or controller opens `/staff/evaluate` from the
+- [x] Given a non-mock build, when an evaluator or controller opens `/staff/evaluate` from the
       launcher, then only the Timeline shows: no Live, Replay or Metrics tabs, no
       `DevExerciseStateToggle`, no Annotations or AAR tools, no B / Space shortcuts, no mock row, and
       the read-only caption is present. Planners are refused; the evaluator's home stays the console.
       Mock builds keep every view.
-- [ ] Given the timeline is open during conduct, then the newest page is re-read every 10 s (not
+- [x] Given the timeline is open during conduct, then the newest page is re-read every 10 s (not
       while the tab is hidden) and merged by row id; a new `takedown` or `content_retracted` row also
       marks its already-loaded original; if the new page shares no row with what is held, the list
       resets to it rather than leaving a gap. "Load earlier" pages back with `before`. When the
       session's exercise changes, no row of the previous exercise remains (XC-001).
-- [ ] Given arrivals while the list is scrolled or holds focus, then they wait behind an "N new"
+- [x] Given arrivals while the list is scrolled or holds focus, then they wait behind an "N new"
       button; the count is announced politely and focus and scroll do not move (NFR-001, SOC-071).
-- [ ] Given the filters, then CHANNEL (only channels `isChannelOffered` allows), ORIGIN
+- [x] Given the filters, then CHANNEL (only channels `isChannelOffered` allows), ORIGIN
       (participant / persona / inject / engine / noise), RANGE (scenario from/to in the exercise time
       zone), actor/handle/text search (server `q`, debounced) and a noise toggle (default off;
       choosing NOISE turns it on) are sent to the server; all are keyboard-operable and labelled. The
       STORYLINE filter and "View in situ" are absent in non-mock builds.
-- [ ] Given a row, then the primary time is scenario time in the exercise time zone
+- [x] Given a row, then the primary time is scenario time in the exercise time zone
       (`formatScenarioTime`), wall time is secondary and labelled "Wall", and a `preStart` row is
       labelled PRE-START so its time is not read as exercise time; `setup` rows say SETUP
       (COR-053).
-- [ ] Given a retracted or taken-down row, then the original text shows with RETRACTED or TAKEN DOWN
+- [x] Given a retracted or taken-down row, then the original text shows with RETRACTED or TAKEN DOWN
       as word + icon + color; rows also show channel text, origin, and the acting human chip when
       known. All text renders as text, never as HTML (NFR-001, NFR-004).
-- [ ] Given loading, an empty exercise, filters matching nothing, or a failed read, then each has its
+- [x] Given loading, an empty exercise, filters matching nothing, or a failed read, then each has its
       own state (the error has Retry and keeps rows already loaded; it never reads as "no events").
 
 ## Out of Scope
@@ -71,3 +71,4 @@ Story 05 (contract; buildable against the mock adapter in parallel, merged after
 - RTL: filters map to request parameters; hidden channel not offered; STORYLINE absent.
 - RTL: scenario vs wall labelling, PRE-START, RETRACTED / TAKEN DOWN text, HTML rendered inert.
 - Manual: real stack, evaluator sign-in, post and take down, watch it appear within 10 s.
+  **Pending:** not run; needs story 05 merged.

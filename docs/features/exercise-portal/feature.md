@@ -56,7 +56,7 @@ Parked: D2-002 visual directions (digital / print) and D2-003 layouts (band / gr
 | 18 | [Kiosk-lite: `/portal?display=1` and the kiosk frame](18-kiosk-route-frame.md) | PRT-040 (lite), PRT-041, NFR-008 | frontend | 4 | M | PP-2 = foundation 22 (#788) | Done | #782 |
 | 19 | [Kiosk-lite portal board](19-kiosk-slides-player.md) | PRT-040 (lite), NFR-002 | frontend | 4 | M | F15 | Done | #783 |
 | 20 | [Console: display control](20-console-display-control.md) — **Deferred (post-December, Q-35)** | PRT-040, COR-052 (pairing) | frontend (staff) | — | (L) | F07, F17 | Deferred (post-December) | — (no issue) |
-| 21 | [Evergreen filler starter pack](21-evergreen-filler-pack.md) | PRT-030, PRT-031 | backend | 4 | M | F04, F05, F07 | Not Started | #784 |
+| 21 | [Evergreen filler starter pack](21-evergreen-filler-pack.md) | PRT-030, PRT-031 | backend + frontend | 4 | M | F04, F05, F07 | In Review | #784 |
 | 22 | [Console: Top Stories board](22-console-top-stories-board.md) | PRT-004 | frontend (staff) | 4 | S | F07 | Done | #785 |
 | 23 | [Portal conformance](23-portal-conformance.md) | XC-001, NFR-001 (#680), NFR-002/008, COR-053 | testing | 5 | M | F20 | Not Started | #786 |
 | 24 | [Staff "Preview as participant" for the portal](24-staff-portal-preview.md) | COR-041, PRT-004, PRT-010 | frontend (staff + participant render) | 5 | M | staff-shell 04, 16, 17, 22 | In Review | — |

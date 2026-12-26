@@ -3,7 +3,8 @@
 *For exercise players. Read this before the exercise starts and keep it handy.*
 
 During this exercise you will use **Pulse**, a simulated social network. It works like the social
-apps you already know. Everything in it is part of the exercise.
+apps you already know. Your exercise may also have a news portal, news sites and a weather service.
+Everything in Pulse is part of the exercise.
 
 ## 1. Join
 
