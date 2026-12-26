@@ -37,15 +37,19 @@ function claimReload(): boolean {
 /**
  * Loads a code file. If that fails while online, reloads the page once. Offline, or when a
  * reload has not helped, the error is thrown for the caller to show.
+ *
+ * `isWanted` answers whether the user is still waiting for this file. If they have moved on, a
+ * reload would interrupt what they are doing now.
  */
 export async function loadWithRecovery<T>(
   load: () => Promise<T>,
+  isWanted: () => boolean = () => true,
   reload: () => void = reloadPage,
 ): Promise<T> {
   try {
     return await load()
   } catch (error) {
-    if (!navigator.onLine || !claimReload()) throw error
+    if (!isWanted() || !navigator.onLine || !claimReload()) throw error
     reload()
     // Keep the loading state on screen until the reload replaces the page.
     return new Promise<T>(() => {})

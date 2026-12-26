@@ -1,7 +1,9 @@
-import { Component, type ReactNode } from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RouteFocusScope } from '@/features/app-shell/RouteFocusScope'
+import * as chunkRecovery from './chunkRecovery'
 import { lazySurface } from './lazySurface'
 
 const states = {
@@ -54,6 +56,28 @@ describe('lazySurface', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'retry' }))
     expect(await screen.findByText('console')).toBeInTheDocument()
     expect(screen.queryByText('outer boundary')).not.toBeInTheDocument()
+  })
+
+  it('keeps focus inside the surface when a keyboard user retries', async () => {
+    const load = vi.fn<() => Promise<typeof Console>>()
+      .mockRejectedValueOnce(new Error('404'))
+      .mockResolvedValue(Console)
+    const Surface = lazySurface(load, states)
+    render(<RouteFocusScope focusKey="k" label="Console"><Surface /></RouteFocusScope>)
+    ;(await screen.findByRole('button', { name: 'retry' })).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('console')).toBeInTheDocument()
+    expect(screen.getByLabelText('Console')).toHaveFocus()
+  })
+
+  it('stops wanting the code once the surface is closed', async () => {
+    const recover = vi.spyOn(chunkRecovery, 'loadWithRecovery')
+    const Surface = lazySurface(() => new Promise<typeof Console>(() => {}), states)
+    const { unmount } = render(<StrictMode><Surface /></StrictMode>)
+    const isWanted = recover.mock.lastCall?.[1]
+    expect(isWanted?.()).toBe(true)
+    unmount()
+    expect(isWanted?.()).toBe(false)
   })
 
   it('leaves an error the surface itself throws to the boundary above', async () => {

@@ -43,6 +43,16 @@ public class ApiCompressionTests
     }
 
     [Fact]
+    public async Task NoStoreAnswer_WhichCanCarryACredential_IsNeverCompressed()
+    {
+        using var host = await StartAsync(cacheControl: "no-store");
+
+        using var response = await GetAsync(host, "/api/staff/roster", "br");
+
+        Assert.Empty(response.Content.Headers.ContentEncoding);
+    }
+
+    [Fact]
     public async Task ApiAnswer_ClientDoesNotAcceptCompression_IsPlain()
     {
         using var host = await StartAsync();
@@ -64,7 +74,7 @@ public class ApiCompressionTests
         return await client.SendAsync(request);
     }
 
-    private static Task<IHost> StartAsync()
+    private static Task<IHost> StartAsync(string? cacheControl = null)
         => new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -72,7 +82,11 @@ public class ApiCompressionTests
                 .Configure(app =>
                 {
                     app.UseApiCompression();
-                    app.Run(context => context.Response.WriteAsJsonAsync(Cast));
+                    app.Run(context =>
+                    {
+                        context.Response.Headers.CacheControl = cacheControl;
+                        return context.Response.WriteAsJsonAsync(Cast);
+                    });
                 }))
             .StartAsync();
 }

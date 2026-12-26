@@ -16,6 +16,8 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type ComponentType,
   type FC,
@@ -31,6 +33,14 @@ export interface LazySurfaceStates {
 export interface LazySurface extends FC {
   /** Fetches the code ahead of time. Never rejects and never reloads the page. */
   preload: () => Promise<void>
+}
+
+/**
+ * Moves focus to the app-shell's focus scope (`RouteFocusScope`), as opening the surface does.
+ * Retrying removes the button that has focus, which would leave a keyboard user on `<body>`.
+ */
+function focusEnclosingScope(): void {
+  document.activeElement?.closest<HTMLElement>('[data-app-shell-focus-scope]')?.focus()
 }
 
 /** Marks a failed code load, so that an error thrown by the surface itself is not caught here. */
@@ -77,18 +87,25 @@ export function lazySurface(
 
   // React.lazy suspends for a moment even when the code is already here, so a surface that has
   // been fetched is rendered directly.
-  const resolveComponent = (): ComponentType =>
+  const resolveComponent = (isWanted: () => boolean): ComponentType =>
     loaded ??
     lazy(async () => {
       try {
-        return { default: await loadWithRecovery(fetchSurface) }
+        return { default: await loadWithRecovery(fetchSurface, isWanted) }
       } catch (error) {
         throw new SurfaceLoadError('The code for this surface did not load', { cause: error })
       }
     })
 
   const Attempt: FC<{ onRetry: () => void }> = ({ onRetry }) => {
-    const [Surface] = useState(resolveComponent)
+    const isMounted = useRef(true)
+    useEffect(() => {
+      isMounted.current = true
+      return () => {
+        isMounted.current = false
+      }
+    }, [])
+    const [Surface] = useState(() => resolveComponent(() => isMounted.current))
     return (
       <LoadBoundary failed={<Failed onRetry={onRetry} />}>
         <Suspense fallback={<Loading />}>
@@ -100,7 +117,10 @@ export function lazySurface(
 
   const Lazy: LazySurface = () => {
     const [attempt, setAttempt] = useState(0)
-    const retry = useCallback(() => setAttempt(n => n + 1), [])
+    const retry = useCallback(() => {
+      focusEnclosingScope()
+      setAttempt(n => n + 1)
+    }, [])
     return <Attempt key={attempt} onRetry={retry} />
   }
 
