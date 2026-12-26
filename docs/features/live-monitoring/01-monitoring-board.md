@@ -1,6 +1,6 @@
 # Story: Monitoring board — live participant activity
 
-**Feature:** Live monitoring  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Live monitoring  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** In Progress — partial: console LIVE WORLD column streams live posts (demo-polish 18); filters are hashtag/persona only
 **Requirements:** CTL-030  ·  **Design decisions:** R-001, R-002, R-003, R-004  ·  **Issue:** #30
 
 ## Context

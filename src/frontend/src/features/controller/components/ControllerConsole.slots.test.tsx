@@ -299,7 +299,7 @@ describe('ControllerConsole — main-area slots', () => {
       expect(gridStyle.flexGrow).toBe('1')
       expect(gridStyle.minHeight).toBe('0px')
       // Each row has a usable floor, so a short window scrolls the region instead.
-      expect(gridStyle.gridAutoRows).toBe('minmax(320px, 1fr)')
+      expect(gridStyle.gridAutoRows).toBe('minmax(400px, 1fr)')
 
       for (const name of ['Live world', 'Run sheet']) {
         const sectionStyle = getComputedStyle(screen.getByRole('region', { name }))

@@ -141,4 +141,14 @@ public sealed class Account : IExerciseScoped
     /// short-lived reset token instead, so the participant must choose their own password. Staff-only (XC-002).
     /// </summary>
     public DateTimeOffset? TemporaryPasswordExpiresAt { get; set; }
+
+    /// <summary>The column width of <see cref="GuestJoinKeyHash"/> (SHA-256 hex).</summary>
+    public const int MaxGuestJoinKeyHashLength = 64;
+
+    /// <summary>
+    /// Set only on an account a guest made with the group link (easy-login/15): the hash of the random key that guest's
+    /// browser sent. It marks the account as a guest's, and lets the same browser repeat a join whose answer it never
+    /// got without making a second account. <c>null</c> for everyone staff added.
+    /// </summary>
+    public string? GuestJoinKeyHash { get; set; }
 }

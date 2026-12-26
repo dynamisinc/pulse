@@ -15,6 +15,7 @@ import type { Page } from '@playwright/test'
 export const ROLE_KEY = 'pulse.guideShots.role'
 export const ALERTS_KEY = 'pulse.guideShots.alerts'
 export const OVERLAY_KEY = 'pulse.guideShots.overlay'
+export const CHANNELS_KEY = 'pulse.guideShots.channels'
 
 export type MockRole = 'participant' | 'pio' | 'controller' | 'evaluator' | 'planner' | 'orgAdmin'
 
@@ -48,4 +49,18 @@ export async function seedAlerts(page: Page, alerts: readonly SeedAlert[]): Prom
 /** Inject a pause / EndEx overlay. Call before `goto`. */
 export async function seedOverlay(page: Page, overlay: unknown): Promise<void> {
   await seedStorage(page, { [OVERLAY_KEY]: JSON.stringify(overlay) })
+}
+
+const ALL_CHANNELS = [
+  ['social', 'Pulse'],
+  ['portal', 'Portal'],
+  ['news', 'News'],
+  ['press', 'Press Room'],
+  ['weather', 'Weather'],
+] as const
+
+/** Turn every participant channel on (the stock mock has fewer). Call before `goto`. */
+export async function seedChannels(page: Page): Promise<void> {
+  const channels = ALL_CHANNELS.map(([id, label]) => ({ id, label, icon: id, enabled: true }))
+  await seedStorage(page, { [CHANNELS_KEY]: JSON.stringify(channels) })
 }

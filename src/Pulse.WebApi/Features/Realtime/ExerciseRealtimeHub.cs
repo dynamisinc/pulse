@@ -302,6 +302,7 @@ public sealed partial class ExerciseRealtimeHub : Hub
 
         var connectionAborted = Context.ConnectionAborted;
         bool live;
+        DateTimeOffset? endsAt = null;
         try
         {
             // Session is unscoped; this is the connecting principal's own row.
@@ -309,6 +310,7 @@ public sealed partial class ExerciseRealtimeHub : Hub
                 .AsNoTracking()
                 .SingleOrDefaultAsync(s => s.Id == sessionId, connectionAborted);
             live = session is not null && session.IsLive(DateTimeOffset.UtcNow) && session.ExerciseId == exerciseId;
+            endsAt = session?.EndsAt;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !connectionAborted.IsCancellationRequested)
         {
@@ -327,6 +329,11 @@ public sealed partial class ExerciseRealtimeHub : Hub
 
         if (live)
         {
+            if (endsAt is { } end)
+            {
+                _ = AbortAtAsync(Context, end - DateTimeOffset.UtcNow);
+            }
+
             return true;
         }
 
@@ -334,6 +341,25 @@ public sealed partial class ExerciseRealtimeHub : Hub
         Context.Items.Remove(RegisteredSessionItemKey);
         Context.Abort();
         return false;
+    }
+
+    /// <summary>
+    /// Closes a connection when its session ends for good (<c>Session.EndsAt</c>). Broadcasts go to the group without
+    /// checking sessions again, so an open connection would otherwise outlive its session. Holds the context, not the hub,
+    /// which is gone by then; a disconnect cancels the wait.
+    /// </summary>
+    private static async Task AbortAtAsync(HubCallerContext context, TimeSpan wait)
+    {
+        try
+        {
+            await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, context.ConnectionAborted);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // already disconnected
+        }
+
+        context.Abort();
     }
 
     /// <summary>Forgets this connection in the session registry (identity-auth-roles/16).</summary>

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.CadenceLink;
+using Pulse.WebApi.Features.Diagnostics;
 using Pulse.WebApi.Features.DirectMessages;     // direct-messages 01
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -14,10 +15,12 @@ using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Credentials;    // #576
+using Pulse.WebApi.Features.LiveAi;
 using Pulse.WebApi.Features.Org.PeopleDirectory;             // #574
 using Pulse.WebApi.Features.Identity.DayWord;        // easy-login 05
 using Pulse.WebApi.Features.Identity.EasyLogin;      // easy-login 01
 using Pulse.WebApi.Features.Identity.Enrollments;    // identity-auth-roles/16
+using Pulse.WebApi.Features.Identity.GroupLink;      // easy-login 15
 using Pulse.WebApi.Features.Identity.LinkCards;      // easy-login 04
 using Pulse.WebApi.Features.Identity.LinkEmail;      // easy-login 13
 using Pulse.WebApi.Features.Identity.PersonalLinks;  // easy-login 03
@@ -28,6 +31,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;         // demo-feedback 03
 using Pulse.WebApi.Features.Exports;                // demo-feedback 02
+using Pulse.WebApi.Features.Evaluation;             // evaluation-timeline 05
 using Pulse.WebApi.Features.Social.Pins;            // demo-feedback 04
 using Pulse.WebApi.Features.WhiteNoise;             // demo-feedback 05
 using Pulse.WebApi.Features.Channels;               // channels-foundation 01
@@ -62,6 +66,10 @@ using Pulse.WebApi.Features.TrustedProxy; // identity-auth-roles/18 (#480)
 const string FrontendCorsPolicy = "FrontendCors";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// #1013: a console nobody is reading must never stop a request.
+builder.Services.AddNonBlockingConsoleLogging();
+builder.Services.AddApiCompression();
 
 // The engine's existing composition root (Pulse.Core, unmodified) — prompt assembler, tier policy,
 // and the config-selected generation provider. The committed default is Fake (see appsettings.json),
@@ -183,6 +191,7 @@ builder.Services.AddRoster();
 builder.Services.AddPersonalLinks();
 builder.Services.AddLinkCards();
 builder.Services.AddDayWord();
+builder.Services.AddGroupLink(); // 15: off unless Authentication:EasyLogin:GroupLinkEnabled is true
 builder.Services.AddLinkEmail();
 
 // Exercise lifecycle administration (E1 exercise-lifecycle-admin, COR-074/075/076) — the ORGANIZATION-tier
@@ -193,6 +202,7 @@ builder.Services.AddLinkEmail();
 // rather than a hard order) and reads the tenant off the IOrganizationContext that AddExerciseScoping
 // registers. Its pipeline half — app.UseOrganizationResolution(), below — IS order-critical.
 builder.Services.AddExerciseLifecycleAdmin();
+builder.Services.AddLiveAiControls();   // autonomy-safety/08: org + exercise live-AI switches (replaces the fail-closed default)
 builder.Services.AddCredentials();   // #576 CredentialToken lifecycle, password policy, no-op IPulseMailer, password reset
 builder.Services.AddOrgPeople();     // #574 org directory: people list, org-admin grant/revoke, disable/enable
 
@@ -304,6 +314,7 @@ builder.Services.AddInjects();                  // #452 scripted-post queue + In
 // first sweep, so WebApplicationFactory<Program> hosts do not hit the database the moment they start.
 builder.Services.AddPostExport();               // demo-feedback 02 GET /api/staff/exports/posts.xlsx
 builder.Services.AddExerciseReport();           // demo-feedback 29 GET /api/staff/exports/report
+builder.Services.AddEvaluation();               // evaluation-timeline 05 GET /api/evaluation/timeline
 builder.Services.AddInjectImport();             // demo-feedback 03 POST /api/injects/import
 builder.Services.AddCadenceLink(builder.Configuration); // #529 Cadence sends and fires injects (off unless CadenceLink__Enabled)
 builder.Services.AddPostPins();                 // demo-feedback 04 personal + exercise pins, GET /api/feed/pinned
@@ -357,6 +368,9 @@ var app = builder.Build();
 // identity-auth-roles/18 (#480): MUST be the first middleware — before CORS, exercise resolution, session
 // authentication and the rate limiter — so every per-IP partition sees the real client, not the front end.
 app.UsePulseForwardedHeaders();
+
+// Outside everything that writes an answer, so refusals and lists alike are compressed.
+app.UseApiCompression();
 
 app.UseCors(FrontendCorsPolicy);
 
@@ -524,6 +538,7 @@ app.MapExerciseLifecycleEndpoints();    // story 03 — GET /api/staff/exercise-
 // resolved by app.UseOrganizationResolution() — so there is no IDOR surface on the org axis. Role-gated by
 // OrgAdminAuthorizationFilter: planner, orgAdmin OR controller (DF-20) on the two exercise routes, orgAdmin ALONE on the
 // staff-assignment read (COR-076 — orgAdmin is its own authorization family, not a bigger staff role).
+app.MapLiveAiEndpoints();  // autonomy-safety/08 GET/PUT /api/org/live-ai, /api/staff/live-ai
 app.MapExerciseLifecycleAdminEndpoints();  // COR-074/075/076 POST+GET /api/org/exercises, GET /api/org/staff-assignments
 
 // Identity + exercise-resolution endpoints (Phase B2 Waves 1–3). Scope comes only from the resolved
@@ -540,6 +555,7 @@ app.MapAccountEndpoints();                 // #59 POST /api/auth/login, POST /ap
 app.MapSharedCredentialLifecycleEndpoints(); // #64 POST /api/staff/shared-credential/{rotate,revoke}
 app.MapPersonalLinkEndpoints();            // easy-login 03 POST /api/auth/join (pre-auth), POST /api/staff/roster/{id}/{link/reissue,link/revoke,disable,enable}
 app.MapDayWordEndpoints();                 // easy-login 05 POST /api/auth/word (pre-auth), GET/PUT/DELETE /api/staff/day-word
+app.MapGroupLinkEndpoints();               // easy-login 15 POST /api/auth/guest (pre-auth), GET/POST/PUT /api/staff/group-link, POST …/replace
 app.MapRosterEndpoints();                  // easy-login 02 GET/POST /api/staff/roster, POST /api/staff/roster/import
 app.MapLinkCardEndpoints();                // easy-login 04 POST /api/staff/roster/cards
 app.MapLinkEmailEndpoints();               // easy-login 13 POST /api/staff/roster/email-links (503 until email is configured)
@@ -592,6 +608,7 @@ app.MapDirectMessages();       // direct-messages 01: /api/dms* (participant), /
 // inside DenyReadOnlySessions() above.
 app.MapPostExport();          // demo-feedback 02 GET /api/staff/exports/posts.xlsx (any assigned staff)
 app.MapExerciseReport();      // demo-feedback 29 GET /api/staff/exports/report (any assigned staff)
+app.MapEvaluation();          // evaluation-timeline 05 GET /api/evaluation/timeline (evaluator, controller)
 app.MapInjectImport();        // demo-feedback 03 POST /api/injects/import (controller)
 app.MapCadenceLink();         // #529 /api/staff/cadence-link (controller); /api/integrations/cadence* (Cadence's key)
 app.MapPostPins();            // demo-feedback 04 GET /api/feed/pinned; PUT/DELETE /api/staff/posts/{id}/pin (controller)

@@ -15,7 +15,7 @@
  * `options` is a test seam only; the registered element passes none.
  */
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PressRouteView, type PressRouteViewProps } from './routes'
@@ -29,11 +29,6 @@ import styles from './PressChannel.module.css'
 
 export interface PressChannelProps {
   readonly options?: Pick<PressRouteViewProps, 'compose' | 'stream'>
-}
-
-/** Pass-through: each page mounts its own skin. */
-export function PressThemeScope({ children }: { readonly children: ReactNode }) {
-  return <>{children}</>
 }
 
 export function PressChannel({ options }: PressChannelProps) {

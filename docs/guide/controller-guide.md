@@ -72,12 +72,12 @@ To check what participants are seeing without leaving the console:
    address ends in `/staff/login`.
 2. Sign in the way your account was set up:
    - **Email and password.** This is how staff who were invited by an org admin sign in. On an exercise's address
-     the page opens on **Username** and **Secret**: select **Sign in with email instead**, then enter your
+     the page opens on **Username** and **Password**: select **Sign in with email instead**, then enter your
      **Email** and **Password**.
-   - **Username and secret** for one exercise. Enter your **Username** and **Secret**.
+   - **Username and password** for one exercise. Enter your **Username** and **Password**.
 3. Select **Sign in**. Pulse opens the **Controller Console** for the exercise you are assigned to.
 
-There is no exercise field to fill in. With a username and secret, the exercise is set by the address you sign in
+There is no exercise field to fill in. With a username and password, the exercise is set by the address you sign in
 at. For first-time sign-in with an invite link, choosing a password, and signing in to an organization, see
 [Signing in as staff](getting-started.md#signing-in-as-staff). To leave, select **Sign out** in the staff header.
 
@@ -186,7 +186,7 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   in the header before you begin. If the scenario clock is well behind (allow for the time zone), tell Dynamis support.
 > - The pause pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so that
 >   it does not react to the opening posts. To let the engine run, open the pause pill (it reads **ENGINE
->   PAUSED**) and select **Resume**. Do not select **Pause**: that applies a pause tier again. Then check that the
+>   PAUSED**) and select **Resume**. Do not select **Change**: that applies a pause tier again. Then check that the
 >   engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set a white noise level if you want
 >   background chatter.
 > - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
@@ -647,7 +647,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 
 > **Note: no pause tier stops you approving a draft.** "The engine stops" means that the engine writes no new
 > drafts and ambient chatter does not publish. It does not lock the review queue. In every tier, **WORLD FROZEN**
-> included, **Approve**, **Edit** with **Send in-character**, and **Batch approve** still publish the draft at
+> included, **Approve**, **Edit** with **Send in-character**, and **Approve all** still publish the draft at
 > once. A draft approved during a Freeze goes into the frozen world, stamped with the minute the clock froze at,
 > and is in the feed when you resume. Leave the review queue alone until you resume, unless you mean the post to
 > be there.
@@ -718,7 +718,7 @@ For each card:
 | **Edit** | <kbd>E</kbd> | Opens the draft for rewriting; **Send in-character** publishes your version |
 | **Re-roll** | <kbd>R</kbd> | Asks the engine for a fresh draft |
 
-Use <kbd>↑</kbd>/<kbd>↓</kbd> to move between cards and <kbd>Space</kbd> to select several. **Batch approve [B]**
+Use <kbd>↑</kbd>/<kbd>↓</kbd> to move between cards and <kbd>Space</kbd> to select several. **Approve all [B]** (or **Approve N selected [B]**)
 approves the selected cards, or all outstanding ones if none are selected.
 
 ### Autonomy: Suggest and Delayed-auto
@@ -841,6 +841,10 @@ ambient adds nothing for it.
 The **ENGINE** panel shows **RUNNING ON:** and the provider in use. **Cut to Fake** switches the exercise to the
 offline generator without a restart; it is greyed out today because the exercise is already on Fake. The **USAGE**
 tool shows the provider, model and call counts; select **Refresh** to update it.
+
+If the panel reads **LIVE AI IS OFF for this exercise or organization**, the engine drafts nothing and expired
+countdowns are held for you. An organization administrator or a planner controls this; see
+[Live AI](planner-guide.md#live-ai).
 
 While the exercise is cut to Fake, Swamped mode does not post anything on its own: a burst whose countdown ends is
 **held** for you, as if Swamped mode were off. Bursts you approve still post. A burst held during a cut stays held
@@ -1185,7 +1189,7 @@ included), <kbd>Ctrl</kbd> on Windows, Linux and Android. On a touch screen the 
 | <kbd>↑</kbd> <kbd>↓</kbd> | Review queue | Tap a card. It is focused and shows its buttons. |
 | <kbd>Space</kbd> | Review queue | The tick box on the card |
 | <kbd>A</kbd> / <kbd>V</kbd> / <kbd>E</kbd> / <kbd>R</kbd> | Review queue, focused card | **Approve** / **Veto** / **Edit** / **Re-roll** on the card |
-| <kbd>B</kbd> | Review queue | **Batch approve** at the top |
+| <kbd>B</kbd> | Review queue | **Approve all** or **Approve N selected** at the top |
 | <kbd>J</kbd> / <kbd>K</kbd> | Live world | Scroll, or tap a row |
 | <kbd>R</kbd> | Live world, focused row | **Reply as…** on the row |
 | <kbd>N</kbd> | Live world | The **N new** pill |

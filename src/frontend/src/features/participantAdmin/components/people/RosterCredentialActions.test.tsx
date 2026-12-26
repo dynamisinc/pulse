@@ -60,13 +60,13 @@ afterEach(() => stubClipboard(undefined))
 describe('gating', () => {
   it('a row with an email offers Reset link but NOT Temporary password', async () => {
     await renderRow(DANA)
-    expect(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /temporary password/i })).not.toBeInTheDocument()
   })
 
   it('a row without an email (hasEmail false) offers both', async () => {
     await renderRow(MARCUS)
-    expect(screen.getByRole('button', { name: 'Reset link for Marcus Oyelaran' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Password reset link for Marcus Oyelaran' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Temporary password for Marcus Oyelaran' })).toBeInTheDocument()
   })
 
@@ -82,7 +82,7 @@ describe('Reset link', () => {
     const { user } = await renderRow(DANA)
     stubClipboard({ writeText }) // after setupUser(), which installs its own stub
 
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
     expect(screen.getByRole('alertdialog')).toHaveTextContent('Create a reset link for Dana Whitfield?')
     expect(issueResetLink).not.toHaveBeenCalled()
     expect(screen.queryByTestId('roster-credential-secret')).not.toBeInTheDocument()
@@ -104,12 +104,12 @@ describe('Reset link', () => {
     expect(document.body.textContent).not.toContain('MOCK-RESET')
     // Focus returns to the button that opened the dialog.
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' })).toHaveFocus())
+      expect(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' })).toHaveFocus())
   })
 
   it('Cancel creates nothing', async () => {
     const { user } = await renderRow(DANA)
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(issueResetLink).not.toHaveBeenCalled()
@@ -118,7 +118,7 @@ describe('Reset link', () => {
   it('maps a 503 reset-link-unavailable to plain text inside the dialog (no secret)', async () => {
     issueResetLink.mockRejectedValueOnce(new RosterError('x', { status: 503, code: 'reset-link-unavailable' }))
     const { user } = await renderRow(DANA)
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
     await user.click(screen.getByTestId('roster-credential-confirm'))
     const alert = await screen.findByTestId('roster-credential-error')
     await waitFor(() => expect(alert).toHaveTextContent('aren\'t available right now'))
@@ -131,7 +131,7 @@ describe('Reset link', () => {
   it('maps a 409 account-disabled to plain text', async () => {
     issueResetLink.mockRejectedValueOnce(new RosterError('x', { status: 409, code: 'account-disabled' }))
     const { user } = await renderRow(DANA)
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
     await user.click(screen.getByTestId('roster-credential-confirm'))
     await waitFor(() =>
       expect(screen.getByTestId('roster-credential-error')).toHaveTextContent('access is disabled'))
@@ -139,7 +139,7 @@ describe('Reset link', () => {
 
   it('does not keep the link in the roster list query data', async () => {
     const { user, queryClient } = await renderRow(DANA)
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
     await user.click(screen.getByTestId('roster-credential-confirm'))
     await screen.findByTestId('roster-credential-secret')
     const cached = JSON.stringify(queryClient.getQueryCache().getAll().map(q => q.state.data))
@@ -190,7 +190,7 @@ describe('Temporary password', () => {
 describe('double click', () => {
   it('two clicks on Confirm in one tick mint ONE secret (the in-flight guard)', async () => {
     const { user } = await renderRow(DANA)
-    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+    await user.click(screen.getByRole('button', { name: 'Password reset link for Dana Whitfield' }))
 
     const confirm = screen.getByTestId('roster-credential-confirm')
     // Same tick: the second click still sees the first render's `pending === false`.

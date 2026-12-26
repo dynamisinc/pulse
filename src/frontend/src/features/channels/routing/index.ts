@@ -10,6 +10,9 @@ export { ChannelRoute } from './ChannelRoute'
 export type { ChannelRouteProps } from './ChannelRoute'
 export { ChannelNotFound } from './ChannelNotFound'
 export { ChannelPending } from './ChannelPending'
+export { lazyChannel } from './lazyChannel'
+export { UnskinnedScope } from './UnskinnedScope'
+export { usePreloadChannels } from './usePreloadChannels'
 export { useChannelTitle } from './useChannelTitle'
 export {
   registerChannel,

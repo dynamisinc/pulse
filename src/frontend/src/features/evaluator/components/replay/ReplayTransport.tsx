@@ -20,7 +20,7 @@ export function ReplayTransport() {
   const { playing, togglePlay, speed, setSpeed, playhead } = useEvaluatorState()
 
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, mt: 0.25 }}>
+    <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mt: 0.25 }}>
       <IconButton
         onClick={togglePlay}
         title={playing ? 'Pause (Space)' : 'Play (Space)'}

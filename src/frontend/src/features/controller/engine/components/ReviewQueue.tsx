@@ -209,7 +209,7 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
       ? items.filter(item => selectedIds.has(item.draftId) && isReviewable(item))
       : items.filter(isReviewable)
     if (targets.length === 0) {
-      setStatus('Nothing to batch-approve.')
+      setStatus('Nothing to approve.')
       return
     }
     const outcomes = queue.batchApprove(targets)
@@ -355,7 +355,10 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
             }}
           >
             <FontAwesomeIcon icon={faListCheck} aria-hidden="true" />
-            Batch approve [B]
+            {/* Says what it will do: with nothing ticked it publishes EVERY waiting draft. */}
+            {selectedIds.size > 0
+              ? `Approve ${selectedIds.size} selected [B]`
+              : 'Approve all [B]'}
           </Box>}
         </Stack>
 
@@ -373,7 +376,7 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
             {timersUnder60sCount} timer{timersUnder60sCount === 1 ? '' : 's'} under 60s
           </Box>
           <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
-          <Box component="span" data-testid="held-count" sx={{ color: chrome.red }}>
+          <Box component="span" data-testid="held-count" sx={{ color: chrome.redText }}>
             {heldCount} held
           </Box>
         </Typography>
@@ -606,7 +609,7 @@ interface CountdownRowProps {
 
 function CountdownRow({ countdown, isHeld }: CountdownRowProps) {
   const tone =
-    countdown.kind === 'held' ? chrome.red
+    countdown.kind === 'held' ? chrome.redText
       : countdown.kind === 'holds' ? chrome.amber
         : countdown.kind === 'review' ? chrome.blue
           : chrome.inkFaint

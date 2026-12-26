@@ -281,7 +281,7 @@ public sealed class ExerciseReadinessService
             NotChecked(
                 "sign-in-methods",
                 "Participant sign-in methods",
-                "Not checked yet — needs identity-auth-roles 22 (sign-in methods)."),
+                "Pulse does not check this for you. Try one participant link before you start."),
             ScheduleItem(exercise.ScheduledStartAt, exercise.TimeZone),
             Check(
                 "chrome-valid",
@@ -318,7 +318,7 @@ public sealed class ExerciseReadinessService
                 "lead-controller",
                 "Lead controller",
                 leads > 0,
-                "No lead controller — swamped mode and autonomy raises are unavailable until a planner sets one."),
+                "No lead controller is set. Only a lead can let AI drafts post without review. Set one under Staff."),
         };
 
         var state = ExerciseLifecycleStates.TryParse(exercise.Status, out var canonical) ? canonical : exercise.Status;

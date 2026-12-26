@@ -46,6 +46,7 @@ public class EngineOnTests
     [InlineData("""{"effectiveProvider":"AzureOpenAI","ambientPolicy":{}}""", "no engine loop")]
     [InlineData("""{"effectiveProvider":"Fake","ambientPolicy":{"voiceablePersonaIds":[]}}""", "Fake")]
     [InlineData("""{"ambientPolicy":{"voiceablePersonaIds":[]}}""", "Fake")]
+    [InlineData("""{"effectiveProvider":"Off","ambientPolicy":{"voiceablePersonaIds":[]}}""", "switched off")]
     public void EngineNotReady_SaysWhy(string json, string reason) =>
         LoadTestRunner.EngineNotReady(Settings(json)).Should().Contain(reason);
 

@@ -62,6 +62,7 @@ public class GenerationResilienceTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<ILiveAiPolicy>(AllowLiveAiPolicy.Instance);
         services.AddEngineGeneration(Config([.. BaseAzureConfig, .. extraConfig]));
 
         // Override the credential (no real token fetch) and inject the mock transport under the resilience pipeline.

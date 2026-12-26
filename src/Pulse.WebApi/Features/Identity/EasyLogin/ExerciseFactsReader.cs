@@ -64,13 +64,17 @@ public sealed class ExerciseFactsReader
                 exercise.OrganizationId,
                 exercise.CurrentScenarioTime,
                 exercise.ParticipantName,
+                exercise.FirstLiveAt,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
         return row is null
             ? null
             : new ExerciseFacts(
-                row.Name, row.TimeZone, row.Status, row.OrganizationId, row.CurrentScenarioTime, row.ParticipantName);
+                row.Name, row.TimeZone, row.Status, row.OrganizationId, row.CurrentScenarioTime, row.ParticipantName)
+            {
+                FirstLiveAt = row.FirstLiveAt,
+            };
     }
 }
 
@@ -96,4 +100,12 @@ public sealed record ExerciseFacts(
     string Status,
     Guid OrganizationId,
     DateTimeOffset? StoredScenarioTime,
-    string? ParticipantName);
+    string? ParticipantName)
+{
+    /// <summary>
+    /// The server wall-clock instant the exercise first went live (<c>Exercise.FirstLiveAt</c>), or <c>null</c> when it never
+    /// has. Filled by <see cref="ExerciseFactsReader"/> only (the evaluation timeline's pre-start flag reads it here, saving a
+    /// second read of the exercise row per poll); facts built elsewhere leave it <c>null</c>.
+    /// </summary>
+    public DateTimeOffset? FirstLiveAt { get; init; }
+}

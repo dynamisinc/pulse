@@ -59,6 +59,7 @@ import { Composer } from '../../components/Composer'
 import { Feed } from '../../pages/Feed'
 import { PinnedFeed } from '../../pinned/PinnedFeed'
 import { useSocialOpeners } from '../useSocialOpeners'
+import { WelcomeCard } from './WelcomeCard'
 import styles from './HomeView.module.css'
 
 /** The mountable Home panels, and the tablist that switches them. */
@@ -135,6 +136,7 @@ export function HomeView() {
 
   return (
     <div className={styles.home}>
+      {canCompose && <WelcomeCard />}
       {canCompose && <Composer keepDraft />}
 
       {/* All Posts <-> Following <-> Pinned (SOC-081, story 07). Absent entirely for an observer /

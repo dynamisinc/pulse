@@ -51,6 +51,7 @@ import { useEngineSettings } from '../hooks/useEngineSettings'
 import { timeoutAutoSendState, type TimeoutAutoSendState } from '../models/effectiveTimeoutAutoSend'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s `chrome`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkLinkButtonSx, darkSecondaryButtonSx } from '../../darkButtons'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
 import { LeadOnlyNote } from './LeadOnlyNote'
@@ -72,6 +73,11 @@ const BANNER_COPY: Record<TimeoutAutoSendState, {
     title: 'TIMEOUT AUTO-SEND IS SUSPENDED',
     detail:
       '— swamped mode is on, but auto-send is SUSPENDED while generation is cut to Fake; expired timers hold.',
+  },
+  'live-ai-off': {
+    title: 'TIMEOUT AUTO-SEND IS SUSPENDED',
+    detail:
+      '— swamped mode is on, but live AI is off for this exercise or organization; expired timers hold.',
   },
   stopped: {
     title: 'TIMEOUT AUTO-SEND IS SUSPENDED',
@@ -318,6 +324,7 @@ export function SwampedModeToggle() {
               </Typography>
               <CobraSecondaryButton
                 size="small"
+                sx={darkSecondaryButtonSx}
                 startIcon={<FontAwesomeIcon icon={faPowerOff} aria-hidden="true" />}
                 data-testid="swamped-mode-turn-off-confirm"
                 aria-describedby={errorId}
@@ -334,6 +341,7 @@ export function SwampedModeToggle() {
               </CobraSecondaryButton>
               <CobraLinkButton
                 size="small"
+                sx={darkLinkButtonSx}
                 data-testid="swamped-mode-turn-off-cancel"
                 onClick={() => {
                   restoreTriggerFocus.current = true
@@ -346,6 +354,7 @@ export function SwampedModeToggle() {
           ) : (
             <CobraSecondaryButton
               size="small"
+              sx={darkSecondaryButtonSx}
               startIcon={<FontAwesomeIcon icon={faPowerOff} aria-hidden="true" />}
               data-testid="swamped-mode-turn-off-button"
               ref={triggerRef}

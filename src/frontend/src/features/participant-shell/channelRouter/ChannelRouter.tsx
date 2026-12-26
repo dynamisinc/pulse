@@ -62,6 +62,7 @@ import {
   ChannelRoute,
   channelNavPath,
   useEnabledChannels,
+  usePreloadChannels,
   useRegisteredChannels,
   type ChannelRegistration,
   type EnabledChannels,
@@ -112,6 +113,7 @@ export function ChannelRouter() {
   const { pathname, search, hash } = useLocation()
   const registered = useRegisteredChannels()
   const enabled = useEnabledChannels()
+  usePreloadChannels(registered, enabled.enabledIds)
   const resolution = resolveChannelPath(pathname, registered)
 
   const view: RouterView = resolution.kind === 'landing'

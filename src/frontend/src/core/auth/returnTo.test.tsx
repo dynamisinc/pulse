@@ -188,12 +188,16 @@ describe('deep link survives login (round trip)', () => {
 
 describe('the participant sign-in pages hand the remembered path to completeSignIn', () => {
   const pages: Record<string, string> = import.meta.glob(
-    ['@/features/login/pages/ParticipantSignInPage.tsx', '@/features/login/pages/JoinPage.tsx'],
+    [
+      '@/features/login/pages/ParticipantSignInPage.tsx',
+      '@/features/login/pages/JoinPage.tsx',
+      '@/features/login/pages/GuestJoinPage.tsx',
+    ],
     { eager: true, query: '?raw', import: 'default' },
   )
 
-  it('scans both pages (cannot vacuously pass)', () => {
-    expect(Object.keys(pages)).toHaveLength(2)
+  it('scans every page (cannot vacuously pass)', () => {
+    expect(Object.keys(pages)).toHaveLength(3)
   })
 
   it.each(Object.keys(pages))('%s passes returnTo: takeReturnTo()', file => {

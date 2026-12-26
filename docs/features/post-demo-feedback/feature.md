@@ -25,7 +25,7 @@ slice is pulled forward into the demo window** (Tom, 10/15): the load-test repor
 | PDF-09 | Server-side burn-in | "EVERYTHING must be watermarked" (overlay covers participant views today) | Should (confirmed, Tom 10/21; not raised to Must) | Not Started | #532 | — |
 | PDF-10 | GIFs | "PIOs like emojis—support emojis and/or GIFs" (upload/playback already work) | Could | Not Started | #533 | — |
 | PDF-11 | Subdomain per exercise (host-resolved, automated DNS + cert) | 10/20 demo: customer "really liked" `exercise-a.<env-host>` | **Must** | Not Started | #679 | [02](02-subdomain-per-exercise.md) |
-| PDF-12 | Section 508 attestation (ACR/VPAT, a11y gate, AT audit) | 10/20: we must attest/prove 508 compliance | **Must** | Not Started | #680 | [03](03-section-508-attestation.md) |
+| PDF-12 | Section 508 attestation (ACR/VPAT, a11y gate, AT audit) | 10/20: we must attest/prove 508 compliance | **Must** | In Progress | #680 | [03](03-section-508-attestation.md) |
 | PDF-13 | Back-pocket injects (loaded, held in reserve, fired at discretion) | 10/20 demo ask | **Must** (December) | Not Started | #681 | [04](04-back-pocket-injects.md) |
 | PDF-BUG | New-posts pill shows nothing on load (fixed) | 10/20: with white noise on, the "N new posts" pill disappears on click but no new posts show | **Must** | **Fixed** (PR #678, merged 10/29); no issue (orchestrator's call, 10/29; tracked by PR #678) | — | — |
 
