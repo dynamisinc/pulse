@@ -180,7 +180,11 @@ public sealed class TimelineService
     private IEnumerable<IQueryable<Candidate>> Sources(TimelineQuery query, DateTimeOffset? scenarioNow, List<Guid> outletMatch)
     {
         var search = query.Search;
-        var posts = _dbContext.Posts.AsNoTracking();
+
+        // A setup-history post removed during prep (PersonaHistoryService stamps DeletedAt = CreatedScenarioTime) is a
+        // correction, not exercise activity: neither the post nor a takedown is listed.
+        var posts = _dbContext.Posts.AsNoTracking()
+            .Where(post => !(post.IsSetupContent && post.DeletedAt != null && post.DeletedAt == post.CreatedScenarioTime));
         var items = _dbContext.ContentItems.AsNoTracking();
         var alerts = _dbContext.ChannelAlerts.AsNoTracking();
         var revisions =
@@ -352,8 +356,13 @@ public sealed class TimelineService
             }),
             query);
 
+        // alert_cleared: a staff clear. The expiry sweep (AlertService.ExpireDueAsync) also stamps ClearedScenarioTime, AT
+        // the expiry instant; that stamp is a lapse and is listed below as alert_expired, so the row (kind and id) stays
+        // the same before and after the sweep and a client never holds both.
         yield return Confine(
-            alerts.Where(alert => alert.ClearedScenarioTime != null).Select(alert => new Candidate
+            alerts.Where(alert => alert.ClearedScenarioTime != null
+                && !(alert.ExpiresScenarioTime != null && alert.ClearedScenarioTime == alert.ExpiresScenarioTime))
+            .Select(alert => new Candidate
             {
                 Kind = TimelineVocabulary.KindAlertCleared,
                 EntityId = alert.Id,
@@ -367,25 +376,27 @@ public sealed class TimelineService
             }),
             query);
 
-        if (scenarioNow is { } now)
-        {
-            yield return Confine(
-                alerts
-                    .Where(alert => alert.ClearedScenarioTime == null && alert.ExpiresScenarioTime != null && alert.ExpiresScenarioTime <= now)
-                    .Select(alert => new Candidate
-                    {
-                        Kind = TimelineVocabulary.KindAlertExpired,
-                        EntityId = alert.Id,
-                        ScenarioTime = alert.ExpiresScenarioTime!.Value,
-                        WallClock = null,
-                        StoredOrigin = alert.Origin,
-                        StoredChannel = alert.SourceChannel,
-                        Background = false,
-                        Text = alert.Headline,
-                        Severity = alert.Severity,
-                    }),
-                query);
-        }
+        // alert_expired: swept (cleared AT its expiry instant), or lapsed and not yet swept (the sweep runs every few
+        // seconds; without a scenario clock only the swept ones are known).
+        var expired = scenarioNow is { } now
+            ? alerts.Where(alert => alert.ExpiresScenarioTime != null
+                && (alert.ClearedScenarioTime == alert.ExpiresScenarioTime
+                    || (alert.ClearedScenarioTime == null && alert.ExpiresScenarioTime <= now)))
+            : alerts.Where(alert => alert.ExpiresScenarioTime != null && alert.ClearedScenarioTime == alert.ExpiresScenarioTime);
+        yield return Confine(
+            expired.Select(alert => new Candidate
+            {
+                Kind = TimelineVocabulary.KindAlertExpired,
+                EntityId = alert.Id,
+                ScenarioTime = alert.ExpiresScenarioTime!.Value,
+                WallClock = null,
+                StoredOrigin = alert.Origin,
+                StoredChannel = alert.SourceChannel,
+                Background = false,
+                Text = alert.Headline,
+                Severity = alert.Severity,
+            }),
+            query);
 
         // inject_fired: one row per item that fired, deleted items included (InjectItem has no soft-delete filter).
         yield return Confine(
@@ -395,8 +406,10 @@ public sealed class TimelineService
                 EntityId = item.Id,
                 ScenarioTime = item.FiredScenarioTime!.Value,
 
-                // The earliest child post's server wall clock; null when no child recorded one.
-                WallClock = item.Posts.Where(child => child.FiredWallClock != null).Min(child => child.FiredWallClock),
+                // The server wall clock of the first release (stamped with FiredScenarioTime, never changed after), so the
+                // row's key is stable once fired; else the earliest child post's server wall clock; else null.
+                WallClock = item.ReleasedAt
+                    ?? item.Posts.Where(child => child.FiredWallClock != null).Min(child => child.FiredWallClock),
                 StoredOrigin = ChannelVocabulary.OriginInject,
                 StoredChannel = TimelineVocabulary.ChannelSystem,
                 Background = false,
@@ -547,29 +560,39 @@ public sealed class TimelineService
                 .Distinct()
                 .ToListAsync(cancellationToken)).ToHashSet();
 
-        var needsHumans = rows.Any(row => !string.IsNullOrWhiteSpace(row.ActingHumanId) || row.ActingHumanGuid is not null);
-        var humans = needsHumans
-            ? await ReadHumansAsync(exerciseId, organizationId, cancellationToken)
-            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var humanKeys = rows.Select(HumanKey).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var humans = humanKeys.Length == 0
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : await ReadHumansAsync(exerciseId, organizationId, humanKeys, cancellationToken);
 
         return new Lookups(personas, outlets, media, original, parents, revisedItems, humans);
     }
 
     /// <summary>
-    /// The exercise's humans by acting-human id, copied from <c>PostExportService</c>'s lookup: participant accounts by id
+    /// The page's humans by acting-human id, bounded as <c>PostExportService</c>'s lookup is: participant accounts by id
     /// and by <c>ActingHumanId</c> (the central filter confines them to the exercise), then the exercise's live STAFF
-    /// enrollments joined to staff users bounded by the exercise's own tenant. An id from anywhere else resolves to nothing.
+    /// enrollments joined to staff users bounded by the exercise's own tenant. Only the ids on the page are read; an id
+    /// from anywhere else resolves to nothing.
     /// </summary>
-    private async Task<Dictionary<string, string>> ReadHumansAsync(Guid exerciseId, Guid organizationId, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, string>> ReadHumansAsync(
+        Guid exerciseId, Guid organizationId, string[] keys, CancellationToken cancellationToken)
     {
+        var guids = keys
+            .Select(key => Guid.TryParse(key, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToArray();
+        var nullableGuids = guids.Select(id => (Guid?)id).ToArray();
+
         var accounts = await _dbContext.Accounts
             .AsNoTracking()
+            .Where(account => guids.Contains(account.Id) || (account.ActingHumanId != null && keys.Contains(account.ActingHumanId)))
             .Select(account => new { account.Id, account.ActingHumanId, account.DisplayName })
             .ToListAsync(cancellationToken);
 
         var staff = await (
             from assignment in _dbContext.Enrollments.Active().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
-            where assignment.ExerciseId == exerciseId
+            where assignment.ExerciseId == exerciseId && nullableGuids.Contains(assignment.PersonId)
             join staffUser in _dbContext.StaffUsers.AsNoTracking().InOrganization(organizationId)
                 on assignment.PersonId equals (Guid?)staffUser.Id
             select new { staffUser.Id, staffUser.DisplayName }).ToListAsync(cancellationToken);
@@ -657,15 +680,27 @@ public sealed class TimelineService
         };
     }
 
+    /// <summary>
+    /// The human behind the row's ACTION. A visible revision is its own action, so it names the revision's acting human
+    /// even on an engine- or noise-origin item. Every other row's action is the content's own (the post, the publish, the
+    /// alert, the fire), so an engine or noise origin never names a human.
+    /// </summary>
     private static string? ResolveHuman(Candidate row, string origin, Lookups lookups)
     {
-        if (origin is TimelineVocabulary.OriginEngine or TimelineVocabulary.OriginNoise)
+        var ownAction = string.Equals(row.Kind, TimelineVocabulary.KindContentRevised, StringComparison.Ordinal);
+        if (!ownAction && origin is TimelineVocabulary.OriginEngine or TimelineVocabulary.OriginNoise)
         {
             return null;
         }
 
+        var key = HumanKey(row);
+        return key is null ? null : lookups.Humans.GetValueOrDefault(key);
+    }
+
+    private static string? HumanKey(Candidate row)
+    {
         var key = row.ActingHumanGuid?.ToString() ?? row.ActingHumanId;
-        return string.IsNullOrWhiteSpace(key) ? null : lookups.Humans.GetValueOrDefault(key);
+        return string.IsNullOrWhiteSpace(key) ? null : key;
     }
 
     private static TimelineTargetDto TargetOf(Candidate row, bool isPostish, Lookups lookups)

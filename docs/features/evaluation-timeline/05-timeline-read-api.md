@@ -30,7 +30,7 @@ so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 | `scenarioTime`, `wallClockTime` | ISO; `wallClockTime` is null where the source has none |
 | `actorName`, `personaHandle` | display; handle null for non-persona rows |
 | `origin` | normalised to the five values above (`controller-as-persona` and content `controller` become `persona`) |
-| `actingHumanName` | staff-only (COR-018); null when unknown, and always null for engine and noise |
+| `actingHumanName` | staff-only (COR-018); the human behind the row's **action**, null when unknown. A visible revision names the revision's acting human even on an engine- or noise-origin item; every other row's action is the content's own, so engine and noise origin never name a human. `alert_cleared` names nobody: a staff clear persists no clearer on the alert |
 | `text` | plain text excerpt, max 500 chars |
 | `mediaCount` | posts only |
 | `flags` | `takenDown`, `retracted`, `edited`, `revised`, `setup`, `preStart` |
@@ -41,11 +41,12 @@ so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 |---|---|---|---|
 | post / reply | `Posts` (+ `PostEdits` #1) | `CreatedScenarioTime` / `CreatedWallClock` | An edited post shows the text **as first posted** and `edited` |
 | takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction; no "who" (story 07) |
+| (excluded) | `Posts` with `IsSetupContent` and `DeletedAt == CreatedScenarioTime` | | A setup-history post removed during prep (`PersonaHistoryService` stamps exactly this) is a correction, not exercise activity: neither its post row nor a takedown row is listed |
 | content_published | `ContentItems` with `PublishedScenarioTime` | both | Drafts and unpublished scheduled items never appear; current headline |
 | content_revised | `ContentItemRevisions` where `Visible` | both | |
 | content_retracted | `ContentItems.RetractedScenarioTime` where status is retracted | scenario only | A retract that was later restored is not shown (entity keeps no history) |
-| alert_issued / cleared / expired | `ChannelAlerts` | scenario only | `expired` only when not cleared and `ExpiresScenarioTime` <= the exercise's current scenario time |
-| inject_fired | `InjectItems.FiredScenarioTime` | wall = earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it |
+| alert_issued / cleared / expired | `ChannelAlerts` | scenario only | The expiry sweep (`AlertService.ExpireDueAsync`, every 5 s) stamps `ClearedScenarioTime = ExpiresScenarioTime`. So `expired` is: `ExpiresScenarioTime` set and either `ClearedScenarioTime == ExpiresScenarioTime` (swept) or not cleared with `ExpiresScenarioTime` <= the exercise's current scenario time (not yet swept). `cleared` is any other `ClearedScenarioTime` (a staff clear). An alert's end row keeps one kind and id across the sweep |
+| inject_fired | `InjectItems.FiredScenarioTime` | wall = `InjectItems.ReleasedAt` (server wall clock, stamped with `FiredScenarioTime` on first release), else earliest `InjectItemPosts.FiredWallClock`, else null | One row per item: title / external ref, who fired it. The key is stable once fired |
 
 **Excluded from v1:** views and dwell (high volume, client-only); reactions and follows (volume,
 little evaluative value here); engine internals; pause, steering and who-took-down (client-only
@@ -107,6 +108,10 @@ orchestrator-owned**; it adds `builder.Services.AddEvaluation();` and `app.MapEv
   *Gate 1 W-001 (built):* the sources order by scenario time, then wall clock (null first, then descending) in
   SQL and seek past the cursor's `(scenario, wall)` position, so only exact `(scenario, wall)` ties are re-read
   whole. A long freeze then costs one page per poll, not the whole frozen instant.
+  *Known limit (cold review, accepted for now):* rows with no wall clock (takedowns, retractions, alerts) that share
+  one scenario instant form a single `(scenario, null)` tie, re-read whole with no cap at the cursor and at a capped
+  source's boundary. Thousands of takedowns or alerts in one frozen instant would make each poll read them all.
+- Human names are read only for the acting-human ids on the returned page, with the same exercise and tenant bounds.
 - `ContentItem`, revisions and alerts are soft-delete filtered; soft-deleted rows stay hidden.
   `InjectItem` is not; include deleted items that had fired.
 - Indexes: `Posts(ExerciseId)`, `ContentItems(ExerciseId, ChannelId, Status, PublishedScenarioTime)`,
@@ -151,5 +156,9 @@ None unbuilt. The contract above is frozen for story 06.
   139 ms for both)
 - `TimelineUnitTests.Position_IgnoresTheId_AndAgreesWithTheFullOrderOtherwise` (AC-6, the SQL part of the order)
 - `TimelineEndpointSqlTests.AnUnresolvableStoredZone_IsSentAsUtc_MatchingTheOffsets` (contract: `timeZone`)
+- `TimelineEndpointSqlTests.AnExpiredAlert_KeepsOneStableRow_AcrossTheRealExpirySweep_AndAStaffClearStaysCleared` (sources: alerts)
+- `TimelineEndpointSqlTests.ASetupPostRemovedDuringPrep_IsNotListed_ButATakedownOfASetupPostDuringTheExerciseIs` (sources: excluded prep removals)
+- `TimelineEndpointSqlTests.InjectFired_WallClockIsTheFirstRelease_ElseTheEarliestChildPost` (sources: inject_fired)
+- `TimelineEndpointSqlTests.AVisibleRevisionOfAnEngineItem_NamesTheControllerWhoMadeIt_WhileAnEnginePostNamesNobody` (contract: `actingHumanName`)
 - `TimelineUnitTests.Query_FromAcceptsTheIsoShapes_ZAnOffsetOrNoneAsUtc`, `Query_FromRefusesANonIsoShape_WithAnIsoExample`
   (contract: `from` / `to`)

@@ -224,18 +224,7 @@ internal sealed class TimelineSeeder
             Order = 0,
         });
 
-        var outlet = new Outlet
-        {
-            Id = Guid.NewGuid(),
-            ExerciseId = exerciseId,
-            ChannelId = ChannelVocabulary.News,
-            Slug = $"outlet-{marker}",
-            Name = $"Outlet {marker}",
-            SkinKey = "newsline7",
-            Enabled = true,
-            SortOrder = 1,
-            Version = 1,
-        };
+        var outlet = NewsOutlet(exerciseId, marker);
         seed.Outlets.Add(outlet);
 
         var published = Item(outlet, "published", ChannelVocabulary.StatusPublished, 6, $"published headline {marker}", staffUserId);
@@ -255,9 +244,14 @@ internal sealed class TimelineSeeder
         cleared.ClearedScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(11);
         var expired = Alert(exerciseId, $"expired alert {marker}", ChannelVocabulary.SeverityAdvisory, 12, staffUserId);
         expired.ExpiresScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(13);
+
+        // As the expiry sweep leaves it (AlertService.ExpireDueAsync): cleared AT its expiry instant, a few seconds after.
+        expired.ClearedScenarioTime = expired.ExpiresScenarioTime;
         seed.ChannelAlerts.AddRange(cleared, expired);
 
-        var inject = Inject(exerciseId, $"inject title {marker}", $"INJ-{marker}", 14, staffUserId, personaId, wall: TimelineWorld.WallStart.AddMinutes(14));
+        // Fire stamps ReleasedAt with FiredScenarioTime; the deleted one models a row with neither a release nor a child wall clock.
+        var inject = Inject(exerciseId, $"inject title {marker}", $"INJ-{marker}", 14, staffUserId, personaId, wall: TimelineWorld.WallStart.AddMinutes(14.5));
+        inject.ReleasedAt = TimelineWorld.WallStart.AddMinutes(14);
         var deletedInject = Inject(exerciseId, $"deleted inject {marker}", null, 20, staffUserId, personaId, wall: null);
         deletedInject.DeletedAt = TimelineWorld.WallStart.AddMinutes(21);
         seed.InjectItems.AddRange(inject, deletedInject);
@@ -427,7 +421,20 @@ FROM sys.all_objects a CROSS JOIN sys.all_objects b;");
         Version = 1,
     };
 
-    private static ContentItem Item(Outlet outlet, string slug, string status, double? minute, string headline, Guid staffUserId) => new()
+    public static Outlet NewsOutlet(Guid exerciseId, string marker) => new()
+    {
+        Id = Guid.NewGuid(),
+        ExerciseId = exerciseId,
+        ChannelId = ChannelVocabulary.News,
+        Slug = $"outlet-{marker}",
+        Name = $"Outlet {marker}",
+        SkinKey = "newsline7",
+        Enabled = true,
+        SortOrder = 1,
+        Version = 1,
+    };
+
+    public static ContentItem Item(Outlet outlet, string slug, string status, double? minute, string headline, Guid staffUserId) => new()
     {
         Id = Guid.NewGuid(),
         ExerciseId = outlet.ExerciseId,
@@ -447,7 +454,7 @@ FROM sys.all_objects a CROSS JOIN sys.all_objects b;");
         Version = 1,
     };
 
-    private static ContentItemRevision Revision(ContentItem item, int number, string kind, string note, bool visible, double minute, Guid staffUserId) => new()
+    public static ContentItemRevision Revision(ContentItem item, int number, string kind, string note, bool visible, double minute, Guid staffUserId) => new()
     {
         Id = Guid.NewGuid(),
         ExerciseId = item.ExerciseId,
@@ -461,7 +468,7 @@ FROM sys.all_objects a CROSS JOIN sys.all_objects b;");
         Visible = visible,
     };
 
-    private static InjectItem Inject(Guid exerciseId, string title, string? externalRef, double minute, Guid staffUserId, Guid personaId, DateTimeOffset? wall)
+    public static InjectItem Inject(Guid exerciseId, string title, string? externalRef, double minute, Guid staffUserId, Guid personaId, DateTimeOffset? wall)
     {
         var item = new InjectItem
         {

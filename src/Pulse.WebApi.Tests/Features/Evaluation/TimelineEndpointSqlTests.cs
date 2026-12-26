@@ -10,7 +10,11 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Alerts;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Tests.Data;
@@ -160,11 +164,11 @@ public sealed class TimelineEndpointSqlTests
         inject.GetProperty("actorName").GetString().Should().Be($"Inject INJ-{world.Marker}");
         inject.GetProperty("text").GetString().Should().Be($"inject title {world.Marker}");
         inject.GetProperty("actingHumanName").GetString().Should().Be($"Staff {world.Marker}", "who fired it");
-        Instant(inject.GetProperty("wallClockTime")).Should().Be(TimelineWorld.WallStart.AddMinutes(14), "the earliest child post's wall clock");
+        Instant(inject.GetProperty("wallClockTime")).Should().Be(TimelineWorld.WallStart.AddMinutes(14), "the first release's wall clock");
         inject.GetProperty("target").GetProperty("type").GetString().Should().Be("injectItem");
 
         var deletedInject = page.Row($"inject_fired:{world.DeletedInjectItemId:D}");
-        deletedInject.GetProperty("wallClockTime").ValueKind.Should().Be(JsonValueKind.Null, "no child recorded a wall clock");
+        deletedInject.GetProperty("wallClockTime").ValueKind.Should().Be(JsonValueKind.Null, "no release and no child wall clock");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -595,6 +599,127 @@ public sealed class TimelineEndpointSqlTests
             $"50,000 posts: first page (200 rows) in {string.Join(" / ", timings)} ms; with q=bulk {q.ElapsedMilliseconds} ms.");
         page!.Items.Should().HaveCount(TimelineQuery.DefaultLimit);
         page.NextBefore.Should().NotBeNull();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Cold review folds: alert end rows, setup-history removals, inject wall clock, acting human per action.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task AnExpiredAlert_KeepsOneStableRow_AcrossTheRealExpirySweep_AndAStaffClearStaysCleared()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync();
+        var (token, staffUserId) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        var lapsing = TimelineSeeder.Alert(exerciseId, "lapsing alert", ChannelVocabulary.SeverityAdvisory, 10, staffUserId);
+        lapsing.ExpiresScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(13);
+        var clearedEarly = TimelineSeeder.Alert(exerciseId, "cleared early", ChannelVocabulary.SeverityInfo, 10, staffUserId);
+        clearedEarly.ExpiresScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(30);
+        clearedEarly.ClearedScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(12);
+        await _seed.AddAsync(exerciseId, db => db.ChannelAlerts.AddRange(lapsing, clearedEarly));
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        var ends = new[]
+        {
+            $"alert_expired:{lapsing.Id:D}", $"alert_cleared:{lapsing.Id:D}",
+            $"alert_expired:{clearedEarly.Id:D}", $"alert_cleared:{clearedEarly.Id:D}",
+        };
+        List<string> EndRows(TimelinePage page) => page.Ids.Where(ends.Contains).ToList();
+
+        // Before the sweep (it runs every few seconds, so it may already have run; either way the row is the same).
+        var before = TimelinePage.Parse(await client.GetStringAsync(Route));
+        EndRows(before).Should().BeEquivalentTo([$"alert_expired:{lapsing.Id:D}", $"alert_cleared:{clearedEarly.Id:D}"]);
+
+        // The real sweep, in the exercise's own scope, exactly as AlertExpirySweeper runs it.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
+            await scope.ServiceProvider.GetRequiredService<AlertService>().ExpireDueAsync();
+            var swept = await scope.ServiceProvider.GetRequiredService<PulseDbContext>().ChannelAlerts.AsNoTracking()
+                .SingleAsync(alert => alert.Id == lapsing.Id);
+            swept.ClearedScenarioTime.Should().Be(lapsing.ExpiresScenarioTime, "the sweep stamps the clear AT the expiry instant");
+        }
+
+        var after = TimelinePage.Parse(await client.GetStringAsync(Route));
+        EndRows(after).Should().Equal(EndRows(before), "the lapse keeps its kind and id after the sweep; a client never holds both");
+        Instant(after.Row($"alert_expired:{lapsing.Id:D}").GetProperty("scenarioTime")).Should().Be(lapsing.ExpiresScenarioTime!.Value);
+        after.Row($"alert_cleared:{clearedEarly.Id:D}").GetProperty("actingHumanName").ValueKind.Should().Be(
+            JsonValueKind.Null, "a staff clear persists no clearer on the alert (only in telemetry, which the timeline never reads)");
+    }
+
+    [RequiresDockerFact]
+    public async Task ASetupPostRemovedDuringPrep_IsNotListed_ButATakedownOfASetupPostDuringTheExerciseIs()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync();
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        var personaId = Guid.NewGuid();
+        var removed = TimelineSeeder.Post(exerciseId, personaId, -600, "removed in prep", TimelineVocabulary.StoredControllerAsPersona, string.Empty);
+        removed.IsSetupContent = true;
+        removed.DeletedAt = removed.CreatedScenarioTime; // as PersonaHistoryService's remove stamps it
+        var takenDown = TimelineSeeder.Post(exerciseId, personaId, -500, "taken down live", TimelineVocabulary.StoredControllerAsPersona, string.Empty);
+        takenDown.IsSetupContent = true;
+        takenDown.DeletedAt = TimelineWorld.ScenarioStart.AddMinutes(20);
+        await _seed.AddAsync(exerciseId, db => db.Posts.AddRange(removed, takenDown));
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        var page = TimelinePage.Parse(await client.GetStringAsync(Route));
+
+        page.Ids.Should().BeEquivalentTo(
+            [$"post:{takenDown.Id:D}", $"takedown:{takenDown.Id:D}"],
+            "a prep removal is a correction, not exercise activity: neither its post nor a takedown is listed");
+    }
+
+    [RequiresDockerFact]
+    public async Task InjectFired_WallClockIsTheFirstRelease_ElseTheEarliestChildPost()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync();
+        var (token, staffUserId) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        var personaId = Guid.NewGuid();
+        var released = TimelineSeeder.Inject(exerciseId, "released", "INJ-1", 30, staffUserId, personaId, wall: TimelineWorld.WallStart.AddMinutes(31));
+        released.ReleasedAt = TimelineWorld.WallStart.AddMinutes(30);
+        var legacy = TimelineSeeder.Inject(exerciseId, "no release stamp", "INJ-2", 40, staffUserId, personaId, wall: TimelineWorld.WallStart.AddMinutes(41));
+        await _seed.AddAsync(exerciseId, db => db.InjectItems.AddRange(released, legacy));
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        var page = TimelinePage.Parse(await client.GetStringAsync(Route));
+
+        Instant(page.Row($"inject_fired:{released.Id:D}").GetProperty("wallClockTime")).Should().Be(
+            TimelineWorld.WallStart.AddMinutes(30), "ReleasedAt, stamped with FiredScenarioTime, not the later child post");
+        Instant(page.Row($"inject_fired:{legacy.Id:D}").GetProperty("wallClockTime")).Should().Be(
+            TimelineWorld.WallStart.AddMinutes(41), "no release stamp: the earliest child post's wall clock");
+    }
+
+    [RequiresDockerFact]
+    public async Task AVisibleRevisionOfAnEngineItem_NamesTheControllerWhoMadeIt_WhileAnEnginePostNamesNobody()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync();
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        var (_, controllerId) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Controller)], "Reviser Ruth");
+        var outlet = TimelineSeeder.NewsOutlet(exerciseId, "rev");
+        var item = TimelineSeeder.Item(outlet, "engine-item", ChannelVocabulary.StatusPublished, 6, "engine headline", controllerId);
+        item.Origin = ChannelVocabulary.OriginEngine;
+        var revision = TimelineSeeder.Revision(item, 1, ChannelVocabulary.RevisionUpdate, "controller update", visible: true, minute: 9, controllerId);
+        var enginePost = TimelineSeeder.Post(exerciseId, Guid.NewGuid(), 7, "engine post", "engine", controllerId.ToString());
+        await _seed.AddAsync(exerciseId, db =>
+        {
+            db.Outlets.Add(outlet);
+            db.ContentItems.Add(item);
+            db.ContentItemRevisions.Add(revision);
+            db.Posts.Add(enginePost);
+        });
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        var page = TimelinePage.Parse(await client.GetStringAsync(Route));
+
+        var revised = page.Row($"content_revised:{revision.Id:D}");
+        revised.GetProperty("origin").GetString().Should().Be("engine", "the row keeps the item's origin");
+        revised.GetProperty("actingHumanName").GetString().Should().Be("Reviser Ruth", "the revision is the controller's own action");
+        page.Row($"content_published:{item.Id:D}").GetProperty("actingHumanName").ValueKind.Should().Be(JsonValueKind.Null);
+        page.Row($"post:{enginePost.Id:D}").GetProperty("actingHumanName").ValueKind.Should().Be(
+            JsonValueKind.Null, "an engine post names no human, even with an acting-human id stored");
     }
 
     [RequiresDockerFact]
