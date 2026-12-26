@@ -377,7 +377,7 @@ export const LiveWorldRow = memo(function LiveWorldRow({
 
       {post.media !== undefined && <LiveWorldMedia media={post.media} />}
 
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', ...COARSE_GAP_SX }}>
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, flexWrap: 'wrap', ...COARSE_GAP_SX }}>
         <Stack
           component="ul"
           direction="row"
@@ -422,7 +422,7 @@ export const LiveWorldRow = memo(function LiveWorldRow({
           sx={{
             minHeight: 0,
             minWidth: 0,
-            px: '8px',
+            px: '5px',
             py: '2px',
             borderRadius: '3px',
             fontSize: 11,

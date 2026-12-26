@@ -671,7 +671,7 @@ function LiveWorldPanel({
             select: { native: true },
             htmlInput: { 'data-testid': 'live-world-filter' },
           }}
-          sx={{ minWidth: 190, '& .MuiInputBase-root': { fontSize: 12 } }}
+          sx={{ flex: '0 1 240px', minWidth: 190, '& .MuiInputBase-root': { fontSize: 12 } }}
         >
           <option value="all">All posts</option>
           {tagOptions.length > 0 && (

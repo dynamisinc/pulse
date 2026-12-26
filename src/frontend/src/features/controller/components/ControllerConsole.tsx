@@ -202,7 +202,7 @@ import { PaneBadgeContext, usePaneBadgeStore } from '../console/paneBadges'
 const REVIEW_QUEUE_WIDTH_PX = 336
 
 /** Smallest height a main-area slot row is given before the region scrolls. */
-const SLOT_MIN_HEIGHT_PX = 320
+const SLOT_MIN_HEIGHT_PX = 400
 
 /**
  * A slot's section: a flex column that may shrink below its content
@@ -703,9 +703,11 @@ export function ControllerConsole(
                     >
                       CONTROLLER CONSOLE
                     </Typography>
+                    {/* Start / End exercise stay by the title, apart from the everyday Export and
+                    Report buttons at the far end: EndEx cannot be undone. */}
+                    {lifecycleSlot !== undefined && <Box sx={{ ml: 1.5 }}>{lifecycleSlot}</Box>}
                     <Box sx={{ flex: 1 }} />
                     <ViewOnlyChip />
-                    {lifecycleSlot}
                     {/* demo-feedback 09: the post activity export (any staff role, DF-8). */}
                     <ExportPostsButton />
                     {/* demo-feedback 29: the printable exercise report, in a new tab. */}
@@ -723,27 +725,33 @@ export function ControllerConsole(
                     </Typography>
                   </Stack>
 
-                  {/* Shortcut strip — the one place the console says how to start. */}
-                  {shortcutStrip}
-
-                  {/* World-steering (world-steering feature): the tiered-pause control + the
-                  storyline escalation dial. PausePill drives usePauseState (the
-                  header state pill reflects the tier); EscalationDial sets the
-                  storyline target the engine will follow (loop deferred). Both
-                  are self-contained COBRA staff controls. The White noise knob
-                  (demo-feedback 09) sits BESIDE the pause pill, the two in one row. */}
-                  <Stack data-testid="world-steering-panel" sx={{ gap: 1.5, mt: 0.5 }}>
-                    <Stack
-                      direction="row"
-                      data-testid="world-steering-row"
-                      sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}
-                    >
-                      <PausePill />
-                      <NoiseControl />
+                  {/* World-steering: the tiered-pause control (drives usePauseState, which the header
+                  pill reflects), the White noise knob beside it, and the storyline escalation dial.
+                  The dial sits in a second column, never below: stacked, it pushed Live world and
+                  the run sheet under the fold of a laptop screen. It wraps only when the row is
+                  too narrow for both. The shortcut strip (the one place the console says how to
+                  start) shares the first column. */}
+                  <Stack
+                    direction="row"
+                    data-testid="world-steering-panel"
+                    sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'flex-start' }}
+                  >
+                    <Stack sx={{ gap: 1.5, flex: '0 1 auto', minWidth: 0 }}>
+                      {shortcutStrip}
+                      <Stack
+                        direction="row"
+                        data-testid="world-steering-row"
+                        sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}
+                      >
+                        <PausePill />
+                        <NoiseControl />
+                      </Stack>
                     </Stack>
-                    <Box sx={{ maxWidth: 520 }}>
-                      <EscalationDial />
-                    </Box>
+                    {canControl && (
+                      <Box data-testid="world-steering-dial" sx={{ flex: '1 1 280px', minWidth: 0, maxWidth: 720 }}>
+                        <EscalationDial />
+                      </Box>
+                    )}
                   </Stack>
 
                   {/* Main-area slots: Live world | Run sheet (split >= 1280px,

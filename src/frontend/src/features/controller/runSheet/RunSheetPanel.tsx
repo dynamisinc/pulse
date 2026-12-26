@@ -628,7 +628,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     >
       {/* Header + toolbar */}
       <Box sx={{ px: 1.75, py: 1.5, borderBottom: `1px solid ${chrome.line}`, flex: 'none' }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box component="h2" sx={{ m: 0, fontSize: 11, fontWeight: 800, letterSpacing: '0.12em' }}>
             RUN SHEET
           </Box>
@@ -639,6 +639,15 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
           >
             {total === 0 ? 'no items' : `${visible.length} of ${total} shown`}
           </Box>
+          <Box sx={{ flex: 1 }} />
+          <RunSheetButton
+            icon={faKeyboard}
+            label="Keyboard"
+            ariaLabel="Keyboard shortcuts"
+            pressed={helpOpen}
+            testId="keyboard-toggle"
+            onClick={() => setHelpOpen(open => !open)}
+          />
         </Box>
 
         <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
@@ -701,14 +710,6 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
             />
           </>}
           {canControl && <CadenceLinkButton />}
-          <RunSheetButton
-            icon={faKeyboard}
-            label="Keyboard"
-            ariaLabel="Keyboard shortcuts"
-            pressed={helpOpen}
-            testId="keyboard-toggle"
-            onClick={() => setHelpOpen(open => !open)}
-          />
           {nextPending ? (
             <Box
               component="span"
