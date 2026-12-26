@@ -103,6 +103,25 @@ public sealed class GroupLinkHttpTests(MsSqlContainerFixture fixture)
     }
 
     [RequiresDockerFact]
+    public async Task AKeyPastItsWindow_StillJoinsAsANewGuest_UnderAnotherName()
+    {
+        await using var host = await GroupLinkTestHost.StartAsync(fixture);
+        var token = await host.A.CreateLinkAsync(maxGuests: 5);
+        var key = Venue.NewKey();
+        (await host.A.JoinAsync(token, "Maria Lopez", key)).Status.Should().Be(200);
+
+        // The answer was lost, and the browser comes back late with the key it still holds.
+        host.Clock.Advance(GuestJoinService.ReplayWindow + TimeSpan.FromMinutes(1));
+        (await host.A.JoinAsync(token, "Maria Lopez", key)).Status.Should().Be(409, "the name is taken");
+        (await host.A.JoinAsync(token, "Maria Lopez R", key)).Status.Should().Be(200, "the used key must not block a new name");
+
+        var accounts = await host.A.AccountsAsync();
+        accounts.Should().HaveCount(2);
+        accounts.Select(a => a.GuestJoinKeyHash).Should().OnlyHaveUniqueItems();
+        (await host.A.LinkAsync()).JoinedCount.Should().Be(2);
+    }
+
+    [RequiresDockerFact]
     public async Task ADisabledGuest_CannotReturnWithTheKey()
     {
         await using var host = await GroupLinkTestHost.StartAsync(fixture);

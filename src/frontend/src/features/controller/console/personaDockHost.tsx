@@ -97,11 +97,13 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
 
   if (!open) return null
 
-  // Closing drops the draft, so ask when there is one. The slots own their state; the text box is
-  // the one thing every composer has.
+  // Closing drops the draft, so ask when there is one: text, or attached media with no text (which
+  // can be posted). The slots own their state, so this reads what they show.
   const requestClose = () => {
     const boxes = dockRef.current?.querySelectorAll<HTMLTextAreaElement>('textarea:not([aria-hidden="true"])')
-    if (Array.from(boxes ?? []).some(box => box.value.trim() !== '')) setAskingDiscard(true)
+    const hasText = Array.from(boxes ?? []).some(box => box.value.trim() !== '')
+    const hasMedia = dockRef.current?.querySelector('[data-draft-attachment]') != null
+    if (hasText || hasMedia) setAskingDiscard(true)
     else onClose()
   }
 

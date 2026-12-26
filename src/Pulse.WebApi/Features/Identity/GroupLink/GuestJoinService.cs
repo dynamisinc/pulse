@@ -210,7 +210,12 @@ public sealed class GuestJoinService
             }
 
             account = staged;
-            account.GuestJoinKeyHash = keyHash;
+
+            // The key belongs to an account it may no longer sign in (older than the window, or disabled), and is
+            // unique. This is a new person, so store a key nobody holds: the join works, but cannot be repeated.
+            account.GuestJoinKeyHash = await _dbContext.Accounts.AnyAsync(a => a.GuestJoinKeyHash == keyHash, cancellationToken)
+                ? SessionTokens.Hash(ParticipantLinkTokens.Generate())
+                : keyHash;
             var linkId = await _dbContext.ExerciseGroupLinks.AsNoTracking()
                 .Where(l => l.TokenHash == tokenHash).Select(l => l.Id).SingleAsync(cancellationToken);
             _dbContext.TelemetryEvents.Add(EasyLoginTelemetry.GuestJoined(exerciseId, account.Id, linkId, time));

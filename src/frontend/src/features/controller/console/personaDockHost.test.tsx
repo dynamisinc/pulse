@@ -21,6 +21,8 @@ import { cobraTheme } from '@/theme/cobraTheme'
 // the sibling `.ts`); the slot type from the `.ts`.
 import { PersonaDockHost } from './personaDockHost.tsx'
 import type { PersonaDockSlots } from './personaDockHost'
+import { AttachmentTray } from '../media/AttachmentTray'
+import type { UseAttachmentTrayResult } from '../media/useAttachmentTray'
 
 function renderWithTheme(ui: ReactNode) {
   return render(<ThemeProvider theme={cobraTheme}>{ui}</ThemeProvider>)
@@ -88,6 +90,24 @@ describe('PersonaDockHost', () => {
     await user.click(screen.getByRole('button', { name: 'Keep writing' }))
     expect(screen.getByLabelText('Post')).toHaveValue('half a thought')
     await user.click(screen.getByRole('button', { name: 'Close post-as-persona panel' }))
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks before Esc throws attached media away, even with no text', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const tray = {
+      items: [
+        { key: 'a', source: 'library', kind: 'image', name: 'bridge.jpg', status: 'ready', alt: '' },
+      ],
+      attachError: undefined,
+    } as unknown as UseAttachmentTrayResult
+    renderWithTheme(
+      <PersonaDockHost open onClose={onClose} slots={{ composer: <AttachmentTray tray={tray} /> }} />,
+    )
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
     await user.click(await screen.findByRole('button', { name: 'Discard' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
