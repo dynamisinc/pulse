@@ -98,6 +98,9 @@ public sealed partial class RuntimePressureReporter : BackgroundService
             {
                 if (_connections.Count == 0)
                 {
+                    // Start over, or the next person to connect would bring up a peak from before they came.
+                    cpu = new ServerCpuReadings();
+                    lastSent = _timeProvider.GetTimestamp();
                     continue;
                 }
 
