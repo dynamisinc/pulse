@@ -6,18 +6,27 @@ using Microsoft.AspNetCore.RateLimiting;
 using Pulse.WebApi.Features.Identity.Sessions;
 
 /// <summary>
-/// The <c>dm-send</c> rate-limit policy (NFR-009, direct-messages story 01): ONE token bucket per SESSION for DM sends. A
-/// burst of <see cref="TokenLimit"/>, then one token every <see cref="ReplenishmentSeconds"/> seconds, which no human typing
-/// a conversation reaches and a script does. A rejection is <c>429</c> ProblemDetails with <c>Retry-After</c>.
+/// The DM rate-limit policy (NFR-009, direct-messages story 01): ONE token bucket per SESSION. A burst of
+/// <see cref="TokenLimit"/>, then one token every <see cref="ReplenishmentSeconds"/> seconds, which no human typing a
+/// conversation reaches and a script does. A rejection is <c>429</c> ProblemDetails with <c>Retry-After</c>.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Registered twice, under <see cref="PolicyName"/> (sends) and <see cref="MarkReadPolicyName"/> (the read marker). The
+/// limiter keys its buckets by policy name AND partition, so opening threads never spends a session's send allowance.
+/// </para>
+/// <para>
 /// Keyed by the server-issued session id from the authenticated principal, never a client value. A request with no
 /// session never reaches a DM handler (the default-deny gate answers it first); it shares one <c>anonymous</c> bucket here.
+/// </para>
 /// </remarks>
 public sealed class DmRateLimiterPolicy : IRateLimiterPolicy<string>
 {
     /// <summary>The policy name the send routes require.</summary>
     public const string PolicyName = "dm-send";
+
+    /// <summary>The policy name the read-marker route requires (same sizing, its own buckets).</summary>
+    public const string MarkReadPolicyName = "dm-read";
 
     /// <summary>Sends admitted back to back.</summary>
     public const int TokenLimit = 20;

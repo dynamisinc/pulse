@@ -23,7 +23,7 @@ public static class DirectMessagesExtensions
 {
     /// <summary>
     /// Registers the slice: the switch, the identity resolver, the access check, the single writer, the read service, the
-    /// <c>dm-send</c> rate-limit policy and the dependencies the routes' gates resolve. Idempotent.
+    /// <c>dm-send</c> and <c>dm-read</c> rate-limit policies and the dependencies the routes' gates resolve. Idempotent.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns><paramref name="services"/>, for chaining.</returns>
@@ -53,7 +53,10 @@ public static class DirectMessagesExtensions
         services.TryAddScoped<DmReadService>();
 
         services.AddRateLimiter(options =>
-            options.AddPolicy<string, DmRateLimiterPolicy>(DmRateLimiterPolicy.PolicyName));
+        {
+            options.AddPolicy<string, DmRateLimiterPolicy>(DmRateLimiterPolicy.PolicyName);
+            options.AddPolicy<string, DmRateLimiterPolicy>(DmRateLimiterPolicy.MarkReadPolicyName);
+        });
 
         // Stories 02 and 03 register their services inside these (empty in story 01).
         services.AddStaffDmSend();

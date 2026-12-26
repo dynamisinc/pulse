@@ -22,9 +22,9 @@ using Pulse.WebApi.Features.Identity.SharedAccess;
 /// handler. The lifecycle gate covers <c>/api/dms</c> like the post routes.
 /// </para>
 /// <para>
-/// <b>Writes.</b> Both POSTs are participant sim writes: request-size capped, and the send is rate limited per session
-/// (<see cref="DmRateLimiterPolicy"/>). Marking read is held while paused like every other participant write (no ruling
-/// exempts it, as one exempts the personal pin).
+/// <b>Writes.</b> Both POSTs are participant sim writes: request-size capped and rate limited per session
+/// (<see cref="DmRateLimiterPolicy"/>; the send and the read marker have separate buckets). Marking read is held while
+/// paused like every other participant write (no ruling exempts it, as one exempts the personal pin).
 /// </para>
 /// </remarks>
 public static class DmEndpoints
@@ -57,6 +57,7 @@ public static class DmEndpoints
 
         group.MapPost("/conversations/{conversationId:guid}/read", MarkReadAsync)
             .RefuseWhenWritesPaused()
+            .RequireRateLimiting(DmRateLimiterPolicy.MarkReadPolicyName)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
 
         return endpoints;
