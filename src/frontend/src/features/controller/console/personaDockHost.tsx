@@ -35,13 +35,14 @@
  * tokens; never a participant surface (XC-002).
  */
 
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { staffShellTokens } from '@/features/staffShell/staffShellTokens'
 import { useKeyboardOverlap } from '@/core/hooks/useKeyboardOverlap'
 import { useCoarsePointer } from '../components/confirm'
+import { DiscardDialog } from '../components/DiscardDialog'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 import { PERSONA_DOCK_HOST_TITLE, type PersonaDockSlots } from './personaDockHost'
 
@@ -73,13 +74,17 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
   const keyboardLift = useKeyboardOverlap(dockRef, open && coarse)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const openerRef = useRef<Element | null>(null)
+  const [askingDiscard, setAskingDiscard] = useState(false)
 
   useEffect(() => {
     if (open) {
       // Remember who opened us (the "Personas" toolstrip button or the palette
       // trigger) so focus can return there on close.
       openerRef.current = document.activeElement
-      closeButtonRef.current?.focus()
+      // Land in the post text, ready to write. On the close button, someone who simply starts
+      // typing hits Space, which closes the dock and discards the draft.
+      const writeField = dockRef.current?.querySelector<HTMLElement>('textarea:not([aria-hidden="true"])')
+      ;(writeField ?? closeButtonRef.current)?.focus()
       return
     }
     // On close, return focus to the opener if it is still in the document.
@@ -92,10 +97,18 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
 
   if (!open) return null
 
+  // Closing drops the draft, so ask when there is one. The slots own their state; the text box is
+  // the one thing every composer has.
+  const requestClose = () => {
+    const boxes = dockRef.current?.querySelectorAll<HTMLTextAreaElement>('textarea:not([aria-hidden="true"])')
+    if (Array.from(boxes ?? []).some(box => box.value.trim() !== '')) setAskingDiscard(true)
+    else onClose()
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.stopPropagation()
-      onClose()
+      if (!askingDiscard) requestClose()
     }
   }
 
@@ -124,6 +137,16 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
         flexDirection: 'column',
       }}
     >
+      {askingDiscard ? (
+        <DiscardDialog
+          title="Discard this post?"
+          onKeep={() => setAskingDiscard(false)}
+          onDiscard={() => {
+            setAskingDiscard(false)
+            onClose()
+          }}
+        />
+      ) : null}
       <Stack
         direction="row"
         sx={{
@@ -142,7 +165,7 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
             ref={closeButtonRef}
             size="small"
             aria-label="Close post-as-persona panel"
-            onClick={onClose}
+            onClick={requestClose}
             sx={{ color: staffShellTokens.accent.secondaryText, ...COARSE_TARGET_SX }}
           >
             <FontAwesomeIcon icon={faXmark} size="sm" />
@@ -154,11 +177,14 @@ export function PersonaDockHost({ open, onClose, slots }: PersonaDockHostProps) 
           integration; until then a neutral placeholder marks the seam. */}
       <Stack
         data-testid="persona-dock-slots"
-        sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
+        // Nothing in here may shrink: the context panel hides its own overflow, so a shrunk one
+        // lost its bio, voice notes and recent posts with no way to scroll to them.
+        sx={{ flex: 1, minHeight: 0, overflowY: 'auto', '& > *': { flexShrink: 0 } }}
       >
-        {slots?.contextPanel}
+        {/* The composer first: writing and Post stay in view on a laptop, reference below. */}
         {slots?.picker}
         {slots?.composer}
+        {slots?.contextPanel}
 
         {!hasSlotContent && (
           <Typography

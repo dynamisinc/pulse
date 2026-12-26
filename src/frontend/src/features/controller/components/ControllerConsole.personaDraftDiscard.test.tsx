@@ -151,6 +151,7 @@ describe('ControllerConsole — the persona dock\'s explicit Esc/X close discard
     expect(field).toHaveValue('Boil-water notice lifted for Zone 3.')
 
     await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(screen.queryByTestId('persona-dock-host')).not.toBeInTheDocument())
 
     // Reopen the SAME persona — the explicit discard must mean this starts
@@ -171,6 +172,7 @@ describe('ControllerConsole — the persona dock\'s explicit Esc/X close discard
 
     const closeButton = screen.getByRole('button', { name: /close post-as-persona panel/i })
     await user.click(closeButton)
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(screen.queryByTestId('persona-dock-host')).not.toBeInTheDocument())
 
     await user.click(await screen.findByTestId('toolstrip-tool-personas'))

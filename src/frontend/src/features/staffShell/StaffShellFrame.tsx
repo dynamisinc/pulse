@@ -51,6 +51,7 @@ import {
   staffFocusRingSx,
   staffFocusScopeProps,
 } from '@/theme/focusRing'
+import { SignedOutNotice } from './components/SignedOutNotice'
 import { useOptionalPreview } from './previewContext'
 import {
   STAFF_HEADER_HEIGHT_PX,
@@ -215,6 +216,7 @@ export function StaffShellFrame({
           {globalOverlay}
         </Box>
       </Box>
+      <SignedOutNotice />
     </ThemeProvider>
   )
 }

@@ -84,9 +84,9 @@
  * renders its own content.
  */
 import type { ReactNode } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, RouterProvider, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
@@ -666,5 +666,29 @@ describe('ExerciseSettingsPage — deep-linked sections', () => {
     // Forward once: back to chrome.
     await user.click(screen.getByRole('button', { name: 'test-go-forward' }))
     expect(screen.getByRole('heading', { level: 2, name: 'Compliance chrome' })).toBeInTheDocument()
+  })
+})
+
+describe('leaving the page with unsaved settings', () => {
+  it('asks before the edits are thrown away, but not for a change of section', async () => {
+    vi.mocked(getExerciseSettings).mockResolvedValue(SETTINGS)
+    const router = createMemoryRouter(
+      [{ path: '/staff/plan', element: <ExerciseSettingsPage /> }, { path: '/other', element: <p>Elsewhere</p> }],
+      { initialEntries: ['/staff/plan'] },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThemeProvider theme={cobraTheme}><RouterProvider router={router} /></ThemeProvider>
+      </QueryClientProvider>,
+    )
+    fireEvent.change(await screen.findByLabelText('World name'), { target: { value: 'Elsewhere County' } })
+    await act(() => router.navigate('/staff/plan?section=channels'))
+    expect(screen.queryByTestId('leave-dialog')).toBeNull()
+
+    await act(() => router.navigate('/other'))
+    expect(await screen.findByTestId('leave-dialog')).toBeInTheDocument()
+    expect(screen.queryByText('Elsewhere')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /discard changes/i }))
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument()
   })
 })
