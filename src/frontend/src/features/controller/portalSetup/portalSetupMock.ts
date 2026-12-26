@@ -4,8 +4,10 @@
  * The mock transport behind `portalSetupService` (mock mode and tests only): an in-memory portal
  * config and Resources shelf that behaves like stories 03 and 04 where the console can tell the
  * difference (version check -> 409, title rules and the 25 limit -> 400 with a `detail`, reorder
- * must name the whole shelf). It never sanitizes HTML: the server is the only sanitizer (NFR-004)
- * and this data never reaches a participant. STAFF world, data only.
+ * must name the whole shelf). The starter-story seed (story 21) creates 13 the first time (4
+ * published, 9 scheduled) and skips all 13 after that. It never sanitizes HTML: the server is the
+ * only sanitizer (NFR-004) and this data never reaches a participant. STAFF world, data only.
+ * The seed mock returns counts only: it creates no content items.
  *
  * The mock exercise has News, Social and Weather on and Press Room off, so the console's
  * "channel is off" row is visible on the dev server.
@@ -28,6 +30,7 @@ interface State {
   resources: PortalResourceStaffDto[]
   enabledChannels: string[]
   nextId: number
+  fillerSeeded: boolean
 }
 
 function initialState(): State {
@@ -69,6 +72,7 @@ function initialState(): State {
     ],
     enabledChannels: ['social', 'portal', 'news', 'weather'],
     nextId: 3,
+    fillerSeeded: false,
   }
 }
 
@@ -232,6 +236,14 @@ function resources(method: string, id: string | undefined, body: unknown): Answe
   return [200, row]
 }
 
+function seedFiller(): Answer {
+  const first = !state.fillerSeeded
+  state.fillerSeeded = true
+  return [200, first
+    ? { created: 13, skipped: 0, published: 4, scheduled: 9 }
+    : { created: 0, skipped: 13, published: 0, scheduled: 0 }]
+}
+
 function route(config: InternalAxiosRequestConfig): Answer {
   const method = (config.method ?? 'get').toLowerCase()
   const body: unknown = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
@@ -243,6 +255,9 @@ function route(config: InternalAxiosRequestConfig): Answer {
     return [200, { channels }]
   }
   if (segments[0] !== 'portal') return [404, null]
+  if (segments[1] === 'filler') {
+    return segments[2] === 'seed' && method === 'post' ? seedFiller() : [404, null]
+  }
   if (segments[1] === 'config') {
     if (method === 'get') return [200, state.config]
     return method === 'put' ? putConfig(body as PortalConfigWriteRequest) : [404, null]

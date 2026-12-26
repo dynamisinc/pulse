@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * PORTAL SETUP (exercise-portal story 16, #780; PRT-002, PRT-003, PRT-022): everything about the
  * portal that is not content: the masthead, which modules show and in what order, and the
- * Resources shelf. STAFF world: COBRA, FontAwesome, MUI 9 `sx`-only, desktop-first.
+ * Resources shelf; plus the one-press starter stories (story 21).
+ * STAFF world: COBRA, FontAwesome, MUI 9 `sx`-only, desktop-first.
  *
  * Who may open it is decided by the staff route registry alone (controller and planner, matching
  * the server's `PlannerOrController` write filter), so both can edit everything here.
@@ -18,6 +19,7 @@ import { Box } from '@mui/material'
 import { PortalChannelOffNotice } from './PortalChannelOffNotice'
 import { PortalSettingsForm } from './PortalSettingsForm'
 import { ResourcesManager } from './ResourcesManager'
+import { StarterStories } from './StarterStories'
 
 export function PortalSetup() {
   return (
@@ -29,6 +31,7 @@ export function PortalSetup() {
       <PortalChannelOffNotice surface="setup" />
       <PortalSettingsForm />
       <ResourcesManager />
+      <StarterStories />
     </Box>
   )
 }
