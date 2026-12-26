@@ -10,11 +10,14 @@ the new DM tables, so rehearsal messages would still be in inboxes on demo day. 
 
 ## Acceptance Criteria
 - [x] Given rehearsal DMs, when the demo content is cleared, then those messages no longer appear to
-      participants or staff and are soft-deleted, not removed (XC-010). *Participants: holds (story 01's reads
-      go through the central soft-delete filter). Staff: covered by the same central filter, to be verified with
+      participants and are soft-deleted, not removed (XC-010). *Story 01's reads go through the central
+      soft-delete filter.*
+- [ ] ... and they no longer appear to staff. *Covered by the same central filter; to be verified with
       story 03, which is not built yet.*
 - [x] Only the target exercise's messages are touched (COR-001).
 - [x] `-WhatIf` reports the count and changes nothing; restoring from the manifest brings them back.
+      *Verified against a mock (the Pester suite). The real-SQL round trip below (Tests) must still be run and
+      recorded here before the story is Complete.*
 - [ ] A conversation with no remaining messages does not show in either list. *Participant list: holds
       (story 01's `DmReadService.ListConversationsAsync` skips a conversation with no live message). Staff list:
       story 03, not built yet; it must apply the same rule.*
