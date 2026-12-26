@@ -417,8 +417,8 @@ before participants see it.
    storyline titles, because those are what the model receives.
 4. **Participants are told.** AI-drafted posts look like any other post in the feed, so the participant briefing says that some
    posts are drafted with AI.
-5. **Pulse has no ATO.** Whether the customer needs its own review first is the customer's decision; the signer confirms
-   that they know live AI will be used.
+5. **Pulse has no ATO.** The signer has confirmed (2026-12-26) that the demo customer does not need its own review before live
+   AI is turned on. Another customer needs its own answer.
 
 **Evidence needed before signing.** The July results are not enough: the prompts changed in October, the injection suite has
 only been wired to `gpt-5.4`, not the model in use, and UAT's December load test saw slower calls (9 calls, 5.9 s on
@@ -445,6 +445,6 @@ controller can cut generation to `Fake` or use the kill switch at once. A restar
 | | |
 |---|---|
 | Checks a to e passed and recorded above | ☐ |
-| Points 1 to 5 accepted, and the customer knows live AI will be used | ☐ |
+| Points 1 to 5 accepted | ☐ |
 | Approved to use the live provider in **production**, Suggest and held Delayed-auto only | ☐ |
 | Signer / date | |
