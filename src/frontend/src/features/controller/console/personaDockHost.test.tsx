@@ -76,6 +76,22 @@ describe('PersonaDockHost', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('asks before Esc or Close throws a typed post away', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderWithTheme(
+      <PersonaDockHost open onClose={onClose} slots={{ composer: <textarea aria-label="Post" /> }} />,
+    )
+    await user.type(screen.getByLabelText('Post'), 'half a thought')
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Keep writing' }))
+    expect(screen.getByLabelText('Post')).toHaveValue('half a thought')
+    await user.click(screen.getByRole('button', { name: 'Close post-as-persona panel' }))
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('moves focus to the close button on open (keyboard users land inside, no pointer required)', async () => {
     // TESTER-added: the module header promises "On open, focus moves to the
     // close button" as part of the NFR-001 keyboard-operability contract, but
