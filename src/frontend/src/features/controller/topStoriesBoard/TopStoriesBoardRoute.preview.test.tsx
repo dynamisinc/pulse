@@ -7,7 +7,7 @@
  * each opening, with the first story as the Lead. The server order itself is the
  * board's order (story 22); here the test answers the list read.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider } from '@/core/auth'
 import { api } from '@/core/services/api'
