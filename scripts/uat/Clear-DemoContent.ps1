@@ -68,7 +68,9 @@
          (DmReadStates) have no DeletedAt column and are left as they are. The app does not list a conversation
          with no live message, so a conversation whose every message was archived drops out of the lists; a new
          message in the show brings it back, numbered after the archived ones, with a correct unread count.
-         SQL sends no live push: an open inbox drops the messages at its next poll or refresh.
+         SQL sends no live push: an open inbox drops the messages at its next poll or refresh. On a database
+         without the DirectMessages migration (no DmMessages table) it reports 0 direct messages, says why, and
+         runs no DM statement; a restore there warns and skips the messages.
       7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
          vetoed and the items it archived, and the numbers of news articles, weather products, weather
          alerts and direct messages) under
@@ -250,6 +252,10 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
 '@
 $ArchiveDmSql = 'UPDATE DmMessages SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
 $RestoreDmSql = 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+# A database without the DirectMessages migration has no DmMessages table, and any statement on it would fail the
+# whole clear (-WhatIf included). So the DM part first asks whether the table is there: if not, it reports 0 messages
+# and runs no DM statement; a restore warns and skips the messages instead of failing.
+$DmTableSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
 function Open-DemoDatabase {
     <# Opens the connection: an Entra token from your az login, or -ConnectionString as given. #>
@@ -355,8 +361,14 @@ try {
         if ([int] $manifest.weatherAlertsArchived -gt 0) { $weatherAlertsBack = Invoke-Sql $RestoreWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
         # A manifest written before this script archived direct messages has no count: no DM statement is run. The
         # rows are found by this exercise and the run's own stamp, so a message removed in the app stays removed.
+        # A database without the DmMessages table (the DirectMessages migration rolled back since) skips them with a
+        # warning, and the rest of the restore goes on.
         $dmBack = 0
-        if ([int] $manifest.dmMessagesArchived -gt 0) { $dmBack = Invoke-Sql $RestoreDmSql @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery }
+        $dmTableMissing = $false
+        if ([int] $manifest.dmMessagesArchived -gt 0) {
+            $dmTableMissing = [int] (Invoke-Sql $DmTableSql -Transaction $transaction -Scalar) -eq 0
+            if (-not $dmTableMissing) { $dmBack = Invoke-Sql $RestoreDmSql @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery }
+        }
         $transaction.Commit()
         Write-Host "Restored $posts post(s), $drafts draft(s) and $items imported run-sheet item(s) from $RestoreManifest." -ForegroundColor Green
         if ([int] $manifest.newsArchived -gt 0) {
@@ -377,7 +389,10 @@ try {
             $scheduledBack = @($weatherBack | Where-Object Status -eq 'scheduled').Count
             if ($scheduledBack -gt 0) { $notes.Add("$scheduledBack restored weather product(s) are SCHEDULED and publish themselves once the scenario clock passes their time: unschedule them in the console if you do not want that.") }
         }
-        if ([int] $manifest.dmMessagesArchived -gt 0) {
+        if ([int] $manifest.dmMessagesArchived -gt 0 -and $dmTableMissing) {
+            Write-Host "  Direct messages: NOT restored. The manifest archived $([int] $manifest.dmMessagesArchived) message(s), but this database has no DmMessages table (the DirectMessages migration is not applied). Skipped; the rest of the restore is done." -ForegroundColor Yellow
+        }
+        elseif ([int] $manifest.dmMessagesArchived -gt 0) {
             Write-Host "  Restored $dmBack of $([int] $manifest.dmMessagesArchived) direct message(s)." -ForegroundColor $(if ($dmBack -eq [int] $manifest.dmMessagesArchived) { 'Green' } else { 'Yellow' })
         }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
@@ -421,7 +436,9 @@ try {
     $weatherToArchive = @($weatherRows | Where-Object { $_.CreatedBefore -eq 1 })
     $weatherAlerts = @(Invoke-Sql $WeatherAlertsSql $weatherReadParameters)[0]
     $weatherAlertCount = [int] $weatherAlerts.Alerts
-    $dmPreview = @(Invoke-Sql $DmMessagesSql @{ '@ex' = $exerciseId; '@before' = $Before })[0]
+    $dmTableMissing = [int] (Invoke-Sql $DmTableSql -Scalar) -eq 0
+    $dmPreview = if ($dmTableMissing) { [pscustomobject]@{ Messages = 0; Conversations = 0; Kept = 0 } }
+    else { @(Invoke-Sql $DmMessagesSql @{ '@ex' = $exerciseId; '@before' = $Before })[0] }
     $dmCount = [int] $dmPreview.Messages
 
     Write-Host "Exercise $exerciseId ($ApiHost) on $here; current storyline $current"
@@ -450,7 +467,8 @@ try {
     Write-Host "  Weather products to archive (any status, drafts too):      $($weatherToArchive.Count)   (kept, created since: $($weatherRows.Count - $weatherToArchive.Count))"
     foreach ($product in $weatherToArchive) { Write-Host "    $($product.Status): $(([string] $product.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
     Write-Host "  Weather alerts to archive:                                 $weatherAlertCount   (not cleared yet: $([int] $weatherAlerts.NotCleared))"
-    Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))"
+    if ($dmTableMissing) { Write-Host "  Direct messages to archive:                                0   (no DmMessages table: the DirectMessages migration is not applied here)" -ForegroundColor Yellow }
+    else { Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))" }
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
     if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
