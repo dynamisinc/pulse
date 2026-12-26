@@ -13,12 +13,10 @@ import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { cobraTheme } from '@/theme/cobraTheme'
 import {
   TIMELINE_QUERY_MAX_CHARS,
-  type TimelineRowChannel,
   type TimelineRowOrigin,
 } from '../../services/timelineService'
-import type { TimelineFilterState } from './timelineFilterState'
+import { TIMELINE_CHANNELS, type TimelineFilterState } from './timelineFilterState'
 
-const CHANNELS: readonly TimelineRowChannel[] = ['social', 'news', 'press', 'weather', 'system']
 const ORIGINS: readonly TimelineRowOrigin[] = ['participant', 'persona', 'inject', 'engine', 'noise']
 const MOCK_STORYLINES = ['All', '#WaterIssues', 'Boil Advisory', 'Millbrook Rumor']
 
@@ -119,7 +117,7 @@ export function TimelineFilterBar(props: TimelineFilterBarProps) {
           selected={value.channel.length === 0}
           onClick={() => set({ channel: [] })}
         />
-        {CHANNELS.filter(isChannelOffered).map(channel => (
+        {TIMELINE_CHANNELS.filter(isChannelOffered).map(channel => (
           <FilterChip
             key={channel}
             label={channel.toUpperCase()}

@@ -139,6 +139,8 @@ takedowns, published, revised and retracted content, alerts and fired injects, n
   shows the text as first posted.
 - The list checks for new rows every 10 seconds. If you have scrolled down or are in the list, new rows wait
   behind an **N new** button. **Load earlier** goes further back.
+- One limit: a post backdated during conduct to before the newest page of rows does not appear on
+  its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
 - Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
   turn on **Show noise**.
 

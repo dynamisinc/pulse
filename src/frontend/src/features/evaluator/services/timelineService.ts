@@ -77,7 +77,7 @@ export interface TimelineRow {
 
 export interface TimelinePage {
   timeZone: string
-  /** Newest first by (scenarioTime, wallClockTime (null last), id). */
+  /** Newest first by (scenarioTime, wallClockTime (null first), id), all descending. */
   items: TimelineRow[]
   nextBefore: string | null
 }

@@ -324,6 +324,7 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
  * left out of a real (non-mock) build, so the launcher never offers them and a typed URL falls
  * through to the unknown-path redirect to the role's default surface.
  */
+// Empty on purpose: no surface is mock-only today. Kept (with its filter below) for the next one.
 const MOCK_ONLY_ROUTE_IDS: readonly string[] = []
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */

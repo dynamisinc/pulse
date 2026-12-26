@@ -6,6 +6,11 @@
 
 import type { TimelineRowChannel, TimelineRowOrigin } from '../../services/timelineService'
 
+/** Every channel the server has rows for, in chip order. */
+export const TIMELINE_CHANNELS: readonly TimelineRowChannel[] = [
+  'social', 'news', 'press', 'weather', 'system',
+]
+
 export interface TimelineFilterState {
   channel: readonly TimelineRowChannel[]
   origin: readonly TimelineRowOrigin[]

@@ -7,8 +7,10 @@
  *
  *  - Real and mock builds render through this one path (`useTimelineEvents`). Mock builds pass
  *    `mockTools` to add the STORYLINE filter, bookmarks and "View in situ".
- *  - While the list is scrolled or holds focus, arrivals wait behind "N new" (`useHeldArrivals`)
- *    and are announced politely; focus and scroll do not move.
+ *  - While the list is scrolled, or focus is on it or on "N new", arrivals wait behind that
+ *    button (`useHeldArrivals`) and are announced politely; focus and scroll do not move. The
+ *    button never unmounts while it has focus.
+ *  - "All" channels means every OFFERED channel (`core/config/offeredFeatures`).
  *  - Loading, empty, nothing-matches and failed are separate states; a failed read keeps the rows
  *    already loaded.
  *  - Exercise isolation (XC-001): the whole view is keyed by exercise id, so filters, held rows
@@ -24,17 +26,23 @@ import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { formatScenarioTime } from '@/core/clock'
 import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { useTimelineEvents } from '../hooks/useTimelineEvents'
 import type { TimelineQuery, TimelineRow } from '../services/timelineService'
 import { offeredWorldChannel } from '../offeredWorldChannels'
 import type { WorldChannel } from '../types'
 import { TimelineFilterBar, type StorylineFilter } from './timeline/TimelineFilterBar'
-import { INITIAL_TIMELINE_FILTERS, type TimelineFilterState } from './timeline/timelineFilterState'
+import {
+  INITIAL_TIMELINE_FILTERS,
+  TIMELINE_CHANNELS,
+  type TimelineFilterState,
+} from './timeline/timelineFilterState'
 import { TimelineRowItem } from './timeline/TimelineRowItem'
 import { useHeldArrivals } from './timeline/useHeldArrivals'
 
 export const TIMELINE_SEARCH_DEBOUNCE_MS = 300
+// The typed range shares the search delay: a date-time field changes on every keystroke.
 
 /** The D6 features that exist only on mock data. */
 export interface TimelineMockTools {
@@ -112,16 +120,21 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   const [filters, setFilters] = useState<TimelineFilterState>(INITIAL_TIMELINE_FILTERS)
   const search = useDebounced(filters.search.trim(), TIMELINE_SEARCH_DEBOUNCE_MS)
 
-  const query = useMemo<TimelineQuery>(() => ({
-    channel: filters.channel,
-    origin: filters.origin,
-    includeNoise: filters.includeNoise,
-    ...rangeBounds(filters.from, filters.to, timeZone),
-    ...(search !== '' ? { q: search } : {}),
-  }), [
-    filters.channel, filters.origin, filters.includeNoise, filters.from, filters.to,
-    search, timeZone,
-  ])
+  const from = useDebounced(filters.from, TIMELINE_SEARCH_DEBOUNCE_MS)
+  const to = useDebounced(filters.to, TIMELINE_SEARCH_DEBOUNCE_MS)
+
+  const query = useMemo<TimelineQuery>(() => {
+    // With a channel switched out of the staff UI, "All" must not let its rows through.
+    const offered = TIMELINE_CHANNELS.filter(isChannelOffered)
+    const all = offered.length === TIMELINE_CHANNELS.length ? [] : offered
+    return {
+      channel: filters.channel.length > 0 ? filters.channel : all,
+      origin: filters.origin,
+      includeNoise: filters.includeNoise,
+      ...rangeBounds(from, to, timeZone),
+      ...(search !== '' ? { q: search } : {}),
+    }
+  }, [filters.channel, filters.origin, filters.includeNoise, from, to, search, timeZone])
 
   const {
     feed, isLoading, isError, retry, loadEarlier, isLoadingEarlier, isEarlierError,
@@ -130,6 +143,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(false)
   const [focused, setFocused] = useState(false)
+  const [newButtonFocused, setNewButtonFocused] = useState(false)
   const { visible, pending, release, announcement } = useHeldArrivals(
     feed, JSON.stringify(query), scrolled || focused,
   )
@@ -152,6 +166,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
     release()
     toTop()
     // The button is about to disappear: hand focus to the list, never to <body>.
+    // (If nothing is waiting any more it is still here only because it has focus.)
     listRef.current?.focus({ preventScroll: true })
   }
 
@@ -161,8 +176,14 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   }
 
   const loadMore = async () => {
-    listRef.current?.focus({ preventScroll: true })
-    await loadEarlier()
+    const reachedEnd = await loadEarlier()
+    // The button goes away after the last page: hand its focus to the list. Not if the user
+    // has meanwhile moved somewhere else.
+    const list = listRef.current
+    const active = document.activeElement
+    if (reachedEnd && list && (active === document.body || list.contains(active))) {
+      list.focus({ preventScroll: true })
+    }
   }
 
   return (
@@ -191,92 +212,102 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
         </Alert>
       )}
 
-      {/* Fixed height, so the "N new" button appearing never shifts the list. */}
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
-        <Typography
-          sx={{
-            font: '600 10.5px ui-monospace,Menlo,monospace',
-            color: cobraTheme.palette.text.muted,
-          }}
-        >
-          {feed ? `${rows.length} ${rows.length === 1 ? 'EVENT' : 'EVENTS'} LOADED` : ''}
-        </Typography>
-        {pending > 0 && (
-          <CobraSecondaryButton
-            size="small"
-            onClick={showNew}
-            startIcon={<FontAwesomeIcon icon={faArrowUp} />}
-          >
-            {`${pending} new`}
-          </CobraSecondaryButton>
-        )}
-      </Stack>
-
-      <Box role="status" data-testid="timeline-announcer" sx={visuallyHidden}>
-        <span key={announcement.id}>{announcement.text}</span>
-      </Box>
-
-      <Box
-        ref={listRef}
-        role="region"
-        aria-label="Timeline events"
-        aria-busy={isLoading}
-        tabIndex={0}
-        onScroll={e => setScrolled(e.currentTarget.scrollTop > 4)}
+      {/* One focus boundary for "N new" and the list: moving between them keeps holding. */}
+      <Stack
+        sx={{ gap: 1.5 }}
         onFocus={() => setFocused(true)}
         onBlur={e => {
           // Switching window leaves the element focused: keep holding.
-          const list = e.currentTarget
-          if (list.contains(e.relatedTarget) || list.contains(document.activeElement)) return
+          const region = e.currentTarget
+          if (region.contains(e.relatedTarget) || region.contains(document.activeElement)) return
           setFocused(false)
         }}
-        sx={{
-          bgcolor: '#fff',
-          border: '1px solid #dcdcdc',
-          borderRadius: '10px',
-          overflow: 'auto',
-          maxHeight: 'max(320px, calc(100vh - 320px))',
-          '&:focus-visible': { outline: '2px solid #1e3a5f', outlineOffset: 2 },
-        }}
       >
-        {isLoading && <Typography sx={{ p: 2, fontSize: 13 }}>Loading the timeline…</Typography>}
-        {feed && rows.length === 0 && pending === 0 && (
-          <Typography sx={{ p: 2, fontSize: 13 }}>
-            {isFiltered
-              ? 'No events match these filters.'
-              : 'No events in this exercise yet.'}
+        {/* Fixed height, so the "N new" button appearing never shifts the list. */}
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
+          <Typography
+            sx={{
+              font: '600 10.5px ui-monospace,Menlo,monospace',
+              color: cobraTheme.palette.text.muted,
+            }}
+          >
+            {feed ? `${rows.length} ${rows.length === 1 ? 'EVENT' : 'EVENTS'} LOADED` : ''}
           </Typography>
-        )}
-        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {rows.map(row => (
-            <TimelineRowItem
-              key={row.id}
-              row={row}
-              timeZone={timeZone}
-              actions={mockTools && (
-                <MockRowActions row={row} timeZone={timeZone} tools={mockTools} />
-              )}
-            />
-          ))}
-        </Box>
-        {feed?.nextBefore && (
-          <Stack sx={{ alignItems: 'center', gap: 0.75, p: 1.25 }}>
-            {isEarlierError && (
-              <Typography role="alert" sx={{ fontSize: 12, color: '#b3261e' }}>
-                Could not load earlier events. Try again.
-              </Typography>
-            )}
-            {/* aria-disabled, not disabled: a disabled button would drop focus. */}
+          {(pending > 0 || newButtonFocused) && (
             <CobraSecondaryButton
               size="small"
-              aria-disabled={isLoadingEarlier}
-              onClick={() => void loadMore()}
+              onClick={showNew}
+              onFocus={() => setNewButtonFocused(true)}
+              onBlur={e => {
+                // Switching window leaves the element focused.
+                if (document.activeElement !== e.currentTarget) setNewButtonFocused(false)
+              }}
+              startIcon={<FontAwesomeIcon icon={faArrowUp} />}
             >
-              {isLoadingEarlier ? 'Loading…' : 'Load earlier'}
+              {pending > 0 ? `${pending} new` : 'Up to date'}
             </CobraSecondaryButton>
-          </Stack>
-        )}
-      </Box>
+          )}
+        </Stack>
+
+        <Box role="status" data-testid="timeline-announcer" sx={visuallyHidden}>
+          <span key={announcement.id}>{announcement.text}</span>
+        </Box>
+
+        <Box
+          ref={listRef}
+          role="region"
+          aria-label="Timeline events"
+          aria-busy={isLoading}
+          tabIndex={0}
+          onScroll={e => setScrolled(e.currentTarget.scrollTop > 4)}
+          sx={{
+            bgcolor: '#fff',
+            border: '1px solid #dcdcdc',
+            borderRadius: '10px',
+            overflow: 'auto',
+            maxHeight: 'max(320px, calc(100vh - 320px))',
+            '&:focus-visible': { outline: '2px solid #1e3a5f', outlineOffset: 2 },
+          }}
+        >
+          {isLoading && <Typography sx={{ p: 2, fontSize: 13 }}>Loading the timeline…</Typography>}
+          {feed && rows.length === 0 && pending === 0 && (
+            <Typography sx={{ p: 2, fontSize: 13 }}>
+              {isFiltered
+                ? 'No events match these filters.'
+                : 'No events in this exercise yet.'}
+            </Typography>
+          )}
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {rows.map(row => (
+              <TimelineRowItem
+                key={row.id}
+                row={row}
+                timeZone={timeZone}
+                actions={mockTools && (
+                  <MockRowActions row={row} timeZone={timeZone} tools={mockTools} />
+                )}
+              />
+            ))}
+          </Box>
+          {feed?.nextBefore && (
+            <Stack sx={{ alignItems: 'center', gap: 0.75, p: 1.25 }}>
+              {isEarlierError && (
+                <Typography role="alert" sx={{ fontSize: 12, color: '#b3261e' }}>
+                  Could not load earlier events. Try again.
+                </Typography>
+              )}
+              {/* aria-disabled, not disabled: a disabled button would drop focus. */}
+              <CobraSecondaryButton
+                size="small"
+                aria-disabled={isLoadingEarlier}
+                onClick={() => void loadMore()}
+              >
+                {isLoadingEarlier ? 'Loading…' : 'Load earlier'}
+              </CobraSecondaryButton>
+            </Stack>
+          )}
+        </Box>
+      </Stack>
     </Stack>
   )
 }

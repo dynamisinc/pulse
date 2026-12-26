@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { page, row } from '../timeline.testKit'
-import { appendEarlierPage, mergeNewestPage } from './timelineFeed'
+import { appendEarlierPage, mergeNewestPage, TIMELINE_MAX_ROWS } from './timelineFeed'
 
 const ids = (items: { id: string }[]) => items.map(item => item.id)
 
@@ -26,14 +26,16 @@ describe('mergeNewestPage', () => {
     expect(next.generation).toBe(0)
   })
 
-  it('orders a shared scenario instant by wall time, with no wall time last', () => {
+  it('orders a shared scenario instant: no wall time first, then wall, then id, descending', () => {
     const feed = mergeNewestPage(undefined, page([row('old', 5)]))
     const next = mergeNewestPage(feed, page([
       row('old', 5),
       row('none', 5, { wallClockTime: null }),
       row('later', 5, { wallClockTime: '2026-12-02T23:00:00Z' }),
+      row('none-z', 5, { wallClockTime: null }),
+      row('old-z', 5, { wallClockTime: row('old', 5).wallClockTime }),
     ]))
-    expect(ids(next.items)).toEqual(['later', 'old', 'none'])
+    expect(ids(next.items)).toEqual(['none-z', 'none', 'later', 'old-z', 'old'])
   })
 
   it('marks the loaded original when a takedown or a retraction arrives', () => {
@@ -95,5 +97,55 @@ describe('appendEarlierPage', () => {
     const older = row('post:p', 10, { target: { type: 'post', id: 'p' } })
     const next = appendEarlierPage(polled, page([older]), new Set(['b']))
     expect(next.items.find(item => item.id === 'post:p')?.flags.takenDown).toBe(true)
+  })
+})
+
+describe('row cap', () => {
+  /** `count` rows, newest first, the newest at minute `newest`. */
+  const run = (newest: number, count: number) =>
+    Array.from({ length: count }, (_, i) => row(`r${newest - i}`, newest - i))
+
+  /** Polls pages of 200 (overlapping by 100) until the newest row is `until`. */
+  const pollUpTo = (until: number) => {
+    let feed = mergeNewestPage(undefined, page(run(200, 200), 'after-1'))
+    for (let newest = 300; newest <= until; newest += 100) {
+      feed = mergeNewestPage(feed, page(run(newest, 200), `after-${newest - 199}`))
+    }
+    return feed
+  }
+
+  it('drops the oldest past the cap and pages from the last kept row', () => {
+    const full = pollUpTo(1000)
+    expect(full.items).toHaveLength(TIMELINE_MAX_ROWS)
+
+    const over = pollUpTo(1100)
+    expect(over.items).toHaveLength(TIMELINE_MAX_ROWS)
+    expect(over.items[0]?.id).toBe('r1100')
+    expect(over.items.at(-1)?.id).toBe('r101')
+    // The server's own cursor for the page that ended at r101.
+    expect(over.nextBefore).toBe('after-101')
+
+    const again = appendEarlierPage(
+      over,
+      page(run(100, 100), null),
+      new Set(ids(over.items)),
+    )
+    expect(again.items).toHaveLength(1100)
+    expect(again.items.at(-1)?.id).toBe('r1')
+    expect(again.nextBefore).toBeNull()
+  })
+
+  it('does not count rows the user loaded earlier against polling', () => {
+    const full = pollUpTo(1000)
+    const paged = appendEarlierPage(
+      { ...full, nextBefore: 'after-1' },
+      page([row('older', -1)], 'after-older'),
+      new Set(ids(full.items)),
+    )
+    expect(paged.items).toHaveLength(TIMELINE_MAX_ROWS + 1)
+
+    const polled = mergeNewestPage(paged, page(run(1000, 200), 'after-801'))
+    expect(polled.items).toHaveLength(TIMELINE_MAX_ROWS + 1)
+    expect(polled.nextBefore).toBe('after-older')
   })
 })

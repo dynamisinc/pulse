@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@mui/material/styles'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cobraTheme } from '@/theme/cobraTheme'
@@ -121,6 +122,62 @@ describe('polling', () => {
     expect(screen.queryByRole('button', { name: /new$/ })).not.toBeInTheDocument()
   })
 
+  it('keeps holding while focus moves between the list and "N new"', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+
+    // userEvent needs real timers; no further poll is wanted here.
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    await user.tab({ shift: true })
+    const button = screen.getByRole('button', { name: '1 new' })
+    expect(button).toHaveFocus()
+    expect(rowIds()).toEqual(['b', 'a'])
+
+    await user.tab()
+    expect(list()).toHaveFocus()
+    expect(rowIds()).toEqual(['b', 'a'])
+
+    await user.tab({ shift: true })
+    await user.keyboard('{Enter}')
+    expect(rowIds()).toEqual(['c', 'b', 'a'])
+    expect(list()).toHaveFocus()
+    expect(screen.queryByRole('button', { name: /new$/ })).not.toBeInTheDocument()
+  })
+
+  it('does not unmount "N new" under focus when a gap reset empties it', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+    const button = screen.getByRole('button', { name: '1 new' })
+    act(() => button.focus())
+
+    serve(page([row('z', 30), row('y', 29)]))
+    await advance(10_000)
+
+    expect(button).toBeInTheDocument()
+    expect(button).toHaveFocus()
+    expect(button).toHaveTextContent('Up to date')
+
+    act(() => screen.getByLabelText('Search').focus())
+    expect(button).not.toBeInTheDocument()
+  })
+
+  it('lets arrivals in once focus leaves the button and the list', async () => {
+    await renderExplorer()
+    act(() => list().focus())
+    serve(page([row('c', 3), row('b', 2)]))
+    await advance(10_000)
+    act(() => screen.getByRole('button', { name: '1 new' }).focus())
+    expect(rowIds()).toEqual(['b', 'a'])
+
+    act(() => screen.getByLabelText('Search').focus())
+    expect(rowIds()).toEqual(['c', 'b', 'a'])
+  })
+
   it('holds arrivals while the list is scrolled, leaving the scroll position', async () => {
     await renderExplorer()
     list().scrollTop = 120
@@ -164,6 +221,26 @@ describe('polling', () => {
     expect(lastParams()).toEqual({ before: 'cur-1' })
     expect(rowIds()).toEqual(['b', 'old'])
     expect(screen.queryByRole('button', { name: 'Load earlier' })).not.toBeInTheDocument()
+  })
+
+  it('keeps focus on "Load earlier" until the last page, then moves it to the list', async () => {
+    answer = params => {
+      if (params.before === 'cur-1') return page([row('old', 1)], 'cur-2')
+      if (params.before === 'cur-2') return page([row('oldest', 0)])
+      return page([row('b', 2)], 'cur-1')
+    }
+    await renderExplorer()
+    const button = screen.getByRole('button', { name: 'Load earlier' })
+    act(() => button.focus())
+
+    fireEvent.click(button)
+    await advance()
+    expect(button).toHaveFocus()
+
+    fireEvent.click(button)
+    await advance()
+    expect(button).not.toBeInTheDocument()
+    expect(list()).toHaveFocus()
   })
 })
 
@@ -215,6 +292,36 @@ describe('filters', () => {
       q: 'reyes',
     })
     expect(get.mock.calls.at(-1)?.[1]?.paramsSerializer).toEqual({ indexes: null })
+  })
+
+  it('debounces the range', async () => {
+    await renderExplorer()
+    fireEvent.change(screen.getByLabelText('From (scenario)'), {
+      target: { value: '2031-03-05T10:00' },
+    })
+    await advance(200)
+    fireEvent.change(screen.getByLabelText('From (scenario)'), {
+      target: { value: '2031-03-05T10:30' },
+    })
+    await advance(200)
+    expect(get).toHaveBeenCalledTimes(1)
+    await advance(100)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(lastParams()).toEqual({ from: '2031-03-05T15:30:00.000Z' })
+  })
+
+  it('asks "All" for the offered channels only while one is hidden', async () => {
+    hideChannels('press')
+    await renderExplorer()
+    expect(lastParams()).toEqual({ channel: ['social', 'news', 'weather', 'system'] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'NEWS' }))
+    await advance()
+    expect(lastParams()).toEqual({ channel: ['news'] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'NEWS' }))
+    await advance()
+    expect(lastParams()).toEqual({ channel: ['social', 'news', 'weather', 'system'] })
   })
 
   it('debounces the search', async () => {

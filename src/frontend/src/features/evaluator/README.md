@@ -16,6 +16,18 @@
 | `components/TimelineExplorer.tsx`, `components/timeline/` | Filters, rows, "N new" holding, states |
 
 Real rows show scenario time through `formatScenarioTime`; never use `scenarioClock` for them.
+### Known limits
+
+- **Backdated during conduct.** The poll reads only the newest page. A post backdated to before
+  that page's oldest row does not arrive by polling: it shows after a reload (or a filter change),
+  or through "Load earlier" if it is older than everything already loaded.
+- **Restored retraction.** A retraction that is later restored leaves the loaded row marked
+  RETRACTED until a reload.
+- **"Load earlier" racing a poll.** If the poll resets or trims the list while an earlier page is in
+  flight, that page is dropped. Click again.
+- **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows plus those loaded with
+  "Load earlier"; the oldest drop off and "Load earlier" reads them again.
+
 In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
 (canned roster) are not mounted.
 

@@ -14,6 +14,7 @@ import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import type { TimelineEvent } from '../types'
 import { TIMELINE_EVENTS } from './mockData'
 import { scenarioClock } from './scenarioTime'
+import { newestFirst } from './timelineFeed'
 import type {
   TimelinePage,
   TimelineRow,
@@ -125,7 +126,7 @@ function buildRows(): TimelineRow[] {
     }),
     extra('post:mock-noise', 12, { text: 'Anyone else see the line at the coffee place?', origin: 'noise' }),
   )
-  return rows.sort((a, b) => Date.parse(b.scenarioTime) - Date.parse(a.scenarioTime))
+  return rows.sort(newestFirst)
 }
 
 function asList(value: unknown): readonly string[] {

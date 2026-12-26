@@ -28,7 +28,8 @@ export interface UseTimelineEventsResult {
   /** The last read failed. Rows already loaded are still in `feed`. */
   isError: boolean
   retry: () => void
-  loadEarlier: () => Promise<void>
+  /** Resolves `true` when that page was the last one (there is nothing earlier). */
+  loadEarlier: () => Promise<boolean>
   isLoadingEarlier: boolean
   isEarlierError: boolean
 }
@@ -68,20 +69,26 @@ export function useTimelineEvents(filters: TimelineQuery): UseTimelineEventsResu
     const key = [TIMELINE_QUERY_KEY, exerciseId, filters] as const
     const start = client.getQueryData<TimelineFeed>(key)
     const before = start?.nextBefore
-    if (!start || !before || inFlight.current === filtersKey) return
+    if (!start || !before || inFlight.current === filtersKey) return false
     inFlight.current = filtersKey
     setEarlier({ filtersKey, status: 'loading' })
     try {
       const page = await fetchTimeline(filters, before)
       const ids = new Set(start.items.map(row => row.id))
-      client.setQueryData<TimelineFeed>(key, held =>
+      let reachedEnd = false
+      client.setQueryData<TimelineFeed>(key, held => {
         // Dropped if the list was reset (or already paged) while this was in flight.
-        held && held.generation === start.generation && held.nextBefore === before
-          ? appendEarlierPage(held, page, ids)
-          : held)
+        if (!held || held.generation !== start.generation || held.nextBefore !== before) {
+          return held
+        }
+        reachedEnd = page.nextBefore === null
+        return appendEarlierPage(held, page, ids)
+      })
       setEarlier(null)
+      return reachedEnd
     } catch {
       setEarlier({ filtersKey, status: 'error' })
+      return false
     } finally {
       inFlight.current = null
     }

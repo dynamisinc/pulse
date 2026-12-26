@@ -71,3 +71,4 @@ Story 05 (contract; buildable against the mock adapter in parallel, merged after
 - RTL: filters map to request parameters; hidden channel not offered; STORYLINE absent.
 - RTL: scenario vs wall labelling, PRE-START, RETRACTED / TAKEN DOWN text, HTML rendered inert.
 - Manual: real stack, evaluator sign-in, post and take down, watch it appear within 10 s.
+  **Pending:** not run; needs story 05 merged.
