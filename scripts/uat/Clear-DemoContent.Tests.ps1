@@ -57,6 +57,8 @@ BeforeAll {
     $script:LiveB = [guid] 'dddddddd-0000-4000-8000-000000000004'
     $script:DraftQueued = [guid] 'eeeeeeee-0000-4000-8000-000000000005'
     $script:DraftHeld = [guid] 'ffffffff-0000-4000-8000-000000000006'
+    # The script's DM table check, exactly. Tests that set it aside compare with this (case-sensitive, whole string).
+    $script:DmTableCheckSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
     # Stand-ins for the script's own functions, so that Pester can mock them.
     function Open-DemoDatabase { }
@@ -173,6 +175,8 @@ BeforeAll {
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
             '^SELECT CASE WHEN OBJECT_ID\(N''dbo\.DmMessages''\) IS NULL THEN 0 ELSE 1 END$' { return $(if ($fake.DmTable) { 1 } else { 0 }) }
+            # Without the table, SQL Server fails any statement on it; so does the fake.
+            '\b(FROM|UPDATE) DmMessages\b' { if (-not $fake.DmTable) { throw "Invalid object name 'DmMessages'." } }
             '\bFROM DmMessages\b' { return [pscustomobject]@{ Messages = $fake.DmMessages; Conversations = $fake.DmConversations; Kept = $fake.DmKept } }
             '^UPDATE DmMessages SET DeletedAt = @stamp' { return $fake.DmMessages }
             '^UPDATE DmMessages SET DeletedAt = NULL' { return $fake.DmBack }
@@ -987,7 +991,7 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3) } | Out-Null
 
         # The DM table check (a catalog read, no rows) is the one other statement that names no exercise.
-        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises|CASE WHEN OBJECT_ID)' }) {
+        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' -and $_.Sql -cne $script:DmTableCheckSql }) {
             $call.Sql | Should -Match 'ExerciseId = @ex' -Because $call.Sql
             $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
         }
@@ -1113,7 +1117,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
         Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -Dm 7) } | Out-Null
 
         # The table check (a catalog read, pinned in its own test) aside.
-        $onDm = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bDm\w+' -and $_.Sql -notmatch 'OBJECT_ID' })
+        $onDm = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bDm\w+' -and $_.Sql -cne $script:DmTableCheckSql })
         $onDm.Count | Should -Be 3      # preview, archive; then the restore
         foreach ($call in $onDm) {
             $call.Sql | Should -Match '\bDmMessages\b' -Because $call.Sql
@@ -1188,7 +1192,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
 
             $check = @(Get-Call 'OBJECT_ID')
             $check.Count | Should -Be 1
-            $check[0].Sql | Should -BeExactly "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
+            $check[0].Sql | Should -BeExactly $script:DmTableCheckSql
             $check[0].Scalar | Should -BeTrue
         }
 
@@ -1198,13 +1202,13 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
             $run.Text | Should -Match 'Direct messages to archive:\s+0\s+\(no DmMessages table visible to this login: the DirectMessages migration may not be applied\)'
             $run.Text | Should -Match 'Posts to archive'
             $run.Text | Should -Match 'WhatIf: nothing changed\.'
-            Get-Call '\bDmMessages\b' | Where-Object Sql -NotMatch 'OBJECT_ID' | Should -BeNullOrEmpty
+            Get-Call '\bDmMessages\b' | Where-Object Sql -CNE $script:DmTableCheckSql | Should -BeNullOrEmpty
         }
 
         It 'a clear archives the rest, commits, runs no DM statement and records 0 in the manifest' {
             $run = Invoke-Clear
 
-            Get-Call '\bDmMessages\b' | Where-Object Sql -NotMatch 'OBJECT_ID' | Should -BeNullOrEmpty
+            Get-Call '\bDmMessages\b' | Where-Object Sql -CNE $script:DmTableCheckSql | Should -BeNullOrEmpty
             $global:ClearFake.Log | Should -Contain 'commit'
             (Get-Call '^UPDATE Posts SET DeletedAt = @stamp').Count | Should -Be 1
             (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).dmMessagesArchived | Should -Be 0
