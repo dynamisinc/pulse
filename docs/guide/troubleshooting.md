@@ -312,7 +312,7 @@ The demo environment has two maintenance scripts in the Pulse repository under `
   the reset cannot bring it back. Nobody should select **End exercise** in the shared demo.
   **After a reset the console's pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
   the engine does not react to the opening posts. To let the engine run, a controller opens the pause
-  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Pause**. The demo is normally
+  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Change**. The demo is normally
   already **LIVE**, so there is usually no **Start exercise** button. If the header shows **STAGED**,
   a controller selects **Start exercise** once.
 - **Test-DemoReady** is a read-only pre-flight check. It reports PASS, WARN or FAIL for health, the

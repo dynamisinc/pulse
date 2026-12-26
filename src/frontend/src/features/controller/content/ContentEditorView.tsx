@@ -77,6 +77,7 @@ import { useOptionalSession } from '@/core/auth'
 import { NavigationGuard } from './NavigationGuard'
 import { useInDataRouter, useLeaveWarning } from './useLeaveGuards'
 import { ContentButton } from './ContentButton'
+import { NoOutletNotice } from './NoOutletNotice'
 import { ContentPreviewPane } from './ContentPreviewPane'
 import { ContentStatusChip } from './ContentStatusChip'
 import {
@@ -558,6 +559,14 @@ export function ContentEditorView({
             {actionErrors.map(message => <li key={message}>{message}</li>)}
           </Box>
         </Box>
+      ) : null}
+
+      {channelOutlets.length === 0 && item === null && !ownsOutlet ? (
+        <NoOutletNotice
+          channel={KIND_CHANNEL[kind]}
+          canAdd={canControl}
+          onAdded={outletId => editor.change({ outletId })}
+        />
       ) : null}
 
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: previewOpen ? { xs: '1fr', lg: '1fr 1fr' } : '1fr', alignItems: 'start' }}>

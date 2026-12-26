@@ -88,7 +88,7 @@ export const ParticipantAdminSurface = () => {
   }
   return (
     <ParticipantAdminRoute
-      dayWordSlot={<DayWordPanel />}
+      dayWordSlot={<DayWordPanel collapseWhenSet />}
       renderCardsAction={renderCardsAction}
       renderEmailAction={renderEmailAction}
     />

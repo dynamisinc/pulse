@@ -446,8 +446,7 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
         >
           <FontAwesomeIcon icon={faCircleInfo} color={chrome.inkFaint} aria-hidden="true" />
           <Typography sx={{ fontSize: 10.5, color: chrome.inkFaint, lineHeight: 1.4 }}>
-            Autonomous is not authorized for this environment (PROVIDER-GOVERNANCE §8); Review stays
-            available.
+            Autonomous is turned off for this site. You can still use Review.
           </Typography>
         </Stack>
       )}

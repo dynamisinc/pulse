@@ -124,7 +124,7 @@ const REGISTRY_TABLE = [
     allowedRoles: ['controller', 'evaluator', 'planner'],
     isDefaultFor: ['controller', 'evaluator'],
     group: 'conduct',
-    description: 'Drive the simulated world: personas, injects, steering and the review queue.',
+    description: 'Run the exercise: post as personas, fire injects, pause, and review AI drafts.',
   },
   {
     // MOCK-ONLY (see MOCK_ONLY_ROUTE_IDS): canned data, notes lost on reload. Nobody's home page;
@@ -163,7 +163,7 @@ const REGISTRY_TABLE = [
     allowedRoles: ['planner', 'orgAdmin', 'controller'],
     isDefaultFor: ['orgAdmin'],
     group: 'administer',
-    description: 'Create exercises and see every run your organization owns.',
+    description: 'See every exercise your organization owns. Org admins create them here.',
   },
   {
     // SURFACE #5 (easy-login, Gate-2 W-3): the roster, "Today's word" and the printable
