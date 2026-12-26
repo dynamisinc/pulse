@@ -17,6 +17,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
+import { useReportUnsavedInput } from '@/features/staffShell/previewUnsaved'
 import { ContentButton } from '../content/ContentButton'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 import { ImageField } from './ImageField'
@@ -51,6 +52,13 @@ function focusSaveUnlessElsewhere(form: HTMLElement | null): void {
   const recover = form?.querySelector('[data-testid="resource-recover"]')
   if (active !== document.body && active !== recover) return
   form?.querySelector<HTMLElement>('[data-testid="resource-save"]')?.focus()
+}
+
+/** Whether the draft differs from what it started from (the media URL and kind are derived). */
+function hasChanges(draft: ResourceDraft, base: StaffResource | null): boolean {
+  const clean = base === null ? EMPTY_DRAFT : draftOf(base)
+  const fields = ['title', 'summary', 'bodyHtml', 'mediaAssetId', 'visible'] as const
+  return fields.some(field => draft[field] !== clean[field])
 }
 
 function reappliedMessage(overlapping: readonly string[]): string {
@@ -90,6 +98,8 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
   const form = useRef<HTMLFormElement>(null)
   const bodyErrorId = useId()
   const mediaErrorId = useId()
+  // "Preview as participant" shows saved resources; it says so while this editor holds changes.
+  useReportUnsavedInput(hasChanges(draft, base))
 
   useEffect(() => {
     form.current?.querySelector<HTMLInputElement>('[name="title"]')?.focus()

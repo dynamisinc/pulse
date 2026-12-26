@@ -8,6 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
+| **Portal Setup** | Planners and controllers |
 | **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
@@ -27,6 +28,7 @@ refuses it and nothing changes.
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
+| Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
@@ -60,6 +62,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Getting players signed in](#getting-players-signed-in)
 - [Managing personal links and access](#managing-personal-links-and-access)
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
+- [Portal setup](#portal-setup), including [starter stories](#starter-stories)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
 
@@ -329,7 +332,7 @@ the form with unsaved changes, the section list shows a notice.
      blank if the dates are not fixed. These are planning dates only. They do not start or end the
      exercise.
 2. Select **Channels**. Under **Enabled channels**, tick the channels players can use. At least one
-   must be on. *Only the social network is available today.*
+   must be on. *Social, Portal, News and Weather are available. The Press Room is not available yet.*
 3. Select **Theming & outlets** and set:
    - **Brand name**: the name players see across every channel.
    - **Primary color**, **Accent color**, **Surface color** and **On-surface color**: hex values such
@@ -982,6 +985,45 @@ item if the item has not fired yet. An item that has already fired is left alone
 
 ---
 
+## Portal setup
+
+**Portal Setup** is in the screen menu in the top-left corner. It sets the news portal's masthead,
+modules and resources. Planners and controllers can open it.
+
+### Starter stories
+
+Starter stories fill the news pages with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty.
+
+1. Open **Portal Setup** and go to **Starter stories**.
+2. Select **Add starter stories**. The line under the button says how many stories were added.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart from your own stories. Participants see
+  ordinary news.
+
+Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
+if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
+
+**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+you add them, but they are published only while the exercise is live. Any scheduled story whose time
+passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
+about 10 hours of scenario time, the later stories never appear.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  Ask a controller to open **Channel content** from the screen menu, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet.
+
+Planners and controllers can add starter stories. Evaluators cannot.
+
+---
+
 ## Checking readiness before you stage
 
 Open **Readiness** (the first section in the list on the left) to see how close the exercise is to
@@ -1071,7 +1113,11 @@ Work through this list the day before the exercise and again on the morning.
       under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
 - [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
       controller is the **Lead**.
-- [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
+- [ ] If your exercise uses News, [starter stories](#starter-stories) are added shortly before StartEx.
+- [ ] Use **Preview as participant** in the staff header to see Social and, where available, the Portal as
+      players will see them. From **Portal Setup** and **Top Stories** it opens on the Portal. It shows saved
+      settings only, and links stay inside the preview (see the
+      [Controller guide](controller-guide.md#preview-as-participant)).
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is
       in fiction or out of fiction. See the [Controller guide](controller-guide.md).

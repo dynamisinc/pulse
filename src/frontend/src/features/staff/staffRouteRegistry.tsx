@@ -133,17 +133,17 @@ const REGISTRY_TABLE = [
     description: 'Run the exercise: post as personas, fire injects, pause, and review AI drafts.',
   },
   {
-    // MOCK-ONLY (see MOCK_ONLY_ROUTE_IDS): canned data, notes lost on reload. Nobody's home page;
-    // the evaluator lands on the read-only console. Absent from non-mock builds.
+    // Real builds show the live Timeline only (evaluation-timeline 06); mock builds keep every
+    // view. Nobody's home page; the evaluator lands on the read-only console.
     id: 'evaluator-dashboard',
     path: '/staff/evaluate',
     label: 'Evaluator Dashboard',
     icon: faClipboardCheck,
     element: <EvaluatorDashboardRoute />,
     preload: EvaluatorDashboardRoute.preload,
-    allowedRoles: ['evaluator'],
+    allowedRoles: ['evaluator', 'controller'],
     group: 'evaluate',
-    description: 'Observe and score the exercise: annotations, expected actions and AAR export.',
+    description: 'Read the exercise timeline: what was posted, published, fired and taken down.',
   },
   {
     // SURFACE #4, and the first one TWO roles may open (COR-074/075/076).
@@ -341,7 +341,8 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
  * left out of a real (non-mock) build, so the launcher never offers them and a typed URL falls
  * through to the unknown-path redirect to the role's default surface.
  */
-const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
+// Empty on purpose: no surface is mock-only today. Kept (with its filter below) for the next one.
+const MOCK_ONLY_ROUTE_IDS: readonly string[] = []
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
 const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = { 'press-approval': 'press' }

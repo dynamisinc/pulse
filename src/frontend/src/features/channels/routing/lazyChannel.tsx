@@ -10,10 +10,17 @@
  */
 
 import { type ComponentType } from 'react'
-import { lazySurface, type LazySurface } from '@/core/lazy/lazySurface'
+import {
+  lazySurface,
+  type LazySurface,
+  type LazySurfaceOptions,
+} from '@/core/lazy/lazySurface'
 import { ChannelLoadFailed } from './ChannelLoadFailed'
 import { ChannelPending } from './ChannelPending'
 
-export function lazyChannel(load: () => Promise<ComponentType>): LazySurface {
-  return lazySurface(load, { Loading: ChannelPending, Failed: ChannelLoadFailed })
+export function lazyChannel(
+  load: () => Promise<ComponentType>,
+  options?: LazySurfaceOptions,
+): LazySurface {
+  return lazySurface(load, { Loading: ChannelPending, Failed: ChannelLoadFailed }, options)
 }

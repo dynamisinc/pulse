@@ -189,7 +189,9 @@ export function StaffShellFrame({
           }}
         >
           <Box
-            component={previewStaged ? 'div' : 'main'}
+            // One element type for both states: swapping `main` for `div` would REMOUNT the work
+            // area and lose a surface kept mounted behind the preview (exercise-portal story 24).
+            role={previewStaged ? undefined : 'main'}
             data-testid="staff-shell-work-area"
             sx={{
               minHeight: 0,

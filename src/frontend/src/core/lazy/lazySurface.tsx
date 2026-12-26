@@ -30,6 +30,14 @@ export interface LazySurfaceStates {
   readonly Failed: ComponentType<{ onRetry: () => void }>
 }
 
+export interface LazySurfaceOptions {
+  /**
+   * Default true. `false` never reloads the page: a failed load shows `Failed` with its retry.
+   * For a surface opened over unsaved input, which a reload would lose.
+   */
+  readonly reloadOnFailure?: boolean
+}
+
 export interface LazySurface extends FC {
   /** Fetches the code ahead of time. Never rejects and never reloads the page. */
   preload: () => Promise<void>
@@ -69,6 +77,7 @@ class LoadBoundary extends Component<LoadBoundaryProps, { error: unknown }> {
 export function lazySurface(
   load: () => Promise<ComponentType>,
   { Loading, Failed }: LazySurfaceStates,
+  { reloadOnFailure = true }: LazySurfaceOptions = {},
 ): LazySurface {
   let loaded: ComponentType | null = null
   let pending: Promise<ComponentType> | null = null
@@ -91,7 +100,8 @@ export function lazySurface(
     loaded ??
     lazy(async () => {
       try {
-        return { default: await loadWithRecovery(fetchSurface, isWanted) }
+        const mayReload = () => reloadOnFailure && isWanted()
+        return { default: await loadWithRecovery(fetchSurface, mayReload) }
       } catch (error) {
         throw new SurfaceLoadError('The code for this surface did not load', { cause: error })
       }
