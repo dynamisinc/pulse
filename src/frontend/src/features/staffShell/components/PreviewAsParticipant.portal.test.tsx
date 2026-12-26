@@ -348,6 +348,50 @@ describe('links stay in the preview', () => {
   })
 })
 
+describe('links to other channels, and shelf visibility', () => {
+  it.each([
+    ['a[href^="/news/"]', "Preview doesn't open News links"],
+    ['[data-testid="social-excerpt"] [data-testid="post-open-target"]', "Preview doesn't open Social links"],
+  ])('leaves the portal in place for %s', async (selector, message) => {
+    mount('portal')
+    await portalReady()
+    const target = await waitFor(() => {
+      const found = frame().querySelector<HTMLElement>(selector)
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(target)
+    await waitFor(() => expect(screen.getByTestId('preview-refused')).toHaveTextContent(message))
+    expect(screen.getByTestId('portal-masthead')).toBeInTheDocument()
+    expectStaffPageUnmoved()
+  })
+
+  it('never lists a hidden resource, and shows not-found for another exercise\'s id', async () => {
+    const user = userEvent.setup()
+    const theirs = { id: 'other-exercise-id', title: 'Listed only', summary: null, bodyHtml: null, media: null }
+    const hidden = { ...theirs, id: 'hidden-id', title: 'Hidden material', visible: false }
+    const previous = vi.mocked(api.get).getMockImplementation()
+    vi.mocked(api.get).mockImplementation(((url: string, config?: unknown) => {
+      if (url === '/portal/resources') return answer([theirs, hidden])
+      if (url === `/portal/resources/${theirs.id}`) {
+        return Promise.reject(Object.assign(new Error('404'), {
+          isAxiosError: true, response: { status: 404, data: null },
+        }))
+      }
+      return previous?.(url, config as never)
+    }) as typeof api.get)
+    mount('portal')
+    await portalReady()
+    await user.click(resourcesLink() as HTMLElement)
+    await inFrame().findByRole('link', { name: /Listed only/ })
+    expect(frame()).not.toHaveTextContent('Hidden material')
+    await user.click(inFrame().getByRole('link', { name: /Listed only/ }))
+    await waitFor(() => expect(inFrame().queryByRole('link', { name: /Listed only/ })).toBeNull())
+    expect(inFrame().getByRole('heading', { level: 1 })).toHaveTextContent(/not|found|available/i)
+    expectStaffPageUnmoved()
+  })
+})
+
 describe('shared alert bar (PRT-010)', () => {
   it('takes no space with no alerts', async () => {
     mount('portal')

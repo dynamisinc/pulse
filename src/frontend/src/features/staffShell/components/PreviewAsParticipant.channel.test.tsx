@@ -19,7 +19,8 @@
  *  - AC2 Read-only: every write affordance is ABSENT (not disabled) on every page the
  *    preview can reach; and nothing issues a write request, telemetry included.
  *  - AC3 Two worlds: no MUI in the participant subtree, none of the participant shell's
- *    own layers (alert bar, overlay, compliance banners) inside the preview.
+ *    own overlay or compliance banners inside the preview; only the shared alert bar
+ *    (exercise-portal story 24, PRT-010).
  */
 import { useLayoutEffect } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
@@ -323,10 +324,11 @@ describe('PreviewAsParticipant -- two worlds stay true (AC3)', () => {
     renderPreview()
     await feedReady()
 
-    // No pause / EndEx / break-fiction overlay, no modal of any kind, no persistent alert bar.
+    // No pause / EndEx / break-fiction overlay and no modal of any kind. The one alert bar is
+    // the shell's own (exercise-portal story 24).
     expect(document.querySelector('[data-shell-layer]')).toBeNull()
     expect(document.querySelector('[aria-modal="true"]')).toBeNull()
-    expect(screen.queryByTestId('alert-bar')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('pulse-alert-bar')).toHaveLength(1)
     expect(screen.queryByTestId('compliance-chrome-top')).not.toBeInTheDocument()
     expect(screen.queryByTestId('compliance-chrome-bottom')).not.toBeInTheDocument()
   })

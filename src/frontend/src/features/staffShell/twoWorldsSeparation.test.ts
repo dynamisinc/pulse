@@ -77,6 +77,11 @@ const previewChannelHostFiles = import.meta.glob('./components/PreviewChannelHos
   eager: true, query: '?raw', import: 'default',
 })
 
+// The preview's in-memory router, also participant-half (exercise-portal story 24).
+const previewRouterFiles = import.meta.glob('./previewRouter.tsx', {
+  eager: true, query: '?raw', import: 'default',
+})
+
 const PARTICIPANT_SURFACE_FILES: Record<string, string> = {
   ...socialFiles,
   ...portalFiles,
@@ -85,6 +90,7 @@ const PARTICIPANT_SURFACE_FILES: Record<string, string> = {
   ...weatherFiles,
   ...participantShellFiles,
   ...previewChannelHostFiles,
+  ...previewRouterFiles,
 }
 
 describe('Two-worlds separation — the participantAdmin forbidden specifier (easy-login 10)', () => {

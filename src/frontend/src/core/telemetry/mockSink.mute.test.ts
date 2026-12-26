@@ -213,3 +213,22 @@ describe('muteTelemetry -- holds', () => {
     fresh()
   })
 })
+
+describe('muteTelemetry -- the portal view events, whatever the actor (exercise-portal story 24)', () => {
+  const SYSTEM: TelemetryActor = { kind: 'system', actingHumanId: 'human-1', role: 'controller' }
+
+  it.each(['portal_view', 'portal_module_click', 'resource_view'] as const)(
+    'drops a system-kind %s while muted, and emits it after release',
+    eventType => {
+      const release = muteTelemetry()
+      emitTelemetryEvent(makeEvent('muted', { eventType, channel: 'portal', actor: SYSTEM }))
+      expect(getEmittedTelemetryEvents()).toEqual([])
+      expect(postMock).not.toHaveBeenCalled()
+
+      release()
+      const after = makeEvent('after', { eventType, channel: 'portal', actor: SYSTEM })
+      emitTelemetryEvent(after)
+      expect(getEmittedTelemetryEvents()).toEqual([after])
+    },
+  )
+})
