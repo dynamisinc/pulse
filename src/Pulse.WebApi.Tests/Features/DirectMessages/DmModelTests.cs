@@ -92,7 +92,9 @@ public sealed class DmModelTests
 
         // The partition is the server-issued session id.
         var context = new DefaultHttpContext();
-        DmRateLimiterPolicy.PartitionKeyFor(context).Should().Be("anonymous");
+        DmRateLimiterPolicy.PartitionKeyFor(DmRateLimiterPolicy.PolicyName, context).Should().Be("dm-send:anonymous");
+        DmRateLimiterPolicy.PartitionKeyFor(DmRateLimiterPolicy.MarkReadPolicyName, context).Should().Be(
+            "dm-read:anonymous", "each policy keys its own buckets, independent of how the framework keys limiters");
     }
 
     [Fact]

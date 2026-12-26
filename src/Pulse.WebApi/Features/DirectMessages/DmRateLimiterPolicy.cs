@@ -12,12 +12,14 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Registered twice, under <see cref="PolicyName"/> (sends) and <see cref="MarkReadPolicyName"/> (the read marker). The
-/// limiter keys its buckets by policy name AND partition, so opening threads never spends a session's send allowance.
+/// Registered twice, as one instance per policy name: <see cref="PolicyName"/> (sends) and <see cref="MarkReadPolicyName"/>
+/// (the read marker). Each instance prefixes its partition keys with its own policy name, so the two buckets are separate
+/// by construction, whatever the framework does with keys, and opening threads never spends a session's send allowance.
 /// </para>
 /// <para>
 /// Keyed by the server-issued session id from the authenticated principal, never a client value. A request with no
-/// session never reaches a DM handler (the default-deny gate answers it first); it shares one <c>anonymous</c> bucket here.
+/// session never reaches a DM handler (the default-deny gate answers it first); it shares one <c>anonymous</c> bucket per
+/// policy here.
 /// </para>
 /// </remarks>
 public sealed class DmRateLimiterPolicy : IRateLimiterPolicy<string>
@@ -40,18 +42,32 @@ public sealed class DmRateLimiterPolicy : IRateLimiterPolicy<string>
     /// <summary>The readable 429 detail.</summary>
     public const string RateLimitedMessage = "You're sending messages too quickly. Wait a few seconds, then try again.";
 
+    private readonly string _policyName;
+
+    /// <summary>Creates the policy registered under <paramref name="policyName"/>.</summary>
+    /// <param name="policyName"><see cref="PolicyName"/> or <see cref="MarkReadPolicyName"/>.</param>
+    public DmRateLimiterPolicy(string policyName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(policyName);
+        _policyName = policyName;
+    }
+
     /// <inheritdoc />
     public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => OnRejectedAsync;
 
-    /// <summary>The partition key for a request: the session id, or <c>anonymous</c>.</summary>
+    /// <summary>
+    /// The partition key for a request under <paramref name="policyName"/>: the policy name, then the session id or
+    /// <c>anonymous</c>.
+    /// </summary>
+    /// <param name="policyName">The policy the key is for.</param>
     /// <param name="httpContext">The request.</param>
     /// <returns>The partition key.</returns>
-    public static string PartitionKeyFor(HttpContext httpContext)
+    public static string PartitionKeyFor(string policyName, HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var identity = SessionPrincipal.Read(httpContext.User);
-        return identity is null ? "anonymous" : $"dm-session:{identity.SessionId:D}";
+        return identity is null ? $"{policyName}:anonymous" : $"{policyName}:session:{identity.SessionId:D}";
     }
 
     /// <inheritdoc />
@@ -60,7 +76,7 @@ public sealed class DmRateLimiterPolicy : IRateLimiterPolicy<string>
         ArgumentNullException.ThrowIfNull(httpContext);
 
         return RateLimitPartition.GetTokenBucketLimiter(
-            PartitionKeyFor(httpContext),
+            PartitionKeyFor(_policyName, httpContext),
             _ => new TokenBucketRateLimiterOptions
             {
                 TokenLimit = TokenLimit,

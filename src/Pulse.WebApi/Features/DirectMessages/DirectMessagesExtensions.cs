@@ -54,8 +54,9 @@ public static class DirectMessagesExtensions
 
         services.AddRateLimiter(options =>
         {
-            options.AddPolicy<string, DmRateLimiterPolicy>(DmRateLimiterPolicy.PolicyName);
-            options.AddPolicy<string, DmRateLimiterPolicy>(DmRateLimiterPolicy.MarkReadPolicyName);
+            options.AddPolicy(DmRateLimiterPolicy.PolicyName, new DmRateLimiterPolicy(DmRateLimiterPolicy.PolicyName));
+            options.AddPolicy(
+                DmRateLimiterPolicy.MarkReadPolicyName, new DmRateLimiterPolicy(DmRateLimiterPolicy.MarkReadPolicyName));
         });
 
         // Stories 02 and 03 register their services inside these (empty in story 01).

@@ -258,18 +258,37 @@ public sealed class DmSendTests
         await using var host = Dm.Host(_fixture);
         using var aliceClient = host.ClientFor(world.Host, alice.Token);
 
-        var statuses = new List<HttpStatusCode>();
-        for (var i = 0; i <= DmRateLimiterPolicy.TokenLimit; i++)
-        {
-            statuses.Add((await Dm.SendAsync(aliceClient, bob, $"burst {i}")).StatusCode);
-        }
+        // Fired at once, so the burst cannot straddle the bucket's replenish tick on a slow agent: two more than the bucket
+        // holds, and the limiter must refuse at least one of them.
+        var statuses = await SendBurstAsync(aliceClient, bob, DmRateLimiterPolicy.TokenLimit + 2);
 
-        statuses.Take(DmRateLimiterPolicy.TokenLimit).Should().OnlyContain(status => status == HttpStatusCode.OK);
-        statuses.Last().Should().Be(HttpStatusCode.TooManyRequests, "the burst beyond the bucket is refused (NFR-009)");
+        statuses.Should().OnlyContain(status => status == HttpStatusCode.OK || status == HttpStatusCode.TooManyRequests);
+        statuses.Should().Contain(HttpStatusCode.TooManyRequests, "the burst beyond the bucket is refused (NFR-009)");
+        statuses.Count(status => status == HttpStatusCode.OK).Should().BeLessThanOrEqualTo(
+            DmRateLimiterPolicy.TokenLimit + 1, "no more than the bucket, plus at most one replenished token, gets through");
 
         using var carolClient = host.ClientFor(world.Host, carol.Token);
         (await Dm.SendAsync(carolClient, bob, "another session")).StatusCode.Should().Be(
             HttpStatusCode.OK, "the bucket is per session: alice's burst does not throttle carol");
+    }
+
+    [RequiresDockerFact]
+    public async Task SpendingTheSendBurst_LeavesTheReadMarkerItsOwnBucket()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await world.AddParticipantAsync();
+        var bob = await world.AddPersonaAsync();
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, alice.Token);
+
+        var first = await Dm.JsonAsync(await Dm.SendAsync(client, bob, "opening"));
+        var statuses = await SendBurstAsync(client, bob, DmRateLimiterPolicy.TokenLimit + 2);
+        statuses.Should().Contain(HttpStatusCode.TooManyRequests, "the send bucket is spent");
+
+        (await client.PostAsJsonAsync(
+                Dm.ReadUri(first.GetProperty("conversationId").GetGuid()), new { upToSequence = 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent, "marking read draws on its own bucket, not the send allowance");
     }
 
     // ---- AC6: telemetry --------------------------------------------------------------------------------------------
@@ -532,6 +551,14 @@ public sealed class DmSendTests
 
         (await Dm.JsonAsync(await client.GetAsync(Dm.ConversationsUri))).GetArrayLength().Should().Be(0);
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Messages.Should().Be(1, "the row is retained, only hidden");
+    }
+
+    /// <summary>Fires <paramref name="count"/> sends at once from one session and returns their statuses.</summary>
+    private static async Task<HttpStatusCode[]> SendBurstAsync(HttpClient client, Guid recipient, int count)
+    {
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, count).Select(i => Dm.SendAsync(client, recipient, $"burst {i}")));
+        return responses.Select(response => response.StatusCode).ToArray();
     }
 
     private static Dictionary<string, object?> Envelope(string eventId, Guid exerciseId, string eventType) => new()
