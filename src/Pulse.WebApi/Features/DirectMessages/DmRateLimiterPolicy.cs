@@ -1,0 +1,77 @@
+namespace Pulse.WebApi.Features.DirectMessages;
+
+using System.Globalization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using Pulse.WebApi.Features.Identity.Sessions;
+
+/// <summary>
+/// The <c>dm-send</c> rate-limit policy (NFR-009, direct-messages story 01): ONE token bucket per SESSION for DM sends. A
+/// burst of <see cref="TokenLimit"/>, then one token every <see cref="ReplenishmentSeconds"/> seconds, which no human typing
+/// a conversation reaches and a script does. A rejection is <c>429</c> ProblemDetails with <c>Retry-After</c>.
+/// </summary>
+/// <remarks>
+/// Keyed by the server-issued session id from the authenticated principal, never a client value. A request with no
+/// session never reaches a DM handler (the default-deny gate answers it first); it shares one <c>anonymous</c> bucket here.
+/// </remarks>
+public sealed class DmRateLimiterPolicy : IRateLimiterPolicy<string>
+{
+    /// <summary>The policy name the send routes require.</summary>
+    public const string PolicyName = "dm-send";
+
+    /// <summary>Sends admitted back to back.</summary>
+    public const int TokenLimit = 20;
+
+    /// <summary>Seconds per restored token (20 a minute sustained).</summary>
+    public const int ReplenishmentSeconds = 3;
+
+    /// <summary>The <c>Retry-After</c> used when the limiter cannot say.</summary>
+    public const int FallbackRetryAfterSeconds = 5;
+
+    /// <summary>The readable 429 detail.</summary>
+    public const string RateLimitedMessage = "You're sending messages too quickly. Wait a few seconds, then try again.";
+
+    /// <inheritdoc />
+    public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => OnRejectedAsync;
+
+    /// <summary>The partition key for a request: the session id, or <c>anonymous</c>.</summary>
+    /// <param name="httpContext">The request.</param>
+    /// <returns>The partition key.</returns>
+    public static string PartitionKeyFor(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        var identity = SessionPrincipal.Read(httpContext.User);
+        return identity is null ? "anonymous" : $"dm-session:{identity.SessionId:D}";
+    }
+
+    /// <inheritdoc />
+    public RateLimitPartition<string> GetPartition(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        return RateLimitPartition.GetTokenBucketLimiter(
+            PartitionKeyFor(httpContext),
+            _ => new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = TokenLimit,
+                TokensPerPeriod = 1,
+                ReplenishmentPeriod = TimeSpan.FromSeconds(ReplenishmentSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            });
+    }
+
+    private static async ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
+    {
+        var httpContext = context.HttpContext;
+        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : FallbackRetryAfterSeconds;
+        httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+        await Results.Problem(detail: RateLimitedMessage, statusCode: StatusCodes.Status429TooManyRequests)
+            .ExecuteAsync(httpContext)
+            .ConfigureAwait(false);
+    }
+}

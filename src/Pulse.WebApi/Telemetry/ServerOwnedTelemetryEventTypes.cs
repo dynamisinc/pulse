@@ -4,6 +4,7 @@ using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.DirectMessages;
 using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
@@ -75,6 +76,9 @@ public static partial class ServerOwnedTelemetryEventTypes
         ChannelTelemetryEventTypes.PortalConfigChanged,
         ChannelTelemetryEventTypes.DisplayCommand,
         ChannelTelemetryEventTypes.DisplaySessionStarted,
+
+        // F2.7 direct messages (story 01): only DmMessageWriter emits a dm event.
+        DmTelemetry.EventType,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
