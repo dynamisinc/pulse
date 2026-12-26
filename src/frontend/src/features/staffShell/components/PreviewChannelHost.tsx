@@ -75,7 +75,6 @@ import { muteTelemetry } from '@/core/telemetry'
 import {
   ChannelNotFound,
   ChannelPending,
-  lazyChannel,
   useEnabledChannels,
 } from '@/features/channels/routing'
 import { AlertBar } from '@/features/participant-shell/components/AlertBar/AlertBar'
@@ -95,34 +94,12 @@ import { SocialNavigationProvider } from '@/features/social/layout/SocialNavigat
 import { SocialBrandScope } from '@/features/social/theme/SocialBrandScope'
 import type { PreviewChannel } from '../previewContext'
 import { PreviewRouter, type PreviewRouterProps } from '../previewRouter'
+import { NewsChannel, PortalChannel, PressChannel, WeatherChannel } from '../previewChannels'
 
 /** The shell variant this host ALWAYS mounts the channel under (COR-041). */
 const PREVIEW_VARIANT: ShellVariant = 'preview'
 
 const PORTAL_PATH = '/portal'
-
-// The channels load on demand, as they do for participants, so they stay out of the staff
-// chunk. Each comes from its component file, never its `index`: registering channels (and the
-// press dev mock) is `App.tsx`'s job, and the lazy `index` files do not export the component.
-// The portal's modules register themselves on import, so they load with it.
-const PortalChannel = lazyChannel(async () => {
-  const [{ PortalChannel: Channel }] = await Promise.all([
-    import('@/features/portal/PortalChannel'),
-    import('@/features/portal/modules'),
-  ])
-  return Channel
-})
-const NewsChannel = lazyChannel(() => import('@/features/news/NewsChannel').then(m => m.NewsChannel))
-const WeatherChannel = lazyChannel(
-  () => import('@/features/weather/WeatherChannel').then(m => m.WeatherChannel),
-)
-const PressChannel = lazyChannel(async () => {
-  const [{ PressChannel: Channel }] = await Promise.all([
-    import('@/features/press/PressChannel'),
-    import('@/features/press/skin'),
-  ])
-  return Channel
-})
 
 /** A participant channel the preview can show, chosen or followed to. */
 export type PreviewedChannelId = 'social' | 'portal' | 'news' | 'weather' | 'press'

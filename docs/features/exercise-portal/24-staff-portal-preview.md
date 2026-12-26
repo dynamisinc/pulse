@@ -69,12 +69,14 @@ Previewing unsaved settings; the evaluator dashboard preview; an alerts-history 
 - The host loads Portal, News, Weather and Press on demand, from their component files (the lazy `index` files do not export them), with the portal's module registrations; registration stays with `App.tsx`. Social is imported directly, as participants get it.
 - Kept as is from review: `staffShell` reads channel flags through a `controller/portalSetup` hook (dependency direction).
 - Follow-up: keep browser Back inside the preview, and give the media viewer a way not to push history there.
+- Follow-up: the staff tab title takes the participant page's title while previewing. It is restored on Exit, and already accepted in Technical Notes.
 - Following a link to Press shows its notice today; Press's public pages mount if the deployment offers it (not exercised against live data).
 
 ## Tests
 Files named against each AC above. Last run (26 Dec 2026, after the gate-1 folds): 12,260 of 12,262 across the affected feature folders. One failure, `social/explore/lightOnly.test.ts`, splits Windows paths on `/` and does not involve this story. The other was the first portal preview test timing out while the on-demand portal code loaded; the preview tests now fetch it up front, and the 180 tests in the preview, Portal setup and Top stories files pass.
 - `features/staffShell/components/PreviewAsParticipant.portal.test.tsx`: choice and default, real portal, alert bar, channel off, links, focus, axe.
 - `features/staffShell/components/PreviewChannelHost.test.tsx` and `previewStubTwoWorlds.test.ts`: provider stack, no writes, no COBRA or MUI.
-- `core/telemetry/mockSink.mute.test.ts`: the three portal events dropped for `system` actors, staff records kept.
+- `core/telemetry/mockSink.mute.test.ts`: nine reader events dropped for `system` actors, staff records kept, and a vocabulary test that fails when an event type has no mute decision.
+- `features/staffShell/components/PreviewChannelLoad.test.tsx`: a channel file that fails to load shows the retry state without reloading the page, input is kept, and the channels are fetched ahead.
 - `PortalSetupRoute` / `TopStoriesBoardRoute` tests: input survives, saved-only notice, order parity with the module.
 - Manual: one browser pass on a live environment as planner and as controller, in staged and live (focus, scrolling, the sticky bar).

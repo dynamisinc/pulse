@@ -30,7 +30,9 @@
  * therefore not applied (no participant `Link` uses them). `accepts` decides
  * which paths open; anything else is reported to `onRefused` and the preview
  * stays put. History entries pushed by a component itself (the media viewer)
- * are outside this router.
+ * are outside this router. A
+ * click helper whose action differs from its href (`openProfile` refusing a
+ * reserved handle) still follows the href inside the preview.
  *
  * World: participant half of the preview. No COBRA, no MUI, no staff tokens.
  */

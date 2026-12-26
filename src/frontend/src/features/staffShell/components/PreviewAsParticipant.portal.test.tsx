@@ -211,7 +211,7 @@ describe('launch and pick', () => {
     const user = userEvent.setup()
     mount('portal')
     await portalReady()
-    const group = screen.getByRole('radiogroup', { name: 'Preview channel' })
+    const group = screen.getByRole('radiogroup', { name: 'Start on' })
     expect(within(group).getByRole('radio', { name: 'Portal' })).toBeChecked()
     expect(screen.queryByTestId('social-channel')).not.toBeInTheDocument()
     const stage = screen.getByTestId('preview-stage')

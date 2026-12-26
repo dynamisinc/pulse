@@ -323,31 +323,37 @@ export function PreviewAsParticipant({
         </Typography>
 
         {offersChoice && (
-          <RadioGroup
-            row
-            aria-label="Preview channel"
-            name="preview-channel"
-            value={channel}
-            onChange={event => {
-              setChosen(event.target.value === 'portal' ? 'portal' : 'social')
-              setRefusal({ text: '', count: 0 })
-              setHistory(null)
-            }}
-          >
-            {(['social', 'portal'] as const).map(value => (
-              <FormControlLabel
-                key={value}
-                value={value}
-                control={<Radio size="small" />}
-                label={value === 'social' ? 'Social' : 'Portal'}
-                sx={{
-                  mr: 1.5,
-                  '& .MuiFormControlLabel-label': { fontSize: 12, fontWeight: 700 },
-                  [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
-                }}
-              />
-            ))}
-          </RadioGroup>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+            {/* The starting channel only: a followed link does not move the checked radio. */}
+            <Typography aria-hidden sx={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+              Start on
+            </Typography>
+            <RadioGroup
+              row
+              aria-label="Start on"
+              name="preview-channel"
+              value={channel}
+              onChange={event => {
+                setChosen(event.target.value === 'portal' ? 'portal' : 'social')
+                setRefusal({ text: '', count: 0 })
+                setHistory(null)
+              }}
+            >
+              {(['social', 'portal'] as const).map(value => (
+                <FormControlLabel
+                  key={value}
+                  value={value}
+                  control={<Radio size="small" />}
+                  label={value === 'social' ? 'Social' : 'Portal'}
+                  sx={{
+                    mr: 1.5,
+                    '& .MuiFormControlLabel-label': { fontSize: 12, fontWeight: 700 },
+                    [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
+                  }}
+                />
+              ))}
+            </RadioGroup>
+          </Stack>
         )}
 
         {history?.canGoBack && (
