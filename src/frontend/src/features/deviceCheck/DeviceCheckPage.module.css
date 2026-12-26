@@ -1,0 +1,66 @@
+/*
+ * features/deviceCheck/DeviceCheckPage.module.css
+ * What the device check adds to the join pages' neutral skin (`JoinPage.module.css`).
+ */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: #10202e;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  margin-top: 4px;
+}
+
+.ok {
+  color: #1d6b3f;
+}
+
+.limited {
+  color: #7a4b00;
+}
+
+.failed {
+  color: #8a2a2a;
+}
+
+.unknown {
+  color: #4a5b68;
+}
+
+.name {
+  margin: 0;
+  font-weight: 700;
+}
+
+.detail {
+  margin: 0;
+  color: #1f3342;
+  overflow-wrap: anywhere;
+}
+
+.addresses {
+  margin: 0;
+  padding-left: 20px;
+  color: #10202e;
+  overflow-wrap: anywhere;
+}
+
+.subheading {
+  margin: 8px 0 0;
+  color: #10202e;
+  font-size: 18px;
+}

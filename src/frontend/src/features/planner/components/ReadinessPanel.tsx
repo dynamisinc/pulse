@@ -51,6 +51,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import { DEVICE_CHECK_PATH } from '@/features/app-shell/constants'
 import CobraStyles from '@/theme/CobraStyles'
 import { useReadiness } from '../hooks/useReadiness'
 import type {
@@ -282,6 +283,13 @@ export function ReadinessPanel() {
         Your go-live checklist. Blocking items must be done before this exercise can be staged.
         Warnings are worth a look but never stop you. Items marked &ldquo;Not checked
         yet&rdquo; cannot be evaluated until a later release and do not block.
+      </Typography>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+        A week ahead, ask everyone to open{' '}
+        <Box component="span" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+          {`${window.location.origin}${DEVICE_CHECK_PATH}`}
+        </Box>
+        {' '}on the device and network they will use. It says whether Pulse will work there.
       </Typography>
 
       <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mt: 1.5 }}>

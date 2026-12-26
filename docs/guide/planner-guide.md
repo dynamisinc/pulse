@@ -1081,6 +1081,8 @@ Work through this list the day before the exercise and again on the morning.
       skipped.
 - [ ] **Today's word** is set for each exercise day, and written down somewhere safe.
 - [ ] Players have the [Participant guide](participant-guide.md) and know who to ask for help.
+- [ ] A week ahead, ask everyone to open `/check` on your Pulse address, on the device and network they will use
+      ([Network requirements](network-requirements.md)).
 - [ ] Test one card or link yourself in a **separate browser or private window**, not your staff
       browser.
 

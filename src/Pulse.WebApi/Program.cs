@@ -3,6 +3,7 @@ using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Diagnostics;
+using Pulse.WebApi.Features.DeviceCheck;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
@@ -246,6 +247,7 @@ builder.Services.AddSocialRealtimeHub();   // #272 exercise-grouped hub + IFeedB
 builder.Services.AddScenarioClockApi();    // fix/noise-new-posts-clock ScenarioClockChanged push (clock observer)
 builder.Services.AddPostEditing();         // demo-feedback/19 edit own post (S-5; after the realtime hub)
 builder.Services.AddSocialModeration();    // demo-polish B6
+builder.Services.AddDeviceCheck();         // exercise-isolation/09 (needs AddMedia for the picture check)
 builder.Services.AddSocialThreads();       // demo-polish B2
 builder.Services.AddSocialReactions();     // demo-polish B3
 builder.Services.AddMedia(builder.Configuration); // demo-polish BM
@@ -504,6 +506,7 @@ app.MapSocialRealtimeHub();       // #272 SignalR hub at /hubs/exercise
 app.MapScenarioClockEndpoints();  // fix/noise-new-posts-clock GET /api/clock (any live session; 401 unresolved)
 app.MapSocialModerationEndpoints(); // demo-polish B6
 app.MapMedia(); // demo-polish BM
+app.MapDeviceCheck(); // exercise-isolation/09 anonymous device check (echo + test hub)
 app.MapPersonaAdminEndpoints(); // demo-polish PE-BE (staff + controller + read-only gates inside)
 
 // Participant-shell config reads — the six GET endpoints the frozen frontend shell seams call

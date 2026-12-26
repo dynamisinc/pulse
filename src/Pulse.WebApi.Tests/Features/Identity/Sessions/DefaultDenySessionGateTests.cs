@@ -106,6 +106,8 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("POST", "/api/auth/guest")]
     [InlineData("POST", "/api/auth/refresh")]
     [InlineData("POST", "/api/auth/logout")]
+    [InlineData("POST", "/api/device-check")]
+    [InlineData("POST", "/hubs/device-check/negotiate")]
     [InlineData("GET", "/health")]
     [InlineData("GET", "/health/ready")]
     [InlineData("POST", "/api/ops/bootstrap-exercise")]
@@ -515,13 +517,13 @@ public sealed class DefaultDenySessionGateTests
     }
 
     [Fact]
-    public void BothHubEndpoints_AreGated()
+    public void BothExerciseHubEndpoints_AreGated()
     {
         using var factory = new GateProbeFactory();
 
         var hubEndpoints = factory.Services.GetRequiredService<EndpointDataSource>()
             .Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText?.StartsWith("/hubs", StringComparison.OrdinalIgnoreCase) == true)
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/hubs/exercise", StringComparison.OrdinalIgnoreCase) == true)
             .ToList();
 
         hubEndpoints.Should().HaveCount(2, "MapHub expands to the connection endpoint and its /negotiate sibling");

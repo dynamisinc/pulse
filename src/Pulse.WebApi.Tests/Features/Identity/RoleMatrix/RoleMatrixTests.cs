@@ -206,6 +206,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
         PreAuth("POST /api/auth/guest"); // easy-login/15: group-link guest join (off by default: a bodyless 401)
+        PreAuth("POST /api/device-check"); // exercise-isolation/09: echoes a value, writes nothing
         PreAuth("POST /api/auth/refresh");
         PreAuth("POST /api/auth/logout");
         PreAuth("POST /api/ops/bootstrap-exercise");

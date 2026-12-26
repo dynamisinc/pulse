@@ -143,6 +143,7 @@ describe('createRoleAwareRoutes', () => {
       PARTICIPANT_RESET_PATH, // #576
       `${GUEST_JOIN_PATH}/:token`, // easy-login 15
       GUEST_JOIN_PATH,
+      '/check', // exercise-isolation 09
       `${JOIN_PATH}/:token`,
       JOIN_PATH,
       '*',
