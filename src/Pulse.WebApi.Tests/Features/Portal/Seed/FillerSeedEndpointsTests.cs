@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Portal.Seed;
 using Pulse.WebApi.Tests.Data;
@@ -61,6 +62,14 @@ public sealed class FillerSeedEndpointsTests
         items.Should().OnlyContain(i => i.Origin == "controller" && i.ActingHumanId == seeded.StaffUserId.ToString());
         items.Should().OnlyContain(i => i.ChannelId == "news" && i.Kind == "article");
         items.Should().OnlyContain(i => i.PairedPostId == null && i.AlertId == null, "a starter story never cross-posts or raises an alert");
+        var emptyOptions = PublishOptionsResolver.Serialize(new PublishOptions());
+        items.Where(i => i.Status == "scheduled").Should().OnlyContain(
+            i => i.PublishOptionsJson == emptyOptions,
+            "each schedule persists the explicitly empty options, so the runner's replay never cross-posts or raises an alert");
+        var replayed = PublishOptionsResolver.Deserialize(emptyOptions);
+        replayed.Should().NotBeNull();
+        replayed!.PairedPost.Should().BeNull();
+        replayed.Alert.Should().BeNull();
         items.Count(i => i.Status == "published").Should().Be(FillerSeedService.PublishNowCount);
         items.Count(i => i.Status == "scheduled").Should().Be(ScheduledCount);
     }
@@ -130,7 +139,7 @@ public sealed class FillerSeedEndpointsTests
     }
 
     [RequiresDockerFact]
-    public async Task Seed_InStagedWithTheClockNotStarted_StillSeeds()
+    public async Task Seed_InStagedWithTheClockNotStarted_StillSeeds_CountingFromWhereTheClockWillStart()
     {
         await using var host = await StartAsync();
         var seeded = await host.SeedExerciseAsync(startClock: false, status: "staged");
@@ -139,7 +148,20 @@ public sealed class FillerSeedEndpointsTests
         var response = await host.SeedAsync();
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        (await host.ItemsAsync(seeded.ExerciseId)).Count(i => i.Status == "published").Should().Be(FillerSeedService.PublishNowCount);
+        AssertSpreadFrom(await host.ItemsAsync(seeded.ExerciseId), host.Time.GetUtcNow(), "nothing stored and the clock unstarted: the cold-start instant");
+    }
+
+    [RequiresDockerFact]
+    public async Task Seed_WithAStoredScenarioTimeAndTheClockNotStarted_CountsFromTheStoredInstant()
+    {
+        var stored = new DateTimeOffset(2031, 3, 10, 6, 30, 0, TimeSpan.Zero);
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync(startClock: false, status: "staged", storedScenarioTime: stored);
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        AssertSpreadFrom(await host.ItemsAsync(seeded.ExerciseId), stored, "the stored scenario instant, never the wall clock");
     }
 
     [RequiresDockerFact]
@@ -250,6 +272,7 @@ public sealed class FillerSeedEndpointsTests
         var stopped = await host.SeedAsync();
 
         stopped.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        stopped.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
         (await stopped.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString().Should().Be(FillerSeedService.FailedMessage);
         var afterStop = await host.ItemsAsync(seeded.ExerciseId);
         afterStop.Should().HaveCount(2, "articles are finished one at a time, so the seed stopped at the article in hand");
@@ -326,6 +349,64 @@ public sealed class FillerSeedEndpointsTests
         unscheduled.Status.Should().Be("draft", "unscheduling bumps the version, so the draft is never re-scheduled");
         unscheduled.Version.Should().BeGreaterThan(1);
         (await host.ItemsAsync(seeded.ExerciseId)).Should().HaveCount(PackSize);
+    }
+
+    [RequiresDockerFact]
+    public async Task ALockVictimCreateOrPublish_IsRetried_AndTheSeedCompletes()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        host.Faults.ConflictOnCreateCall = 1;  // the first create loses a lock race, the ref is still free: retried
+        host.Faults.ConflictOnPublishCall = 1; // so does the first publish: retried
+
+        var response = await host.SeedAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("created").GetInt32().Should().Be(PackSize);
+        body.GetProperty("published").GetInt32().Should().Be(FillerSeedService.PublishNowCount);
+        var items = await host.ItemsAsync(seeded.ExerciseId);
+        items.Should().HaveCount(PackSize);
+        items.Should().NotContain(i => i.Status == "draft");
+    }
+
+    [RequiresDockerFact]
+    public async Task ACreateLostToAConcurrentSeed_IsASkip_AndTheDraftItLeavesIsFinishedLater()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        host.Faults.LoseRaceOnCreateCall = 1; // the first article is claimed "by another seed" just as this one creates it
+
+        var first = await host.SeedAsync();
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+        var body = await first.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("created").GetInt32().Should().Be(PackSize - 1);
+        body.GetProperty("skipped").GetInt32().Should().Be(1, "the loser of the unique-index race reports a skip, not a 500");
+        (await host.ItemsAsync(seeded.ExerciseId)).Should().HaveCount(PackSize, "nothing is duplicated");
+
+        host.Faults.Disarm();
+        var second = await host.SeedAsync();
+
+        (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("created").GetInt32().Should().Be(
+            1, "the other seed never finished its draft, so the next call does");
+        (await host.ItemsAsync(seeded.ExerciseId)).Should().NotContain(i => i.Status == "draft");
+    }
+
+    [RequiresDockerFact]
+    public async Task TheLeadArticles_ArePublishedInReversePackOrder_SoTheFirstLeadsOnARunningClock()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        host.Broadcaster.Published.Select(p => p.Headline).Should().Equal(
+            FillerPack.Current.Items.Take(FillerSeedService.PublishNowCount).Reverse().Select(i => i.Headline),
+            "the pack's first article is published last, so it is the newest");
     }
 
     // ---- AC "Retire" -----------------------------------------------------------------------------------
@@ -462,6 +543,23 @@ public sealed class FillerSeedEndpointsTests
         JsonValueKind.Array => element.EnumerateArray().SelectMany(PropertyNames),
         _ => [],
     };
+
+    private static void AssertSpreadFrom(System.Collections.Generic.IReadOnlyList<Pulse.WebApi.Data.Entities.ContentItem> items, DateTimeOffset start, string because)
+    {
+        var byRef = items.ToDictionary(i => i.ExternalRef!);
+        for (var index = 0; index < PackSize; index++)
+        {
+            var item = byRef[FillerPack.Current.Items[index].Ref];
+            if (index < FillerSeedService.PublishNowCount)
+            {
+                item.PublishedScenarioTime.Should().Be(start, because);
+            }
+            else
+            {
+                item.ScheduledScenarioTime.Should().Be(start + TimeSpan.FromHours(index - FillerSeedService.PublishNowCount + 1), because);
+            }
+        }
+    }
 
     private Task<FillerSeedTestHost> StartAsync() => FillerSeedTestHost.StartAsync(_fixture.ConnectionString!);
 }

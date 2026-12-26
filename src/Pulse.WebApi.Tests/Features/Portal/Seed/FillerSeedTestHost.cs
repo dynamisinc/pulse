@@ -66,6 +66,9 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
 
     public IServiceProvider Services => _app.Services;
 
+    /// <summary>The frozen wall clock (what an unstarted scenario clock starts at, absent a stored scenario instant).</summary>
+    public ManualTimeProvider Time => _app.Services.GetRequiredService<ManualTimeProvider>();
+
     public FunnelFaults Faults => _app.Services.GetRequiredService<FunnelFaults>();
 
     public RecordingBroadcaster Broadcaster => _app.Services.GetRequiredService<RecordingBroadcaster>();
@@ -96,7 +99,8 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
         builder.Services.AddPortal();
 
         builder.Services.RemoveAll<TimeProvider>();
-        builder.Services.AddSingleton<TimeProvider>(new ManualTimeProvider(DateTimeOffset.UtcNow));
+        builder.Services.AddSingleton(new ManualTimeProvider(DateTimeOffset.UtcNow));
+        builder.Services.AddSingleton<TimeProvider>(sp => sp.GetRequiredService<ManualTimeProvider>());
         builder.Services.AddSingleton<SignerProbe>();
         builder.Services.AddScoped<IMediaUrlSigner>(sp =>
             new FakeMediaUrlSigner(sp.GetRequiredService<IExerciseContext>(), sp.GetRequiredService<SignerProbe>()));
@@ -148,7 +152,8 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
         string enabledChannels = "social,portal,news,press,weather",
         bool withNewsOutlet = true,
         bool startClock = true,
-        string status = "live")
+        string status = "live",
+        DateTimeOffset? storedScenarioTime = null)
     {
         var exerciseId = Guid.NewGuid();
         var staffUserId = Guid.NewGuid();
@@ -162,6 +167,7 @@ internal sealed class FillerSeedTestHost : IAsyncDisposable
                 TimeZone = "UTC",
                 Status = status,
                 EnabledChannels = enabledChannels,
+                CurrentScenarioTime = storedScenarioTime,
             });
             db.StaffUsers.Add(StaffTenantSeed.StaffUserFor(staffUserId));
             db.Enrollments.Add(NewEnrollment(exerciseId, staffUserId, role));
@@ -275,6 +281,7 @@ internal sealed class FunnelFaults
     private int _publishCalls;
     private int _scheduleCalls;
     private int _createArrivals;
+    private int _createCalls;
     private int _refusedCreates;
 
     /// <summary>The 1-based publish call that is refused (0 = none).</summary>
@@ -282,6 +289,18 @@ internal sealed class FunnelFaults
 
     /// <summary>The 1-based schedule call that is refused (0 = none).</summary>
     public int FailScheduleOnCall { get; set; }
+
+    /// <summary>The 1-based create call answered with a Conflict (a lock victim) without creating anything (0 = none).</summary>
+    public int ConflictOnCreateCall { get; set; }
+
+    /// <summary>The 1-based publish call answered with a Conflict (a lock victim) without publishing (0 = none).</summary>
+    public int ConflictOnPublishCall { get; set; }
+
+    /// <summary>
+    /// The 1-based create call that a "concurrent seed" wins: the article IS created (the ref is claimed) but this caller is
+    /// answered with the Conflict a lost unique-index race gives (0 = none).
+    /// </summary>
+    public int LoseRaceOnCreateCall { get; set; }
 
     /// <summary>When positive, the first this-many creates wait for each other before going on (a two-party race).</summary>
     public int CreateBarrierParties { get; set; }
@@ -294,10 +313,25 @@ internal sealed class FunnelFaults
     {
         FailPublishOnCall = 0;
         FailScheduleOnCall = 0;
+        ConflictOnCreateCall = 0;
+        ConflictOnPublishCall = 0;
+        LoseRaceOnCreateCall = 0;
         CreateBarrierParties = 0;
     }
 
-    internal bool RefusePublish() => FailPublishOnCall > 0 && Interlocked.Increment(ref _publishCalls) == FailPublishOnCall;
+    internal int NextCreateCall() => Interlocked.Increment(ref _createCalls);
+
+    /// <summary>The fault for the next publish call: null (pass through), or the result to answer instead.</summary>
+    internal ContentPublishOutcome? NextPublishFault()
+    {
+        var call = Interlocked.Increment(ref _publishCalls);
+        if (call == FailPublishOnCall)
+        {
+            return ContentPublishOutcome.Invalid;
+        }
+
+        return call == ConflictOnPublishCall ? ContentPublishOutcome.Conflict : null;
+    }
 
     internal bool RefuseSchedule() => FailScheduleOnCall > 0 && Interlocked.Increment(ref _scheduleCalls) == FailScheduleOnCall;
 
@@ -338,18 +372,38 @@ internal sealed class FaultyFunnel(IContentPublishService inner, FunnelFaults fa
     private static readonly ContentPublishResult Refused =
         new() { Outcome = ContentPublishOutcome.Invalid, Errors = ["Injected test failure."] };
 
+    private static readonly ContentPublishResult LockVictim =
+        new() { Outcome = ContentPublishOutcome.Conflict, Errors = ["Injected lost race."] };
+
     public async Task<ContentPublishResult> CreateDraftAsync(
         ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
     {
         await faults.BeforeCreateAsync();
+        var call = faults.NextCreateCall();
+        if (call == faults.ConflictOnCreateCall)
+        {
+            faults.Created(LockVictim);
+            return LockVictim;
+        }
+
         var result = await inner.CreateDraftAsync(request, caller, cancellationToken);
+        if (call == faults.LoseRaceOnCreateCall && result.Outcome == ContentPublishOutcome.Ok)
+        {
+            result = LockVictim; // the article exists, as if a concurrent seed created it first
+        }
+
         faults.Created(result);
         return result;
     }
 
     public Task<ContentPublishResult> PublishAsync(
         Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
-        faults.RefusePublish() ? Task.FromResult(Refused) : inner.PublishAsync(id, options, caller, cancellationToken);
+        faults.NextPublishFault() switch
+        {
+            ContentPublishOutcome.Invalid => Task.FromResult(Refused),
+            ContentPublishOutcome.Conflict => Task.FromResult(LockVictim),
+            _ => inner.PublishAsync(id, options, caller, cancellationToken),
+        };
 
     public Task<ContentPublishResult> ScheduleAsync(
         Guid id, string scenarioTime, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
