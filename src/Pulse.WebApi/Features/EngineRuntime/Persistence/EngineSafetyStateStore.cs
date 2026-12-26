@@ -26,7 +26,7 @@ using Pulse.WebApi.Data.Entities;
 /// </para>
 /// <para>Singleton; each write runs in its own scope with the exercise set on it (COR-001).</para>
 /// </remarks>
-public sealed partial class EngineSafetyStateStore
+public sealed partial class EngineSafetyStateStore : IDisposable
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly EngineAutonomyRegistry _autonomy;
@@ -35,6 +35,8 @@ public sealed partial class EngineSafetyStateStore
     private readonly ILogger<EngineSafetyStateStore> _logger;
     private readonly ExerciseRuntimePersistenceOptions _options;
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _gates = new();
+    private readonly ConcurrentDictionary<Guid, bool> _retrying = new();
+    private readonly CancellationTokenSource _stopping = new();
 
     /// <summary>Creates the store.</summary>
     /// <param name="scopeFactory">Opens one scope per write.</param>
@@ -67,7 +69,8 @@ public sealed partial class EngineSafetyStateStore
 
     /// <summary>
     /// Writes one exercise's current safety state. Never throws for a database failure: the control stands in memory, the
-    /// failure is logged at Error, and the caller learns that a restart now would lose it.
+    /// failure is logged at Error, the caller learns that a restart now would lose it, and the write is tried again in the
+    /// background until it succeeds.
     /// </summary>
     /// <param name="exerciseId">The server-resolved exercise.</param>
     /// <returns><c>true</c> when the stored row matches memory.</returns>
@@ -77,6 +80,43 @@ public sealed partial class EngineSafetyStateStore
         {
             return false;
         }
+
+        if (await TryPersistAsync(exerciseId).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        if (_retrying.TryAdd(exerciseId, true))
+        {
+            _ = RetryUntilStoredAsync(exerciseId);
+        }
+
+        return false;
+    }
+
+    /// <summary>Keeps trying one exercise's failed write. Each try stores the state memory has by then, so none is stale.</summary>
+    private async Task RetryUntilStoredAsync(Guid exerciseId)
+    {
+        var wait = TimeSpan.FromMilliseconds(Math.Max(1, _options.FailedSafetyWriteRetryMilliseconds));
+        try
+        {
+            do
+            {
+                await Task.Delay(wait, _stopping.Token).ConfigureAwait(false);
+
+                // Cleared before the try, so a change that fails while this one succeeds starts its own retry.
+                _retrying.TryRemove(exerciseId, out _);
+            }
+            while (!await TryPersistAsync(exerciseId).ConfigureAwait(false) && _retrying.TryAdd(exerciseId, true));
+        }
+        catch (OperationCanceledException)
+        {
+            // The server is stopping.
+        }
+    }
+
+    private async Task<bool> TryPersistAsync(Guid exerciseId)
+    {
 
         // Not cancellable: the control is already live, so a client that disconnects must not leave the row behind it.
         var gate = _gates.GetOrAdd(exerciseId, _ => new SemaphoreSlim(1, 1));
@@ -110,6 +150,13 @@ public sealed partial class EngineSafetyStateStore
         {
             gate.Release();
         }
+    }
+
+    /// <summary>Ends any background retry when the server stops.</summary>
+    public void Dispose()
+    {
+        _stopping.Cancel();
+        _stopping.Dispose();
     }
 
     /// <summary>Reads every stored row (startup only; read-only).</summary>
@@ -195,6 +242,6 @@ public sealed partial class EngineSafetyStateStore
     [LoggerMessage(
         Level = LogLevel.Error,
         Message = "The engine safety state of exercise {ExerciseId} could not be stored. The kill switch, degraded clamp and " +
-                  "provider cut STAND in memory, but a restart now would lose the latest change.")]
+                  "provider cut STAND in memory, but a restart now would lose the latest change. The write is tried again until it succeeds.")]
     private partial void LogWriteFailed(Exception exception, Guid exerciseId);
 }

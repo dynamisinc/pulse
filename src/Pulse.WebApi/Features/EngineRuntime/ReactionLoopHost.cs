@@ -855,8 +855,11 @@ public sealed partial class ReactionLoopDriver
             // ENGINE PAUSED arrived while this burst was being generated: discard it rather than enqueue a draft
             // after the pause took, and stop the remaining work.
             // Live AI switched off meanwhile is treated the same.
+            // So is an exercise that was paused or ended meanwhile (#640).
             liveAiOff = await IsLiveAiOffAsync(scopedServices, registration.ExerciseId, cancellationToken).ConfigureAwait(false);
-            if (liveAiOff || IsEngineHeld(registration.ExerciseId))
+            if (liveAiOff
+                || IsEngineHeld(registration.ExerciseId)
+                || HoldsTheEngine(await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false)))
             {
                 break;
             }

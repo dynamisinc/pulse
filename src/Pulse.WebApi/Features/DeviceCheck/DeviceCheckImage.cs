@@ -23,6 +23,10 @@ public sealed partial class DeviceCheckImage
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DeviceCheckImage> _logger;
+
+    // Well under the page's 12-second limit: slow storage must never read as "this network blocks Pulse".
+    private static readonly TimeSpan StorageLimit = TimeSpan.FromSeconds(5);
+
     private volatile bool _stored;
 
     /// <summary>Creates the picture source.</summary>
@@ -60,14 +64,17 @@ public sealed partial class DeviceCheckImage
             OriginalFileName = "device-check.png",
             UploadedByHumanId = "system",
         };
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(StorageLimit);
         try
         {
-            await StoreOnceAsync(store, asset, cancellationToken).ConfigureAwait(false);
+            await StoreOnceAsync(store, asset, limit.Token).ConfigureAwait(false);
             return await scope.ServiceProvider.GetRequiredService<IMediaUrlSigner>()
-                .GetReadUrlAsync(asset, cancellationToken).ConfigureAwait(false);
+                .GetReadUrlAsync(asset, limit.Token).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // A storage fault must not read as "your network blocks pictures": the page says it was not checked.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
 #pragma warning restore CA1031
         {
             LogFailed(ex);

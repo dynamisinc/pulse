@@ -6,10 +6,13 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Pulse.Core.Features.Autonomy.Models;
 using Pulse.Core.Features.Generation.Services;
 using Pulse.Core.Features.Storylines.Models;
 using Pulse.Core.Features.Storylines.Services;
+using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
@@ -244,6 +247,48 @@ public sealed class ScenarioTests
         third.Services.GetRequiredService<EngineAutonomyRegistry>().GetOrCreate(world.ExerciseId)
             .IsGenerationStopped.Should().BeFalse("a person lifted it before this restart");
         third.Services.GetRequiredService<IGenerationProviderCutRegistry>().IsCutToFake(world.ExerciseId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ASafetyControlThatCouldNotBeStored_IsTriedAgainUntilItIs()
+    {
+        var exerciseId = Guid.NewGuid();
+        var name = $"safety-{Guid.NewGuid():N}";
+        var services = new ServiceCollection();
+        services.AddScoped<IExerciseContext, ExerciseContext>();
+        services.AddDbContext<PulseDbContext>(options => options.UseInMemoryDatabase(name));
+        await using var provider = services.BuildServiceProvider();
+        var scopes = new FailingScopeFactory(provider.GetRequiredService<IServiceScopeFactory>(), failures: 2);
+        var autonomy = new EngineAutonomyRegistry();
+        var store = new EngineSafetyStateStore(
+            scopes,
+            autonomy,
+            new GenerationProviderCutRegistry(),
+            TimeProvider.System,
+            NullLogger<EngineSafetyStateStore>.Instance,
+            Options.Create(new ExerciseRuntimePersistenceOptions { FailedSafetyWriteRetryMilliseconds = 20 }));
+        autonomy.GetOrCreate(exerciseId).EngageKillSwitch(KillSwitchMode.FullStop, "lead", 0);
+
+        (await store.PersistAsync(exerciseId)).Should().BeFalse("the first write fails");
+
+        IReadOnlyList<EngineSafetyState> rows = [];
+        for (var i = 0; i < 200 && rows.Count == 0; i++)
+        {
+            await Task.Delay(25);
+            rows = await store.ReadAllAsync();
+        }
+
+        rows.Should().ContainSingle().Which.GenerationStopped.Should().BeTrue("the kill switch is stored without another press");
+    }
+
+    /// <summary>Fails the first scopes asked for, as a database outage would.</summary>
+    private sealed class FailingScopeFactory(IServiceScopeFactory inner, int failures) : IServiceScopeFactory
+    {
+        private int _left = failures;
+
+        public IServiceScope CreateScope() => Interlocked.Decrement(ref _left) >= 0
+            ? throw new InvalidOperationException("The database is not available.")
+            : inner.CreateScope();
     }
 
     [Fact]

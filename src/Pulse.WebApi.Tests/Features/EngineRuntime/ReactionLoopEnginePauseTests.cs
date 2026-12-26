@@ -236,6 +236,40 @@ public sealed class ReactionLoopEnginePauseTests
     }
 
     [Fact]
+    public async Task Tick_WhenTheExerciseEndsDuringGeneration_DiscardsTheDraft()
+    {
+        var exerciseId = Guid.NewGuid();
+        var manualTime = new ManualTimeProvider(ScenarioStart);
+        var provider = new CountingGenerationProvider();
+        await using var host = BuildHost(manualTime, provider);
+        await ReadAsync(host, exerciseId, context =>
+        {
+            context.Exercises.Add(new Exercise
+            {
+                Id = exerciseId, OrganizationId = Guid.NewGuid(), Name = "Ending", TimeZone = "UTC", Status = "live",
+            });
+            return context.SaveChangesAsync();
+        });
+        provider.OnCall = () =>
+        {
+            using var scope = host.CreateScope();
+            ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
+            var context = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
+            context.Exercises.Single(e => e.Id == exerciseId).Status = "completed";
+            context.SaveChanges();
+        };
+        host.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        manualTime.Advance(TimeSpan.FromMinutes(25)); // past the 20-minute window
+        var cast = Cast("@rosa", "@marcus", "@lena");
+        var storyline = SeededStoryline(exerciseId, "Water main contamination fears", cast.Keys.ToList());
+
+        await RunOneTickAsync(host, Registration(exerciseId, [storyline], cast));
+
+        provider.Calls.Should().Be(1);
+        (await ReviewItemCountAsync(host, exerciseId)).Should().Be(0, "a draft for an exercise that is over is no use (#640)");
+    }
+
+    [Fact]
     public async Task Tick_WhileEnginePaused_AnOfficialPostStillAddressesItsStoryline_ButNoReplyIsGenerated()
     {
         var exerciseId = Guid.NewGuid();
