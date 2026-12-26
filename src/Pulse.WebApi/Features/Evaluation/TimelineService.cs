@@ -1,0 +1,738 @@
+namespace Pulse.WebApi.Features.Evaluation;
+
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
+
+/// <summary>The outcome kind of a <see cref="TimelineService"/> read.</summary>
+public enum TimelineOutcome
+{
+    /// <summary>The page was read; the endpoint returns 200 with it.</summary>
+    Ok,
+
+    /// <summary>No exercise scope was resolved; the endpoint returns 401 (fail closed).</summary>
+    ScopeUnresolved,
+
+    /// <summary>The resolved scope has no exercise row; the endpoint returns the bare 404.</summary>
+    NotFound,
+}
+
+/// <summary>The result of <see cref="TimelineService.ReadAsync"/>.</summary>
+/// <param name="Outcome">Which outcome occurred.</param>
+/// <param name="Page">The page; non-null only for <see cref="TimelineOutcome.Ok"/>.</param>
+public sealed record TimelineResult(TimelineOutcome Outcome, TimelinePageDto? Page);
+
+/// <summary>
+/// The evaluation timeline read model (evaluation-timeline story 05): one page of an exercise's history merged from its
+/// server-authored domain tables (posts, takedowns, content publishes, visible revisions, retractions, alerts and fired
+/// injects), newest first. Staff world only; it never reads <c>TelemetryEvents</c>, whose client-writable types and
+/// client-asserted times prove nothing. Scoped lifetime, matching the request's <see cref="PulseDbContext"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Isolation (COR-001, XC-001).</b> The exercise comes only from <see cref="IExerciseContext"/>; an unresolved scope
+/// fails closed before any read. Every source and lookup table is <see cref="IExerciseScoped"/>, so the central query
+/// filter confines it to the exercise; soft-deleted rows of the <see cref="ISoftDeletable"/> sources stay hidden. Deleted
+/// outlets are named through <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which keeps the exercise scope,
+/// and only in standalone reads: composed into another query as a subquery, its <c>IgnoreQueryFilters</c> would switch off
+/// the exercise filter of the whole statement (a cross-exercise leak the isolation tests caught). Nothing calls
+/// <c>IgnoreQueryFilters</c> directly. The two unscoped tables are bounded explicitly, exactly as
+/// <c>PostExportService</c> bounds them: <see cref="Enrollment"/> by the exercise id (and the central filter) and
+/// <see cref="StaffUser"/> by the exercise's own tenant (<c>InOrganization</c>). The exercise row itself is read by the
+/// resolved id through <see cref="ExerciseFactsReader"/> and, for <c>FirstLiveAt</c>, inside the exercise's tenant. The
+/// <c>before</c> cursor is only a position applied over rows already so confined.
+/// </para>
+/// <para>
+/// <b>Paging.</b> One query per source, bounded by the filters and the cursor's scenario instant, ordered by scenario time
+/// and capped at <c>limit + 1</c>. A capped source re-reads its whole boundary scenario instant, and every source reads
+/// the cursor's whole scenario instant, so no source cuts through a group of equal scenario times. The full key
+/// <c>(scenarioTime, wallClockTime (null first), id)</c> is then applied in memory (<see cref="TimelineCursor"/>); SQL GUID
+/// ordering is never relied on. Display lookups (names, handles, media counts, first-posted text) run only for the rows
+/// returned.
+/// </para>
+/// <para>
+/// <b>Scenario time (COR-053).</b> Each row's scenario time is its stored scenario column, never a wall-clock value. The
+/// pre-start rule: with no <c>Exercise.FirstLiveAt</c> every row is <c>preStart</c>; a row with a wall clock is
+/// <c>preStart</c> when that wall clock is before <c>FirstLiveAt</c>; a row without one (takedown, retraction, alert) is
+/// not (a documented limit).
+/// </para>
+/// <para>
+/// <b>Not emitted.</b> No telemetry: the timeline is polled every 10 s, and a view event per poll would flood the store
+/// (story 05, out of scope).
+/// </para>
+/// </remarks>
+public sealed class TimelineService
+{
+    private readonly PulseDbContext _dbContext;
+    private readonly IExerciseContext _exerciseContext;
+    private readonly ExerciseFactsReader _exerciseFacts;
+    private readonly IExerciseClock? _exerciseClock;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="dbContext">The request's persistence context.</param>
+    /// <param name="exerciseContext">The server-resolved exercise scope, the only source of "which exercise".</param>
+    /// <param name="exerciseFacts">The exercise's time zone, tenant and stored scenario time.</param>
+    /// <param name="exerciseClock">The live scenario clock, when the host runs one (alert expiry).</param>
+    public TimelineService(
+        PulseDbContext dbContext,
+        IExerciseContext exerciseContext,
+        ExerciseFactsReader exerciseFacts,
+        IExerciseClock? exerciseClock = null)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
+
+        _dbContext = dbContext;
+        _exerciseContext = exerciseContext;
+        _exerciseFacts = exerciseFacts;
+        _exerciseClock = exerciseClock;
+    }
+
+    /// <summary>Reads one page of the resolved exercise's timeline.</summary>
+    /// <param name="query">The validated query.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>The result the endpoint maps to a status.</returns>
+    public async Task<TimelineResult> ReadAsync(TimelineQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var scope = _exerciseContext.CurrentExerciseId;
+        if (scope is null || scope.Value == Guid.Empty)
+        {
+            return new TimelineResult(TimelineOutcome.ScopeUnresolved, null);
+        }
+
+        var exerciseId = scope.Value;
+        var facts = await _exerciseFacts.GetAsync(exerciseId, cancellationToken);
+        if (facts is null)
+        {
+            return new TimelineResult(TimelineOutcome.NotFound, null);
+        }
+
+        // The exercise's own row by the resolved id, inside its own tenant: the server's one durable go-live marker.
+        var firstLiveAt = await _dbContext.Exercises.AsNoTracking().InOrganization(facts.OrganizationId)
+            .Where(exercise => exercise.Id == exerciseId)
+            .Select(exercise => exercise.FirstLiveAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        var scenarioNow = _exerciseClock?.CurrentScenarioTime(exerciseId) ?? facts.StoredScenarioTime;
+
+        // The outlets whose name matches q, read on their own. IncludingSoftDeleted must never be composed into another
+        // query: its IgnoreQueryFilters would switch off the exercise filter of the WHOLE statement, not just the outlets.
+        var outletMatch = query.Search is { } search
+            ? await _dbContext.IncludingSoftDeleted<Outlet>().AsNoTracking()
+                .Where(outlet => outlet.Name.Contains(search))
+                .Select(outlet => outlet.Id)
+                .ToListAsync(cancellationToken)
+            : [];
+
+        // 1. Every source, one bounded query (plus its boundary groups) each.
+        var slices = new List<SourceSlice>();
+        foreach (var source in Sources(query, scenarioNow, outletMatch))
+        {
+            slices.Add(await FetchAsync(source, query, cancellationToken));
+        }
+
+        // 2. The merge: the full key in memory, strictly after the cursor, never past the shallowest capped source.
+        //    Each capped source read everything at or above its boundary instant, so rows at or above the highest boundary
+        //    are complete across all sources (and there are more than limit of them).
+        var horizons = slices.Where(slice => slice.Horizon is not null).Select(slice => slice.Horizon!.Value).ToList();
+        DateTimeOffset? horizon = horizons.Count == 0 ? null : horizons.Max();
+        var merged = slices
+            .SelectMany(slice => slice.Rows)
+            .Select(row => (Key: KeyOf(row), Row: row))
+            .Where(entry => query.Before is null || TimelineCursor.Compare(entry.Key, query.Before) > 0)
+            .Where(entry => horizon is null || entry.Row.ScenarioTime >= horizon.Value)
+            .OrderBy(entry => entry.Key, TimelineCursor.NewestFirst)
+            .ToList();
+
+        var page = merged.Take(query.Limit).ToList();
+        var nextBefore = merged.Count > query.Limit ? TimelineCursor.Encode(page[^1].Key) : null;
+
+        // 3. Display lookups for the returned rows only.
+        var rows = page.Select(entry => entry.Row).ToList();
+        var lookups = await ReadLookupsAsync(exerciseId, facts.OrganizationId, rows, cancellationToken);
+        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
+
+        var items = page.Select(entry => ToDto(entry.Key.Id, entry.Row, lookups, zone, firstLiveAt)).ToList();
+        return new TimelineResult(
+            TimelineOutcome.Ok,
+            new TimelinePageDto
+            {
+                TimeZone = string.IsNullOrWhiteSpace(facts.TimeZone) ? ExerciseDay.UtcZoneId : facts.TimeZone,
+                Items = items,
+                NextBefore = nextBefore,
+            });
+    }
+
+    private static TimelineKey KeyOf(Candidate row) =>
+        new(row.ScenarioTime.UtcTicks, row.WallClock?.UtcTicks, TimelineCursor.RowId(row.Kind, row.EntityId));
+
+    /// <summary>The source queries, each already confined by the filters that are not time bounds.</summary>
+    private IEnumerable<IQueryable<Candidate>> Sources(TimelineQuery query, DateTimeOffset? scenarioNow, List<Guid> outletMatch)
+    {
+        var search = query.Search;
+        var posts = _dbContext.Posts.AsNoTracking();
+        var items = _dbContext.ContentItems.AsNoTracking();
+        var alerts = _dbContext.ChannelAlerts.AsNoTracking();
+        var revisions =
+            from revision in _dbContext.ContentItemRevisions.AsNoTracking().Where(revision => revision.Visible)
+            join item in _dbContext.ContentItems.AsNoTracking() on revision.ContentItemId equals item.Id
+            select new { Revision = revision, Item = item };
+        var injects = _dbContext.InjectItems.AsNoTracking().Where(item => item.FiredScenarioTime != null);
+
+        if (search is not null)
+        {
+            var handleSearch = search.TrimStart('@');
+            if (handleSearch.Length == 0)
+            {
+                handleSearch = search;
+            }
+
+            // A subquery (never a materialized id list), so a short q matching thousands of personas stays one statement. The
+            // outlets (a few per exercise) were read on their own above.
+            var personaMatch = _dbContext.Personas
+                .Where(persona => persona.DisplayName.Contains(search) || persona.Handle.Contains(handleSearch))
+                .Select(persona => persona.Id);
+            var edits = _dbContext.PostEdits;
+
+            // A post matches on its current text, its text as first posted, or its author's name or handle.
+            posts = posts.Where(post =>
+                post.Body.Contains(search)
+                || personaMatch.Contains(post.AuthorPersonaId)
+                || edits.Any(edit => edit.PostId == post.Id && edit.EditNumber == 1 && edit.PreviousBody.Contains(search)));
+            items = items.Where(item => item.Headline.Contains(search) || outletMatch.Contains(item.OutletId));
+            revisions = revisions.Where(row =>
+                (row.Revision.Note != null && row.Revision.Note.Contains(search))
+                || row.Item.Headline.Contains(search)
+                || outletMatch.Contains(row.Item.OutletId));
+
+            // The alert actor name is a severity label, so q matches it by severity.
+            var severityMatch = TimelineVocabulary.Severities
+                .Where(severity => TimelineVocabulary.AlertActorName(severity).Contains(search, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            var unknownSeverityMatch = TimelineVocabulary.AlertActorName(null).Contains(search, StringComparison.OrdinalIgnoreCase);
+            var labelled = TimelineVocabulary.Severities;
+            alerts = alerts.Where(alert =>
+                alert.Headline.Contains(search)
+                || severityMatch.Contains(alert.Severity)
+                || (unknownSeverityMatch && !labelled.Contains(alert.Severity)));
+
+            // The inject actor name is "Inject" plus the MSEL reference.
+            if (!TimelineVocabulary.InjectLabel.Contains(search, StringComparison.OrdinalIgnoreCase))
+            {
+                injects = injects.Where(item =>
+                    item.Title.Contains(search) || (item.ExternalRef != null && item.ExternalRef.Contains(search)));
+            }
+        }
+
+        // post / reply: the text as first posted is swapped in for the returned rows (lookups).
+        yield return Confine(
+            posts.Select(post => new Candidate
+            {
+                Kind = post.ParentPostId == null ? TimelineVocabulary.KindPost : TimelineVocabulary.KindReply,
+                EntityId = post.Id,
+                ScenarioTime = post.CreatedScenarioTime,
+                WallClock = post.CreatedWallClock,
+                StoredOrigin = post.Origin,
+                StoredChannel = TimelineVocabulary.ChannelSocial,
+                Background = false,
+                PersonaId = post.AuthorPersonaId,
+                ActingHumanId = post.ActingHumanId,
+                Text = post.Body,
+                ParentPostId = post.ParentPostId,
+                EditCount = post.EditCount,
+                TakenDown = post.DeletedAt != null,
+                Setup = post.IsSetupContent,
+            }),
+            query);
+
+        // takedown: Posts.DeletedAt (scenario time only); no "who" until story 07.
+        yield return Confine(
+            posts.Where(post => post.DeletedAt != null).Select(post => new Candidate
+            {
+                Kind = TimelineVocabulary.KindTakedown,
+                EntityId = post.Id,
+                ScenarioTime = post.DeletedAt!.Value,
+                WallClock = null,
+                StoredOrigin = post.Origin,
+                StoredChannel = TimelineVocabulary.ChannelSocial,
+                Background = false,
+                PersonaId = post.AuthorPersonaId,
+                Text = post.Body,
+                EditCount = post.EditCount,
+            }),
+            query);
+
+        // content_published: published (or since retracted) items only; drafts and unpublished scheduled items never.
+        yield return Confine(
+            items
+                .Where(item => item.PublishedScenarioTime != null
+                    && (item.Status == ChannelVocabulary.StatusPublished || item.Status == ChannelVocabulary.StatusRetracted))
+                .Select(item => new Candidate
+                {
+                    Kind = TimelineVocabulary.KindContentPublished,
+                    EntityId = item.Id,
+                    ScenarioTime = item.PublishedScenarioTime!.Value,
+                    WallClock = item.PublishedWallClock,
+                    StoredOrigin = item.Origin,
+                    StoredChannel = item.ChannelId,
+                    Background = item.Background,
+                    OutletId = item.OutletId,
+                    ActingHumanId = item.ActingHumanId,
+                    Text = item.Headline,
+                    ContentItemId = item.Id,
+                    Retracted = item.Status == ChannelVocabulary.StatusRetracted,
+                }),
+            query);
+
+        // content_revised: participant-visible revisions only (silent rewrites are not listed, decision 9).
+        yield return Confine(
+            revisions.Select(row => new Candidate
+            {
+                Kind = TimelineVocabulary.KindContentRevised,
+                EntityId = row.Revision.Id,
+                ScenarioTime = row.Revision.ScenarioTime,
+                WallClock = row.Revision.WallClock,
+                StoredOrigin = row.Item.Origin,
+                StoredChannel = row.Item.ChannelId,
+                Background = row.Item.Background,
+                OutletId = row.Item.OutletId,
+                ActingHumanId = row.Revision.ActingHumanId,
+                Text = row.Revision.Note,
+                FallbackText = row.Item.Headline,
+                ContentItemId = row.Item.Id,
+            }),
+            query);
+
+        // content_retracted: only while the item is still retracted (the entity keeps no retract/restore history).
+        yield return Confine(
+            items
+                .Where(item => item.Status == ChannelVocabulary.StatusRetracted && item.RetractedScenarioTime != null)
+                .Select(item => new Candidate
+                {
+                    Kind = TimelineVocabulary.KindContentRetracted,
+                    EntityId = item.Id,
+                    ScenarioTime = item.RetractedScenarioTime!.Value,
+                    WallClock = null,
+                    StoredOrigin = item.Origin,
+                    StoredChannel = item.ChannelId,
+                    Background = item.Background,
+                    OutletId = item.OutletId,
+                    Text = item.Headline,
+                    ContentItemId = item.Id,
+                }),
+            query);
+
+        // alert_issued / alert_cleared / alert_expired (scenario time only).
+        yield return Confine(
+            alerts.Select(alert => new Candidate
+            {
+                Kind = TimelineVocabulary.KindAlertIssued,
+                EntityId = alert.Id,
+                ScenarioTime = alert.IssuedScenarioTime,
+                WallClock = null,
+                StoredOrigin = alert.Origin,
+                StoredChannel = alert.SourceChannel,
+                Background = false,
+                ActingHumanId = alert.ActingHumanId,
+                Text = alert.Headline,
+                Severity = alert.Severity,
+            }),
+            query);
+
+        yield return Confine(
+            alerts.Where(alert => alert.ClearedScenarioTime != null).Select(alert => new Candidate
+            {
+                Kind = TimelineVocabulary.KindAlertCleared,
+                EntityId = alert.Id,
+                ScenarioTime = alert.ClearedScenarioTime!.Value,
+                WallClock = null,
+                StoredOrigin = alert.Origin,
+                StoredChannel = alert.SourceChannel,
+                Background = false,
+                Text = alert.Headline,
+                Severity = alert.Severity,
+            }),
+            query);
+
+        if (scenarioNow is { } now)
+        {
+            yield return Confine(
+                alerts
+                    .Where(alert => alert.ClearedScenarioTime == null && alert.ExpiresScenarioTime != null && alert.ExpiresScenarioTime <= now)
+                    .Select(alert => new Candidate
+                    {
+                        Kind = TimelineVocabulary.KindAlertExpired,
+                        EntityId = alert.Id,
+                        ScenarioTime = alert.ExpiresScenarioTime!.Value,
+                        WallClock = null,
+                        StoredOrigin = alert.Origin,
+                        StoredChannel = alert.SourceChannel,
+                        Background = false,
+                        Text = alert.Headline,
+                        Severity = alert.Severity,
+                    }),
+                query);
+        }
+
+        // inject_fired: one row per item that fired, deleted items included (InjectItem has no soft-delete filter).
+        yield return Confine(
+            injects.Select(item => new Candidate
+            {
+                Kind = TimelineVocabulary.KindInjectFired,
+                EntityId = item.Id,
+                ScenarioTime = item.FiredScenarioTime!.Value,
+
+                // The earliest child post's server wall clock; null when no child recorded one.
+                WallClock = item.Posts.Where(child => child.FiredWallClock != null).Min(child => child.FiredWallClock),
+                StoredOrigin = ChannelVocabulary.OriginInject,
+                StoredChannel = TimelineVocabulary.ChannelSystem,
+                Background = false,
+                ActingHumanGuid = item.FiredByHumanId,
+                Text = item.Title,
+                ExternalRef = item.ExternalRef,
+            }),
+            query);
+    }
+
+    /// <summary>The origin, noise and channel filters, applied in SQL to one source.</summary>
+    private static IQueryable<Candidate> Confine(IQueryable<Candidate> source, TimelineQuery query)
+    {
+        if (!query.IncludeNoise)
+        {
+            source = source.Where(row => row.StoredOrigin != TimelineVocabulary.OriginNoise && !row.Background);
+        }
+
+        if (query.Origins.Count > 0)
+        {
+            var stored = TimelineVocabulary.StoredOriginsFor(query.Origins);
+            var engine = query.Origins.Contains(TimelineVocabulary.OriginEngine);
+            var known = TimelineVocabulary.KnownNonEngineStoredOrigins;
+            source = source.Where(row => stored.Contains(row.StoredOrigin) || (engine && !known.Contains(row.StoredOrigin)));
+        }
+
+        if (query.Channels.Count > 0)
+        {
+            var selected = query.Channels.ToArray();
+            var system = query.Channels.Contains(TimelineVocabulary.ChannelSystem);
+            var named = TimelineVocabulary.NamedChannels;
+            source = source.Where(row => selected.Contains(row.StoredChannel) || (system && !named.Contains(row.StoredChannel)));
+        }
+
+        if (query.From is { } from)
+        {
+            source = source.Where(row => row.ScenarioTime >= from);
+        }
+
+        if (query.To is { } to)
+        {
+            source = source.Where(row => row.ScenarioTime <= to);
+        }
+
+        return source;
+    }
+
+    /// <summary>
+    /// Reads one source's slice: the cursor's whole scenario instant (if any), the newest <c>limit + 1</c> rows strictly
+    /// older than it, and — when that cap was hit — the whole boundary scenario instant. Never cuts a tie group.
+    /// </summary>
+    private static async Task<SourceSlice> FetchAsync(IQueryable<Candidate> source, TimelineQuery query, CancellationToken cancellationToken)
+    {
+        var rows = new List<Candidate>();
+        var older = source;
+        if (query.Before is { } before)
+        {
+            var cursorTime = new DateTimeOffset(before.ScenarioUtcTicks, TimeSpan.Zero);
+            rows.AddRange(await source.Where(row => row.ScenarioTime == cursorTime).ToListAsync(cancellationToken));
+            older = source.Where(row => row.ScenarioTime < cursorTime);
+        }
+
+        var take = query.Limit + 1;
+        var head = await older.OrderByDescending(row => row.ScenarioTime).Take(take).ToListAsync(cancellationToken);
+        if (head.Count < take)
+        {
+            rows.AddRange(head);
+            return new SourceSlice(rows, Horizon: null);
+        }
+
+        var boundary = head[^1].ScenarioTime;
+        rows.AddRange(head.Where(row => row.ScenarioTime != boundary));
+        rows.AddRange(await older.Where(row => row.ScenarioTime == boundary).ToListAsync(cancellationToken));
+        return new SourceSlice(rows, boundary);
+    }
+
+    private async Task<Lookups> ReadLookupsAsync(Guid exerciseId, Guid organizationId, List<Candidate> rows, CancellationToken cancellationToken)
+    {
+        var personaIds = rows.Where(row => row.PersonaId is not null).Select(row => row.PersonaId!.Value).Distinct().ToArray();
+        var personas = personaIds.Length == 0
+            ? new Dictionary<Guid, (string Handle, string DisplayName)>()
+            : await _dbContext.Personas.AsNoTracking()
+                .Where(persona => personaIds.Contains(persona.Id))
+                .Select(persona => new { persona.Id, persona.Handle, persona.DisplayName })
+                .ToDictionaryAsync(persona => persona.Id, persona => (persona.Handle, persona.DisplayName), cancellationToken);
+
+        var outletIds = rows.Where(row => row.OutletId is not null).Select(row => row.OutletId!.Value).Distinct().ToArray();
+        var outlets = outletIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await _dbContext.IncludingSoftDeleted<Outlet>().AsNoTracking()
+                .Where(outlet => outletIds.Contains(outlet.Id))
+                .Select(outlet => new { outlet.Id, outlet.Name })
+                .ToDictionaryAsync(outlet => outlet.Id, outlet => outlet.Name, cancellationToken);
+
+        var postIds = rows.Where(IsPostRow).Select(row => row.EntityId).Distinct().ToArray();
+        var media = postIds.Length == 0
+            ? new Dictionary<Guid, int>()
+            : await _dbContext.PostMediaItems.AsNoTracking()
+                .Where(item => postIds.Contains(item.PostId))
+                .GroupBy(item => item.PostId)
+                .Select(group => new { PostId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(group => group.PostId, group => group.Count, cancellationToken);
+
+        // The text as first posted: PostEdit #1's PreviousBody (demo-feedback story 19), for edited posts and their takedowns.
+        var editedIds = rows.Where(row => row.EditCount > 0).Select(row => row.EntityId).Distinct().ToArray();
+        var original = editedIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await _dbContext.PostEdits.AsNoTracking()
+                .Where(edit => editedIds.Contains(edit.PostId) && edit.EditNumber == 1)
+                .Select(edit => new { edit.PostId, edit.PreviousBody })
+                .ToDictionaryAsync(edit => edit.PostId, edit => edit.PreviousBody, cancellationToken);
+
+        // A reply names its parent only when the parent resolves INSIDE this exercise.
+        var parentIds = rows.Where(row => row.ParentPostId is not null).Select(row => row.ParentPostId!.Value).Distinct().ToArray();
+        var parents = parentIds.Length == 0
+            ? new HashSet<Guid>()
+            : (await _dbContext.Posts.AsNoTracking().Where(post => parentIds.Contains(post.Id)).Select(post => post.Id).ToListAsync(cancellationToken))
+                .ToHashSet();
+
+        var publishedIds = rows
+            .Where(row => string.Equals(row.Kind, TimelineVocabulary.KindContentPublished, StringComparison.Ordinal))
+            .Select(row => row.EntityId)
+            .Distinct()
+            .ToArray();
+        var revisedItems = publishedIds.Length == 0
+            ? new HashSet<Guid>()
+            : (await _dbContext.ContentItemRevisions.AsNoTracking()
+                .Where(revision => revision.Visible && publishedIds.Contains(revision.ContentItemId))
+                .Select(revision => revision.ContentItemId)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+        var needsHumans = rows.Any(row => !string.IsNullOrWhiteSpace(row.ActingHumanId) || row.ActingHumanGuid is not null);
+        var humans = needsHumans
+            ? await ReadHumansAsync(exerciseId, organizationId, cancellationToken)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        return new Lookups(personas, outlets, media, original, parents, revisedItems, humans);
+    }
+
+    /// <summary>
+    /// The exercise's humans by acting-human id, copied from <c>PostExportService</c>'s lookup: participant accounts by id
+    /// and by <c>ActingHumanId</c> (the central filter confines them to the exercise), then the exercise's live STAFF
+    /// enrollments joined to staff users bounded by the exercise's own tenant. An id from anywhere else resolves to nothing.
+    /// </summary>
+    private async Task<Dictionary<string, string>> ReadHumansAsync(Guid exerciseId, Guid organizationId, CancellationToken cancellationToken)
+    {
+        var accounts = await _dbContext.Accounts
+            .AsNoTracking()
+            .Select(account => new { account.Id, account.ActingHumanId, account.DisplayName })
+            .ToListAsync(cancellationToken);
+
+        var staff = await (
+            from assignment in _dbContext.Enrollments.Active().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
+            where assignment.ExerciseId == exerciseId
+            join staffUser in _dbContext.StaffUsers.AsNoTracking().InOrganization(organizationId)
+                on assignment.PersonId equals (Guid?)staffUser.Id
+            select new { staffUser.Id, staffUser.DisplayName }).ToListAsync(cancellationToken);
+
+        var humans = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var account in accounts)
+        {
+            humans.TryAdd(account.Id.ToString(), account.DisplayName);
+            if (!string.IsNullOrWhiteSpace(account.ActingHumanId))
+            {
+                humans.TryAdd(account.ActingHumanId, account.DisplayName);
+            }
+        }
+
+        foreach (var member in staff)
+        {
+            // A staff id wins over an account keyed by the same string (they are distinct GUIDs in practice).
+            humans[member.Id.ToString()] = member.DisplayName;
+        }
+
+        return humans;
+    }
+
+    private static TimelineItemDto ToDto(string id, Candidate row, Lookups lookups, TimeZoneInfo zone, DateTimeOffset? firstLiveAt)
+    {
+        var origin = TimelineVocabulary.NormalizeOrigin(row.StoredOrigin);
+        var isPost = IsPostRow(row);
+        var isPostish = isPost || string.Equals(row.Kind, TimelineVocabulary.KindTakedown, StringComparison.Ordinal);
+
+        string? actorName = null;
+        string? handle = null;
+        if (row.PersonaId is { } personaId && lookups.Personas.TryGetValue(personaId, out var persona))
+        {
+            actorName = persona.DisplayName;
+            handle = persona.Handle;
+        }
+        else if (row.OutletId is { } outletId)
+        {
+            actorName = lookups.Outlets.GetValueOrDefault(outletId);
+        }
+        else if (IsAlertRow(row))
+        {
+            actorName = TimelineVocabulary.AlertActorName(row.Severity);
+        }
+        else if (string.Equals(row.Kind, TimelineVocabulary.KindInjectFired, StringComparison.Ordinal))
+        {
+            actorName = TimelineVocabulary.InjectActorName(row.ExternalRef);
+        }
+
+        var text = row.Text;
+        if (isPostish && row.EditCount > 0 && lookups.OriginalText.TryGetValue(row.EntityId, out var firstPosted))
+        {
+            text = firstPosted;
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            text = row.FallbackText;
+        }
+
+        return new TimelineItemDto
+        {
+            Id = id,
+            Kind = row.Kind,
+            Channel = TimelineVocabulary.NormalizeChannel(row.StoredChannel),
+            ScenarioTime = TimeZoneInfo.ConvertTime(row.ScenarioTime, zone).ToString("O", CultureInfo.InvariantCulture),
+            WallClockTime = row.WallClock?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ActorName = actorName,
+            PersonaHandle = handle,
+            Origin = origin,
+            ActingHumanName = ResolveHuman(row, origin, lookups),
+            Text = TimelineExcerpt.From(text),
+            MediaCount = isPost ? lookups.Media.GetValueOrDefault(row.EntityId) : null,
+            Flags = new TimelineFlagsDto
+            {
+                TakenDown = isPost && row.TakenDown,
+                Retracted = row.Retracted,
+                Edited = isPost && row.EditCount > 0,
+                Revised = string.Equals(row.Kind, TimelineVocabulary.KindContentPublished, StringComparison.Ordinal)
+                    && lookups.RevisedItems.Contains(row.EntityId),
+                Setup = isPost && row.Setup,
+                PreStart = firstLiveAt is not { } live || (row.WallClock is { } wall && wall < live),
+            },
+            Target = TargetOf(row, isPostish, lookups),
+        };
+    }
+
+    private static string? ResolveHuman(Candidate row, string origin, Lookups lookups)
+    {
+        if (origin is TimelineVocabulary.OriginEngine or TimelineVocabulary.OriginNoise)
+        {
+            return null;
+        }
+
+        var key = row.ActingHumanGuid?.ToString() ?? row.ActingHumanId;
+        return string.IsNullOrWhiteSpace(key) ? null : lookups.Humans.GetValueOrDefault(key);
+    }
+
+    private static TimelineTargetDto TargetOf(Candidate row, bool isPostish, Lookups lookups)
+    {
+        if (isPostish)
+        {
+            return new TimelineTargetDto
+            {
+                Type = TimelineTargetTypes.Post,
+                Id = row.EntityId.ToString("D"),
+                ParentId = row.ParentPostId is { } parent && lookups.Parents.Contains(parent) ? parent.ToString("D") : null,
+            };
+        }
+
+        if (row.ContentItemId is { } itemId)
+        {
+            return new TimelineTargetDto { Type = TimelineTargetTypes.ContentItem, Id = itemId.ToString("D") };
+        }
+
+        return new TimelineTargetDto
+        {
+            Type = IsAlertRow(row) ? TimelineTargetTypes.Alert : TimelineTargetTypes.InjectItem,
+            Id = row.EntityId.ToString("D"),
+        };
+    }
+
+    private static bool IsPostRow(Candidate row) =>
+        row.Kind is TimelineVocabulary.KindPost or TimelineVocabulary.KindReply;
+
+    private static bool IsAlertRow(Candidate row) =>
+        row.Kind is TimelineVocabulary.KindAlertIssued or TimelineVocabulary.KindAlertCleared or TimelineVocabulary.KindAlertExpired;
+
+    /// <summary>One source's rows and, when its <c>limit + 1</c> cap was hit, the scenario instant below which it read nothing.</summary>
+    private sealed record SourceSlice(List<Candidate> Rows, DateTimeOffset? Horizon);
+
+    /// <summary>The display lookups for the returned rows.</summary>
+    private sealed record Lookups(
+        IReadOnlyDictionary<Guid, (string Handle, string DisplayName)> Personas,
+        IReadOnlyDictionary<Guid, string> Outlets,
+        IReadOnlyDictionary<Guid, int> Media,
+        IReadOnlyDictionary<Guid, string> OriginalText,
+        IReadOnlySet<Guid> Parents,
+        IReadOnlySet<Guid> RevisedItems,
+        IReadOnlyDictionary<string, string> Humans);
+
+    /// <summary>
+    /// One source row, projected in SQL to the columns every row kind needs. Internal state only (never serialized): the
+    /// wire shape is <see cref="TimelineItemDto"/>.
+    /// </summary>
+    private sealed class Candidate
+    {
+        public required string Kind { get; init; }
+
+        public Guid EntityId { get; init; }
+
+        public DateTimeOffset ScenarioTime { get; init; }
+
+        public DateTimeOffset? WallClock { get; init; }
+
+        public required string StoredOrigin { get; init; }
+
+        public required string StoredChannel { get; init; }
+
+        /// <remarks>Required: every source assigns it, so the SQL filters over the projection can always translate.</remarks>
+        public required bool Background { get; init; }
+
+        public Guid? PersonaId { get; init; }
+
+        public Guid? OutletId { get; init; }
+
+        public string? ActingHumanId { get; init; }
+
+        public Guid? ActingHumanGuid { get; init; }
+
+        public string? Text { get; init; }
+
+        public string? FallbackText { get; init; }
+
+        public Guid? ParentPostId { get; init; }
+
+        public Guid? ContentItemId { get; init; }
+
+        public int EditCount { get; init; }
+
+        public bool TakenDown { get; init; }
+
+        public bool Retracted { get; init; }
+
+        public bool Setup { get; init; }
+
+        public string? Severity { get; init; }
+
+        public string? ExternalRef { get; init; }
+    }
+}

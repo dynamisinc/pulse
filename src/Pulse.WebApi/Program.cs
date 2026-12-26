@@ -27,6 +27,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;         // demo-feedback 03
 using Pulse.WebApi.Features.Exports;                // demo-feedback 02
+using Pulse.WebApi.Features.Evaluation;             // evaluation-timeline 05
 using Pulse.WebApi.Features.Social.Pins;            // demo-feedback 04
 using Pulse.WebApi.Features.WhiteNoise;             // demo-feedback 05
 using Pulse.WebApi.Features.Channels;               // channels-foundation 01
@@ -303,6 +304,7 @@ builder.Services.AddInjects();                  // #452 scripted-post queue + In
 // first sweep, so WebApplicationFactory<Program> hosts do not hit the database the moment they start.
 builder.Services.AddPostExport();               // demo-feedback 02 GET /api/staff/exports/posts.xlsx
 builder.Services.AddExerciseReport();           // demo-feedback 29 GET /api/staff/exports/report
+builder.Services.AddEvaluation();               // evaluation-timeline 05 GET /api/evaluation/timeline
 builder.Services.AddInjectImport();             // demo-feedback 03 POST /api/injects/import
 builder.Services.AddCadenceLink(builder.Configuration); // #529 Cadence sends and fires injects (off unless CadenceLink__Enabled)
 builder.Services.AddPostPins();                 // demo-feedback 04 personal + exercise pins, GET /api/feed/pinned
@@ -589,6 +591,7 @@ app.MapPortal();               // exercise-portal 03: /api/portal, /api/portal/c
 // inside DenyReadOnlySessions() above.
 app.MapPostExport();          // demo-feedback 02 GET /api/staff/exports/posts.xlsx (any assigned staff)
 app.MapExerciseReport();      // demo-feedback 29 GET /api/staff/exports/report (any assigned staff)
+app.MapEvaluation();          // evaluation-timeline 05 GET /api/evaluation/timeline (evaluator, controller)
 app.MapInjectImport();        // demo-feedback 03 POST /api/injects/import (controller)
 app.MapCadenceLink();         // #529 /api/staff/cadence-link (controller); /api/integrations/cadence* (Cadence's key)
 app.MapPostPins();            // demo-feedback 04 GET /api/feed/pinned; PUT/DELETE /api/staff/posts/{id}/pin (controller)
