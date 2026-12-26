@@ -37,7 +37,12 @@ export function InjectResponseTable({ rows, spansMultipleDays = false }: InjectR
       {rows.length === 0 ? (
         <p className={styles.method}>No injects were delivered.</p>
       ) : (
-        <div className={styles.tablewrap}>
+        <div
+          className={styles.tablewrap}
+          role="group"
+          aria-label="Inject response times table"
+          tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
+        >
           <table className={styles.table}>
             <thead>
               <tr>

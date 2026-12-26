@@ -53,9 +53,7 @@
 .name {
   margin: 0;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere; /* Wraps, so a long name or wide text spacing hides nothing */
   font-family: var(--pulse-skin-font-masthead);
   font-size: 1.5rem;
   font-weight: 800;

@@ -48,7 +48,7 @@ import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTowerBroadcast } from '@fortawesome/free-solid-svg-icons'
-import { staffShellTokens } from '@/features/staffShell/staffShellTokens'
+import { STAFF_NARROW_MEDIA, staffShellTokens } from '@/features/staffShell/staffShellTokens'
 import CobraStyles from '@/theme/CobraStyles'
 import { ViewOnlyChip } from '../access'
 import { EngineControlBar, useReviewQueue } from '../engine'
@@ -81,6 +81,8 @@ function ReviewTabBadge() {
 
 /** Smallest height the pane grid is given before the body scrolls instead of squeezing it. */
 const PANE_GRID_MIN_HEIGHT_PX = 280
+/** At phone width the pane toolbars wrap to several rows, so the list below needs more room. */
+const PANE_GRID_MIN_HEIGHT_NARROW_PX = 640
 
 const NAVY = staffShellTokens.header.background
 const MUTED = staffShellTokens.accent.secondaryText
@@ -247,7 +249,7 @@ export function ConsoleTabletFrame({
             boxSizing: 'border-box',
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: CobraStyles.Spacing.FormFields }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: CobraStyles.Spacing.FormFields }}>
             <FontAwesomeIcon icon={faTowerBroadcast} color={NAVY} />
             <Typography
               component="h1"
@@ -281,6 +283,7 @@ export function ConsoleTabletFrame({
               gap: CobraStyles.Spacing.FormFields,
               flex: 1,
               minHeight: PANE_GRID_MIN_HEIGHT_PX,
+              [STAFF_NARROW_MEDIA]: { minHeight: PANE_GRID_MIN_HEIGHT_NARROW_PX },
             }}
           >
             {tabs.length > 1 && activePane !== undefined && (
