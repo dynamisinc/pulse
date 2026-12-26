@@ -16,7 +16,9 @@
  *    page). The cap is `TIMELINE_MAX_ROWS`. It is not applied while the list is held for a
  *    reader; releasing the list applies it (`capFeed`).
  *  - Rows from "Load earlier" are the oldest held, so any trim would cut them first: while one is
- *    held, nothing is trimmed.
+ *    held, the cap is not applied. Past the hard ceiling (`TIMELINE_CEILING_ROWS`) they are given
+ *    up and the list is cut to the cap as usual, so it stays bounded and "Load earlier" reads
+ *    them again. Like the cap, the ceiling waits until a held list is released.
  *  - A newest page with no older cursor is the whole list: any held row absent from it is
  *    dropped. Otherwise a held row newer than the newest page's oldest row, but absent from
  *    that page, is one the server no longer returns: it is dropped. An EMPTY page changes
@@ -26,6 +28,8 @@
 import type { TimelinePage, TimelineRow } from './timelineService'
 
 export const TIMELINE_MAX_ROWS = 1000
+/** The most a list holding "Load earlier" rows may grow to. */
+export const TIMELINE_CEILING_ROWS = 3 * TIMELINE_MAX_ROWS
 
 export interface TimelineFeed {
   items: TimelineRow[]
@@ -40,13 +44,6 @@ export interface TimelineFeed {
   cursors: ReadonlyMap<string, string>
 }
 
-/** Whether two copies of one id are the same kind of event at the same place in the order. */
-export function samePlace(a: TimelineRow, b: TimelineRow): boolean {
-  return a.kind === b.kind
-    && a.scenarioTime === b.scenarioTime
-    && a.wallClockTime === b.wallClockTime
-}
-
 /** Records the cursor a page came with against its last row. */
 function withCursor(
   cursors: ReadonlyMap<string, string>,
@@ -59,10 +56,12 @@ function withCursor(
 
 /**
  * Drops the oldest rows past the cap, cutting after the deepest row that has a cursor. A feed
- * holding "Load earlier" rows is left whole: the reader asked for them.
+ * holding "Load earlier" rows is left whole (the reader asked for them) until it passes the hard
+ * ceiling; then they are given up with the rest.
  */
 export function capFeed(feed: TimelineFeed): TimelineFeed {
-  if (feed.items.length <= TIMELINE_MAX_ROWS || feed.earlierIds.size > 0) return feed
+  const limit = feed.earlierIds.size > 0 ? TIMELINE_CEILING_ROWS : TIMELINE_MAX_ROWS
+  if (feed.items.length <= limit) return feed
   for (let index = TIMELINE_MAX_ROWS - 1; index >= 0; index -= 1) {
     const last = feed.items[index]
     const cursor = last && feed.cursors.get(last.id)
@@ -73,6 +72,8 @@ export function capFeed(feed: TimelineFeed): TimelineFeed {
       ...feed,
       items,
       nextBefore: cursor,
+      // The cut is above every "Load earlier" row, or keeps it as an ordinary one.
+      earlierIds: new Set(),
       cursors: new Map([...feed.cursors].filter(([id]) => kept.has(id))),
     }
   }
@@ -87,6 +88,18 @@ function subMillis(iso: string): number {
 /** Positive when `a` is later than `b`. Any offset. */
 function compareInstants(a: string, b: string): number {
   return Date.parse(a) - Date.parse(b) || subMillis(a) - subMillis(b)
+}
+
+/**
+ * Whether two copies of one id are the same kind of event at the same place in the order. Times
+ * are compared as instants: the same instant written with another offset is not a move.
+ */
+export function samePlace(a: TimelineRow, b: TimelineRow): boolean {
+  if (a.kind !== b.kind || compareInstants(a.scenarioTime, b.scenarioTime) !== 0) return false
+  if (a.wallClockTime === null || b.wallClockTime === null) {
+    return a.wallClockTime === b.wallClockTime
+  }
+  return compareInstants(a.wallClockTime, b.wallClockTime) === 0
 }
 
 /**

@@ -216,29 +216,27 @@ describe('polling', () => {
   }, 60_000)
 
   it('holds a moved row where it was, counting it in "N new", until release', async () => {
-    const end = { channel: 'news', wallClockTime: null } as const
-    serve(page([
-      row('b', 3),
-      row('alert_end:x', 2, { ...end, kind: 'alert_expired' }),
-      row('a', 1),
-    ], 'more'))
+    const moved = (minute: number) => row('content_published:x', minute, {
+      kind: 'content_published',
+      channel: 'news',
+      wallClockTime: null,
+      target: { type: 'contentItem', id: 'x' },
+    })
+    const timeOf = () => within(rowOf('content_published:x')).getByTestId('timeline-scenario-time')
+    serve(page([row('b', 3), moved(2), row('a', 1)], 'more'))
     await renderExplorer()
     act(() => list().focus())
 
-    serve(page([
-      row('alert_end:x', 9, { ...end, kind: 'alert_cleared' }),
-      row('b', 3),
-      row('a', 1),
-    ], 'more'))
+    serve(page([moved(9), row('b', 3), row('a', 1)], 'more'))
     await advance(10_000)
 
-    expect(rowIds()).toEqual(['b', 'alert_end:x', 'a'])
-    expect(within(rowOf('alert_end:x')).getByText('ALERT EXPIRED')).toBeInTheDocument()
+    expect(rowIds()).toEqual(['b', 'content_published:x', 'a'])
+    expect(timeOf()).toHaveTextContent('10:02 AM')
     expect(screen.getByTestId('timeline-announcer')).toHaveTextContent('1 new event waiting')
 
     fireEvent.click(screen.getByRole('button', { name: '1 new' }))
-    expect(rowIds()).toEqual(['alert_end:x', 'b', 'a'])
-    expect(within(rowOf('alert_end:x')).getByText('ALERT CLEARED')).toBeInTheDocument()
+    expect(rowIds()).toEqual(['content_published:x', 'b', 'a'])
+    expect(timeOf()).toHaveTextContent('10:09 AM')
   })
 
   it('keeps a row the server dropped on screen until release', async () => {
@@ -279,6 +277,19 @@ describe('polling', () => {
     list().scrollTop = 0
     fireEvent.scroll(list())
     expect(rowIds()).toEqual(['c', 'b', 'a'])
+  })
+
+  it('removes "Load earlier" while held when a whole page arrives', async () => {
+    serve(page([row('b', 2), row('a', 1)], 'cur-1'))
+    await renderExplorer()
+    act(() => list().focus())
+    expect(screen.getByRole('button', { name: 'Load earlier' })).toBeInTheDocument()
+
+    serve(page([row('c', 3), row('b', 2), row('a', 1)]))
+    await advance(10_000)
+
+    expect(rowIds()).toEqual(['b', 'a'])
+    expect(screen.queryByRole('button', { name: 'Load earlier' })).not.toBeInTheDocument()
   })
 
   it('labels the loaded original when its takedown arrives', async () => {
@@ -379,6 +390,28 @@ describe('load earlier and errors', () => {
     await advance()
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('ignores a cancelled poll that succeeds: no merge, the failure stays', async () => {
+    await renderExplorer()
+    answer = () => null
+    await advance(10_000)
+
+    let late: (value: { data: TimelinePage }) => void = () => {}
+    get.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+    await advance(10_000)
+    const signal = get.mock.calls.at(-1)?.[1]?.signal
+
+    // The poll Retry starts stays in flight, so only the cancelled one answers.
+    get.mockImplementationOnce(() => new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await advance()
+    expect(signal?.aborted).toBe(true)
+    await act(async () => late({ data: page([row('c', 3), row('b', 2)], 'more') }))
+    await advance()
+
+    expect(rowIds()).toEqual(['b', 'a'])
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh')
   })
 
   it('keeps the stale warning after a good "Load earlier", until a poll succeeds', async () => {

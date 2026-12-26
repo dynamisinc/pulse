@@ -8,6 +8,8 @@ import {
   appendEarlierPage,
   capFeed,
   mergeNewestPage,
+  samePlace,
+  TIMELINE_CEILING_ROWS,
   TIMELINE_MAX_ROWS,
 } from './timelineFeed'
 
@@ -107,6 +109,25 @@ describe('mergeNewestPage', () => {
     expect(ids(next.items)).toEqual(['a', 'b'])
     expect(next.arrivals).toEqual({ seq: 1, count: 1 })
     expect(next.generation).toBe(0)
+  })
+
+  it('does not take another offset for the same instant as a move', () => {
+    const held = row('a', 1, {
+      scenarioTime: '2031-03-05T10:00:00.0000001-05:00',
+      wallClockTime: '2026-12-02T20:00:00.0000000+00:00',
+    })
+    const reformatted = {
+      ...held,
+      scenarioTime: '2031-03-05T15:00:00.0000001+00:00',
+      wallClockTime: '2026-12-02T20:00:00Z',
+    }
+    expect(samePlace(held, reformatted)).toBe(true)
+    expect(samePlace(held, { ...held, wallClockTime: null })).toBe(false)
+    expect(samePlace(held, { ...held, scenarioTime: '2031-03-05T10:00:00.0000002-05:00' }))
+      .toBe(false)
+
+    const first = mergeNewestPage(undefined, page([held], 'c1'))
+    expect(mergeNewestPage(first, page([reformatted], 'c1')).arrivals.count).toBe(0)
   })
 
   it('fills an empty list without calling it a gap', () => {
@@ -210,5 +231,71 @@ describe('row cap', () => {
     expect(released.items.at(-1)?.id).toBe('r1')
     expect(released.earlierIds.size).toBe(100)
     expect(released.nextBefore).toBe('after-older')
+  })
+
+  it('gives up "Load earlier" rows past the hard ceiling, keeping a real cursor', () => {
+    const full = pollUpTo(1100)
+    let feed = appendEarlierPage(
+      full,
+      page(run(100, 100), 'after-older'),
+      new Set(ids(full.items)),
+    )
+    let longest = feed.items.length
+    for (let newest = 1200; newest <= 3100; newest += 100) {
+      feed = mergeNewestPage(feed, page(run(newest, 200), `after-${newest - 199}`))
+      longest = Math.max(longest, feed.items.length)
+    }
+
+    expect(longest).toBe(TIMELINE_CEILING_ROWS)
+    expect(feed.items).toHaveLength(TIMELINE_MAX_ROWS)
+    expect(feed.items[0]?.id).toBe('r3100')
+    expect(feed.items.at(-1)?.id).toBe('r2101')
+    expect(feed.earlierIds.size).toBe(0)
+    // The server's own cursor for the page that ended at the last kept row.
+    expect(feed.nextBefore).toBe('after-2101')
+  })
+
+  it('leaves the ceiling for the release of a held list', () => {
+    const full = pollUpTo(1100)
+    let feed = appendEarlierPage(
+      full,
+      page(run(100, 100), 'after-older'),
+      new Set(ids(full.items)),
+    )
+    for (let newest = 1200; newest <= 3100; newest += 100) {
+      feed = mergeNewestPage(
+        feed,
+        page(run(newest, 200), `after-${newest - 199}`),
+        { trim: false },
+      )
+    }
+    expect(feed.items).toHaveLength(3100)
+
+    const released = capFeed(feed)
+    expect(released.items).toHaveLength(TIMELINE_MAX_ROWS)
+    expect(released.earlierIds.size).toBe(0)
+    expect(released.nextBefore).toBe('after-2101')
+  })
+
+  it('caps again once a whole newest page has dropped every "Load earlier" row', () => {
+    const full = pollUpTo(1100)
+    const paged = appendEarlierPage(
+      full,
+      page([row('r100', 100), row('r99', 99)], 'after-r99'),
+      new Set(ids(full.items)),
+    )
+
+    // A whole page (no older cursor) that omits one of the two.
+    const one = mergeNewestPage(paged, page([...run(1100, 1000), row('r100', 100)]))
+    expect(ids(one.items)).not.toContain('r99')
+    expect([...one.earlierIds]).toEqual(['r100'])
+
+    const none = mergeNewestPage(one, page(run(1100, 1000)))
+    expect(none.earlierIds.size).toBe(0)
+    expect(none.items).toHaveLength(TIMELINE_MAX_ROWS)
+
+    const next = mergeNewestPage(none, page(run(1101, 200), 'after-902'))
+    expect(next.items.length).toBeLessThanOrEqual(TIMELINE_MAX_ROWS)
+    expect(next.nextBefore).not.toBeNull()
   })
 })

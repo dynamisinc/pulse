@@ -31,12 +31,18 @@ Real rows show scenario time through `formatScenarioTime`; never use `scenarioCl
   until a reload.
 - **"Load earlier" racing a poll.** If the poll resets or trims the list while an earlier page is in
   flight, that page is dropped. Click again.
+- **Moved earlier.** A row whose scenario time moves earlier, to a place inside the loaded range
+  but below the newest page, disappears until a reload or filter change.
+- **Held moved row.** While the list is held, a row that moved keeps its old copy, and its flag
+  updates (taken down, retracted) wait for release too.
 - **Row cap.** Polling holds at most `TIMELINE_MAX_ROWS` (1,000) rows; the oldest drop off and
   "Load earlier" reads them again. While the list is held for a reader nothing is trimmed (memory
   grows) until it is released.
-- **No cap after "Load earlier".** Those rows are the oldest held, so trimming would discard what
-  was just asked for. While any is held the list is not trimmed and grows with every poll, until
-  a filter change, reload or gap reset.
+- **Higher ceiling after "Load earlier".** Those rows are the oldest held, so trimming would
+  discard what was just asked for. While any is held the cap is not applied and the list grows
+  with every poll, up to 3 x `TIMELINE_MAX_ROWS` (3,000). Past that the earlier rows are given up
+  and the list is cut back to the cap; "Load earlier" reads them again. A held list is cut when it
+  is released.
 
 In a real build `EvaluatorStateProvider`, the toolstrip tools and the participant-admin flyout
 (canned roster) are not mounted.
