@@ -9,16 +9,9 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Pulse.WebApi.Features.DirectMessages;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
-using Pulse.WebApi.Features.Identity.SharedAccess;
-using Pulse.WebApi.Telemetry;
 using Pulse.WebApi.Tests.Data;
 using Xunit;
 
@@ -111,6 +104,102 @@ public sealed class DmSendTests
             (1, 1, 0, 1), "one message and one event however often the client retries");
     }
 
+    [RequiresDockerFact]
+    public async Task RetryOfARemovedMessage_Is409_AndNeverReplaysTheBody()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await world.AddParticipantAsync();
+        var bob = await world.AddPersonaAsync();
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, alice.Token);
+
+        const string Removed = "the shelter on Elm is full";
+        (await Dm.SendAsync(client, bob, Removed, "removed-key")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using (var write = _fixture.CreateContext(new Pulse.WebApi.Data.ExerciseContext { CurrentExerciseId = world.ExerciseId }))
+        {
+            write.DmMessages.Remove(write.DmMessages.Single()); // ISoftDeletable: stamps DeletedAt, keeps the row
+            await write.SaveChangesAsync();
+        }
+
+        var before = await Dm.CountAsync(_fixture, world.ExerciseId);
+        var retry = await Dm.SendAsync(client, bob, Removed, "removed-key");
+
+        retry.StatusCode.Should().Be(HttpStatusCode.Conflict, "the key names a message that no longer exists to replay");
+        var text = await retry.Content.ReadAsStringAsync();
+        text.Should().NotContain("Elm", "a removed body never comes back through an idempotent replay");
+        (await Dm.JsonAsync(retry)).GetProperty("reason").GetString().Should().Be(DmRefusalDto.MessageRemovedReason);
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "a refused retry writes and emits nothing");
+    }
+
+    [RequiresDockerFact]
+    public async Task ASecondMember_ReusingTheFirstMembersKey_SendsANewMessage()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await world.AddParticipantAsync();
+        var bob = await world.AddParticipantAsync();
+
+        await using var host = Dm.Host(_fixture);
+        using var aliceClient = host.ClientFor(world.Host, alice.Token);
+        using var bobClient = host.ClientFor(world.Host, bob.Token);
+
+        var fromAlice = await Dm.JsonAsync(await Dm.SendAsync(aliceClient, bob.Persona, "alice's words", "shared-key"));
+        var bobSend = await Dm.SendAsync(bobClient, alice.Persona, "bob's words", "shared-key");
+
+        bobSend.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fromBob = await Dm.JsonAsync(bobSend);
+        fromBob.GetProperty("id").GetString().Should().NotBe(
+            fromAlice.GetProperty("id").GetString(), "the key is per sender: Bob's send is never answered with Alice's message");
+        fromBob.GetProperty("body").GetString().Should().Be("bob's words");
+        fromBob.GetProperty("senderPersonaId").GetString().Should().Be(bob.Persona.ToString());
+        fromBob.GetProperty("fromSelf").GetBoolean().Should().BeTrue();
+        fromBob.GetProperty("sequence").GetInt64().Should().Be(2);
+
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be((1, 2, 0, 2), "two senders, two messages, two events");
+    }
+
+    [RequiresDockerFact]
+    public async Task ConcurrentSends_FromBothMembers_GetDistinctGapFreeSequences_InOneConversation()
+    {
+        const int PerMember = 8; // inside one session's rate-limit burst
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await world.AddParticipantAsync();
+        var bob = await world.AddParticipantAsync();
+
+        await using var host = Dm.Host(_fixture);
+        using var aliceClient = host.ClientFor(world.Host, alice.Token);
+        using var bobClient = host.ClientFor(world.Host, bob.Token);
+
+        // No conversation exists yet, so both members' FIRST sends race to open it, alongside every later send.
+        var sends = Enumerable.Range(0, PerMember)
+            .SelectMany(i => new[]
+            {
+                Dm.SendAsync(aliceClient, bob.Persona, $"alice {i}", $"a-{i}"),
+                Dm.SendAsync(bobClient, alice.Persona, $"bob {i}", $"b-{i}"),
+            })
+            .ToList();
+        var responses = await Task.WhenAll(sends);
+
+        responses.Select(response => response.StatusCode).Should().OnlyContain(
+            status => status == HttpStatusCode.OK, "a lost race is retried, never surfaced");
+
+        var counts = await Dm.CountAsync(_fixture, world.ExerciseId);
+        counts.Conversations.Should().Be(1, "racing first sends still open exactly one conversation for the pair");
+        counts.Messages.Should().Be(PerMember * 2);
+        counts.DmEvents.Should().Be(PerMember * 2, "a discarded attempt's event is discarded with it");
+
+        var stored = await Dm.MessagesAsync(_fixture, world.ExerciseId);
+        stored.Select(message => message.Sequence).Should().Equal(
+            Enumerable.Range(1, PerMember * 2).Select(n => (long)n), "sequences are distinct and gap-free");
+        stored.Select(message => message.ConversationId).Distinct().Should().ContainSingle();
+        stored.Count(message => message.SenderPersonaId == alice.Persona).Should().Be(PerMember);
+
+        await using var read = _fixture.CreateContext();
+        (await read.DmConversations.IgnoreQueryFilters().SingleAsync(row => row.ExerciseId == world.ExerciseId))
+            .LastSequence.Should().Be(PerMember * 2);
+    }
+
     // ---- AC4: order by sequence ------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
@@ -199,32 +288,6 @@ public sealed class DmSendTests
         (await Dm.SendAsync(client, bob, new string('a', 1000))).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public void SendRoute_IsRateLimitedPerSession_AndRequestSizeCapped()
-    {
-        using var host = new DmTestHost("Server=nonexistent;Database=pulse;Trusted_Connection=False;Connect Timeout=1;");
-        var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
-        var send = endpoints.Single(e => e.RoutePattern.RawText == "/api/dms/messages");
-        var read = endpoints.Single(e => e.RoutePattern.RawText == "/api/dms/conversations/{conversationId:guid}/read");
-
-        send.Metadata.GetMetadata<EnableRateLimitingAttribute>()!.PolicyName.Should().Be(DmRateLimiterPolicy.PolicyName);
-        send.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!.MaxRequestBodySize
-            .Should().Be(DmEndpoints.MaxRequestBodyBytes);
-        read.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!.MaxRequestBodySize
-            .Should().Be(DmEndpoints.MaxRequestBodyBytes);
-
-        // Both writes carry the held-world refusal; the reads do not (they would 409 a reader).
-        send.Metadata.GetMetadata<ParticipantWritePauseMetadata>().Should().NotBeNull();
-        read.Metadata.GetMetadata<ParticipantWritePauseMetadata>().Should().NotBeNull();
-        endpoints.Where(e => e.RoutePattern.RawText!.StartsWith("/api/dms", StringComparison.Ordinal)
-                && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET"))
-            .Should().HaveCount(2).And.OnlyContain(e => e.Metadata.GetMetadata<ParticipantWritePauseMetadata>() == null);
-
-        // The partition is the server-issued session id.
-        var context = new DefaultHttpContext();
-        DmRateLimiterPolicy.PartitionKeyFor(context).Should().Be("anonymous");
-    }
-
     [RequiresDockerFact]
     public async Task Sends_AreRateLimitedPerSession()
     {
@@ -286,14 +349,6 @@ public sealed class DmSendTests
         payload.RootElement.GetProperty("recipientPersonaId").GetString().Should().Be(bob.ToString());
         payload.RootElement.GetProperty("sequence").GetInt64().Should().Be(1);
         dm.Payload.Should().NotContain("Route 9", "the event records that a message was sent, never what it said");
-    }
-
-    [Fact]
-    public void Dm_IsAServerOwnedTelemetryType()
-    {
-        ServerOwnedTelemetryEventTypes.Contains("dm").Should().BeTrue();
-        ServerOwnedTelemetryEventTypes.Contains(" DM ").Should().BeTrue("matching ignores case and surrounding spaces");
-        DmTelemetry.EventType.Should().Be("dm");
     }
 
     [RequiresDockerFact]
@@ -385,17 +440,6 @@ public sealed class DmSendTests
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "nothing is written while off");
     }
 
-    [Fact]
-    public void TheCommittedDefault_IsOff()
-    {
-        // No override: the host reads the committed appsettings.json, where DMs ship dark (OD-6) until signed off.
-        using var host = new DmTestHost(
-            "Server=nonexistent;Database=pulse;Trusted_Connection=False;Connect Timeout=1;", enabled: null);
-        host.Services.GetRequiredService<IOptionsMonitor<DirectMessagesOptions>>().CurrentValue.Enabled.Should().BeFalse();
-        host.Services.GetRequiredService<IConfiguration>()["DirectMessages:Enabled"].Should().BeEquivalentTo(
-            "false", "the key is committed explicitly, not merely defaulted");
-    }
-
     // ---- List and read marker --------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
@@ -453,6 +497,43 @@ public sealed class DmSendTests
         (await officialClient.GetAsync(Dm.ConversationsUri)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await Dm.JsonAsync(await officialClient.GetAsync(Dm.ConversationsUri)))[0].GetProperty("unreadCount").GetInt32()
             .Should().Be(1, "alice's read marker never touches the official's");
+    }
+
+    [RequiresDockerFact]
+    public async Task ConcurrentMarkReads_NeverMoveTheMarkerBackwards()
+    {
+        const int Messages = 10; // inside one session's read-marker burst
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await world.AddParticipantAsync();
+        var bob = await world.AddParticipantAsync();
+
+        await using var host = Dm.Host(_fixture);
+        using var aliceClient = host.ClientFor(world.Host, alice.Token);
+        using var bobClient = host.ClientFor(world.Host, bob.Token);
+
+        Guid conversation = default;
+        for (var i = 0; i < Messages; i++)
+        {
+            conversation = (await Dm.JsonAsync(await Dm.SendAsync(aliceClient, bob.Persona, $"m{i}")))
+                .GetProperty("conversationId").GetGuid();
+        }
+
+        // Every marker from the highest down, all at once (the first mark-read also races to create the row).
+        var marks = Enumerable.Range(1, Messages).Reverse()
+            .Select(n => bobClient.PostAsJsonAsync(Dm.ReadUri(conversation), new { upToSequence = n }))
+            .ToList();
+        (await Task.WhenAll(marks)).Select(response => response.StatusCode).Should().OnlyContain(
+            status => status == HttpStatusCode.NoContent);
+
+        await using var read = _fixture.CreateContext();
+        var state = await read.DmReadStates.IgnoreQueryFilters()
+            .SingleAsync(row => row.ExerciseId == world.ExerciseId && row.PersonaId == bob.Persona);
+        state.LastReadSequence.Should().Be(Messages, "a lower mark-read landing last never moves the marker backwards");
+
+        (await bobClient.PostAsJsonAsync(Dm.ReadUri(conversation), new { upToSequence = 1 })).StatusCode
+            .Should().Be(HttpStatusCode.NoContent);
+        (await read.DmReadStates.IgnoreQueryFilters().AsNoTracking().SingleAsync(row => row.Id == state.Id))
+            .LastReadSequence.Should().Be(Messages, "an older marker is a no-op");
     }
 
     [RequiresDockerFact]

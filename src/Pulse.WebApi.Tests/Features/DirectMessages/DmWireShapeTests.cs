@@ -4,9 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
-using System.Reflection;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Pulse.WebApi.Features.DirectMessages;
@@ -15,56 +13,16 @@ using Xunit;
 
 /// <summary>
 /// direct-messages/01, AC4 (XC-002, SOC-003, COR-053): no participant DM response carries origin, acting human, wall-clock
-/// time, account id or any staff-only field. Asserted twice: structurally over the DTO types (every machine), and on the
-/// real JSON of every participant route (real SQL), where the stored row DOES carry those values.
+/// time, account id or any staff-only field. Asserted on the real JSON of every participant route (real SQL), where the
+/// stored row DOES carry those values; the structural check over the DTO types runs without a database in
+/// <see cref="DmModelTests"/>.
 /// </summary>
 [Collection(MsSqlCollection.Name)]
 public sealed class DmWireShapeTests
 {
-    /// <summary>Wire names that must never appear on a participant DM response, at any depth.</summary>
-    private static readonly string[] ForbiddenFragments =
-    [
-        "origin", "actinghuman", "wallclock", "createdwallclock", "lastmessagewallclock", "account", "session", "principal",
-        "exerciseid", "deletedat", "clientmessageid", "injectid", "role",
-    ];
-
-    private static readonly Type[] ParticipantDtoTypes =
-    [
-        typeof(ParticipantDmMessageDto),
-        typeof(ParticipantDmConversationDto),
-        typeof(ParticipantDmCounterpartDto),
-        typeof(ParticipantDmLastMessageDto),
-    ];
-
     private readonly MsSqlContainerFixture _fixture;
 
     public DmWireShapeTests(MsSqlContainerFixture fixture) => _fixture = fixture;
-
-    [Fact]
-    public void ParticipantDtoTypes_DeclareNoStaffOnlyField_AndPinEveryWireName()
-    {
-        foreach (var type in ParticipantDtoTypes)
-        {
-            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                var wireName = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name;
-                wireName.Should().NotBeNull("{0}.{1} pins its wire name explicitly", type.Name, property.Name);
-                ForbiddenFragments.Should().NotContain(
-                    fragment => wireName!.Contains(fragment, StringComparison.OrdinalIgnoreCase)
-                        || property.Name.Contains(fragment, StringComparison.OrdinalIgnoreCase),
-                    "{0}.{1} would put a staff-only field on a participant response (XC-002)", type.Name, property.Name);
-            }
-        }
-
-        typeof(ParticipantDmMessageDto).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)
-            .Should().BeEquivalentTo(["id", "conversationId", "sequence", "senderPersonaId", "fromSelf", "body", "scenarioTime"]);
-        typeof(ParticipantDmConversationDto).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)
-            .Should().BeEquivalentTo(["id", "counterpart", "lastMessage", "unreadCount"]);
-        typeof(ParticipantDmCounterpartDto).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)
-            .Should().BeEquivalentTo(["personaId", "handle", "displayName", "verified", "avatarUrl"]);
-        typeof(ParticipantDmLastMessageDto).GetProperties().Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name)
-            .Should().BeEquivalentTo(["preview", "scenarioTime", "fromSelf"]);
-    }
 
     [RequiresDockerFact]
     public async Task ParticipantDto_HasNoOriginActingHumanOrWallClock()
@@ -98,7 +56,7 @@ public sealed class DmWireShapeTests
         {
             foreach (var name in PropertyNames(JsonDocument.Parse(body).RootElement))
             {
-                ForbiddenFragments.Should().NotContain(
+                DmModelTests.ForbiddenFragments.Should().NotContain(
                     fragment => name.Contains(fragment, StringComparison.OrdinalIgnoreCase),
                     "participant DM JSON must not carry '{0}' (XC-002, SOC-003)", name);
             }
