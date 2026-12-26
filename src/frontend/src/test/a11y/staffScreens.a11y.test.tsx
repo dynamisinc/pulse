@@ -19,7 +19,7 @@ import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseR
 import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
 import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
-import { PlannerWorkspaceRoute } from '@/App'
+import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
 import { seriousAxeViolations } from '../axe'

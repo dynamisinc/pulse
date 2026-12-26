@@ -132,6 +132,15 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
   their values alone:
   - CNAME `pulse-loadtest2-api` → rename to `pulse-loadtest3-api` (value `app-pulse-api-uat-dynamis.azurewebsites.net`)
   - TXT `asuid.pulse-loadtest2-api` → rename to `asuid.pulse-loadtest3-api` (value unchanged)
+
+  **Do this at least an hour before the window.** The records refresh about every 10 minutes, and the rest leaves room to fix a
+  typo. Setup can't start until both answer. Check in PowerShell:
+
+  ```powershell
+  Resolve-DnsName pulse-loadtest3-api.cobrasoftware.com -Type CNAME      # app-pulse-api-uat-dynamis.azurewebsites.net
+  Resolve-DnsName asuid.pulse-loadtest3-api.cobrasoftware.com -Type TXT  # the App Service's verification id
+  ```
+
 - **Why not the shared API address?** Since [#1041](https://github.com/dynamisinc/pulse/pull/1041) a request can name its exercise
   with an `X-Pulse-Site` header, with no extra DNS record or certificate. The test keeps its own address for two reasons:
   - **It is safer.** On the shared address, a request that names no site is answered as the demo exercise. On the test's own
