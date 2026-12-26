@@ -42,6 +42,9 @@ Customer demo 12 Jan 2027; development cut-off end of 6 Jan 2027.
 ## Open decisions
 The stories are written to the recommended default. A different answer changes the named story.
 
+**Decided 2026-12-26:** build to the recommended defaults (OD-1..OD-8). Still open: the story-01 EF
+migration needs Tom's explicit sign-off before merge, and the 06 disclosure wording needs approval.
+
 | ID | Question | Recommended default | Other options and what they cost |
 |----|----------|---------------------|----------------------------------|
 | OD-1 | Who may DM whom? May a participant open a DM to any persona, or only reply? | Any participant may open a DM to any persona in the exercise, including other participants' personas. Controllers may open one to anyone. | **Reply only to non-participant personas:** no unprompted tips, so the SOC-061 tip case needs a controller to start it. **Open only to "accepts DMs" personas:** real-platform feel, but a new persona setting and a second migration column; not by 6 Jan. |
