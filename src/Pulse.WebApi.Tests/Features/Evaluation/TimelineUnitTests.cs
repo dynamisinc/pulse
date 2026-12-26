@@ -43,6 +43,17 @@ public sealed class TimelineUnitTests
             (100L, (long?)5, TimelineCursor.RowId("post", IdA)));
     }
 
+    [Fact]
+    public void Position_IgnoresTheId_AndAgreesWithTheFullOrderOtherwise()
+    {
+        TimelineCursor.ComparePosition(new(200, 9, "post:a"), new(200, 9, "post:b")).Should().Be(0, "only the id differs");
+        TimelineCursor.ComparePosition(new(200, null, "x"), new(200, 9, "y")).Should().BeNegative("a null wall clock comes first");
+        TimelineCursor.ComparePosition(new(200, 9, "x"), new(200, 1, "y")).Should().BeNegative("wall clock descending");
+        TimelineCursor.ComparePosition(new(100, null, "x"), new(200, 1, "y")).Should().BePositive("scenario first");
+        new[] { new TimelineKey(100, 1, string.Empty), new TimelineKey(200, 1, string.Empty), new TimelineKey(200, null, string.Empty) }
+            .Order(TimelineCursor.NewestPositionFirst).First().Should().Be(new TimelineKey(200, null, string.Empty));
+    }
+
     // ----- cursor -----
 
     [Fact]
@@ -171,15 +182,32 @@ public sealed class TimelineUnitTests
         Parse(new() { ["q"] = "   " }).Search.Should().BeNull("a blank q searches nothing");
     }
 
-    [Fact]
-    public void Query_NoiseGatesTheOriginFilter()
+    // The noise and origin filters run in SQL (TimelineService.Confine); NoiseAndBackgroundContent_AreHiddenUnlessIncludeNoise
+    // and Filters_NarrowByChannelOriginSearchAndInclusiveScenarioBounds cover them end to end.
+
+    [Theory]
+    [InlineData("2033-09-04T13:00:00.000Z")]
+    [InlineData("2033-09-04T13:00:00Z")]
+    [InlineData("2033-09-04T13:00Z")]
+    [InlineData("2033-09-04T13:00:00.0000000+00:00")]
+    [InlineData("2033-09-04T09:00:00-04:00")]
+    [InlineData("2033-09-04T13:00:00")]
+    public void Query_FromAcceptsTheIsoShapes_ZAnOffsetOrNoneAsUtc(string value)
     {
-        var plain = Parse(new() { ["origin"] = "noise" });
-        plain.AdmitsOrigin("noise").Should().BeFalse("noise needs includeNoise=true");
-        Parse(new() { ["origin"] = "noise", ["includeNoise"] = "true" }).AdmitsOrigin("noise").Should().BeTrue();
-        TimelineQuery.Default.AdmitsOrigin("persona").Should().BeTrue();
-        TimelineQuery.Default.AdmitsChannel("system").Should().BeTrue();
-        Parse(new() { ["channel"] = "news" }).AdmitsChannel("social").Should().BeFalse();
+        Parse(new() { ["from"] = value }).From.Should().Be(new DateTimeOffset(2033, 9, 4, 13, 0, 0, TimeSpan.Zero), value);
+    }
+
+    [Theory]
+    [InlineData("09/04/2033 13:00")]
+    [InlineData("Sep 4 2033 1pm")]
+    [InlineData("2033-09-04")]
+    [InlineData("2033-09-04 13:00:00Z")]
+    [InlineData(" 2033-09-04T13:00:00Z")]
+    public void Query_FromRefusesANonIsoShape_WithAnIsoExample(string value)
+    {
+        TimelineQuery.TryParse(new QueryCollection(new Dictionary<string, StringValues> { ["from"] = value }), out _, out var error)
+            .Should().BeFalse(value);
+        error.Should().Contain("ISO 8601").And.Contain("2033-09-04T13:00:00Z");
     }
 
     // ----- excerpt -----
@@ -240,7 +268,7 @@ public sealed class TimelineUnitTests
     private static TimelineQuery Parse(Dictionary<string, StringValues> values)
     {
         TimelineQuery.TryParse(new QueryCollection(values), out var query, out var error).Should().BeTrue(error);
-        return query!;
+        return query ?? throw new InvalidOperationException(error);
     }
 
     private static bool Refused(Dictionary<string, StringValues> values) =>

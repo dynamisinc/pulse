@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Evaluation;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
@@ -22,6 +23,17 @@ public sealed class TimelineQuery
 
     /// <summary>The longest accepted <c>q</c>.</summary>
     public const int MaxSearchLength = 100;
+
+    /// <summary>
+    /// The accepted ISO 8601 shapes for <c>from</c> / <c>to</c>: date, <c>T</c>, time to the minute or second with an optional
+    /// fraction, then <c>Z</c>, an offset, or nothing (read as UTC). Covers the frontend's <c>toISOString()</c> and the
+    /// round-trip <c>"O"</c> form.
+    /// </summary>
+    private static readonly string[] InstantFormats =
+    [
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
+        "yyyy-MM-dd'T'HH:mmK",
+    ];
 
     private TimelineQuery()
     {
@@ -54,24 +66,13 @@ public sealed class TimelineQuery
     /// <summary>The newest page with every default.</summary>
     public static TimelineQuery Default { get; } = new();
 
-    /// <summary>Whether a row of <paramref name="channel"/> passes the channel filter.</summary>
-    /// <param name="channel">A wire channel.</param>
-    /// <returns><c>true</c> when no channel is selected or the channel is.</returns>
-    public bool AdmitsChannel(string channel) => Channels.Count == 0 || Channels.Contains(channel);
-
-    /// <summary>Whether a row of the wire <paramref name="origin"/> passes the origin and noise filters.</summary>
-    /// <param name="origin">A wire origin.</param>
-    /// <returns>The verdict.</returns>
-    public bool AdmitsOrigin(string origin) =>
-        (IncludeNoise || !string.Equals(origin, TimelineVocabulary.OriginNoise, StringComparison.Ordinal))
-        && (Origins.Count == 0 || Origins.Contains(origin));
-
     /// <summary>Parses and validates the request's query string.</summary>
     /// <param name="query">The query string.</param>
     /// <param name="parsed">The parsed query, when valid.</param>
     /// <param name="error">A readable reason, when invalid.</param>
     /// <returns>Whether the query is valid.</returns>
-    public static bool TryParse(IQueryCollection query, out TimelineQuery? parsed, out string? error)
+    public static bool TryParse(
+        IQueryCollection query, [NotNullWhen(true)] out TimelineQuery? parsed, out string? error)
     {
         ArgumentNullException.ThrowIfNull(query);
         parsed = null;
@@ -185,10 +186,10 @@ public sealed class TimelineQuery
             return true;
         }
 
-        if (!DateTimeOffset.TryParse(
-                text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces, out var value))
+        if (!DateTimeOffset.TryParseExact(
+                text, InstantFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value))
         {
-            error = $"{name} must be an ISO 8601 date and time.";
+            error = $"{name} must be an ISO 8601 date and time, such as 2033-09-04T13:00:00Z.";
             return false;
         }
 

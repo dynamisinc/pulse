@@ -43,16 +43,18 @@ public sealed record TimelineResult(TimelineOutcome Outcome, TimelinePageDto? Pa
 /// <c>IgnoreQueryFilters</c> directly. The two unscoped tables are bounded explicitly, exactly as
 /// <c>PostExportService</c> bounds them: <see cref="Enrollment"/> by the exercise id (and the central filter) and
 /// <see cref="StaffUser"/> by the exercise's own tenant (<c>InOrganization</c>). The exercise row itself is read by the
-/// resolved id through <see cref="ExerciseFactsReader"/> and, for <c>FirstLiveAt</c>, inside the exercise's tenant. The
+/// resolved id through <see cref="ExerciseFactsReader"/> (which also carries <c>FirstLiveAt</c>), once per read. The
 /// <c>before</c> cursor is only a position applied over rows already so confined.
 /// </para>
 /// <para>
-/// <b>Paging.</b> One query per source, bounded by the filters and the cursor's scenario instant, ordered by scenario time
-/// and capped at <c>limit + 1</c>. A capped source re-reads its whole boundary scenario instant, and every source reads
-/// the cursor's whole scenario instant, so no source cuts through a group of equal scenario times. The full key
-/// <c>(scenarioTime, wallClockTime (null first), id)</c> is then applied in memory (<see cref="TimelineCursor"/>); SQL GUID
-/// ordering is never relied on. Display lookups (names, handles, media counts, first-posted text) run only for the rows
-/// returned.
+/// <b>Paging.</b> One query per source, bounded by the filters and seeking past the cursor's <c>(scenarioTime,
+/// wallClockTime)</c> position, ordered in SQL by scenario time descending then wall clock (null first, then descending),
+/// and capped at <c>limit + 1</c>. Only the id is left to order in memory, so the only rows ever re-read whole are exact
+/// <c>(scenario, wall)</c> ties: the cursor's own, and a capped source's boundary position. A long clock freeze (every row
+/// in one scenario instant, each with its own wall clock) therefore costs one page of rows per poll, not the whole frozen
+/// group (Gate 1 W-001). The full key <c>(scenarioTime, wallClockTime (null first), id)</c> is then applied in memory
+/// (<see cref="TimelineCursor"/>); SQL GUID ordering is never relied on. Display lookups (names, handles, media counts,
+/// first-posted text) run only for the rows returned.
 /// </para>
 /// <para>
 /// <b>Scenario time (COR-053).</b> Each row's scenario time is its stored scenario column, never a wall-clock value. The
@@ -114,11 +116,8 @@ public sealed class TimelineService
             return new TimelineResult(TimelineOutcome.NotFound, null);
         }
 
-        // The exercise's own row by the resolved id, inside its own tenant: the server's one durable go-live marker.
-        var firstLiveAt = await _dbContext.Exercises.AsNoTracking().InOrganization(facts.OrganizationId)
-            .Where(exercise => exercise.Id == exerciseId)
-            .Select(exercise => exercise.FirstLiveAt)
-            .FirstOrDefaultAsync(cancellationToken);
+        // The server's one durable go-live marker, read with the other facts (one exercise-row read per poll).
+        var firstLiveAt = facts.FirstLiveAt;
         var scenarioNow = _exerciseClock?.CurrentScenarioTime(exerciseId) ?? facts.StoredScenarioTime;
 
         // The outlets whose name matches q, read on their own. IncludingSoftDeleted must never be composed into another
@@ -138,15 +137,18 @@ public sealed class TimelineService
         }
 
         // 2. The merge: the full key in memory, strictly after the cursor, never past the shallowest capped source.
-        //    Each capped source read everything at or above its boundary instant, so rows at or above the highest boundary
-        //    are complete across all sources (and there are more than limit of them).
-        var horizons = slices.Where(slice => slice.Horizon is not null).Select(slice => slice.Horizon!.Value).ToList();
-        DateTimeOffset? horizon = horizons.Count == 0 ? null : horizons.Max();
+        //    Each capped source read everything at or newer than its boundary (scenario, wall) position, so rows at or newer
+        //    than the newest boundary are complete across all sources (and there are more than limit of them).
+        var horizon = slices
+            .Select(slice => slice.Horizon)
+            .OfType<TimelineKey>()
+            .Order(TimelineCursor.NewestPositionFirst)
+            .FirstOrDefault();
         var merged = slices
             .SelectMany(slice => slice.Rows)
             .Select(row => (Key: KeyOf(row), Row: row))
             .Where(entry => query.Before is null || TimelineCursor.Compare(entry.Key, query.Before) > 0)
-            .Where(entry => horizon is null || entry.Row.ScenarioTime >= horizon.Value)
+            .Where(entry => horizon is null || TimelineCursor.ComparePosition(entry.Key, horizon) <= 0)
             .OrderBy(entry => entry.Key, TimelineCursor.NewestFirst)
             .ToList();
 
@@ -156,14 +158,16 @@ public sealed class TimelineService
         // 3. Display lookups for the returned rows only.
         var rows = page.Select(entry => entry.Row).ToList();
         var lookups = await ReadLookupsAsync(exerciseId, facts.OrganizationId, rows, cancellationToken);
-        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
+
+        // An unresolvable stored zone falls back to UTC for the offsets, so the zone NAME sent says UTC too.
+        var zoneResolved = ExerciseDay.TryResolveTimeZone(facts.TimeZone, out var zone);
 
         var items = page.Select(entry => ToDto(entry.Key.Id, entry.Row, lookups, zone, firstLiveAt)).ToList();
         return new TimelineResult(
             TimelineOutcome.Ok,
             new TimelinePageDto
             {
-                TimeZone = string.IsNullOrWhiteSpace(facts.TimeZone) ? ExerciseDay.UtcZoneId : facts.TimeZone,
+                TimeZone = zoneResolved ? facts.TimeZone.Trim() : ExerciseDay.UtcZoneId,
                 Items = items,
                 NextBefore = nextBefore,
             });
@@ -222,11 +226,14 @@ public sealed class TimelineService
                 || severityMatch.Contains(alert.Severity)
                 || (unknownSeverityMatch && !labelled.Contains(alert.Severity)));
 
-            // The inject actor name is "Inject" plus the MSEL reference.
+            // The inject actor name is "Inject" plus the MSEL reference (TimelineVocabulary.InjectActorName), so q matches the
+            // whole name ("Inject INJ-123"); a q inside the bare label matches every inject.
             if (!TimelineVocabulary.InjectLabel.Contains(search, StringComparison.OrdinalIgnoreCase))
             {
+                var labelPrefix = TimelineVocabulary.InjectLabel + " ";
                 injects = injects.Where(item =>
-                    item.Title.Contains(search) || (item.ExternalRef != null && item.ExternalRef.Contains(search)));
+                    item.Title.Contains(search)
+                    || (item.ExternalRef != null && (labelPrefix + item.ExternalRef.Trim()).Contains(search)));
             }
         }
 
@@ -438,8 +445,9 @@ public sealed class TimelineService
     }
 
     /// <summary>
-    /// Reads one source's slice: the cursor's whole scenario instant (if any), the newest <c>limit + 1</c> rows strictly
-    /// older than it, and — when that cap was hit — the whole boundary scenario instant. Never cuts a tie group.
+    /// Reads one source's slice: the cursor's exact <c>(scenario, wall)</c> tie (if any), the newest <c>limit + 1</c> rows
+    /// strictly past that position in SQL order, and, when that cap was hit, the whole boundary <c>(scenario, wall)</c> tie.
+    /// Never cuts a group that only the id can order.
     /// </summary>
     private static async Task<SourceSlice> FetchAsync(IQueryable<Candidate> source, TimelineQuery query, CancellationToken cancellationToken)
     {
@@ -448,23 +456,40 @@ public sealed class TimelineService
         if (query.Before is { } before)
         {
             var cursorTime = new DateTimeOffset(before.ScenarioUtcTicks, TimeSpan.Zero);
-            rows.AddRange(await source.Where(row => row.ScenarioTime == cursorTime).ToListAsync(cancellationToken));
-            older = source.Where(row => row.ScenarioTime < cursorTime);
+            DateTimeOffset? cursorWall = before.WallUtcTicks is { } ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+            rows.AddRange(await AtPosition(source, cursorTime, cursorWall).ToListAsync(cancellationToken));
+
+            // Strictly past the cursor's position: an older instant, or the same instant and a later place in it (null
+            // wall clocks come first, so after a null-wall cursor every row with a wall clock follows).
+            older = cursorWall is { } wall
+                ? source.Where(row => row.ScenarioTime < cursorTime || (row.ScenarioTime == cursorTime && row.WallClock < wall))
+                : source.Where(row => row.ScenarioTime < cursorTime || (row.ScenarioTime == cursorTime && row.WallClock != null));
         }
 
         var take = query.Limit + 1;
-        var head = await older.OrderByDescending(row => row.ScenarioTime).Take(take).ToListAsync(cancellationToken);
+        var head = await older
+            .OrderByDescending(row => row.ScenarioTime)
+            .ThenBy(row => row.WallClock == null ? 0 : 1)
+            .ThenByDescending(row => row.WallClock)
+            .Take(take)
+            .ToListAsync(cancellationToken);
         if (head.Count < take)
         {
             rows.AddRange(head);
             return new SourceSlice(rows, Horizon: null);
         }
 
-        var boundary = head[^1].ScenarioTime;
-        rows.AddRange(head.Where(row => row.ScenarioTime != boundary));
-        rows.AddRange(await older.Where(row => row.ScenarioTime == boundary).ToListAsync(cancellationToken));
-        return new SourceSlice(rows, boundary);
+        var boundary = head[^1];
+        rows.AddRange(head.Where(row => !(row.ScenarioTime == boundary.ScenarioTime && row.WallClock == boundary.WallClock)));
+        rows.AddRange(await AtPosition(older, boundary.ScenarioTime, boundary.WallClock).ToListAsync(cancellationToken));
+        return new SourceSlice(rows, new TimelineKey(boundary.ScenarioTime.UtcTicks, boundary.WallClock?.UtcTicks, string.Empty));
     }
+
+    /// <summary>The rows at exactly one <c>(scenario, wall)</c> position; a null wall matches only rows without one.</summary>
+    private static IQueryable<Candidate> AtPosition(IQueryable<Candidate> source, DateTimeOffset scenario, DateTimeOffset? wall) =>
+        wall is { } value
+            ? source.Where(row => row.ScenarioTime == scenario && row.WallClock == value)
+            : source.Where(row => row.ScenarioTime == scenario && row.WallClock == null);
 
     private async Task<Lookups> ReadLookupsAsync(Guid exerciseId, Guid organizationId, List<Candidate> rows, CancellationToken cancellationToken)
     {
@@ -673,8 +698,11 @@ public sealed class TimelineService
     private static bool IsAlertRow(Candidate row) =>
         row.Kind is TimelineVocabulary.KindAlertIssued or TimelineVocabulary.KindAlertCleared or TimelineVocabulary.KindAlertExpired;
 
-    /// <summary>One source's rows and, when its <c>limit + 1</c> cap was hit, the scenario instant below which it read nothing.</summary>
-    private sealed record SourceSlice(List<Candidate> Rows, DateTimeOffset? Horizon);
+    /// <summary>
+    /// One source's rows and, when its <c>limit + 1</c> cap was hit, the <c>(scenario, wall)</c> position past which it read
+    /// nothing (a <see cref="TimelineKey"/> with an empty id; compare it with <see cref="TimelineCursor.ComparePosition"/>).
+    /// </summary>
+    private sealed record SourceSlice(List<Candidate> Rows, TimelineKey? Horizon);
 
     /// <summary>The display lookups for the returned rows.</summary>
     private sealed record Lookups(

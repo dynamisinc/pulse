@@ -62,7 +62,7 @@ public static class EvaluationEndpoints
             return Results.Problem(detail: error, statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");
         }
 
-        var result = await service.ReadAsync(query!, cancellationToken);
+        var result = await service.ReadAsync(query, cancellationToken);
         return result.Outcome switch
         {
             TimelineOutcome.Ok when result.Page is { } page => Results.Json(page),

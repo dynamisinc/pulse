@@ -118,7 +118,8 @@ internal sealed class TimelineSeeder
         ?? throw new InvalidOperationException("The MsSql fixture has no connection string.");
 
     /// <summary>An exercise with nothing in it (its scenario clock stored at minute 60, live, first live at <see cref="TimelineWorld.FirstLiveAt"/>).</summary>
-    public async Task<(Guid ExerciseId, string Host)> ExerciseAsync(DateTimeOffset? firstLiveAt = null, bool neverLive = false)
+    public async Task<(Guid ExerciseId, string Host)> ExerciseAsync(
+        DateTimeOffset? firstLiveAt = null, bool neverLive = false, string timeZone = "America/New_York")
     {
         var id = Guid.NewGuid();
         var host = $"timeline-{id:N}.example.com";
@@ -129,7 +130,7 @@ internal sealed class TimelineSeeder
             OrganizationId = Organization.DefaultOrganizationId,
             Name = $"Timeline {id:N}",
             Hostname = host,
-            TimeZone = "America/New_York",
+            TimeZone = timeZone,
             Status = "live",
             CurrentScenarioTime = TimelineWorld.ScenarioStart.AddMinutes(60),
             FirstLiveAt = neverLive ? null : firstLiveAt ?? TimelineWorld.FirstLiveAt,
@@ -304,8 +305,11 @@ internal sealed class TimelineSeeder
         await seed.SaveChangesAsync();
     }
 
-    /// <summary>Inserts <paramref name="count"/> engine posts in one statement, scenario minutes spread over the count.</summary>
-    public async Task BulkPostsAsync(Guid exerciseId, int count)
+    /// <summary>
+    /// Inserts <paramref name="count"/> engine posts in one statement, each a second apart in wall clock, their scenario times
+    /// cycling over <paramref name="scenarioSpreadSeconds"/> seconds (1 puts every post in ONE scenario instant, a freeze).
+    /// </summary>
+    public async Task BulkPostsAsync(Guid exerciseId, int count, int scenarioSpreadSeconds = 7200)
     {
         await using var seed = _fixture.CreateContext();
         var scenario = TimelineWorld.ScenarioStart;
@@ -313,7 +317,7 @@ internal sealed class TimelineSeeder
         await seed.Database.ExecuteSqlAsync($@"
 INSERT INTO [Posts] ([Id], [ExerciseId], [AuthorPersonaId], [Body], [CreatedScenarioTime], [CreatedWallClock], [Origin], [ActingHumanId])
 SELECT TOP ({count}) NEWID(), {exerciseId}, NEWID(), N'bulk timeline post',
-    DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) % 7200, {scenario}),
+    DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) % {scenarioSpreadSeconds}, {scenario}),
     DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), {wall}), N'engine', N''
 FROM sys.all_objects a CROSS JOIN sys.all_objects b;");
     }

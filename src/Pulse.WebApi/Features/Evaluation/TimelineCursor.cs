@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Evaluation;
 
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
@@ -44,11 +45,42 @@ public static class TimelineCursor
     /// <summary>The newest-first comparer over <see cref="TimelineKey"/>.</summary>
     public static IComparer<TimelineKey> NewestFirst { get; } = Comparer<TimelineKey>.Create(Compare);
 
+    /// <summary>The newest-first comparer over a key's <c>(scenarioTime, wallClockTime)</c> position, ignoring the id.</summary>
+    public static IComparer<TimelineKey> NewestPositionFirst { get; } = Comparer<TimelineKey>.Create(ComparePosition);
+
     /// <summary>Compares two keys in timeline order: negative when <paramref name="x"/> comes first (is newer).</summary>
     /// <param name="x">The first key.</param>
     /// <param name="y">The second key.</param>
     /// <returns>The order.</returns>
     public static int Compare(TimelineKey? x, TimelineKey? y)
+    {
+        if (ReferenceEquals(x, y))
+        {
+            return 0;
+        }
+
+        if (x is null)
+        {
+            return 1;
+        }
+
+        if (y is null)
+        {
+            return -1;
+        }
+
+        var position = ComparePosition(x, y);
+        return position != 0 ? position : string.CompareOrdinal(y.Id, x.Id);
+    }
+
+    /// <summary>
+    /// Compares two keys by <c>(scenarioTime, wallClockTime (null first))</c> only, newest first: the part of the order the
+    /// source queries apply in SQL. Zero means the keys share a position, and only their ids order them.
+    /// </summary>
+    /// <param name="x">The first key.</param>
+    /// <param name="y">The second key.</param>
+    /// <returns>The order.</returns>
+    public static int ComparePosition(TimelineKey? x, TimelineKey? y)
     {
         if (ReferenceEquals(x, y))
         {
@@ -71,19 +103,13 @@ public static class TimelineCursor
             return scenario;
         }
 
-        var wall = (x.WallUtcTicks, y.WallUtcTicks) switch
+        return (x.WallUtcTicks, y.WallUtcTicks) switch
         {
             ({ } a, { } b) => b.CompareTo(a),
             (null, not null) => -1,
             (not null, null) => 1,
             _ => 0,
         };
-        if (wall != 0)
-        {
-            return wall;
-        }
-
-        return string.CompareOrdinal(y.Id, x.Id);
     }
 
     /// <summary>Encodes a key as an opaque cursor.</summary>
@@ -105,7 +131,7 @@ public static class TimelineCursor
     /// <param name="cursor">The client's <c>before</c> value.</param>
     /// <param name="key">The decoded key.</param>
     /// <returns>Whether the cursor is well formed.</returns>
-    public static bool TryDecode(string? cursor, out TimelineKey? key)
+    public static bool TryDecode(string? cursor, [NotNullWhen(true)] out TimelineKey? key)
     {
         key = null;
         if (string.IsNullOrEmpty(cursor) || cursor.Length > MaxEncodedLength)

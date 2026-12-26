@@ -104,6 +104,9 @@ orchestrator-owned**; it adds `builder.Services.AddEvaluation();` and `app.MapEv
 - Paging: one query per source (exercise filter + time bounds + filters, `limit + 1`), merged in
   memory. A source must never cut through a group of equal scenario times (fetch the whole boundary
   group), then apply the full cursor key in memory. Do not rely on SQL GUID ordering.
+  *Gate 1 W-001 (built):* the sources order by scenario time, then wall clock (null first, then descending) in
+  SQL and seek past the cursor's `(scenario, wall)` position, so only exact `(scenario, wall)` ties are re-read
+  whole. A long freeze then costs one page per poll, not the whole frozen instant.
 - `ContentItem`, revisions and alerts are soft-delete filtered; soft-deleted rows stay hidden.
   `InjectItem` is not; include deleted items that had fired.
 - Indexes: `Posts(ExerciseId)`, `ContentItems(ExerciseId, ChannelId, Status, PublishedScenarioTime)`,
@@ -141,5 +144,12 @@ None unbuilt. The contract above is frozen for story 06.
 - `TimelineEndpointSqlTests.Filters_NarrowByChannelOriginSearchAndInclusiveScenarioBounds` (contract filters)
 - `TimelineEndpointSqlTests.OutOfRangeLimit_BadCursor_AndUnknownFilterValues_Are400_WithNoRowData`, `TimelineUnitTests.Query_*` (AC-7)
 - `TimelineUnitTests.Excerpt_*` (contract: plain-text excerpt, max 500 chars)
-- `TimelineEndpointSqlTests.FirstPage_Over50kPosts_IsTimed` (manual check: 50,000 posts, first page of 200 in 260 to 370 ms
-  on LocalDB, 718 ms with `q`; under the 1 s threshold, so no `Posts(ExerciseId, CreatedScenarioTime)` index follow-up)
+- `TimelineEndpointSqlTests.FirstPage_Over50kPosts_IsTimed` (manual check: 50,000 posts, first page of 200 in 126 to 216 ms
+  on LocalDB, 418 ms with `q`; under the 1 s threshold, so no `Posts(ExerciseId, CreatedScenarioTime)` index follow-up)
+- `TimelineEndpointSqlTests.TenThousandPostsInOneScenarioInstant_FirstPageAndALaterPage_AreTimed` (Gate 1 W-001: 10,000
+  posts in one instant; before the SQL seek 463 to 1,037 ms first page and up to 1,311 ms for page 12, after it 121 to
+  139 ms for both)
+- `TimelineUnitTests.Position_IgnoresTheId_AndAgreesWithTheFullOrderOtherwise` (AC-6, the SQL part of the order)
+- `TimelineEndpointSqlTests.AnUnresolvableStoredZone_IsSentAsUtc_MatchingTheOffsets` (contract: `timeZone`)
+- `TimelineUnitTests.Query_FromAcceptsTheIsoShapes_ZAnOffsetOrNoneAsUtc`, `Query_FromRefusesANonIsoShape_WithAnIsoExample`
+  (contract: `from` / `to`)

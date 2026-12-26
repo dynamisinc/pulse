@@ -524,6 +524,8 @@ public sealed class TimelineEndpointSqlTests
         (await Read("?q=EMERGENCY")).Ids.Should().BeEquivalentTo(
             [$"alert_issued:{world.ClearedAlertId:D}", $"alert_cleared:{world.ClearedAlertId:D}"], "case-insensitive, on the alert label");
         (await Read($"?q=INJ-{world.Marker}")).Ids.Should().BeEquivalentTo([$"inject_fired:{world.InjectItemId:D}"]);
+        (await Read($"?q=Inject INJ-{world.Marker}")).Ids.Should().BeEquivalentTo(
+            [$"inject_fired:{world.InjectItemId:D}"], "q matches the whole inject actor name");
 
         // from / to are inclusive scenario-time bounds.
         var from = Uri.EscapeDataString(TimelineWorld.ScenarioStart.AddMinutes(6).ToString("O"));
@@ -593,6 +595,76 @@ public sealed class TimelineEndpointSqlTests
             $"50,000 posts: first page (200 rows) in {string.Join(" / ", timings)} ms; with q=bulk {q.ElapsedMilliseconds} ms.");
         page!.Items.Should().HaveCount(TimelineQuery.DefaultLimit);
         page.NextBefore.Should().NotBeNull();
+    }
+
+    [RequiresDockerFact]
+    public async Task AnUnresolvableStoredZone_IsSentAsUtc_MatchingTheOffsets()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync(timeZone: "Nowhere/Atlantis");
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        await _seed.AddAsync(exerciseId, db => db.Posts.Add(
+            TimelineSeeder.Post(exerciseId, Guid.NewGuid(), 5, "zone check", "participant", string.Empty)));
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        var page = TimelinePage.Parse(await client.GetStringAsync(Route));
+
+        page.TimeZone.Should().Be("UTC", "the offsets fall back to UTC, so the zone name must say so too");
+        page.Items.Should().ContainSingle().Which.GetProperty("scenarioTime").GetString().Should().EndWith("+00:00");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Gate 1 W-001: a long freeze puts every row in one scenario instant.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task TenThousandPostsInOneScenarioInstant_FirstPageAndALaterPage_AreTimed()
+    {
+        var (exerciseId, host) = await _seed.ExerciseAsync();
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, EnrollmentRoles.Evaluator)]);
+        await _seed.BulkPostsAsync(exerciseId, 10_000, scenarioSpreadSeconds: 1);
+
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(host, token);
+        (await client.GetAsync($"{Route}?limit=1")).StatusCode.Should().Be(HttpStatusCode.OK, "warm-up");
+
+        var firstTimings = new List<long>();
+        TimelinePage? first = null;
+        for (var run = 0; run < 3; run++)
+        {
+            var watch = Stopwatch.StartNew();
+            first = TimelinePage.Parse(await client.GetStringAsync(Route));
+            watch.Stop();
+            firstTimings.Add(watch.ElapsedMilliseconds);
+        }
+
+        // Walk 10 pages in, then time the next page (a poll deep inside the frozen group).
+        var cursor = first!.NextBefore;
+        for (var page = 0; page < 10; page++)
+        {
+            cursor = TimelinePage.Parse(await client.GetStringAsync($"{Route}?before={Uri.EscapeDataString(cursor!)}")).NextBefore;
+        }
+
+        var laterTimings = new List<long>();
+        TimelinePage? later = null;
+        for (var run = 0; run < 3; run++)
+        {
+            var watch = Stopwatch.StartNew();
+            later = TimelinePage.Parse(await client.GetStringAsync($"{Route}?before={Uri.EscapeDataString(cursor!)}"));
+            watch.Stop();
+            laterTimings.Add(watch.ElapsedMilliseconds);
+        }
+
+        _output.WriteLine(
+            $"10,000 posts in one scenario instant: first page (200 rows) in {string.Join(" / ", firstTimings)} ms; "
+            + $"page 12 in {string.Join(" / ", laterTimings)} ms.");
+
+        first.Items.Should().HaveCount(TimelineQuery.DefaultLimit);
+        first.Ids.Should().Equal(SortedIds(first.Items));
+        later!.Items.Should().HaveCount(TimelineQuery.DefaultLimit);
+        later.Ids.Should().Equal(SortedIds(later.Items));
+        Instant(later.Items[0].GetProperty("wallClockTime")).Should().BeBefore(
+            Instant(first.Items[^1].GetProperty("wallClockTime")), "page 12 continues strictly after page 1, wall clock descending");
     }
 
     private static void AssertNoTraceOf(TimelineWorld other, string body, string because)
