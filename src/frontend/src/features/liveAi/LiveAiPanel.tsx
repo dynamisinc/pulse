@@ -83,7 +83,9 @@ function errorText(error: LiveAiError, verb: 'loaded' | 'changed'): string {
     case 403:
       return 'Your role cannot change this setting.'
     default:
-      return `The live AI setting could not be ${verb}. Check your connection and try again.`
+      return verb === 'loaded'
+        ? 'The live AI setting could not be loaded. Check your connection and try again.'
+        : 'Pulse could not confirm the change. Check the setting shown here before you try again.'
   }
 }
 
@@ -107,7 +109,18 @@ export function LiveAiPanel({ scope }: { readonly scope: LiveAiScope }) {
   const query = useQuery<LiveAiState, LiveAiError>({ queryKey, queryFn: () => getLiveAi(scope) })
   const save = useMutation<LiveAiState, LiveAiError, boolean>({
     mutationFn: enabled => setLiveAi(scope, enabled),
-    onSuccess: saved => queryClient.setQueryData(queryKey, saved),
+    // A read still in flight could finish after the save and put the old value back.
+    onMutate: () => queryClient.cancelQueries({ queryKey }),
+    onSuccess: async saved => {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(queryKey, saved)
+    },
+    onError: error => {
+      // A 4xx refused the change. After anything else the save may have landed, so the old state
+      // is dropped, never shown as fact, until the server answers again.
+      if (error.status !== undefined && error.status < 500) return
+      void queryClient.resetQueries({ queryKey })
+    },
   })
   const summary = query.data ? describe(scope, query.data) : null
 
@@ -171,9 +184,9 @@ export function LiveAiPanel({ scope }: { readonly scope: LiveAiScope }) {
             </Box>
             <Typography variant="body2">{summary.text}</Typography>
           </Stack>
-          {save.isError ? <ErrorLine text={errorText(save.error, 'changed')} /> : null}
         </>
       ) : null}
+      {save.isError ? <ErrorLine text={errorText(save.error, 'changed')} /> : null}
     </Box>
   )
 }

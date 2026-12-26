@@ -237,11 +237,13 @@ public sealed partial class ReactionLoopDriver
         if (!autonomous)
         {
             // W-7: generation takes seconds, and the world can close (EndEx, Freeze, Pause engine) or the policy can be
-            // turned off / narrowed meanwhile. Re-run the lifecycle gate (the one await) and then, with no await before
+            // turned off / narrowed meanwhile. Re-run the lifecycle gate and the live-AI switches (the one await) and then, with no await before
             // the queue add, the current policy: a draft the world or the policy no longer admits is discarded and
             // recorded (heldReason), never queued for a controller to approve into a closed exercise.
-            await gate.RefreshAsync(exerciseId, cancellationToken).ConfigureAwait(false);
-            var reviewHeld = ReviewQueueHold(tick.ScopedServices, registration, registry, gate, window, intent);
+            var liveAiOff = await RefreshBoundaryAsync(gate, tick.ScopedServices, exerciseId, cancellationToken).ConfigureAwait(false);
+            var reviewHeld = liveAiOff
+                ? EngineEventPayloads.HeldSafety
+                : ReviewQueueHold(tick.ScopedServices, registration, registry, gate, window, intent);
             if (reviewHeld is not null)
             {
                 pendingEvents.Add(BuildAmbientGeneratedEvent(ambientContext, draftId, generated, publishPath: null, reviewHeld));
@@ -263,6 +265,19 @@ public sealed partial class ReactionLoopDriver
         tick.TickState.PostsThisMinute += published;
         pendingEvents.Add(BuildAmbientGeneratedEvent(ambientContext, draftId, generated, publishPath, held));
         return published;
+    }
+
+    /// <summary>
+    /// The last awaited step before an ambient burst is queued or published: re-reads the lifecycle status and the live-AI
+    /// switches TOGETHER, so neither answer ages while the other is fetched. Returns whether live AI is off. The two reads
+    /// never share a <see cref="Pulse.WebApi.Data.PulseDbContext"/>: the stored policy opens its own scope.
+    /// </summary>
+    private static async Task<bool> RefreshBoundaryAsync(
+        IEngineLifecyclePublishGate gate, IServiceProvider scopedServices, Guid exerciseId, CancellationToken cancellationToken)
+    {
+        var liveAiOff = IsLiveAiOffAsync(scopedServices, exerciseId, cancellationToken);
+        await Task.WhenAll(gate.RefreshAsync(exerciseId, cancellationToken).AsTask(), liveAiOff).ConfigureAwait(false);
+        return await liveAiOff.ConfigureAwait(false);
     }
 
     /// <summary>
@@ -300,9 +315,8 @@ public sealed partial class ReactionLoopDriver
 
         foreach (var post in burstPosts)
         {
-            // The awaits before the re-check: the durable half of the lifecycle gate (Exercise.Status) and the live-AI switches.
-            await gate.RefreshAsync(exerciseId, cancellationToken).ConfigureAwait(false);
-            if (await IsLiveAiOffAsync(tick.ScopedServices, exerciseId, cancellationToken).ConfigureAwait(false))
+            // The one await before the re-check: the durable half of the lifecycle gate (Exercise.Status) and the live-AI switches.
+            if (await RefreshBoundaryAsync(gate, tick.ScopedServices, exerciseId, cancellationToken).ConfigureAwait(false))
             {
                 return (published, EngineEventPayloads.HeldSafety);
             }

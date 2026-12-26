@@ -1,5 +1,5 @@
 /** autonomy-safety story 08: the live-AI switch, in both scopes. */
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
@@ -22,6 +22,7 @@ function renderPanel(scope: LiveAiScope) {
       <ThemeProvider theme={cobraTheme}><LiveAiPanel scope={scope} /></ThemeProvider>
     </QueryClientProvider>,
   )
+  return client
 }
 
 const failure = (status: number) =>
@@ -80,6 +81,40 @@ describe('LiveAiPanel', () => {
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Your role cannot change this setting.')
     await waitFor(() => expect(control).not.toBeChecked())
+  })
+
+  it('asks the server again, and shows its answer, when a save may have landed', async () => {
+    get.mockResolvedValueOnce({ data: { enabled: false, available: true } })
+    put.mockRejectedValue(failure(500))
+    let answer: (value: unknown) => void = () => undefined
+    get.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    renderPanel('organization')
+    await userEvent.click(await screen.findByRole('switch'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm the change/)
+    await waitFor(() => expect(screen.queryByRole('switch')).not.toBeInTheDocument())
+    answer({ data: { enabled: true, available: true } })
+    expect(await screen.findByRole('switch')).toBeChecked()
+  })
+
+  it('keeps the saved value when an older read finishes after the save', async () => {
+    get.mockResolvedValueOnce({ data: { enabled: false, available: true } })
+    put.mockResolvedValue({ data: { enabled: true, available: true } })
+    let finishOldRead: (value: unknown) => void = () => undefined
+    get.mockReturnValueOnce(new Promise(resolve => { finishOldRead = resolve }))
+    const client = renderPanel('organization')
+    const control = await screen.findByRole('switch')
+    void client.invalidateQueries()
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+
+    await userEvent.click(control)
+    await waitFor(() => expect(control).toBeChecked())
+    await act(async () => {
+      finishOldRead({ data: { enabled: false, available: true } })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/on for every exercise that has not turned it off/)).toBeVisible()
+    expect(control).toBeChecked()
   })
 
   it('never guesses a state from a malformed answer', async () => {
