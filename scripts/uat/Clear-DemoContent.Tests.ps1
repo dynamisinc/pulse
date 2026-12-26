@@ -33,7 +33,11 @@
         refuses the news part when any is live, leaving the rest of the restore as it is, unless
         -RestoreNewsOverLive;
       - weather (the third Describe, #945): products and weather alerts, scoped to this exercise and the weather
-        channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement.
+        channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement;
+      - direct messages (the fourth Describe, direct-messages story 11): the preview counts them; the archive is one
+        pinned soft-delete UPDATE on DmMessages, scoped to this exercise, in the posts' transaction and with their
+        stamp; DmConversations and DmReadStates are never read or written; the manifest records the count; -WhatIf
+        writes nothing; a restore un-archives only this exercise's rows of that run's stamp.
 
 .EXAMPLE
     Invoke-Pester scripts/uat/Clear-DemoContent.Tests.ps1 -Output Detailed
@@ -95,6 +99,11 @@ BeforeAll {
             WeatherActive = 0        # ... of them not cleared yet
             WeatherBack   = @()      # the restore UPDATE's OUTPUT rows { Status }
             AlertsBack    = 0
+            # Direct messages (story 11): none by default, for the same reason.
+            DmMessages    = 0        # live messages created before -Before (the preview's count and the archive's rows)
+            DmConversations = 0      # ... in this many conversations
+            DmKept        = 0        # live messages created since -Before
+            DmBack        = 0        # rows the DM restore UPDATE reports
             Restore       = @{}      # item id -> the status the restore UPDATE outputs (absent: it changes nothing)
             TakenBy       = @{}      # item id -> the live item holding its Inject #
             Fail          = $null    # a regex: the statement that throws
@@ -159,6 +168,9 @@ BeforeAll {
             '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
+            '\bFROM DmMessages\b' { return [pscustomobject]@{ Messages = $fake.DmMessages; Conversations = $fake.DmConversations; Kept = $fake.DmKept } }
+            '^UPDATE DmMessages SET DeletedAt = @stamp' { return $fake.DmMessages }
+            '^UPDATE DmMessages SET DeletedAt = NULL' { return $fake.DmBack }
             default { throw "Unexpected SQL: $Sql" }
         }
     }
@@ -189,7 +201,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -200,6 +212,7 @@ BeforeAll {
         if ($News -ge 0) { $manifest['newsArchived'] = $News }
         if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
         if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
+        if ($Dm -ge 0) { $manifest['dmMessagesArchived'] = $Dm }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path
         return $path
     }

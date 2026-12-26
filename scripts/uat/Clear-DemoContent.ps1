@@ -5,7 +5,7 @@
     Clears old rehearsal content from Pulse UAT so the demo opens fresh. Reversible.
 
 .DESCRIPTION
-    Five things a rehearsal leaves behind get in the way of the show:
+    Six things a rehearsal leaves behind get in the way of the show:
       - Posts. The participant feed shows every post ever made in the exercise, newest first.
       - Engine drafts. The review queue keeps every queued or held draft across restarts, and "Batch approve"
         would publish them.
@@ -17,6 +17,8 @@
         retracted copies would be kept as they are instead of seeded fresh.
       - Weather products and the alerts they raised (#945). The reset does not seed Weather, so a rehearsal's forecast,
         warning or draft stays on the page, and an active warning stays on every participant's alert bar.
+      - Direct messages (SOC-060). Every participant's inbox, and the staff view, list each conversation with its
+        latest message, so a rehearsal's messages would still be there on demo day.
 
     This script:
       1. ARCHIVES posts created (wall clock) before -Before (default: now) by setting Posts.DeletedAt. The
@@ -59,9 +61,17 @@
          sends no live push: a page that is already open keeps showing an alert until it is refreshed. And the
          sample storm (POST /api/weather/seed-sample-timeline) counts archived rows as already seeded: once
          cleared, that route creates nothing in this exercise, and only a restore brings the storm back.
-      6. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
-         vetoed and the items it archived, and the numbers of news articles, weather products and weather
-         alerts) under
+      6. ARCHIVES the exercise's DIRECT MESSAGES (DmMessages) created (wall clock) before -Before, by setting
+         DmMessages.DeletedAt, as a message removal in the app does (XC-010: the row is kept, and the central
+         soft-delete filter hides it from every participant and staff read). Only the messages are written:
+         DmMessages is the one soft-deletable DM table. A conversation (DmConversations) and its read markers
+         (DmReadStates) have no DeletedAt column and are left as they are. The app does not list a conversation
+         with no live message, so a conversation whose every message was archived drops out of the lists; a new
+         message in the show brings it back, numbered after the archived ones, with a correct unread count.
+         SQL sends no live push: an open inbox drops the messages at its next poll or refresh.
+      7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
+         vetoed and the items it archived, and the numbers of news articles, weather products, weather
+         alerts and direct messages) under
          $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
          -RestoreManifest to put everything back. A restore refuses a manifest from another database. An
          archived item whose Inject # a live item holds by then (a newer import) stays archived and is
@@ -75,7 +85,8 @@
          to restore the news too, and it ends with exit code 2 (not a clean restore).
          -RestoreNewsOverLive restores the news anyway. Weather has no such guard, because the
          reset does not seed it again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
-         the restore says how many there are.
+         the restore says how many there are. Direct messages have no guard either: a restored message goes back
+         into its own conversation, at its own number, before any message sent since the clear.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The
     manifest is written just before the commit. If the commit itself fails, whether it landed is unknown, so
@@ -225,6 +236,21 @@ $ArchiveWeatherAlertsSql = "UPDATE a SET DeletedAt = @stamp, Version = a.Version
 $RestoreWeatherSql = 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 OUTPUT inserted.Status WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
 $RestoreWeatherAlertsSql = 'UPDATE ChannelAlerts SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND SourceChannel = @channel AND DeletedAt = @stamp'
 
+# Direct messages (SOC-060, direct-messages story 11). Every statement keeps "this exercise". Only DmMessages is
+# ISoftDeletable (it alone has DeletedAt), so only it is written; DmConversations and DmReadStates are never read or
+# written. The app's own removal stamps DeletedAt and nothing else (DmMessage has no Version column), so this does
+# the same. A message keeps its Sequence, and the (ConversationId, Sequence) unique index covers archived rows, so
+# the next message is numbered after it and a restore puts it back in its place without a clash.
+$DmMessagesSql = @'
+SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Messages,
+       COUNT(DISTINCT CASE WHEN CreatedWallClock < @before THEN ConversationId END) AS Conversations,
+       COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept
+FROM DmMessages
+WHERE ExerciseId = @ex AND DeletedAt IS NULL
+'@
+$ArchiveDmSql = 'UPDATE DmMessages SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+$RestoreDmSql = 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+
 function Open-DemoDatabase {
     <# Opens the connection: an Entra token from your az login, or -ConnectionString as given. #>
     if ($ConnectionString) {
@@ -327,6 +353,10 @@ try {
         $weatherParameters = @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@stamp' = $archiveStamp }
         if ([int] $manifest.weatherArchived -gt 0) { $weatherBack = @(Invoke-Sql $RestoreWeatherSql $weatherParameters -Transaction $transaction) }
         if ([int] $manifest.weatherAlertsArchived -gt 0) { $weatherAlertsBack = Invoke-Sql $RestoreWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
+        # A manifest written before this script archived direct messages has no count: no DM statement is run. The
+        # rows are found by this exercise and the run's own stamp, so a message removed in the app stays removed.
+        $dmBack = 0
+        if ([int] $manifest.dmMessagesArchived -gt 0) { $dmBack = Invoke-Sql $RestoreDmSql @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery }
         $transaction.Commit()
         Write-Host "Restored $posts post(s), $drafts draft(s) and $items imported run-sheet item(s) from $RestoreManifest." -ForegroundColor Green
         if ([int] $manifest.newsArchived -gt 0) {
@@ -346,6 +376,9 @@ try {
             Write-Host "  Restored $($weatherBack.Count) of $([int] $manifest.weatherArchived) weather product(s) and $weatherAlertsBack of $([int] $manifest.weatherAlertsArchived) weather alert(s)." -ForegroundColor $(if ($whole) { 'Green' } else { 'Yellow' })
             $scheduledBack = @($weatherBack | Where-Object Status -eq 'scheduled').Count
             if ($scheduledBack -gt 0) { $notes.Add("$scheduledBack restored weather product(s) are SCHEDULED and publish themselves once the scenario clock passes their time: unschedule them in the console if you do not want that.") }
+        }
+        if ([int] $manifest.dmMessagesArchived -gt 0) {
+            Write-Host "  Restored $dmBack of $([int] $manifest.dmMessagesArchived) direct message(s)." -ForegroundColor $(if ($dmBack -eq [int] $manifest.dmMessagesArchived) { 'Green' } else { 'Yellow' })
         }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
         if ($newsRefused) {
@@ -388,6 +421,8 @@ try {
     $weatherToArchive = @($weatherRows | Where-Object { $_.CreatedBefore -eq 1 })
     $weatherAlerts = @(Invoke-Sql $WeatherAlertsSql $weatherReadParameters)[0]
     $weatherAlertCount = [int] $weatherAlerts.Alerts
+    $dmPreview = @(Invoke-Sql $DmMessagesSql @{ '@ex' = $exerciseId; '@before' = $Before })[0]
+    $dmCount = [int] $dmPreview.Messages
 
     Write-Host "Exercise $exerciseId ($ApiHost) on $here; current storyline $current"
     Write-Host "  Posts to archive (created before $($Before.ToString('u'))): $postCount   (kept: $keptPosts)"
@@ -415,9 +450,10 @@ try {
     Write-Host "  Weather products to archive (any status, drafts too):      $($weatherToArchive.Count)   (kept, created since: $($weatherRows.Count - $weatherToArchive.Count))"
     foreach ($product in $weatherToArchive) { Write-Host "    $($product.Status): $(([string] $product.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
     Write-Host "  Weather alerts to archive:                                 $weatherAlertCount   (not cleared yet: $([int] $weatherAlerts.NotCleared))"
+    Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))"
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
-    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
+    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
 
     # Microsecond-truncated so the stamp round-trips exactly through datetimeoffset(7) and the manifest.
     $stamp = [DateTimeOffset]::FromUnixTimeMilliseconds([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -437,6 +473,8 @@ try {
     $weatherAlertsArchived = 0
     if ($weatherToArchive.Count -gt 0) { $weatherArchived = Invoke-Sql $ArchiveWeatherSql $weatherParameters -Transaction $transaction -NonQuery }
     if ($weatherAlertCount -gt 0) { $weatherAlertsArchived = Invoke-Sql $ArchiveWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
+    $dmArchived = 0
+    if ($dmCount -gt 0) { $dmArchived = Invoke-Sql $ArchiveDmSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@before' = $Before } -Transaction $transaction -NonQuery }
 
     $folder = Join-Path $env:LOCALAPPDATA 'Pulse\demo-restore'
     New-Item -ItemType Directory -Force $folder | Out-Null
@@ -451,6 +489,7 @@ try {
         newsArchived  = [int] $newsArchived
         weatherArchived       = [int] $weatherArchived
         weatherAlertsArchived = [int] $weatherAlertsArchived
+        dmMessagesArchived    = [int] $dmArchived
     } | ConvertTo-Json -Depth 4 | Set-Content $manifestPath
     $committing = $true
     $transaction.Commit()
@@ -464,6 +503,7 @@ try {
     Write-Host "Archived $archived post(s) and $($itemRows.Count) imported run-sheet item(s); vetoed $($vetoedRows.Count) stale draft(s)." -ForegroundColor Green
     if (-not $KeepNews) { Write-Host "Archived $newsArchived news article(s). Seed them again with Seed-DemoNews.ps1." -ForegroundColor Green }
     Write-Host "Archived $weatherArchived weather product(s) and $weatherAlertsArchived weather alert(s)." -ForegroundColor Green
+    Write-Host "Archived $dmArchived direct message(s)." -ForegroundColor Green
     Write-Host "Undo with:  $undo"
     Write-Host 'Refresh the participant and console tabs to see the cleared state.'
 }
