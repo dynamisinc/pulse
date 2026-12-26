@@ -360,3 +360,116 @@ describe('refusals, counts and errors', () => {
     expect(page.style.getPropertyValue('--dm-top')).not.toBe('')
   })
 })
+
+describe('review folds', () => {
+  const refuseOnce = () => new AxiosError(
+    'x', 'E', undefined, undefined, { status: 409 } as AxiosResponse,
+  )
+
+  it('keeps every refused message until its text has been back in the composer', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    vi.spyOn(api, 'post')
+      .mockRejectedValueOnce(refuseOnce())
+      .mockRejectedValueOnce(refuseOnce())
+    const box = await composer()
+    fireEvent.change(box, { target: { value: 'First A' } })
+    fireEvent.submit(box)
+    fireEvent.change(box, { target: { value: 'Second B' } })
+    fireEvent.submit(box)
+
+    await waitFor(() => expect(box).toHaveValue('First A'))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    // A went again; B is not lost, and is next in the composer.
+    await waitFor(() => expect(box).toHaveValue('Second B'))
+    expect(within(history()).getAllByText('First A')).toHaveLength(1)
+    expect(within(history()).getByText('Second B')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(history()).not.toHaveTextContent('wasn’t accepted'))
+    expect(within(history()).getAllByText('Second B')).toHaveLength(1)
+  })
+
+  it('does not overwrite a newer draft, and keeps the refused message', async () => {
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    vi.spyOn(api, 'post').mockRejectedValueOnce(refuseOnce())
+    const box = await composer()
+    fireEvent.change(box, { target: { value: 'Refused one' } })
+    fireEvent.submit(box)
+    fireEvent.change(box, { target: { value: 'Newer draft' } })
+    await within(history()).findByText(/wasn’t accepted/)
+    expect(box).toHaveValue('Newer draft')
+
+    fireEvent.submit(box)
+    await waitFor(() => expect(box).toHaveValue('Refused one'))
+    expect(within(history()).getByText('Refused one')).toBeInTheDocument()
+  })
+
+  /** Every DM read named by `failing` errors once (and its retry), then hangs. */
+  function failThenHang(failing: (url: string) => boolean) {
+    const real = api.get.bind(api)
+    let calls = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (!failing(url)) return real(url, config)
+      calls += 1
+      return calls <= 2 ? Promise.reject(new Error('down')) : new Promise(() => {})
+    })
+    return () => calls
+  }
+
+  it.each([
+    ['list', (url: string) => url === '/dms/conversations', '/messages', LIST_POLL_MS],
+    ['thread', (url: string) => url.endsWith('/messages'), NEWSLINE, THREAD_POLL_MS],
+  ])('keeps the %s error on screen while it is asked again', async (_n, failing, entry, poll) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = failThenHang(failing)
+    renderChannel({ entries: [entry] })
+    await advance(2000)
+    const message = await screen.findByText('Messages aren’t available right now.')
+    await advance(poll + 100)
+    expect(calls()).toBeGreaterThan(2)
+    expect(message).toBeInTheDocument()
+    expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dm-resolving')).not.toBeInTheDocument()
+  })
+
+  it('does not announce, on return, what arrived while the thread was closed', async () => {
+    const user = userEvent.setup()
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    await user.click(screen.getByRole('link', { name: /Marisol/ }))
+    await within(history()).findByText(/block group/)
+    mockDmReceive('persona-newsline7', 'While you were away')
+    await user.click(screen.getByRole('link', { name: /Newsline 7/ }))
+    await within(await screen.findByTestId('dm-scroller')).findByText('While you were away')
+    expect(screen.getByTestId('dm-live')).toHaveTextContent('')
+  })
+
+  it('stays at the bottom when the history shrinks, unless scrolled up', async () => {
+    const resized = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      private readonly callback: () => void
+      constructor(callback: () => void) { this.callback = callback }
+      observe(element: Element) { resized.set(element, this.callback) }
+      disconnect() {}
+    })
+    renderChannel({ entries: [NEWSLINE] })
+    await exchangeLoaded()
+    const scroller = screen.getByTestId('dm-scroller')
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 1000 },
+      clientHeight: { configurable: true, value: 300 },
+      scrollTop: { configurable: true, writable: true, value: 700 },
+    })
+    fireEvent.scroll(scroller)
+    scroller.scrollTop = 600 // the browser leaves the offset short after a shrink
+    act(() => resized.get(scroller)?.())
+    expect(scroller.scrollTop).toBe(1000)
+
+    scroller.scrollTop = 100
+    fireEvent.scroll(scroller)
+    act(() => resized.get(scroller)?.())
+    expect(scroller.scrollTop).toBe(100)
+  })
+})

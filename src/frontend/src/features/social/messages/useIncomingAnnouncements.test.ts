@@ -25,17 +25,31 @@ describe('useIncomingAnnouncements', () => {
       ({ list }) => useIncomingAnnouncements(list, closed),
       { initialProps: { list: [conversation('Ann', 4), conversation('Bo', 0)] } },
     )
-    expect(result.current).toBe('')
+    expect(result.current.text).toBe('')
 
     rerender({ list: [conversation('Ann', 5), conversation('Bo', 0)] })
-    expect(result.current).toBe('New message from Ann')
+    expect(result.current.text).toBe('New message from Ann')
     rerender({ list: [conversation('Ann', 7), conversation('Bo', 0)] })
     rerender({ list: [conversation('Ann', 7), conversation('Bo', 3)] })
-    expect(result.current).toBe('New message from Ann')
+    expect(result.current.text).toBe('New message from Ann')
 
     act(() => { vi.advanceTimersByTime(ANNOUNCE_BATCH_MS) })
-    expect(result.current).toBe('5 new messages')
+    expect(result.current.text).toBe('5 new messages')
     act(() => { vi.advanceTimersByTime(ANNOUNCE_BATCH_MS) })
-    expect(result.current).toBe('')
+    expect(result.current.text).toBe('')
+  })
+
+  it('marks a repeat of the same words as a new batch', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(
+      ({ unread }) => useIncomingAnnouncements([conversation('Ann', unread)], closed),
+      { initialProps: { unread: 0 } },
+    )
+    rerender({ unread: 1 })
+    const first = result.current
+    rerender({ unread: 2 })
+    act(() => { vi.advanceTimersByTime(ANNOUNCE_BATCH_MS) })
+    expect(result.current.text).toBe(first.text)
+    expect(result.current.batch).toBeGreaterThan(first.batch)
   })
 })

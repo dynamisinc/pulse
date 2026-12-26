@@ -4,7 +4,9 @@
  * The text for the Messages page's polite live region (NFR-001). Arrivals are
  * BATCHED: the first is spoken at once, later ones are counted and spoken
  * together after {@link ANNOUNCE_BATCH_MS}, never one announcement each.
- * What was already there when the page or thread loaded is never announced.
+ * What was already there when the page or thread loaded is never announced: the
+ * caller passes `messages` only once they have been read since the thread opened.
+ * `batch` changes with every announcement, even one with the same words.
  * The open thread is watched message by message; other conversations through the
  * list's unread counts.
  */
@@ -22,6 +24,11 @@ function describe(pending: ReadonlyMap<string, number>): string {
   return total === 1 ? `New message${from}` : `${total} new messages${from}`
 }
 
+export interface Announcement {
+  readonly text: string
+  readonly batch: number
+}
+
 export function useIncomingAnnouncements(
   conversations: readonly DmConversation[],
   open: {
@@ -29,18 +36,19 @@ export function useIncomingAnnouncements(
     readonly name: string
     readonly messages: readonly DmMessage[] | undefined
   },
-): string {
-  const [spoken, setSpoken] = useState('')
+): Announcement {
+  const [spoken, setSpoken] = useState<Announcement>({ text: '', batch: 0 })
   const pending = useRef(new Map<string, number>())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const flush = useCallback(function speak() {
     timer.current = undefined
     if (pending.current.size === 0) {
-      setSpoken('')
+      setSpoken(({ batch }) => ({ text: '', batch }))
       return
     }
-    setSpoken(describe(pending.current))
+    const text = describe(pending.current)
+    setSpoken(({ batch }) => ({ text, batch: batch + 1 }))
     pending.current = new Map()
     timer.current = setTimeout(speak, ANNOUNCE_BATCH_MS)
   }, [])
@@ -70,11 +78,13 @@ export function useIncomingAnnouncements(
   const threadSeen = useRef<{ id: string, upTo: number } | undefined>(undefined)
   const { counterpartId, name, messages } = open
   useEffect(() => {
+    // Another thread (or none) is open: the old baseline no longer applies.
+    if (threadSeen.current?.id !== counterpartId) threadSeen.current = undefined
     if (counterpartId === undefined || messages === undefined) return
     const seen = threadSeen.current
     const upTo = messages.at(-1)?.sequence ?? 0
     threadSeen.current = { id: counterpartId, upTo }
-    if (seen === undefined || seen.id !== counterpartId) return
+    if (seen === undefined) return
     const arrived = messages.filter(m => !m.fromSelf && m.sequence > seen.upTo).length
     if (arrived > 0) add(name, arrived)
   }, [counterpartId, name, messages, add])

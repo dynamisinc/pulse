@@ -86,7 +86,7 @@ function MessagesBody({ scope, conversations }: MessagesBodyProps) {
   const announcement = useIncomingAnnouncements(conversations, {
     counterpartId: withId,
     name: counterpart?.displayName ?? '',
-    messages: thread.data,
+    messages: thread.fresh ? thread.data : undefined,
   })
 
   // Phone: the list and the conversation replace each other, so move focus with them
@@ -146,7 +146,7 @@ function MessagesBody({ scope, conversations }: MessagesBodyProps) {
         counterpart={counterpart}
         conversationId={conversation?.id}
         messages={thread.data}
-        failed={thread.isError}
+        failed={thread.failed}
         canWrite={canWrite}
         header={threadHeader}
       />
@@ -197,7 +197,8 @@ function MessagesBody({ scope, conversations }: MessagesBodyProps) {
         {(!phone || showThread) && pane}
       </div>
       <div className={styles.srOnly} aria-live="polite" aria-atomic="true" data-testid="dm-live">
-        {announcement}
+        {/* A new node per batch, so the same words twice are still announced. */}
+        <span key={announcement.batch}>{announcement.text}</span>
       </div>
     </section>
   )

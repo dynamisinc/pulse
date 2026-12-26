@@ -8,6 +8,7 @@
  * never be shown to another (XC-001).
  */
 
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { listConversations, listMessages } from './dmService'
@@ -38,10 +39,26 @@ export function isDmRefusal(error: unknown): boolean {
   return status === 403 || status === 404
 }
 
+/**
+ * The last failure, held until a read succeeds. React Query clears `error` while
+ * it refetches a query that has no data, which would blink the error away (and
+ * re-announce it) on every poll.
+ */
+function useLatchedError(query: {
+  readonly data: unknown
+  readonly error: unknown
+  readonly errorUpdateCount: number
+}): unknown {
+  const [latched, setLatched] = useState<unknown>(null)
+  if (query.error !== null && query.error !== latched) setLatched(query.error)
+  if (query.error !== null) return query.error
+  return query.data === undefined && query.errorUpdateCount > 0 ? latched : null
+}
+
 const retryOnce = (count: number, error: unknown) => !isDmRefusal(error) && count < 1
 
 export function useConversationList(scope: DmScope | undefined) {
-  return useQuery<DmConversation[]>({
+  const query = useQuery<DmConversation[]>({
     queryKey: scope === undefined ? ['dms', 'none'] : dmKeys.conversations(scope),
     queryFn: listConversations,
     enabled: scope !== undefined,
@@ -51,6 +68,8 @@ export function useConversationList(scope: DmScope | undefined) {
     refetchInterval: query =>
       isDmRefusal(query.state.error) ? UNAVAILABLE_POLL_MS : LIST_POLL_MS,
   })
+  const error = useLatchedError(query)
+  return { data: query.data, error }
 }
 
 /**
@@ -74,7 +93,7 @@ export function useThreadMessages(
   const client = useQueryClient()
   const enabled = scope !== undefined && conversationId !== undefined
   const key = enabled ? dmKeys.messages(scope, conversationId) : ['dms', 'none', 'messages']
-  return useQuery<DmMessage[]>({
+  const query = useQuery<DmMessage[]>({
     queryKey: key,
     queryFn: async () => {
       const fresh = await listMessages(conversationId ?? '')
@@ -86,4 +105,11 @@ export function useThreadMessages(
     refetchOnWindowFocus: true,
     refetchInterval: THREAD_POLL_MS,
   })
+  const error = useLatchedError(query)
+  return {
+    data: query.data,
+    failed: error !== null,
+    /** `data` comes from a read made since this conversation was opened, not the cache. */
+    fresh: query.isFetchedAfterMount && !query.isError,
+  }
 }
