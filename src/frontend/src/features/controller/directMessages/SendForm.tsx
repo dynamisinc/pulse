@@ -21,7 +21,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { codePointLength, sendFailure } from './dmModel'
-import { staffDmKeys } from './dmStaffQueries'
+import { staffDmKeys } from './dmStaffKeys'
 import { sendStaffMessage } from './dmStaffService'
 import { STAFF_DM_BODY_MAX, type StaffDmMessage } from './types'
 

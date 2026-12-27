@@ -8,32 +8,16 @@
  */
 
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import {
   THREAD_PAGE_SIZE,
   listStaffConversations,
   listStaffMessages,
 } from './dmStaffService'
+import { retryServerFaultOnce, staffDmKeys } from './dmStaffKeys'
 import type { StaffDmFilters } from './types'
 
 export const STAFF_DM_POLL_MS = 10_000
-
-export const staffDmKeys = {
-  all: (exerciseId: string) => ['staffDms', exerciseId] as const,
-  availability: (exerciseId: string) => ['staffDms', exerciseId, 'availability'] as const,
-  list: (exerciseId: string, filters: StaffDmFilters) =>
-    ['staffDms', exerciseId, 'list', filters.needsReply, filters.personaId] as const,
-  thread: (exerciseId: string, conversationId: string) =>
-    ['staffDms', exerciseId, 'thread', conversationId] as const,
-}
-
-/** 4xx answers will not change by asking again at once. */
-export function retryServerFaultOnce(count: number, error: unknown): boolean {
-  const status = isAxiosError(error) ? error.response?.status : undefined
-  if (status !== undefined && status < 500) return false
-  return count < 1
-}
 
 export function useStaffConversations(filters: StaffDmFilters) {
   const { exerciseId } = useExerciseContext()

@@ -61,12 +61,11 @@ function isMessage(value: unknown): value is StaffDmMessage {
 export async function listStaffConversations(
   filters: StaffDmFilters,
   before?: string,
-  limit: number = LIST_PAGE_SIZE,
 ): Promise<StaffDmConversationPage> {
   const { data } = await api.get<unknown>('/staff/dms/conversations', {
     ...transport,
     params: {
-      limit,
+      limit: LIST_PAGE_SIZE,
       ...(filters.needsReply ? { needsReply: true } : {}),
       ...(filters.personaId !== '' ? { personaId: filters.personaId } : {}),
       ...(before !== undefined ? { before } : {}),
