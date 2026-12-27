@@ -70,6 +70,9 @@ public sealed partial class ReadyScenarioService
     /// <summary>The 409 text while another load of the same exercise is running.</summary>
     public const string BusyMessage = "A scenario is being loaded into this exercise right now. Wait a moment, then check this page again.";
 
+    /// <summary>The 409 text when the exercise went live during the load.</summary>
+    public const string StartedMessage = "The exercise started while the scenario was loading, so the load stopped. What was added is kept.";
+
     private static readonly string[] Channels = [ChannelCatalog.SocialChannelId, ChannelVocabulary.News];
 
     private readonly PulseDbContext _db;
@@ -198,6 +201,12 @@ public sealed partial class ReadyScenarioService
             return new ReadyScenarioLoadResult(ReadyScenarioOutcome.Conflict, Detail: BusyMessage);
         }
 
+        // Read again under the lock: the exercise may have started since the first check.
+        if (!await IsOpenAsync(exercise.Id, cancellationToken))
+        {
+            return new ReadyScenarioLoadResult(ReadyScenarioOutcome.Conflict, Detail: ClosedMessage);
+        }
+
         if (await LoadedAsync(cancellationToken) is { } loaded && loaded.Key != pack.Key)
         {
             return new ReadyScenarioLoadResult(ReadyScenarioOutcome.Conflict, Detail: OtherScenarioMessage(loaded));
@@ -209,7 +218,8 @@ public sealed partial class ReadyScenarioService
             await ApplySettingsAsync(pack, writing);
             var personasAdded = await AddPersonasAsync(pack, exercise, staff.StaffUserId, writing);
             var postsAdded = await AddOpeningPostsAsync(pack, exercise.Id, staff.StaffUserId, writing);
-            var (published, drafted) = await AddStoriesAsync(pack, staff.StaffUserId, writing);
+            var (published, drafted) = await AddStoriesAsync(pack, exercise.Id, staff.StaffUserId, writing);
+            await StopIfStartedAsync(exercise.Id, writing);
             var aiScenarioSet = await SetAiScenarioAsync(pack.AiScenario, writing);
 
             LogLoaded(pack.Key, exercise.Id, staff.StaffUserId, personasAdded, postsAdded, published + drafted);
@@ -223,6 +233,11 @@ public sealed partial class ReadyScenarioService
                 StoriesDrafted = drafted,
                 AiScenarioSet = aiScenarioSet,
             });
+        }
+        catch (ExerciseStartedException)
+        {
+            LogStarted(pack.Key, exercise.Id);
+            return new ReadyScenarioLoadResult(ReadyScenarioOutcome.Conflict, Detail: StartedMessage);
         }
         catch (StepRefusedException refused)
         {
@@ -250,16 +265,46 @@ public sealed partial class ReadyScenarioService
             ? (id, facts)
             : null;
 
+    private async Task<bool> IsOpenAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        await _facts.GetAsync(exerciseId, cancellationToken) is { } facts && PersonaCastSeedService.IsSeedingOpen(facts.Status);
+
     /// <summary>
-    /// The scenario already in this exercise: the one with an account here that no other scenario has. Archived accounts
-    /// count, because their posts stay.
+    /// Ends the load once the exercise is live. Starting an exercise never waits for a load, so this is asked before each
+    /// account, each account's posts and each story: at most the one being written lands after the start.
+    /// </summary>
+    private async Task StopIfStartedAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        if (!await IsOpenAsync(exerciseId, cancellationToken))
+        {
+            throw new ExerciseStartedException();
+        }
+    }
+
+    /// <summary>
+    /// The scenario already in this exercise: the one with a story here, or with at least half of its own accounts here (a
+    /// load that stopped before its stories). One account that staff made under the same handle is not a load. Archived
+    /// accounts and deleted stories count.
     /// </summary>
     private async Task<ReadyScenarioPack?> LoadedAsync(CancellationToken cancellationToken)
     {
+        var sources = ReadyScenarioPacks.All.Select(pack => pack.ExternalSource).ToList();
+        var withStory = await _db.IncludingSoftDeleted<ContentItem>().AsNoTracking()
+            .Where(item => item.ExternalSource != null && sources.Contains(item.ExternalSource))
+            .Select(item => item.ExternalSource)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (withStory is not null)
+        {
+            return ReadyScenarioPacks.All.First(pack => pack.ExternalSource == withStory);
+        }
+
         var handles = await HandlesAsync(cancellationToken);
-        return ReadyScenarioPacks.All.FirstOrDefault(pack => pack.Personas.Any(persona =>
-            handles.ContainsKey(persona.Handle)
-            && ReadyScenarioPacks.All.Count(other => other.Personas.Any(p => p.Handle == persona.Handle)) == 1));
+        return ReadyScenarioPacks.All.FirstOrDefault(pack =>
+        {
+            var own = pack.Personas
+                .Where(persona => ReadyScenarioPacks.All.Count(other => other.Personas.Any(p => p.Handle == persona.Handle)) == 1)
+                .ToList();
+            return own.Count(persona => handles.ContainsKey(persona.Handle)) * 2 >= own.Count;
+        });
     }
 
     private async Task<Dictionary<string, Guid>> HandlesAsync(CancellationToken cancellationToken) =>
@@ -309,50 +354,55 @@ public sealed partial class ReadyScenarioService
         var added = 0;
         foreach (var source in pack.Personas.Where(persona => !existing.ContainsKey(persona.Handle)))
         {
+            await StopIfStartedAsync(exercise.Id, cancellationToken);
             var avatarId = await CopyAvatarAsync(source, cancellationToken);
+            PersonaSeedWrite write;
 
             // The account and its place in the AI cast are one write: a later load skips an account that exists.
-            await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-            var write = await _personas.CreateForSeedAsync(
-                new PersonaCreateRequest
-                {
-                    DisplayName = source.DisplayName,
-                    Handle = source.Handle,
-                    PersonaType = source.PersonaType,
-                    AudienceBand = source.AudienceBand,
-                    Verified = source.Verified,
-                    AvatarMediaId = avatarId,
-                    Bio = source.Bio,
-                    VoiceNotes = source.VoiceNotes,
-                },
-                staffUserId,
-                PersonaCastSeeder.DeriveJoinedAt(source.PersonaType, source.Handle),
-                cancellationToken);
-
-            if (write.Persona is not { } persona)
+            await using (var transaction = await _db.Database.BeginTransactionAsync(cancellationToken))
             {
-                if (avatarId is { } unused)
-                {
-                    await _media.DiscardImportedAssetAsync(unused, cancellationToken);
-                }
+                write = await _personas.CreateForSeedAsync(
+                    new PersonaCreateRequest
+                    {
+                        DisplayName = source.DisplayName,
+                        Handle = source.Handle,
+                        PersonaType = source.PersonaType,
+                        AudienceBand = source.AudienceBand,
+                        Verified = source.Verified,
+                        AvatarMediaId = avatarId,
+                        Bio = source.Bio,
+                        VoiceNotes = source.VoiceNotes,
+                    },
+                    staffUserId,
+                    PersonaCastSeeder.DeriveJoinedAt(source.PersonaType, source.Handle),
+                    cancellationToken);
 
-                // Someone else took the handle since the read above: keep theirs, as for any existing account.
-                if (write.Refusal?.Outcome == PersonaCreateOutcome.Conflict)
+                if (write.Persona is { } persona)
                 {
+                    if (source.InAiCast)
+                    {
+                        _castSwitch.Stage(persona, castable: true, PersonaCastSwitch.ReasonSeed, castExercise, staffUserId);
+                        await _db.SaveChangesAsync(cancellationToken);
+                    }
+
+                    await transaction.CommitAsync(cancellationToken);
+                    added++;
                     continue;
                 }
+            }
 
+            // Only after the transaction is over: the discard deletes the picture's row and file, and a rollback would
+            // bring back the row without its file.
+            if (avatarId is { } unused)
+            {
+                await _media.DiscardImportedAssetAsync(unused, cancellationToken);
+            }
+
+            // Someone else took the handle since the read above: keep theirs, as for any existing account.
+            if (write.Refusal?.Outcome != PersonaCreateOutcome.Conflict)
+            {
                 throw new StepRefusedException($"@{source.Handle} was refused: {write.Refusal?.Error}");
             }
-
-            if (source.InAiCast)
-            {
-                _castSwitch.Stage(persona, castable: true, PersonaCastSwitch.ReasonSeed, castExercise, staffUserId);
-                await _db.SaveChangesAsync(cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            added++;
         }
 
         return added;
@@ -410,6 +460,11 @@ public sealed partial class ReadyScenarioService
                 new EngagementBaselineRequest(post.Like, post.Repost, post.Reply))).ToList();
             var result = await _history.AddAsync(personaId, items, staffUserId, cancellationToken);
 
+            if (result is { Outcome: PersonaHistoryOutcome.Conflict, Error: PersonaHistoryMessages.LifecycleClosed })
+            {
+                throw new ExerciseStartedException();
+            }
+
             // An archived account of the same name takes no new posts. That is the staff's choice, not a failure.
             if (result.Outcome is not (PersonaHistoryOutcome.Ok or PersonaHistoryOutcome.Conflict))
             {
@@ -423,8 +478,10 @@ public sealed partial class ReadyScenarioService
     }
 
     private async Task<(int Published, int Drafted)> AddStoriesAsync(
-        ReadyScenarioPack pack, Guid staffUserId, CancellationToken cancellationToken)
+        ReadyScenarioPack pack, Guid exerciseId, Guid staffUserId, CancellationToken cancellationToken)
     {
+        await StopIfStartedAsync(exerciseId, cancellationToken);
+
         // After the accounts, so each outlet is paired with its own.
         var defaults = await _outlets.AddDefaultsAsync(
             new OutletDefaultsRequest { ChannelId = ChannelVocabulary.News }, cancellationToken);
@@ -447,6 +504,7 @@ public sealed partial class ReadyScenarioService
         var drafted = 0;
         foreach (var article in pack.Articles)
         {
+            await StopIfStartedAsync(exerciseId, cancellationToken);
             Guid id;
             if (existing.TryGetValue(article.Ref, out var found))
             {
@@ -562,6 +620,15 @@ public sealed partial class ReadyScenarioService
 
     [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Ready-made story {Ref} was left out: the exercise has no outlet {Outlet}.")]
     private partial void LogOutletMissing(string @ref, string outlet);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Warning,
+        Message = "Loading ready-made scenario {Key} into exercise {ExerciseId} stopped because the exercise started.")]
+    private partial void LogStarted(string key, Guid exerciseId);
+
+    /// <summary>The exercise went live during the load. Never leaves this class.</summary>
+    private sealed class ExerciseStartedException : Exception;
 
     /// <summary>One of the services refused a step. Never leaves this class.</summary>
     private sealed class StepRefusedException(string message) : Exception(message);

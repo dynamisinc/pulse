@@ -6,9 +6,14 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ReadyScenarios;
@@ -175,6 +180,72 @@ public sealed class ReadyScenarioLoadTests
     }
 
     [RequiresDockerFact]
+    public async Task Load_ExerciseStartsPartWay_StopsAndSaysSo()
+    {
+        var pack = ReadyScenarioPacks.Find("dark-switch")!;
+        Run? started = null;
+        var hook = new BeforePersonaInsert(pack.Personas[3].Handle, async () =>
+        {
+            await using var db = started!.Db();
+            await db.Exercises.Where(e => e.Id == started.World.ExerciseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "live"));
+        });
+        await using var run = started = await Run.StartAsync(_fixture, interceptor: hook);
+
+        using var response = await run.PostAsync(pack.Key);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()
+            .Should().Be(ReadyScenarioService.StartedMessage);
+        await using var after = run.Db();
+        var handles = pack.Personas.Select(p => p.Handle).ToList();
+        (await after.Personas.CountAsync(p => handles.Contains(p.Handle))).Should().Be(4, "only the account being written lands");
+        (await after.Posts.AnyAsync(p => p.IsSetupContent)).Should().BeFalse();
+        (await after.ContentItems.AnyAsync()).Should().BeFalse();
+        (await after.ExerciseScenarios.AnyAsync()).Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
+    public async Task Load_HandleTakenMeanwhile_KeepsTheirAccount_AndLeavesNoUnusedPicture()
+    {
+        var pack = ReadyScenarioPacks.Find("dark-switch")!;
+        var taken = pack.Personas[3].Handle;
+        Run? started = null;
+        var hook = new BeforePersonaInsert(taken, () => started!.AddPersonaAsync(taken));
+        await using var run = started = await Run.StartAsync(_fixture, interceptor: hook);
+
+        var result = await run.LoadAsync(pack.Key);
+
+        result.GetProperty("personasAdded").GetInt32().Should().Be(pack.Personas.Count - 1);
+        await using var db = run.Db();
+        (await db.Personas.SingleAsync(p => p.Handle == taken)).DisplayName.Should().Be("Made by staff");
+        (await db.MediaAssets.CountAsync()).Should().Be(pack.Personas.Count - 1, "the unused picture's row went with its file");
+    }
+
+    [RequiresDockerFact]
+    public async Task Load_StaffMadeOneAccountWithAScenarioHandle_IsNotALoadedScenario()
+    {
+        await using var run = await Run.StartAsync(_fixture);
+        await run.AddPersonaAsync("LarkmoorEM");
+
+        (await run.ListAsync()).GetProperty("loadedKey").ValueKind.Should().Be(JsonValueKind.Null);
+        await run.LoadAsync("red-signal");
+        (await run.ListAsync()).GetProperty("loadedKey").GetString().Should().Be("red-signal");
+    }
+
+    [RequiresDockerFact]
+    public async Task List_LoadStoppedBeforeItsStories_StillNamesTheScenario()
+    {
+        await using var run = await Run.StartAsync(_fixture);
+        foreach (var persona in ReadyScenarioPacks.Find("dark-switch")!.Personas.Take(10))
+        {
+            await run.AddPersonaAsync(persona.Handle);
+        }
+
+        (await run.ListAsync()).GetProperty("loadedKey").GetString().Should().Be("dark-switch");
+    }
+
+    [RequiresDockerFact]
     public async Task Load_NeverReachesAnotherExercise()
     {
         await using var run = await Run.StartAsync(_fixture);
@@ -230,11 +301,20 @@ public sealed class ReadyScenarioLoadTests
         public HttpClient Client { get; }
 
         public static async Task<Run> StartAsync(
-            MsSqlContainerFixture fixture, string status = "build", MatrixRole role = MatrixRole.Planner)
+            MsSqlContainerFixture fixture,
+            string status = "build",
+            MatrixRole role = MatrixRole.Planner,
+            IInterceptor? interceptor = null)
         {
             var world = await RoleMatrixWorld.SeedAsync(fixture, status);
             var host = new RoleMatrixHost(fixture.ConnectionString!);
-            return new Run(fixture, world, host, world.Client(host, await world.TokenForAsync(role)));
+
+            // Disposing the host disposes the one built from it.
+            var serving = interceptor is null
+                ? host
+                : host.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+                    services => services.ConfigureDbContext<PulseDbContext>(options => options.AddInterceptors(interceptor))));
+            return new Run(fixture, world, host, world.Client(serving, await world.TokenForAsync(role)));
         }
 
         public Task<HttpResponseMessage> PostAsync(string key) =>
@@ -250,12 +330,46 @@ public sealed class ReadyScenarioLoadTests
         public Task<JsonElement> ListAsync() =>
             Client.GetFromJsonAsync<JsonElement>(new Uri(ReadyScenarioEndpoints.Route, UriKind.Relative));
 
+        public async Task AddPersonaAsync(string handle)
+        {
+            await using var db = Db();
+            db.Personas.Add(new Persona
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = World.ExerciseId,
+                Handle = handle,
+                DisplayName = "Made by staff",
+                Kind = "npc",
+                PersonaType = "resident",
+                AudienceBand = "local",
+            });
+            await db.SaveChangesAsync();
+        }
+
         public PulseDbContext Db() => _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = World.ExerciseId });
 
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
             await _host.DisposeAsync();
+        }
+    }
+
+    /// <summary>Runs an action once, just before the account with the given handle is saved.</summary>
+    private sealed class BeforePersonaInsert(string handle, Func<Task> action) : SaveChangesInterceptor
+    {
+        private int _fired;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<Persona>().Any(e => e.State == EntityState.Added && e.Entity.Handle == handle)
+                && Interlocked.Exchange(ref _fired, 1) == 0)
+            {
+                await action();
+            }
+
+            return result;
         }
     }
 }

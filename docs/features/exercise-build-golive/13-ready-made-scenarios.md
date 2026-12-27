@@ -14,6 +14,7 @@ same keys (`dark-switch`, `red-signal`, `quiet-line`), so a planner can load bot
 - [x] Given a scenario was loaded, when it is loaded again, then only what is missing is added. Staff edits, removed posts and an AI scenario of their own are kept.
 - [x] Given an exercise already holds one ready-made scenario, when another is loaded, then it is refused with the reason and nothing is written.
 - [x] Given a live, paused or ended exercise, then loading is refused.
+- [x] Given an exercise that starts during a load, then the load stops and says so. Starting never waits for a load.
 - [x] Isolation (COR-001): the exercise comes only from the session. A load never reaches another exercise.
 - [x] Only a planner can list or load (a controller, evaluator, org admin and participant are refused).
 - [x] Verification (SOC-052): each scenario has an unverified lookalike of an official account, and the AI never posts as it.
@@ -32,6 +33,7 @@ Cadence.
 - News stories carry `ExternalSource = pulse-ready-{key}` and a stable `ExternalRef`. Never rename a ref.
 - The AI scenario says only what a resident knows at the start. Never put a later inject in it: AI accounts would post it early.
 - One load at a time per exercise (`SqlApplicationLock` on a connection of its own).
+- "Loaded" means one of its stories is here, or at least half of the accounts only it has. One account that staff made under the same handle does not count.
 - Not one transaction: the publish funnel saves and broadcasts story by story. Repeating the load finishes a stopped one.
 
 ## Tests
