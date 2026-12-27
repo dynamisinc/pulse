@@ -25,8 +25,8 @@ using Pulse.WebApi.Data.Entities;
 /// </para>
 /// <para>
 /// <b>needsReply is derived, never stored (OD-3):</b> the latest live message is from a participant-held persona and the
-/// other member is a persona no participant holds. "Held" is a live participant-world enrollment of this exercise naming
-/// the persona.
+/// other member is a persona no participant holds. "Held" is <see cref="StaffDmHeldPersonas"/>: a live enrollment, or a
+/// live participant session, of this exercise naming the persona.
 /// </para>
 /// </remarks>
 public sealed class StaffDmReadService
@@ -86,72 +86,9 @@ public sealed class StaffDmReadService
         }
 
         var pageSize = limit ?? DefaultPageSize;
-
-        // "Held": a live participant-world enrollment of this exercise naming the persona (a staff enrollment never carries
-        // a persona: CK_Enrollments_PersonaId_ParticipantRolesOnly).
-        var held = _dbContext.Enrollments.Active().Where(enrollment => enrollment.ExerciseId == exerciseId);
-
-        var conversations = _dbContext.DmConversations
-            .AsNoTracking()
-            .Where(conversation => conversation.ExerciseId == exerciseId);
-        if (personaId is { } member)
-        {
-            conversations = conversations.Where(
-                conversation => conversation.PersonaLowId == member || conversation.PersonaHighId == member);
-        }
-
-        // The latest LIVE message is a correlated scalar TOP 1 by sequence (a backward seek on the (ConversationId,
-        // Sequence) index that steps past removed rows), as in the participant list; the sender likewise. Both held flags
-        // and needsReply are computed in SQL, so the filter and the "no live message" rule apply BEFORE paging.
-        var rows = conversations
-            .Select(conversation => new
-            {
-                conversation.Id,
-                conversation.PersonaLowId,
-                conversation.PersonaHighId,
-                conversation.LastMessageWallClock,
-                LastId = _dbContext.DmMessages
-                    .Where(message => message.ConversationId == conversation.Id)
-                    .OrderByDescending(message => message.Sequence)
-                    .Select(message => (Guid?)message.Id)
-                    .FirstOrDefault(),
-                LastSender = _dbContext.DmMessages
-                    .Where(message => message.ConversationId == conversation.Id)
-                    .OrderByDescending(message => message.Sequence)
-                    .Select(message => (Guid?)message.SenderPersonaId)
-                    .FirstOrDefault(),
-                LowHeld = held.Any(enrollment => enrollment.PersonaId == conversation.PersonaLowId),
-                HighHeld = held.Any(enrollment => enrollment.PersonaId == conversation.PersonaHighId),
-            })
-            .Where(row => row.LastId != null)
-            .Select(row => new
-            {
-                row.Id,
-                row.PersonaLowId,
-                row.PersonaHighId,
-                row.LastMessageWallClock,
-                row.LastId,
-                row.LowHeld,
-                row.HighHeld,
-                NeedsReply = (row.LastSender == row.PersonaLowId && row.LowHeld && !row.HighHeld)
-                    || (row.LastSender == row.PersonaHighId && row.HighHeld && !row.LowHeld),
-            });
-
-        if (needsReply is { } wanted)
-        {
-            rows = rows.Where(row => row.NeedsReply == wanted);
-        }
-
-        if (cursor is { } after)
-        {
-            // Newest first, ties broken by id ascending: the next page is strictly after the cursor in that order.
-            rows = rows.Where(row => row.LastMessageWallClock < after.WallClock
-                || (row.LastMessageWallClock == after.WallClock && row.Id.CompareTo(after.Id) > 0));
-        }
+        var rows = BuildListQuery(exerciseId, needsReply, personaId, cursor, DateTimeOffset.UtcNow);
 
         var page = await rows
-            .OrderByDescending(row => row.LastMessageWallClock)
-            .ThenBy(row => row.Id)
             .Take(pageSize + 1)
             .ToListAsync(cancellationToken);
 
@@ -167,7 +104,7 @@ public sealed class StaffDmReadService
             return StaffDmReadResult<StaffDmConversationPageDto>.Ok(new StaffDmConversationPageDto { Items = [], NextBefore = null });
         }
 
-        var lastIds = page.Select(row => row.LastId!.Value).ToArray();
+        var lastIds = page.Select(row => row.LastId).ToArray();
         var lastMessages = await _dbContext.DmMessages
             .AsNoTracking()
             .Where(message => message.ExerciseId == exerciseId && lastIds.Contains(message.Id))
@@ -193,7 +130,7 @@ public sealed class StaffDmReadService
         {
             // A message removed between the two reads, or a member that no longer resolves in scope, drops the row rather
             // than render it half-known. The cursor still comes from the paged SQL rows, so paging stays exact.
-            if (!lastMessages.TryGetValue(row.LastId!.Value, out var last)
+            if (!lastMessages.TryGetValue(row.LastId, out var last)
                 || !personas.TryGetValue(row.PersonaLowId, out var low)
                 || !personas.TryGetValue(row.PersonaHighId, out var high))
             {
@@ -226,6 +163,81 @@ public sealed class StaffDmReadService
             Items = items,
             NextBefore = nextBefore,
         });
+    }
+
+    /// <summary>
+    /// The list query, unexecuted and ordered: the exercise's conversations that have a live message, with both held flags
+    /// and <c>needsReply</c> computed in SQL, the filters and the cursor applied, newest activity first. Internal so a test
+    /// can read its SQL.
+    /// </summary>
+    /// <param name="exerciseId">The server-resolved exercise.</param>
+    /// <param name="needsReply">Only rows whose <c>needsReply</c> equals this, or <c>null</c> for all.</param>
+    /// <param name="personaId">Only conversations this persona is a member of, or <c>null</c> for all.</param>
+    /// <param name="cursor">Only rows strictly after this (wall clock, id) in list order, or <c>null</c>.</param>
+    /// <param name="now">The server wall clock live sessions are judged against.</param>
+    /// <returns>The query.</returns>
+    internal IQueryable<StaffDmListRow> BuildListQuery(
+        Guid exerciseId, bool? needsReply, Guid? personaId, (DateTimeOffset WallClock, Guid Id)? cursor, DateTimeOffset now)
+    {
+        // "Held" is StaffDmHeldPersonas' one definition: a live enrollment, or a live participant session, naming the persona.
+        var held = StaffDmHeldPersonas.For(_dbContext, exerciseId, now);
+        var heldEnrollments = held.Enrollments;
+        var liveSessions = held.LiveSessions;
+
+        var conversations = _dbContext.DmConversations
+            .AsNoTracking()
+            .Where(conversation => conversation.ExerciseId == exerciseId);
+        if (personaId is { } member)
+        {
+            conversations = conversations.Where(
+                conversation => conversation.PersonaLowId == member || conversation.PersonaHighId == member);
+        }
+
+        // The latest LIVE message is ONE correlated scalar TOP 1 by sequence (a backward seek on the (ConversationId,
+        // Sequence) index that steps past removed rows), INNER JOINed back to its row by primary key for the sender. The
+        // inner join is also the "no live message" rule. Deliberately not FirstOrDefault of {Id, SenderPersonaId} (EF
+        // repeats the correlated read once per member use) nor SelectMany ... Take(1) (EF turns that into a ROW_NUMBER over
+        // every message of the exercise); ListQuery_ReadsTheLatestMessageOnce_AndNeverNumbersTheMessageTable pins the SQL.
+        // The held flags and needsReply are computed in SQL too, so the filters and the "no live message" rule apply
+        // BEFORE paging: an empty conversation takes no page slot and never becomes a cursor.
+        var rows =
+            from conversation in conversations
+            let lastId = _dbContext.DmMessages
+                .Where(message => message.ConversationId == conversation.Id)
+                .OrderByDescending(message => message.Sequence)
+                .Select(message => (Guid?)message.Id)
+                .FirstOrDefault()
+            join last in _dbContext.DmMessages on lastId equals (Guid?)last.Id
+            let lowHeld = heldEnrollments.Any(enrollment => enrollment.PersonaId == conversation.PersonaLowId)
+                || liveSessions.Any(session => session.PersonaId == conversation.PersonaLowId)
+            let highHeld = heldEnrollments.Any(enrollment => enrollment.PersonaId == conversation.PersonaHighId)
+                || liveSessions.Any(session => session.PersonaId == conversation.PersonaHighId)
+            select new StaffDmListRow
+            {
+                Id = conversation.Id,
+                PersonaLowId = conversation.PersonaLowId,
+                PersonaHighId = conversation.PersonaHighId,
+                LastMessageWallClock = conversation.LastMessageWallClock,
+                LastId = last.Id,
+                LowHeld = lowHeld,
+                HighHeld = highHeld,
+                NeedsReply = (last.SenderPersonaId == conversation.PersonaLowId && lowHeld && !highHeld)
+                    || (last.SenderPersonaId == conversation.PersonaHighId && highHeld && !lowHeld),
+            };
+
+        if (needsReply is { } wanted)
+        {
+            rows = rows.Where(row => row.NeedsReply == wanted);
+        }
+
+        if (cursor is { } after)
+        {
+            // Newest first, ties broken by id ascending: the next page is strictly after the cursor in that order.
+            rows = rows.Where(row => row.LastMessageWallClock < after.WallClock
+                || (row.LastMessageWallClock == after.WallClock && row.Id.CompareTo(after.Id) > 0));
+        }
+
+        return rows.OrderByDescending(row => row.LastMessageWallClock).ThenBy(row => row.Id);
     }
 
     /// <summary>
@@ -312,6 +324,34 @@ public sealed class StaffDmReadService
         parsed = (new DateTimeOffset(ticks, TimeSpan.Zero), id);
         return true;
     }
+}
+
+/// <summary>One row of the staff list query (<see cref="StaffDmReadService.BuildListQuery"/>), before projection.</summary>
+internal sealed class StaffDmListRow
+{
+    /// <summary>The conversation id.</summary>
+    public Guid Id { get; init; }
+
+    /// <summary>The low member.</summary>
+    public Guid PersonaLowId { get; init; }
+
+    /// <summary>The high member.</summary>
+    public Guid PersonaHighId { get; init; }
+
+    /// <summary>The latest message's server wall clock (orders the list; the cursor's first key).</summary>
+    public DateTimeOffset LastMessageWallClock { get; init; }
+
+    /// <summary>The latest live message.</summary>
+    public Guid LastId { get; init; }
+
+    /// <summary>Whether a participant holds the low member.</summary>
+    public bool LowHeld { get; init; }
+
+    /// <summary>Whether a participant holds the high member.</summary>
+    public bool HighHeld { get; init; }
+
+    /// <summary>The derived needsReply (OD-3).</summary>
+    public bool NeedsReply { get; init; }
 }
 
 /// <summary>The outcome kind of a staff DM read.</summary>
