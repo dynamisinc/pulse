@@ -106,9 +106,14 @@ export function ReconnectingState({
     onRetryRef.current = onRetry
   }, [onRetry])
 
+  // Counts the page's own tries. One that replaces a stuck try changes neither prop, so without
+  // this the timer would not start again and a second stuck try would end the automatic tries.
+  const [ownTries, setOwnTries] = useState(0)
+
   useEffect(() => {
     const tryNow = () => {
       setAskedTo(false)
+      setOwnTries(count => count + 1)
       onRetryRef.current(false)
     }
     const wait = retrying
@@ -121,7 +126,7 @@ export function ReconnectingState({
       clearTimeout(timer)
       window.removeEventListener('online', tryNow)
     }
-  }, [retrying, failedRetries])
+  }, [retrying, failedRetries, ownTries])
 
   return (
     <main className={styles.page}>

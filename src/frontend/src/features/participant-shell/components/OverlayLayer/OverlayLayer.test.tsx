@@ -421,6 +421,18 @@ describe('OverlayLayer — only break-fiction gets the alarm treatment', () => {
 })
 
 describe('OverlayLayer — accessibility (NFR-001): modal role + trapped focus', () => {
+  it.each(['in-fiction', 'out-of-fiction'] as const)(
+    'carries the connection notice inside the %s pause dialog, where screen readers can reach it',
+    register => {
+      mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register }))
+
+      render(<OverlayLayer />)
+
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByTestId('pulse-connection-notice-mirror')).toBeInTheDocument()
+    },
+  )
+
   it('pause is role="dialog" (not alertdialog) with aria-modal, and receives focus on activation', () => {
     mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register: 'in-fiction' }))
 

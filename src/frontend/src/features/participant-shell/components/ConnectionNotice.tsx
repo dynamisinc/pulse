@@ -9,6 +9,9 @@
  * never color alone; it covers no control (`pointer-events: none`) and takes no focus. The live
  * region is always mounted, so both the loss and the return are announced. No time of any kind.
  *
+ * {@link ConnectionNoticeMirror} says the same inside a pause or EndEx page, whose `aria-modal`
+ * hides this region from screen readers.
+ *
  * It sits above the pause page: someone cut off during a pause would otherwise wait on that page
  * after everyone else has resumed.
  *
@@ -25,7 +28,11 @@ import { useConnectionLost } from './useConnectionLost'
 /** How long "You're back online." stays. */
 export const BACK_ONLINE_MS = 3_000
 
-export function ConnectionNotice() {
+const LOST_TEXT = 'Connection lost. Reconnecting…'
+const BACK_TEXT = 'You’re back online.'
+
+/** What to say now, or `null` when there is nothing to say. */
+function useConnectionText(): string | null {
   const lost = useConnectionLost()
   const [wasLost, setWasLost] = useState(false)
   if (lost && !wasLost) setWasLost(true)
@@ -36,6 +43,26 @@ export function ConnectionNotice() {
     return () => clearTimeout(timer)
   }, [lost, wasLost])
 
+  if (lost) return LOST_TEXT
+  return wasLost ? BACK_TEXT : null
+}
+
+/** The same words for screen readers only. Render it inside the modal page that is open. */
+export function ConnectionNoticeMirror() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="pulse-connection-notice-mirror"
+      className={styles.mirror}
+    >
+      {useConnectionText()}
+    </div>
+  )
+}
+
+export function ConnectionNotice() {
+  const text = useConnectionText()
   return (
     <div
       role="status"
@@ -44,10 +71,10 @@ export function ConnectionNotice() {
       className={styles.region}
       style={{ zIndex: SHELL_Z.overlay + 1 }}
     >
-      {(lost || wasLost) && (
+      {text !== null && (
         <span className={styles.notice}>
-          <FontAwesomeIcon icon={lost ? faWifi : faCheck} aria-hidden="true" />
-          {lost ? 'Connection lost. Reconnecting…' : 'You’re back online.'}
+          <FontAwesomeIcon icon={text === LOST_TEXT ? faWifi : faCheck} aria-hidden="true" />
+          {text}
         </span>
       )}
     </div>

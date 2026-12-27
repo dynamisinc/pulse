@@ -22,7 +22,7 @@ vi.mock('@/core/realtime/connection', async importOriginal => ({
   },
 }))
 
-const { ConnectionNotice, BACK_ONLINE_MS } = await import('./ConnectionNotice')
+const { ConnectionNotice, ConnectionNoticeMirror, BACK_ONLINE_MS } = await import('./ConnectionNotice')
 const { CONNECTION_LOST_AFTER_MS } = await import('./useConnectionLost')
 
 const emit = (...args: Parameters<RealtimeStateListener>) =>
@@ -38,6 +38,17 @@ afterEach(() => {
 })
 
 describe('ConnectionNotice', () => {
+  it('says the same, unseen, inside a modal page', () => {
+    render(<ConnectionNoticeMirror />)
+    const mirror = screen.getByRole('status')
+    expect(mirror).toBeEmptyDOMElement()
+    emit(HubConnectionState.Reconnecting)
+    pass(CONNECTION_LOST_AFTER_MS)
+    expect(mirror).toHaveTextContent('Connection lost. Reconnecting…')
+    emit(HubConnectionState.Connected)
+    expect(mirror).toHaveTextContent('You’re back online.')
+  })
+
   it('says nothing while connected, or during a drop that heals quickly', () => {
     render(<ConnectionNotice />)
     emit(HubConnectionState.Reconnecting)

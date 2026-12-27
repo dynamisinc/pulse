@@ -8,7 +8,7 @@
  * `session.reconnect.test.tsx`; the numbers (16 px, 44 px, contrast) in
  * `ReconnectingState.styles.test.ts`.
  */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -192,6 +192,14 @@ describe('ReconnectingState — tries by itself', () => {
     expect(onRetry).toHaveBeenCalledExactlyOnceWith(false)
     vi.advanceTimersByTime(1)
     expect(onRetry).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps replacing tries that get stuck one after another', () => {
+    const { onRetry } = renderState({ retrying: true })
+    for (let tries = 1; tries <= 3; tries += 1) {
+      act(() => void vi.advanceTimersByTime(20_000))
+      expect(onRetry).toHaveBeenCalledTimes(tries)
+    }
   })
 
   it('an automatic try and its failure change no words, so the live region stays quiet', () => {
