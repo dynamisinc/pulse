@@ -19,8 +19,10 @@ using Pulse.WebApi.Data.Entities;
 /// writer needs a clean context with no ambient transaction (see its remarks).
 /// </para>
 /// <para>
-/// <b>Idempotent first.</b> A retry (same sender, pair and <c>clientMessageId</c> as a stored message) skips the archived and
-/// held checks so the writer replays it, even if the persona was archived or bound since.
+/// <b>Idempotent first.</b> A retry (same sender, pair and <c>clientMessageId</c> as a stored STAFF-sent message) skips the
+/// archived and held checks so the writer replays it, even if the persona was archived or bound since. Only a
+/// <c>controller-as-persona</c> row counts: a participant's own message under the same key never lets a controller past the
+/// held refusal, nor tells them whether such a message was removed.
 /// </para>
 /// <para>
 /// <b>Not held while paused.</b> No pause or lifecycle gate: a controller may answer as a persona while the exercise is
@@ -135,8 +137,9 @@ public sealed class StaffDmSendService
     }
 
     /// <summary>
-    /// Whether this sender already stored a message under this <c>clientMessageId</c> in the pair's conversation of this
-    /// exercise (removed rows included, as in the writer's replay lookup). Untracked, no transaction.
+    /// Whether a controller already stored a message as this sender under this <c>clientMessageId</c> in the pair's
+    /// conversation of this exercise (origin <c>controller-as-persona</c> only; removed rows included, as in the writer's
+    /// replay lookup). Untracked, no transaction.
     /// </summary>
     private async Task<bool> IsRetryAsync(
         Guid exerciseId, Guid senderId, StaffSendDmRequest request, CancellationToken cancellationToken)
@@ -163,6 +166,7 @@ public sealed class StaffDmSendService
             .AnyAsync(
                 message => conversations.Contains(message.ConversationId)
                     && message.SenderPersonaId == senderId
+                    && message.Origin == TelemetryEnvelopeRules.ControllerAsPersonaOrigin
                     && message.ClientMessageId == clientMessageId,
                 cancellationToken);
     }

@@ -178,6 +178,30 @@ public sealed class DmStaffSendTests
         (await DmStaff.SendAsync(client, archived, alice.Persona, "a new one", "key-new")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [RequiresDockerFact]
+    public async Task ReusingAParticipantsKey_AsTheirHeldPersona_IsStill409()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await DmStaff.HeldParticipantAsync(_fixture, world);
+        var officials = await world.AddPersonaAsync();
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using (var aliceClient = host.ClientFor(world.Host, alice.Token))
+        {
+            (await Dm.SendAsync(aliceClient, officials, "alice's own words", "key-k")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var before = await Dm.CountAsync(_fixture, world.ExerciseId);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var response = await DmStaff.SendAsync(client, alice.Persona, officials, "alice's own words", "key-k");
+        response.StatusCode.Should().Be(
+            HttpStatusCode.Conflict, "only a staff-sent message makes a retry; a participant's key never skips the held check");
+        (await Dm.JsonAsync(response)).GetProperty("reason").GetString().Should().Be("participant-held-persona");
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "nothing is written");
+    }
+
     // ---- AC3 ----------------------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
