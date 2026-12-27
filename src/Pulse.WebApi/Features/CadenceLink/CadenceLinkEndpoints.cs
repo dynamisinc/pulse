@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity;
 using Pulse.WebApi.Features.Identity.Sessions;
@@ -42,6 +43,7 @@ public static class CadenceLinkEndpoints
         services.TryAddScoped<CadenceLinkService>();
         services.TryAddScoped<CadencePushService>();
         services.TryAddScoped<CadenceResponseService>();
+        services.TryAddScoped<TimelineService>();
 
         services.Configure<CadenceSignOnOptions>(configuration.GetSection(CadenceSignOnOptions.SectionName));
         services.TryAddSingleton<JoinUrlBuilder>();
@@ -82,6 +84,7 @@ public static class CadenceLinkEndpoints
         cadence.MapPost("/injects", PushAsync);
         cadence.MapPost("/fire", FireAsync).RequireRateLimiting(InjectFireRateLimiterPolicy.PolicyName);
         cadence.MapGet("/responses", GetResponsesAsync).AddEndpointFilter<NoStoreEndpointFilter>();
+        cadence.MapGet("/timeline", GetTimelineAsync).AddEndpointFilter<NoStoreEndpointFilter>();
         cadence.MapPost("/sign-on", IssueSignOnAsync).AddEndpointFilter<NoStoreEndpointFilter>();
 
         endpoints.MapPost(SignOnRoute, RedeemSignOnAsync)
@@ -141,6 +144,19 @@ public static class CadenceLinkEndpoints
 
     private static async Task<IResult> GetResponsesAsync(CadenceResponseService service, CancellationToken cancellationToken) =>
         await service.GetAsync(cancellationToken) is { } responses ? Results.Json(responses) : Results.Unauthorized();
+
+    private static async Task<IResult> GetTimelineAsync(
+        HttpContext context, TimelineService service, CancellationToken cancellationToken)
+    {
+        if (!TimelineQuery.TryParse(context.Request.Query, out var query, out var error))
+        {
+            return Results.Problem(detail: error, statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");
+        }
+
+        return (await service.ReadAsync(query, cancellationToken)).Page is { } page
+            ? Results.Json(CadenceTimelineMapper.ToDto(page))
+            : Results.Unauthorized();
+    }
 
     private static async Task<IResult> IssueSignOnAsync(
         CadenceSignOnRequest? request,
