@@ -11,6 +11,10 @@
 
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import {
+  isTakedownCategory,
+  type TakedownCategory,
+} from '@/features/controller/services/takedownCategories'
 import { timelineMockAdapter } from './timelineMock'
 
 export const TIMELINE_URL = '/evaluation/timeline'
@@ -78,7 +82,14 @@ export interface TimelineRow {
   mediaCount: number | null
   flags: TimelineRowFlags
   target: TimelineRowTarget
+  /** On a `takedown` row with a server record only (story 07); absent otherwise. */
+  takedownCategory?: TakedownCategory
   mock?: TimelineMockExtras
+}
+
+/** A row as received: `takedownCategory` is not trusted until checked. */
+export type TimelineRowWire = Omit<TimelineRow, 'takedownCategory'> & {
+  takedownCategory?: unknown
 }
 
 export interface TimelinePage {
@@ -118,13 +129,18 @@ export function timelineParams(query: TimelineQuery, before?: string): Record<st
   }
 }
 
+/** Keeps only a known takedown category; anything else is absent, never shown as text. */
+function fromWire({ takedownCategory, ...row }: TimelineRowWire): TimelineRow {
+  return isTakedownCategory(takedownCategory) ? { ...row, takedownCategory } : row
+}
+
 /** One page: the newest when `before` is absent. Throws on a response that is not a page. */
 export async function fetchTimeline(
   query: TimelineQuery,
   before?: string,
   signal?: AbortSignal,
 ): Promise<TimelinePage> {
-  const response = await api.get<TimelinePage>(TIMELINE_URL, {
+  const response = await api.get<Omit<TimelinePage, 'items'> & { items: TimelineRowWire[] }>(TIMELINE_URL, {
     params: timelineParams(query, before),
     ...(signal ? { signal } : {}),
     // Repeatable params as `channel=a&channel=b` (ASP.NET binding), not `channel[]=a`.
@@ -135,5 +151,5 @@ export async function fetchTimeline(
   if (!Array.isArray(response.data?.items)) {
     throw new Error('Unexpected timeline response')
   }
-  return response.data
+  return { ...response.data, items: response.data.items.map(fromWire) }
 }
