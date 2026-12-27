@@ -209,14 +209,14 @@ export function DirectMessagesPanel() {
             </Typography>
           </Stack>
           <Box ref={listRef} sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            {list.isError && (
+            {list.failure !== null && (
               <Typography role="alert" sx={{ p: 1.5, fontSize: 12.5, fontWeight: 600 }}>
                 {list.data === undefined
                   ? 'Conversations could not be loaded. Trying again.'
                   : 'Could not refresh. Showing the last loaded list.'}
               </Typography>
             )}
-            {list.isPending && !list.isError && (
+            {list.isPending && list.failure === null && (
               <Typography sx={{ p: 1.5, fontSize: 12.5 }}>Loading conversations…</Typography>
             )}
             {list.data !== undefined && rows.length === 0 && (
@@ -262,6 +262,7 @@ export function DirectMessagesPanel() {
               key={pane.row.id}
               drafts={drafts}
               onSenderHeld={addRefused}
+              heldPersonaIds={held}
               conversation={pane.row}
               personas={personas}
               timeZone={timeZone}

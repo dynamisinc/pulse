@@ -17,10 +17,12 @@ import type { StaffPersona } from '@/features/personas'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { defaultReplySide, replySides } from './dmModel'
 import { useStaffThread } from './dmStaffQueries'
-import type { DraftStore } from './draftStore'
+import { useDraft, type DraftStore } from './draftStore'
 import { HeldTag, OriginTag, PersonaName, Times } from './parts'
 import { SendForm } from './SendForm'
-import type { StaffDmConversation, StaffDmMessage } from './types'
+import type { StaffDmConversation, StaffDmMessage, StaffDmPersona } from './types'
+
+const ANNOUNCE_DELAY_MS = 100
 
 function Messages({ conversation, timeZone }: {
   conversation: StaffDmConversation
@@ -38,16 +40,24 @@ function Messages({ conversation, timeZone }: {
   }, [thread.data])
 
   const newest = messages.at(-1)?.sequence
-  const [heard, setHeard] = useState<{ sequence?: number, words: string }>({ words: '' })
+  // Each arrival empties the live region and fills it a moment later, so that a second
+  // "1 new message" is a change and is announced again.
+  const [heard, setHeard] = useState<{ sequence?: number, arrived: number }>({ arrived: 0 })
+  const [words, setWords] = useState('')
   if (newest !== undefined && newest !== heard.sequence) {
     const arrived = heard.sequence === undefined
       ? 0
       : messages.filter(m => m.sequence > (heard.sequence ?? 0)).length
-    setHeard({
-      sequence: newest,
-      words: arrived === 0 ? '' : `${arrived} new ${arrived === 1 ? 'message' : 'messages'}`,
-    })
+    setHeard({ sequence: newest, arrived })
+    setWords('')
   }
+  useEffect(() => {
+    if (heard.arrived === 0) return undefined
+    const timer = setTimeout(() => setWords(
+      `${heard.arrived} new ${heard.arrived === 1 ? 'message' : 'messages'}`,
+    ), ANNOUNCE_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [heard])
 
   const scroller = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
@@ -71,15 +81,15 @@ function Messages({ conversation, timeZone }: {
       }}
       sx={{ flex: 1, minHeight: 160, overflow: 'auto', px: 2, py: 1 }}
     >
-      <Box role="status" sx={visuallyHidden}>{heard.words}</Box>
-      {thread.isError && (
+      <Box role="status" data-testid="dm-arrivals" sx={visuallyHidden}>{words}</Box>
+      {thread.failure !== null && (
         <Typography role="alert" sx={{ fontSize: 12.5, fontWeight: 600 }}>
           {thread.data === undefined
             ? 'These messages could not be loaded. Trying again.'
             : 'Could not refresh. Showing the last loaded messages.'}
         </Typography>
       )}
-      {thread.isPending && !thread.isError && (
+      {thread.isPending && thread.failure === null && (
         <Typography sx={{ fontSize: 12.5, color: 'text.muted' }}>Loading messages…</Typography>
       )}
       {thread.data !== undefined && messages.length === 0 && (
@@ -150,6 +160,7 @@ function Reply({ drafts, conversation, senderId, onSenderChange, onSenderHeld }:
   senderId: string | undefined
   onSenderChange: (personaId: string) => void
 }) {
+  const { sending = false } = useDraft(drafts, conversation.id)
   const sides = replySides(conversation)
   const sender = conversation.personas.find(p => p.personaId === senderId)
   const recipient = conversation.personas.find(p => p.personaId !== senderId)
@@ -176,6 +187,7 @@ function Reply({ drafts, conversation, senderId, onSenderChange, onSenderHeld }:
               key={side.personaId}
               value={side.personaId}
               control={<Radio size="small" />}
+              disabled={sending}
               label={`Reply as @${side.handle}`}
             />
           ))}
@@ -198,7 +210,8 @@ function Reply({ drafts, conversation, senderId, onSenderChange, onSenderHeld }:
 
 export function ThreadPane({
   drafts,
-  conversation,
+  conversation: row,
+  heldPersonaIds,
   personas,
   timeZone,
   onSenderHeld,
@@ -207,11 +220,19 @@ export function ThreadPane({
   drafts: DraftStore
   onSenderHeld: (personaId: string) => void
   conversation: StaffDmConversation
+  /** Held per any loaded row or a refused send: this row may be an older snapshot. */
+  heldPersonaIds: ReadonlySet<string>
   personas: readonly StaffPersona[]
   timeZone: string
   onClose: () => void
 }) {
   const canControl = useCanControl()
+  const mark = (p: StaffDmPersona): StaffDmPersona =>
+    heldPersonaIds.has(p.personaId) ? { ...p, participantHeld: true } : p
+  const conversation: StaffDmConversation = {
+    ...row,
+    personas: [mark(row.personas[0]), mark(row.personas[1])],
+  }
   // Chosen once: a poll must never switch who the controller is about to speak as. A kept
   // draft keeps its sender too, or a resend could go out as the other persona.
   const [senderId, setSenderId] = useState(

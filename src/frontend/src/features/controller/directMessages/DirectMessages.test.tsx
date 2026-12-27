@@ -4,6 +4,7 @@
  */
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/core/services/api'
 import { resetSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
@@ -316,6 +317,180 @@ describe('drafts, held senders and focus', () => {
     await user().click(await screen.findByRole('button', { name: 'Close' }))
     expect(screen.getByRole('button', { name: 'New message' })).toHaveFocus()
   })
+})
+
+/** A failed read: with a status, or (without one) a network error. */
+function failure(status?: number) {
+  const response = status === undefined ? undefined : { status, data: null } as AxiosResponse
+  return new AxiosError('Failed', 'ERR', undefined, undefined, response)
+}
+
+const probeKey = { queryKey: ['staffDms', 'ex-mock-0001', 'availability'] }
+
+describe('a send in flight', () => {
+  function deferPost() {
+    const post = api.post.bind(api)
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const spy = vi.spyOn(api, 'post').mockImplementation(async (url, data, config) => {
+      await gate
+      return post(url, data, config)
+    })
+    return { spy, release: () => release() }
+  }
+
+  it('locks the text and the reply side, then clears what was sent', async () => {
+    const deferred = deferPost()
+    renderDirectMessages()
+    await open(BOTH_STAFF)
+    await typeAndSend('On its way')
+    const box = await composer()
+    expect(box).toHaveAttribute('readonly')
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
+    await user().type(box, ' and more')
+    expect(box).toHaveValue('On its way')
+    expect(deferred.spy.mock.calls[0]?.[2]).toMatchObject({ timeout: 25_000 })
+    await act(async () => deferred.release())
+    await screen.findByText(/Message sent/)
+    expect(box).toHaveValue('')
+    expect(box).not.toHaveAttribute('readonly')
+  })
+
+  it('locks the persona choices of a new message', async () => {
+    const deferred = deferPost()
+    renderDirectMessages()
+    await row(HELD_TO_STAFF)
+    await chooseNewPair()
+    await typeAndSend('Checking in')
+    expect(screen.getByRole('button', { name: 'Choose sender persona' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Choose recipient persona' })).toBeDisabled()
+    await act(async () => deferred.release())
+    expect(await screen.findByRole('heading', { name: /@kwardFH/ })).toBeInTheDocument()
+  })
+})
+
+async function chooseNewPair() {
+  await user().click(screen.getByRole('button', { name: 'New message' }))
+  const region = async (name: string) => within(await screen.findByRole('region', { name }))
+  await user().type((await region('Sender persona')).getByRole('combobox'), 'kward{Enter}')
+  await user().type((await region('Recipient persona')).getByRole('combobox'), 'fulco{Enter}')
+}
+
+describe('focus, held senders, retry ids and announcements', () => {
+  it('moves focus to the message field when the picker closes', async () => {
+    renderDirectMessages()
+    await row(HELD_TO_STAFF)
+    await chooseNewPair()
+    const field = await composer()
+    expect(field).toHaveFocus()
+    await user().click(screen.getByRole('button', { name: 'Choose recipient persona' }))
+    const picker = within(await screen.findByRole('region', { name: 'Recipient persona' }))
+    expect(picker.getByRole('combobox')).toHaveFocus()
+    await user().type(picker.getByRole('combobox'), 'newsline{Enter}')
+    expect(field).toHaveFocus()
+  })
+
+  it('stops an open thread offering a sender refused elsewhere', async () => {
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    await typeAndSend('Again #held')
+    expect(await screen.findByText(/A participant now holds @FulcoEM/)).toBeInTheDocument()
+    // This row still says nobody holds FulcoEM.
+    await open(BOTH_STAFF)
+    expect(await composer()).toHaveAccessibleName('Message as @FairhavenWater')
+    expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('reuses the id of earlier unconfirmed text', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(failure())
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    for (const text of ['First', 'Second', 'First']) {
+      await typeAndSend(text)
+      await screen.findByTestId('dm-send-error')
+    }
+    const ids = post.mock.calls.map(
+      call => (call[1] as { clientMessageId: string }).clientMessageId)
+    expect(ids[2]).toBe(ids[0])
+    expect(ids[1]).not.toBe(ids[0])
+  })
+
+  it('announces a second identical arrival again', async () => {
+    const { client } = renderDirectMessages()
+    await open(BOTH_STAFF)
+    await screen.findAllByTestId(/^dm-message-/)
+    const region = screen.getByTestId('dm-arrivals')
+    const spoken: string[] = []
+    const observer = new MutationObserver(() => spoken.push(region.textContent ?? ''))
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+    for (const [n, body] of ['One', 'Two'].entries()) {
+      await sendStaffMessage({
+        senderPersonaId: 'persona-fulcoem',
+        recipientPersonaId: 'persona-fairhavenwater',
+        body,
+        clientMessageId: `say-${n}`,
+      })
+      await act(() => client.refetchQueries({ queryKey: ['staffDms'] }))
+      await waitFor(() =>
+        expect(spoken.filter(text => text === '1 new message')).toHaveLength(n + 1))
+    }
+    observer.disconnect()
+  })
+})
+
+describe('load failures', () => {
+  it('keeps one alert through repeated failed polls', async () => {
+    const get = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) =>
+      url === '/staff/dms/conversations' && (config?.params as { limit: number }).limit > 1
+        ? Promise.reject(failure(400))
+        : get(url, config))
+    const { client } = renderDirectMessages()
+    const alert = await screen.findByRole('alert')
+    const poll = client.refetchQueries({ queryKey: ['staffDms', 'ex-mock-0001', 'list'] })
+    expect(screen.getByRole('alert')).toBe(alert)
+    await act(() => poll)
+    expect(screen.getByRole('alert')).toBe(alert)
+  })
+})
+
+/** Fails only the staff DM reads: the session and exercise reads still answer. */
+function failDmReads(status?: number) {
+  const get = api.get.bind(api)
+  return vi.spyOn(api, 'get').mockImplementation((url, config) =>
+    url.startsWith('/staff/dms') ? Promise.reject(failure(status)) : get(url, config))
+}
+
+describe('availability failures', () => {
+  it.each([401, 403])('keeps the page unlisted on a %s before any answer', async status => {
+    failDmReads(status)
+    renderDirectMessages()
+    expect(await screen.findByText('Default staff page')).toBeInTheDocument()
+  })
+
+  it('shows a retry, not the page, on a network error before any answer', async () => {
+    failDmReads()
+    renderDirectMessages()
+    expect(await screen.findByRole('button', { name: 'Try again' }, { timeout: 5000 }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Direct messages' })).toBeNull()
+  })
+
+  it.each([401, undefined, 503])(
+    'keeps the page and its draft through a later failure (%s)',
+    async status => {
+      const { client } = renderDirectMessages()
+      await open(HELD_TO_STAFF)
+      await user().type(await composer(), 'Half written')
+      const get = failDmReads(status)
+      await act(() => client.refetchQueries(probeKey))
+      expect(get).toHaveBeenCalled()
+      expect(screen.getByRole('heading', { name: 'Direct messages' })).toBeInTheDocument()
+      expect(await composer()).toHaveValue('Half written')
+    },
+  )
 })
 
 describe('availability (AC 6)', () => {

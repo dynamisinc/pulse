@@ -3,9 +3,9 @@
  * ---------------------------------------------------------------------------
  * What a controller has typed and not yet had confirmed, per conversation id (or `'new'`). It
  * outlives the send box, so leaving a conversation loses neither the text, the chosen persona nor
- * the attempt's `clientMessageId`: sending again after an unconfirmed send is replayed by the
- * server, never duplicated. A confirmed send deletes the entry. Held by the panel, so it goes
- * with the page and with an exercise switch.
+ * an attempt's `clientMessageId`: sending again after an unconfirmed send is replayed by the
+ * server, never duplicated. A confirmed send deletes the entry, unless it has changed since. Held
+ * by the panel, so it goes with the page and with an exercise switch.
  */
 
 import { useCallback, useState, useSyncExternalStore } from 'react'
@@ -16,13 +16,25 @@ export interface SendDraft {
   readonly body: string
   readonly senderPersonaId?: string
   readonly recipientPersonaId?: string
-  /** The last attempt: its id is reused while sender, recipient and text are unchanged. */
-  readonly attempt?: { readonly key: string, readonly id: string }
+  /**
+   * The `clientMessageId` of every unconfirmed attempt, by {@link attemptKey}: going back to
+   * earlier text reuses its id.
+   */
+  readonly attempts?: Readonly<Record<string, string>>
   readonly sending?: boolean
   readonly error?: string
 }
 
 const EMPTY: SendDraft = { body: '' }
+
+/** What makes one attempt the same message as another. */
+export function attemptKey(
+  senderPersonaId: string | undefined,
+  recipientPersonaId: string | undefined,
+  body: string,
+): string {
+  return JSON.stringify([senderPersonaId, recipientPersonaId, body])
+}
 
 export interface DraftStore {
   get: (key: string) => SendDraft

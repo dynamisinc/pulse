@@ -8,7 +8,7 @@
  * The sender's voice notes are shown while writing (CTL-003).
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { PersonaContextPanel } from '@/features/controller/components/PersonaContextPanel'
 import { PersonaPicker } from '@/features/controller/components/PersonaPicker'
@@ -46,6 +46,15 @@ export function NewMessagePane({
     if (chosen.sender === undefined) return 'sender'
     return chosen.recipient === undefined ? 'recipient' : undefined
   })
+  const sending = draft.sending === true
+  const messageField = useRef<HTMLTextAreaElement>(null)
+  // The picker unmounts on the last choice, which would drop focus to the body.
+  const focusMessage = useRef(false)
+  useEffect(() => {
+    if (picking !== undefined || !focusMessage.current) return
+    focusMessage.current = false
+    messageField.current?.focus()
+  }, [picking])
   const sender = personas.find(p => p.id === chosen.sender)
   const recipient = personas.find(p => p.id === chosen.recipient)
 
@@ -62,6 +71,7 @@ export function NewMessagePane({
         {persona === undefined ? 'Not chosen' : `${persona.displayName} @${persona.handle}`}
       </Typography>
       <CobraLinkButton
+        disabled={sending}
         onClick={() => setPicking(slot)}
         aria-label={slot === 'sender' ? 'Choose sender persona' : 'Choose recipient persona'}
       >
@@ -78,7 +88,7 @@ export function NewMessagePane({
       </Stack>
       {slotLine('sender', sender)}
       {slotLine('recipient', recipient)}
-      {picking !== undefined && (
+      {picking !== undefined && !sending && (
         <Box
           component="section"
           aria-label={picking === 'sender' ? 'Sender persona' : 'Recipient persona'}
@@ -92,9 +102,11 @@ export function NewMessagePane({
                 drafts.patch(NEW_MESSAGE_DRAFT, picking === 'sender'
                   ? { senderPersonaId: persona.id }
                   : { recipientPersonaId: persona.id })
-                setPicking(picking === 'sender' && chosen.recipient === undefined
+                const next = picking === 'sender' && chosen.recipient === undefined
                   ? 'recipient'
-                  : undefined)
+                  : undefined
+                focusMessage.current = next === undefined
+                setPicking(next)
               }}
             />
           </ActivePersonaProvider>
@@ -109,6 +121,7 @@ export function NewMessagePane({
         <SendForm
           drafts={drafts}
           draftKey={NEW_MESSAGE_DRAFT}
+          inputRef={messageField}
           onSenderHeld={onSenderHeld}
           senderPersonaId={sender?.id}
           senderHandle={sender?.handle ?? ''}
