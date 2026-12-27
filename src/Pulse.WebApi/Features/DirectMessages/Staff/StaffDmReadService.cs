@@ -181,7 +181,7 @@ public sealed class StaffDmReadService
     {
         // "Held" is StaffDmHeldPersonas' one definition: a live enrollment, or a live participant session, naming the persona.
         var held = StaffDmHeldPersonas.For(_dbContext, exerciseId, now);
-        var heldEnrollments = held.Enrollments;
+        var heldEnrollments = held.LiveEnrollments;
         var liveSessions = held.LiveSessions;
 
         var conversations = _dbContext.DmConversations

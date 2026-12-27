@@ -24,14 +24,15 @@ using Pulse.WebApi.Data.Entities;
 /// </remarks>
 internal sealed class StaffDmHeldPersonas
 {
-    private StaffDmHeldPersonas(IQueryable<Enrollment> enrollments, IQueryable<Session> liveSessions)
+    private StaffDmHeldPersonas(IQueryable<Enrollment> liveEnrollments, IQueryable<Session> liveSessions)
     {
-        Enrollments = enrollments;
+        LiveEnrollments = liveEnrollments;
         LiveSessions = liveSessions;
     }
 
     /// <summary>Live enrollments of the exercise that name a persona.</summary>
-    public IQueryable<Enrollment> Enrollments { get; }
+    /// <remarks>Named so the ActiveEnrollmentSweep sees the one real read (below, through <c>.Active()</c>), not this alias.</remarks>
+    public IQueryable<Enrollment> LiveEnrollments { get; }
 
     /// <summary>Live participant-kind sessions of the exercise that carry a persona.</summary>
     public IQueryable<Session> LiveSessions { get; }

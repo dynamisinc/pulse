@@ -74,7 +74,7 @@ public sealed class StaffDmSendService
         // would mean holding locks across the writer's own unit of work, which it must own (see its remarks); a rebind
         // during a live staff send is an operator collision the console makes visible, not a path a trainee can drive.
         var held = StaffDmHeldPersonas.For(_dbContext, exerciseId, DateTimeOffset.UtcNow);
-        var heldEnrollments = held.Enrollments;
+        var heldEnrollments = held.LiveEnrollments;
         var liveSessions = held.LiveSessions;
         var sender = await _dbContext.Personas
             .AsNoTracking()
