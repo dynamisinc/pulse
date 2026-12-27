@@ -19,7 +19,7 @@
  * `useSession()`/`useRole()`/`useExerciseContext()` are mocked at the module
  * boundary (mirrors `controllerIdentity.test.tsx` / `usePauseState.test.tsx`)
  * so each test controls role/session/scope directly and deterministically.
- * `@/core/auth`'s pure helpers (`isParticipantRole`, `isSessionExpired`) are
+ * `@/core/auth`'s pure helpers (`isParticipantRole`, `isSessionOver`) are
  * the REAL implementations (via `importOriginal`) — only the two hooks are
  * mocked — so this exercises the guard's actual fail-closed logic, not a
  * stand-in for it. The guard renders `<Navigate>` on denial, so denial tests
@@ -29,6 +29,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import type { ExerciseRole, ExerciseSession, Session, SessionRole } from '@/core/auth'
+import { clearTokens, setTokens } from '@/core/auth/tokenStore'
 import { withRole } from '@/core/auth/withRole.testUtils'
 import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { useRole, useSession } from '@/core/auth'
@@ -178,6 +179,23 @@ describe('ParticipantLandingGuard — fail-closed', () => {
     renderGuard()
 
     expect(screen.queryByTestId('landing-surface')).not.toBeInTheDocument()
+  })
+
+  it('admits a session past its first expiry while the sign-in can still be renewed', () => {
+    setTokens({ token: 'renewed', refreshToken: 'refresh-2' }, { persist: true })
+    try {
+      setup(
+        'participant',
+        sessionFixture({ expiresAt: '2000-01-01T00:00:00.000Z' }),
+        scopeFixture(),
+      )
+
+      renderGuard()
+
+      expect(screen.getByTestId('landing-surface')).toBeInTheDocument()
+    } finally {
+      clearTokens()
+    }
   })
 })
 
