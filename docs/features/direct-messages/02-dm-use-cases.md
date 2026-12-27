@@ -31,6 +31,12 @@ The console UI (05); engine- or inject-driven DMs (E8, E9); scheduled DMs; bulk 
 Backend, `Features/DirectMessages/Staff/StaffDmSendEndpoints.cs`. Reuse story 01's `DmMessageWriter`; do
 not add a second write path. A controller send is allowed while the exercise is paused, as staff posts are.
 
+"Held by a participant" means a live enrollment naming the persona, or a live participant session still carrying it
+(a mid-exercise rebind moves the enrollment without revoking sessions). The held check is an untracked read before the
+writer runs, not part of the writer's transaction: a participant bound to the persona in the instant between them could
+find one staff message in their thread. Accepted (Gate 1 SG-001); closing it would mean locking across the writer's own
+unit of work.
+
 ## Dependencies
 Story 01.
 
@@ -41,10 +47,12 @@ Story 01.
 - `DmStaffSendTests.TipAndReply_RoundTrip (AC-1)`
 - `DmStaffSendTests.ControllerSend_IsIdempotentOnClientMessageId (AC-1)`
 - `DmStaffSendTests.SendAsParticipantHeldPersona_Returns409 (AC-3)`
+- `DmStaffSendTests.SendAsASessionHeldPersona_Returns409_ButARevokedOrExpiredSessionDoesNotHoldIt (AC-3)`
 - `DmStaffSendTests.EvaluatorAndParticipant_AreRefused (AC-4)`: evaluator and planner 403; participant, read-only and
   anonymous 401; nothing written
 - `DmStaffSendTests.CrossExercisePersona_IsRefused (AC-5)`: foreign, unknown and archived senders get byte-identical 400s;
   a foreign recipient gets the writer's recipient 400; nothing written in either exercise
+- `DmStaffSendTests.AControllerOfAnotherExercise_OnThisExercisesHost_CannotSendHere (AC-5)`
 - `DmStaffSendTests.Telemetry_HasControllerOriginAndActingHuman (AC-6)`
 - `DmStaffSendTests.StaffSends_AreRateLimitedPerSession (AC-6)`
 - `DmStaffSendTests.WithTheSwitchOff_StaffRoutesAre404_AfterTheRoleGate (AC-6)`

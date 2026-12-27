@@ -42,11 +42,14 @@ Story 01.
 `[RequiresDockerFact]`; model-only ones are `[Fact]`.
 - `DmStaffReadTests.Evaluator_ReadsAllConversations (AC-1, AC-2)`
 - `DmStaffReadTests.NeedsReply_ReflectsLastSender (AC-1)`: true and false, and the `needsReply` and persona filters
+- `DmStaffReadTests.ParticipantHeld_CountsALiveSessionWithoutEnrollment_ButNotARevokedOrExpiredOne (AC-1)`
+- `DmStaffReadTests.ListQuery_ReadsTheLatestMessageOnce_AndNeverNumbersTheMessageTable (AC-1)`: pins the list SQL
 - `DmStaffReadTests.Paging_WalksEveryConversationOnce_NewestFirst_WithTiesBrokenById (AC-1)`
 - `DmStaffReadTests.Thread_PagesBySequence (AC-2)`
 - `DmStaffReadTests.StaffRead_DoesNotChangeParticipantUnread (AC-3)`
 - `DmStaffReadTests.ParticipantAndPlanner_AreRefused (AC-4)`: also an evaluator send is 403
 - `DmStaffReadTests.CrossExerciseConversation_Returns404 (AC-5)`
+- `DmStaffReadTests.AStaffCallerOfAnotherExercise_OnThisExercisesHost_ReadsNothingHere (AC-5)`
 - `DmStaffSendTests.WithTheSwitchOff_StaffRoutesAre404_AfterTheRoleGate (AC-6)`
 - `DmStaffReadTests.ArchivedConversation_IsHiddenFromStaffList_AndThreadShowsNoArchivedMessage (AC-7)`
 - `DmStaffReadTests.MixedConversation_OneRemovedOneLive_ShowsOnlyTheLiveMessage (AC-7)`

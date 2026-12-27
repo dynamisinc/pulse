@@ -26,6 +26,10 @@ A console toolstrip flyout or badge (follow-up); takedown and export (10); watch
 `src/frontend/src/features/controller/directMessages/`. Reuse `useCanControl()`, the persona picker and the
 persona context panel. One entry in `staffRouteRegistry.tsx`. Mock behind `USE_MOCK_DATA`.
 
+The staff list (story 03) is ordered by the latest message's server wall clock, which a removed message also bumps, so a
+conversation can move above the cursor while staff walk the pages. Each refresh (poll) restarts from page 1 and does not
+continue a stored `nextBefore` (Gate 1 SG-005).
+
 ## Dependencies
 Stories 02 and 03.
 
