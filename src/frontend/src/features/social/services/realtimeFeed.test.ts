@@ -212,6 +212,30 @@ describe('createRealtimeFeed — bounded reconnect window (NFR-003)', () => {
     feed.stop()
   })
 
+  it('tells its consumers once each time a lost connection is back, and not on first connect', async () => {
+    const connection = new FakeConnection()
+    const fetchFeed = vi.fn<() => Promise<Post[]>>().mockResolvedValue([])
+    const feed = createRealtimeFeed({ connection, fetchFeed, reconnectWindowMs: 5000 })
+    const recovered = vi.fn()
+    const unsubscribe = feed.subscribeRecovered?.(recovered)
+    await feed.start()
+    expect(recovered).not.toHaveBeenCalled()
+
+    connection.setState(HubConnectionState.Reconnecting)
+    await vi.advanceTimersByTimeAsync(6000) // long enough to fall back to polling
+    expect(recovered).not.toHaveBeenCalled()
+    connection.setState(HubConnectionState.Connected)
+    connection.setState(HubConnectionState.Connected)
+    expect(recovered).toHaveBeenCalledTimes(1)
+
+    unsubscribe?.()
+    connection.setState(HubConnectionState.Reconnecting)
+    connection.setState(HubConnectionState.Connected)
+    expect(recovered).toHaveBeenCalledTimes(1)
+
+    feed.stop()
+  })
+
   it('does NOT degrade if the hub reconnects before the window elapses', async () => {
     const connection = new FakeConnection()
     const fetchFeed = vi.fn<() => Promise<Post[]>>().mockResolvedValue([])

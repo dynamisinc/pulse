@@ -79,7 +79,7 @@
  */
 
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
-import type { HubConnection } from '@microsoft/signalr'
+import type { HubConnection, IRetryPolicy } from '@microsoft/signalr'
 import { getAccessToken } from '@/core/auth/tokenStore'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import type { HotModule } from '@/core/auth/sessionReset'
@@ -240,6 +240,22 @@ export function sessionAccessTokenFactory(): string {
   return getAccessToken() ?? ''
 }
 
+/** How long one connection keeps trying before it closes for good. */
+const RETRY_FOR_MS = 60_000
+
+/**
+ * Tries at once, after about 2 seconds, then about every 5. SignalR's own schedule ends with a
+ * 30-second wait, so a short network drop left people without live posts long after the network
+ * was back. The random part keeps a room full of people from reconnecting in step after a restart.
+ */
+export const RECONNECT_POLICY: IRetryPolicy = {
+  nextRetryDelayInMilliseconds({ previousRetryCount, elapsedMilliseconds }) {
+    if (elapsedMilliseconds >= RETRY_FOR_MS) return null
+    if (previousRetryCount === 0) return Math.random() * 500
+    return (previousRetryCount === 1 ? 2_000 : 5_000) * (0.8 + Math.random() * 0.4)
+  },
+}
+
 /**
  * The default live `HubConnection`: authenticated, auto-reconnecting,
  * warning-level logging.
@@ -263,7 +279,7 @@ export function sessionAccessTokenFactory(): string {
 function createDefaultHubConnection(hubUrl: string): HubConnection {
   return new HubConnectionBuilder()
     .withUrl(hubUrl, { accessTokenFactory: sessionAccessTokenFactory })
-    .withAutomaticReconnect()
+    .withAutomaticReconnect(RECONNECT_POLICY)
     .configureLogging(LogLevel.Warning)
     .build()
 }

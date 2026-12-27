@@ -247,6 +247,8 @@ export interface RealtimeFeed {
   readonly mode: FeedTransportMode
   /** How many times the live connection has been lost or regained (`FeedStreamSource.gaps`). */
   readonly gaps?: number
+  /** Calls `handler` each time the live connection is back after a loss. Idempotent unsubscribe. */
+  subscribeRecovered?(handler: () => void): () => void
 }
 
 /**
@@ -444,9 +446,12 @@ class RealtimeFeedController implements SessionResettableFeed {
   private readonly pinChangedHandlers = new Set<PostPinChangedHandler>()
   private readonly editedHandlers = new Set<(event: PostEditedEvent) => void>()
   private readonly engagementHandlers = new Set<PostEngagementChangedHandler>()
+  private readonly recoveredHandlers = new Set<() => void>()
   private readonly seenIds = new Set<string>()
   private currentMode: FeedTransportMode = 'connecting'
   private gapCount = 0
+  /** Set while a lost connection is not back yet. */
+  private lost = false
   private baselined = false
   private started = false
   private pollInFlight = false
@@ -519,6 +524,13 @@ class RealtimeFeedController implements SessionResettableFeed {
     }
   }
 
+  subscribeRecovered(handler: () => void): () => void {
+    this.recoveredHandlers.add(handler)
+    return () => {
+      this.recoveredHandlers.delete(handler)
+    }
+  }
+
   subscribeEdited(handler: (event: PostEditedEvent) => void): () => void {
     this.editedHandlers.add(handler)
     let active = true
@@ -570,6 +582,7 @@ class RealtimeFeedController implements SessionResettableFeed {
     this.pollInFlight = false
     this.seenIds.clear()
     this.baselined = false
+    this.lost = false
   }
 
   stop(): void {
@@ -609,14 +622,17 @@ class RealtimeFeedController implements SessionResettableFeed {
     switch (state) {
       case HubConnectionState.Connected:
         this.enterRealtime()
+        this.announceRecovered()
         break
       case HubConnectionState.Reconnecting:
+        this.lost = true
         this.armReconnectWindow()
         break
       case HubConnectionState.Disconnected:
         if (reason === 'stopped') {
           this.reattach()
         } else {
+          this.lost = true
           this.enterPolling()
         }
         break
@@ -673,6 +689,19 @@ class RealtimeFeedController implements SessionResettableFeed {
     this.clearReconnectWindow()
     this.stopPolling()
     this.currentMode = 'realtime'
+  }
+
+  /** Tells consumers the stream has a hole that is now worth filling. */
+  private announceRecovered(): void {
+    if (!this.lost) return
+    this.lost = false
+    for (const handler of [...this.recoveredHandlers]) {
+      try {
+        handler()
+      } catch {
+        // Isolated: one consumer's failure must not starve the others.
+      }
+    }
   }
 
   private enterPolling(): void {

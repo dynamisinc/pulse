@@ -207,7 +207,7 @@ import { scenarioNow } from '@/core/clock'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import { buildAndEmit } from '@/core/telemetry'
 import {
-  PostCard, type ParticipantPostView, type PostView,
+  PostCard, toParticipantView, type ParticipantPostView, type PostView,
 } from '@/features/social'
 import { usePersonas, type Persona } from '@/features/personas'
 import { invalidatePersonas } from '@/features/personas/personaService'
@@ -215,7 +215,9 @@ import {
   useShellContext,
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
-import { compareNewestFirst, toPostView, type FeedScope } from '../services/feedService'
+import {
+  compareNewestFirst, resolveFeed, toPostView, type FeedScope,
+} from '../services/feedService'
 import { FEED_PAGE_SIZE, useFeed } from '../hooks/useFeed'
 import type { RefreshedPage } from '../hooks/usePostPages'
 import { useFeedStream } from '../hooks/useFeedStream'
@@ -230,6 +232,9 @@ import { LoadOlder } from '../components/LoadOlder'
 import styles from './Feed.module.css'
 
 type CardVariant = 'full' | 'readOnly'
+
+/** The longest a feed waits before it reads what a lost connection missed. */
+const RECOVERY_READ_SPREAD_MS = 1500
 
 /** A fresh first page, read because the stream had missed posts (module header, OLDER POSTS). */
 interface CatchUp extends RefreshedPage {
@@ -471,11 +476,14 @@ export function Feed({
   // observer/read-only session (D1-011) — nothing streams there. The stream is
   // top-level only (replies never raise the pill - `feedStreamSource`).
   const streamEnabled = affordances
+  const [recoveries, setRecoveries] = useState(0)
+  const onRecovered = useCallback(() => setRecoveries(count => count + 1), [])
   const {
     newCount, loadBuffered, discard, requeue, missedPosts, beginCatchUp,
   } = useFeedStream({
     enabled: streamEnabled,
     admit: admitArrival,
+    onRecovered,
   })
 
   // The viewer's own just-published posts (ownPostStore), newest-registered first.
@@ -605,6 +613,34 @@ export function Feed({
     for (const post of older) ids.add(post.id)
     return ids
   }, [ownViews, liveViews, posts, older])
+
+  // The connection is back after a loss: put the posts it missed behind the pill now, not when the
+  // next one happens to arrive. The newest page is enough to raise the pill, and a tap then reads
+  // everything (`missedPosts()`). The random wait spreads the reads of a whole room of people.
+  const renderedIdsRef = useRef(renderedIds)
+  useLayoutEffect(() => { renderedIdsRef.current = renderedIds }, [renderedIds])
+  useEffect(() => {
+    if (recoveries === 0 || !streamEnabled) return
+    let current = true
+    const timer = setTimeout(() => {
+      resolveFeed(effectiveScope, { page: { take: FEED_PAGE_SIZE } }).then(
+        page => {
+          if (!current) return
+          requeue(page
+            .map(toParticipantView)
+            .filter(post => post.inReplyTo == null && !renderedIdsRef.current.has(post.id) &&
+              admitArrival(post)))
+        },
+        () => {
+          // Still unreachable. The next recovery, or the next post, tries again.
+        },
+      )
+    }, Math.random() * RECOVERY_READ_SPREAD_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [recoveries, streamEnabled, effectiveScope, requeue, admitArrival])
 
   // The reply button: remember that this thread is being opened to reply, then
   // open it (works through whatever navigation the shell owns - replyIntent).

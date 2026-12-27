@@ -8,17 +8,17 @@
  * `session.reconnect.test.tsx`; the numbers (16 px, 44 px, contrast) in
  * `ReconnectingState.styles.test.ts`.
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReconnectingState } from './ReconnectingState'
 
 function renderState(
   props: Partial<React.ComponentProps<typeof ReconnectingState>> = {},
 ) {
   const onRetry = vi.fn()
-  const utils = render(
+  const ui = (more: typeof props = {}) => (
     <MemoryRouter>
       <ReconnectingState
         retrying={false}
@@ -26,10 +26,12 @@ function renderState(
         onRetry={onRetry}
         signInPath="/login"
         {...props}
+        {...more}
       />
-    </MemoryRouter>,
+    </MemoryRouter>
   )
-  return { ...utils, onRetry }
+  const utils = render(ui())
+  return { ...utils, onRetry, setProps: (more: typeof props) => utils.rerender(ui(more)) }
 }
 
 describe('ReconnectingState — copy per phase', () => {
@@ -41,15 +43,20 @@ describe('ReconnectingState — copy per phase', () => {
     )
   })
 
-  it('while a retry runs: says it is trying, with a spinner icon', () => {
-    renderState({ retrying: true })
+  it('while a retry the person asked for runs: says it is trying, with a spinner icon', () => {
+    const { setProps } = renderState()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    setProps({ retrying: true })
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('Trying to reach Pulse…')
     expect(status.querySelector('svg[data-icon="circle-notch"]')).not.toBeNull()
   })
 
-  it('after a failed retry: says it is still unreachable and still signed in', () => {
-    renderState({ failedRetries: 2 })
+  it('after such a retry failed: says it is still unreachable and still signed in', () => {
+    const { setProps } = renderState()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    setProps({ retrying: true })
+    setProps({ failedRetries: 1 })
     expect(screen.getByRole('status')).toHaveTextContent(/still can't reach pulse/i)
     expect(screen.getByRole('status')).toHaveTextContent(/still signed in/i)
   })
@@ -68,13 +75,23 @@ describe('ReconnectingState — controls', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('Try again is inert (aria-disabled) while a retry runs, and stays focusable', async () => {
+  it('Try again is inert (aria-disabled) while its retry runs, and stays focusable', async () => {
     const user = userEvent.setup()
-    const { onRetry } = renderState({ retrying: true })
+    const { onRetry, setProps } = renderState()
     const button = screen.getByRole('button', { name: 'Try again' })
+    await user.click(button)
+    setProps({ retrying: true })
     expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toBeEnabled()
     await user.click(button)
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('Try again during an automatic try shows that try, without starting a second', async () => {
+    const user = userEvent.setup()
+    const { onRetry } = renderState({ retrying: true })
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Trying to reach Pulse…')
     expect(onRetry).not.toHaveBeenCalled()
   })
 
@@ -134,5 +151,52 @@ describe('ReconnectingState — two worlds (neutral: no MUI, no theme, no COBRA)
   it('shows no time and logs nothing', () => {
     expect(code).not.toMatch(/\bconsole\s*\./)
     expect(code).not.toMatch(/\bDate\b|toLocale|Intl\./)
+  })
+})
+
+describe('ReconnectingState — tries by itself', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('retries after 3 seconds, and waits longer after each failure', () => {
+    const { onRetry } = renderState()
+    vi.advanceTimersByTime(2_999)
+    expect(onRetry).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onRetry).toHaveBeenCalledTimes(1)
+
+    const second = renderState({ failedRetries: 9 })
+    vi.advanceTimersByTime(14_999)
+    expect(second.onRetry).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(second.onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries at once when the browser says the network is back', () => {
+    const { onRetry } = renderState()
+    window.dispatchEvent(new Event('online'))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start a second try while one runs', () => {
+    const { onRetry } = renderState({ retrying: true })
+    vi.advanceTimersByTime(60_000)
+    window.dispatchEvent(new Event('online'))
+    expect(onRetry).not.toHaveBeenCalled()
+  })
+
+  it('an automatic try and its failure change no words, so the live region stays quiet', () => {
+    const { setProps } = renderState()
+    const before = screen.getByRole('status').textContent
+    setProps({ retrying: true })
+    expect(screen.getByRole('status').textContent).toBe(before)
+    setProps({ failedRetries: 1 })
+    expect(screen.getByRole('status').textContent).toBe(before)
   })
 })
