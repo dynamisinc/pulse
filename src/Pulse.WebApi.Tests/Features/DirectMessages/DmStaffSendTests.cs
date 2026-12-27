@@ -141,6 +141,43 @@ public sealed class DmStaffSendTests
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be((1, 1, 0, 1), "the retry stored nothing new");
     }
 
+    [RequiresDockerFact]
+    public async Task RetryAfterTheSenderBecameHeldOrArchived_ReplaysTheStoredMessage()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await DmStaff.HeldParticipantAsync(_fixture, world);
+        var bound = await world.AddPersonaAsync();
+        var archived = await world.AddPersonaAsync();
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var first = await DmStaff.SendAsync(client, bound, alice.Persona, "sent before the rebind", "key-bound");
+        var firstArchived = await DmStaff.SendAsync(client, archived, alice.Persona, "sent before archiving", "key-archived");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        firstArchived.StatusCode.Should().Be(HttpStatusCode.OK);
+        var before = await Dm.CountAsync(_fixture, world.ExerciseId);
+
+        await DmStaff.HoldAsync(_fixture, world, bound);
+        await DmStaff.ArchivePersonaAsync(_fixture, archived);
+
+        var retry = await DmStaff.SendAsync(client, bound, alice.Persona, "sent before the rebind", "key-bound");
+        retry.StatusCode.Should().Be(HttpStatusCode.OK, "an idempotent retry gets the first answer, not the new 409");
+        (await retry.Content.ReadAsStringAsync()).Should().Be(
+            await first.Content.ReadAsStringAsync(), "the stored message is replayed exactly");
+
+        var retryArchived = await DmStaff.SendAsync(client, archived, alice.Persona, "sent before archiving", "key-archived");
+        retryArchived.StatusCode.Should().Be(HttpStatusCode.OK, "nor the archived 400");
+        (await retryArchived.Content.ReadAsStringAsync()).Should().Be(await firstArchived.Content.ReadAsStringAsync());
+
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "nothing new is stored or emitted");
+
+        // Control: a NEW send as the now-held persona is refused, and as the archived one is the sender 400.
+        (await DmStaff.SendAsync(client, bound, alice.Persona, "a new one", "key-new")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await DmStaff.SendAsync(client, archived, alice.Persona, "a new one", "key-new")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ---- AC3 ----------------------------------------------------------------------------------------------------
 
     [RequiresDockerFact]

@@ -19,6 +19,10 @@ using Pulse.WebApi.Data.Entities;
 /// writer needs a clean context with no ambient transaction (see its remarks).
 /// </para>
 /// <para>
+/// <b>Idempotent first.</b> A retry (same sender, pair and <c>clientMessageId</c> as a stored message) skips the archived and
+/// held checks so the writer replays it, even if the persona was archived or bound since.
+/// </para>
+/// <para>
 /// <b>Not held while paused.</b> No pause or lifecycle gate: a controller may answer as a persona while the exercise is
 /// paused or frozen, as staff posts may (story 02 technical notes).
 /// </para>
@@ -86,14 +90,27 @@ public sealed class StaffDmSendService
                     || liveSessions.Any(session => session.PersonaId == persona.Id),
             })
             .FirstOrDefaultAsync(cancellationToken);
-        if (sender is null || sender.Archived)
+        if (sender is null)
         {
+            // Unknown or another exercise's sender: the one identical 400, ahead of everything else.
             return StaffDmSendResult.Invalid(DmMessageWriter.SenderNotFoundError);
         }
 
-        if (sender.Held)
+        // A retry of a send that already landed is answered by the writer's replay (or its 409 message-removed), never by
+        // the archived/held checks below: the persona may have been archived or bound to a participant since the first
+        // attempt, and an idempotent retry must still get the first answer. Removed rows count (the writer's replay key
+        // includes them); only existence is read, never a body.
+        if (!await IsRetryAsync(exerciseId, senderId, request, cancellationToken))
         {
-            return StaffDmSendResult.Refused(StaffDmSendOutcome.ParticipantHeldPersona);
+            if (sender.Archived)
+            {
+                return StaffDmSendResult.Invalid(DmMessageWriter.SenderNotFoundError);
+            }
+
+            if (sender.Held)
+            {
+                return StaffDmSendResult.Refused(StaffDmSendOutcome.ParticipantHeldPersona);
+            }
         }
 
         var sent = await _writer.SendAsync(
@@ -115,6 +132,39 @@ public sealed class StaffDmSendService
             DmSendOutcome.Removed => StaffDmSendResult.Refused(StaffDmSendOutcome.Removed),
             _ => StaffDmSendResult.Refused(StaffDmSendOutcome.ScopeUnresolved),
         };
+    }
+
+    /// <summary>
+    /// Whether this sender already stored a message under this <c>clientMessageId</c> in the pair's conversation of this
+    /// exercise (removed rows included, as in the writer's replay lookup). Untracked, no transaction.
+    /// </summary>
+    private async Task<bool> IsRetryAsync(
+        Guid exerciseId, Guid senderId, StaffSendDmRequest request, CancellationToken cancellationToken)
+    {
+        if (request.RecipientPersonaId is not { } recipientId
+            || recipientId == Guid.Empty
+            || recipientId == senderId
+            || string.IsNullOrWhiteSpace(request.ClientMessageId)
+            || request.ClientMessageId.Length > DmMessage.MaxClientMessageIdLength)
+        {
+            return false;
+        }
+
+        var (low, high) = DmConversation.OrderPair(senderId, recipientId);
+        var conversations = _dbContext.DmConversations
+            .AsNoTracking()
+            .Where(conversation => conversation.ExerciseId == exerciseId
+                && conversation.PersonaLowId == low
+                && conversation.PersonaHighId == high)
+            .Select(conversation => conversation.Id);
+        var clientMessageId = request.ClientMessageId;
+        return await _dbContext.IncludingSoftDeleted<DmMessage>()
+            .AsNoTracking()
+            .AnyAsync(
+                message => conversations.Contains(message.ConversationId)
+                    && message.SenderPersonaId == senderId
+                    && message.ClientMessageId == clientMessageId,
+                cancellationToken);
     }
 }
 

@@ -38,6 +38,10 @@ writer runs, not part of the writer's transaction: a participant bound to the pe
 find one staff message in their thread. Accepted (Gate 1 SG-001); closing it would mean locking across the writer's own
 unit of work.
 
+A retry (same sender, pair and `clientMessageId` as a stored message) skips the held and archived checks and is replayed
+by the writer, so a retry after the persona was bound or archived still gets the first answer. An unknown or foreign
+sender is still the identical 400 first.
+
 ## Dependencies
 Story 01.
 
@@ -47,6 +51,7 @@ Story 01.
 - `DmStaffSendTests.ControllerSend_IsReadByRecipient_WithoutOrigin (AC-1, AC-2)`
 - `DmStaffSendTests.TipAndReply_RoundTrip (AC-1)`
 - `DmStaffSendTests.ControllerSend_IsIdempotentOnClientMessageId (AC-1)`
+- `DmStaffSendTests.RetryAfterTheSenderBecameHeldOrArchived_ReplaysTheStoredMessage (AC-1, AC-3)`
 - `DmStaffSendTests.SendAsParticipantHeldPersona_Returns409 (AC-3)`
 - `DmStaffSendTests.SendAsASessionHeldPersona_Returns409_ButARevokedOrExpiredSessionDoesNotHoldIt (AC-3)`
 - `DmStaffSendTests.SendAsAPersonaWhoseSessionCanStillRefresh_Returns409_ButBothWindowsClosedDoesNot (AC-3)`
