@@ -168,6 +168,41 @@ public sealed class DmStaffReadTests
     }
 
     [RequiresDockerFact]
+    public async Task ParticipantHeld_CountsARefreshableSession_ButNotOneWithBothWindowsClosed()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var idle = await world.AddParticipantAsync();
+        var gone = await world.AddParticipantAsync();
+        var officials = await world.AddPersonaAsync();
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        var conversationOf = new Dictionary<Guid, Guid>();
+        foreach (var participant in new[] { idle, gone })
+        {
+            using var client = host.ClientFor(world.Host, participant.Token);
+            conversationOf[participant.Persona] = await DmStaff.ConversationOfAsync(await Dm.SendAsync(client, officials, "a tip"));
+        }
+
+        await DmStaff.SetSessionWindowsAsync(_fixture, idle.SessionId, TimeSpan.FromMinutes(-5), TimeSpan.FromHours(4));
+        await DmStaff.SetSessionWindowsAsync(_fixture, gone.SessionId, TimeSpan.FromMinutes(-5), TimeSpan.FromMinutes(-1));
+
+        using var staff = host.ClientFor(world.Host, controller.Token);
+        var items = (await Dm.JsonAsync(await staff.GetAsync(DmStaff.ConversationsUri))).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => Guid.Parse(i.GetProperty("id").GetString()!));
+
+        foreach (var (persona, expectedHeld) in new[] { (idle.Persona, true), (gone.Persona, false) })
+        {
+            var row = items[conversationOf[persona]];
+            row.GetProperty("personas").EnumerateArray()
+                .Single(p => p.GetProperty("personaId").GetString() == persona.ToString())
+                .GetProperty("participantHeld").GetBoolean().Should().Be(
+                    expectedHeld, "an open refresh window keeps the persona held; two closed windows do not");
+            row.GetProperty("needsReply").GetBoolean().Should().Be(expectedHeld);
+        }
+    }
+
+    [RequiresDockerFact]
     public async Task AStaffCallerOfAnotherExercise_OnThisExercisesHost_ReadsNothingHere()
     {
         var a = await DmWorld.SeedAsync(_fixture);

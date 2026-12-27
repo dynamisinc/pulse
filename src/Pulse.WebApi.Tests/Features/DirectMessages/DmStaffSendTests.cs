@@ -190,6 +190,30 @@ public sealed class DmStaffSendTests
             HttpStatusCode.OK, "nor does an expired one");
     }
 
+    [RequiresDockerFact]
+    public async Task SendAsAPersonaWhoseSessionCanStillRefresh_Returns409_ButBothWindowsClosedDoesNot()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await DmStaff.HeldParticipantAsync(_fixture, world);
+        var idle = await world.AddParticipantAsync();   // session only: access lapsed, refresh still open
+        var gone = await world.AddParticipantAsync();   // session only: both windows closed
+        await DmStaff.SetSessionWindowsAsync(_fixture, idle.SessionId, TimeSpan.FromMinutes(-5), TimeSpan.FromHours(4));
+        await DmStaff.SetSessionWindowsAsync(_fixture, gone.SessionId, TimeSpan.FromMinutes(-5), TimeSpan.FromMinutes(-1));
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var idleSend = await DmStaff.SendAsync(client, idle.Persona, alice.Persona, "as the idle trainee");
+        idleSend.StatusCode.Should().Be(
+            HttpStatusCode.Conflict, "a refresh would renew that session with this persona, so it is still a trainee's voice");
+        (await Dm.JsonAsync(idleSend)).GetProperty("reason").GetString().Should().Be("participant-held-persona");
+
+        (await DmStaff.SendAsync(client, gone.Persona, alice.Persona, "as the departed trainee")).StatusCode.Should().Be(
+            HttpStatusCode.OK, "a session that can neither be used nor renewed holds nothing");
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Messages.Should().Be(1);
+    }
+
     // ---- AC4 ----------------------------------------------------------------------------------------------------
 
     [RequiresDockerFact]

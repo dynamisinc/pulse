@@ -43,6 +43,7 @@ Story 01.
 - `DmStaffReadTests.Evaluator_ReadsAllConversations (AC-1, AC-2)`
 - `DmStaffReadTests.NeedsReply_ReflectsLastSender (AC-1)`: true and false, and the `needsReply` and persona filters
 - `DmStaffReadTests.ParticipantHeld_CountsALiveSessionWithoutEnrollment_ButNotARevokedOrExpiredOne (AC-1)`
+- `DmStaffReadTests.ParticipantHeld_CountsARefreshableSession_ButNotOneWithBothWindowsClosed (AC-1)`
 - `DmStaffReadTests.ListQuery_ReadsTheLatestMessageOnce_AndNeverNumbersTheMessageTable (AC-1)`: pins the list SQL
 - `DmStaffReadTests.Paging_WalksEveryConversationOnce_NewestFirst_WithTiesBrokenById (AC-1)`
 - `DmStaffReadTests.Thread_PagesBySequence (AC-2)`

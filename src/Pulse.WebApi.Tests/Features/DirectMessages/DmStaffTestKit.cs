@@ -106,6 +106,21 @@ internal static class DmStaff
         }
     }
 
+    /// <summary>
+    /// Sets a session's access and refresh windows relative to now: a negative offset has closed, a positive one is open,
+    /// and <c>null</c> refresh means the session has no refresh window.
+    /// </summary>
+    public static async Task SetSessionWindowsAsync(
+        MsSqlContainerFixture fixture, Guid sessionId, TimeSpan access, TimeSpan? refresh)
+    {
+        await using var write = fixture.CreateContext();
+        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset? refreshExpiresAt = refresh is { } window ? now.Add(window) : null;
+        await write.Sessions.Where(session => session.Id == sessionId).ExecuteUpdateAsync(set => set
+            .SetProperty(session => session.ExpiresAt, now.Add(access))
+            .SetProperty(session => session.RefreshExpiresAt, refreshExpiresAt));
+    }
+
     /// <summary>Archives a persona (as persona management does).</summary>
     public static async Task ArchivePersonaAsync(MsSqlContainerFixture fixture, Guid personaId)
     {
