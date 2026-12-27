@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type SessionRole } from '@/core/auth'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { ControllerConsoleRoute } from '@/features/controller/ControllerConsoleRoute'
+import { StaffDirectMessagesRoute } from '@/features/controller/directMessages'
 import { resetSessionRole, setSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
 import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseReportPage'
 import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
@@ -102,6 +103,14 @@ describe('staff screens: no serious or critical axe violation', () => {
     renderStaff(<ExerciseReportPage />)
     expect(await screen.findByRole('group', { name: 'Inject response times table' }))
       .toHaveAttribute('tabindex', '0')
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it.each(['controller', 'evaluator'] as const)('direct messages: %s', async role => {
+    renderStaff(<StaffDirectMessagesRoute />, role)
+    const rows = await screen.findAllByTestId(/^dm-row-/)
+    await userEvent.setup({ delay: null }).click(rows[0] as HTMLElement)
+    expect((await screen.findAllByTestId(/^dm-message-/)).length).toBeGreaterThan(0)
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
