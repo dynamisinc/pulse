@@ -20,7 +20,7 @@
  * right — the Cadence/COBRA idiom for dense operator config, chosen over tabs
  * because it keeps scaling as more panels land.
  *
- * Nine sections, from ONE registry (`SECTIONS` below); Personas (persona-management story 03,
+ * Ten sections, from ONE registry (`SECTIONS` below); Personas (persona-management story 03,
  * #55) is shown only to a role that may author content, and Staff (identity-auth-roles
  * story 20), is shown only to a role that may assign staff. Readiness is listed first in the
  * nav (the go-live view; exercise-build-golive story 03, a self-contained read-only
@@ -218,6 +218,7 @@ import { useInDataRouter, useLeaveWarning } from '@/features/controller/content/
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
+  faBoxOpen,
   faArrowLeft,
   faClipboardCheck,
   faFileImport,
@@ -244,6 +245,7 @@ import {
 import { ExerciseSettingsPanel } from '../components/ExerciseSettingsPanel'
 import { ComplianceChromePanel } from '../components/ComplianceChromePanel'
 import { LiveAiPanel, ScenarioPanel } from '@/features/liveAi'
+import { ReadyScenariosPanel } from '@/features/readyScenarios'
 import { PracticeModePanel } from '../components/PracticeModePanel'
 import { AccountImport } from '../components/AccountImport'
 import { ReadinessPanel } from '../components/ReadinessPanel'
@@ -263,6 +265,7 @@ type ExerciseConfigSectionId =
   | 'chrome'
   | 'practice'
   | 'live-ai'
+  | 'ready-scenarios'
   | 'accounts'
   | 'personas'
   | 'staff'
@@ -349,6 +352,13 @@ const SECTIONS: readonly ExerciseConfigSection[] = [
         </>
       ),
     },
+  },
+  {
+    // Loads a complete, fictional exercise (exercise-build-golive story 13).
+    id: 'ready-scenarios',
+    label: 'Ready-made scenarios',
+    icon: faBoxOpen,
+    content: { kind: 'panel', panel: <ReadyScenariosPanel /> },
   },
   {
     // Label matches `AccountImport`'s own `h2` verbatim (same precedent as
