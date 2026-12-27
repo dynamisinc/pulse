@@ -19,6 +19,8 @@ import type {
 
 export const LIST_PAGE_SIZE = 25
 export const THREAD_PAGE_SIZE = 50
+/** A send that hangs must end as "could not be confirmed", keeping its id. */
+export const SEND_TIMEOUT_MS = 25_000
 
 const transport = USE_MOCK_DATA ? { adapter: dmStaffMockAdapter } : {}
 
@@ -99,7 +101,11 @@ export async function listStaffMessages(
 }
 
 export async function sendStaffMessage(request: StaffDmSendRequest): Promise<StaffDmMessage> {
-  const { data } = await api.post<unknown>('/staff/dms/messages', request, transport)
+  const { data } = await api.post<unknown>(
+    '/staff/dms/messages',
+    request,
+    { ...transport, timeout: SEND_TIMEOUT_MS },
+  )
   if (!isMessage(data)) throw new Error('sendStaffMessage: malformed response')
   return data
 }
