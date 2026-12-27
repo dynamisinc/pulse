@@ -6,10 +6,13 @@ using System.Data.SqlTypes;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.DirectMessages.Staff;
 using Pulse.WebApi.Tests.Data;
 using Xunit;
 
@@ -129,6 +132,80 @@ public sealed class DmStaffReadTests
     }
 
     [RequiresDockerFact]
+    public async Task ParticipantHeld_CountsALiveSessionWithoutEnrollment_ButNotARevokedOrExpiredOne()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var rebound = await world.AddParticipantAsync(); // live session, no enrollment (a rebind left it behind)
+        var revoked = await world.AddParticipantAsync();
+        var expired = await world.AddParticipantAsync();
+        var officials = await world.AddPersonaAsync();
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        var conversationOf = new Dictionary<Guid, Guid>();
+        foreach (var participant in new[] { rebound, revoked, expired })
+        {
+            using var client = host.ClientFor(world.Host, participant.Token);
+            conversationOf[participant.Persona] = await DmStaff.ConversationOfAsync(await Dm.SendAsync(client, officials, "a tip"));
+        }
+
+        await DmStaff.EndSessionAsync(_fixture, revoked.SessionId, revoke: true);
+        await DmStaff.EndSessionAsync(_fixture, expired.SessionId, revoke: false);
+
+        using var staff = host.ClientFor(world.Host, controller.Token);
+        var items = (await Dm.JsonAsync(await staff.GetAsync(DmStaff.ConversationsUri))).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => Guid.Parse(i.GetProperty("id").GetString()!));
+
+        foreach (var (persona, expectedHeld) in new[] { (rebound.Persona, true), (revoked.Persona, false), (expired.Persona, false) })
+        {
+            var row = items[conversationOf[persona]];
+            row.GetProperty("personas").EnumerateArray()
+                .Single(p => p.GetProperty("personaId").GetString() == persona.ToString())
+                .GetProperty("participantHeld").GetBoolean().Should().Be(expectedHeld);
+            row.GetProperty("needsReply").GetBoolean().Should().Be(
+                expectedHeld, "a tip needs a reply only while its sender is held by a participant");
+        }
+    }
+
+    [RequiresDockerFact]
+    public async Task AStaffCallerOfAnotherExercise_OnThisExercisesHost_ReadsNothingHere()
+    {
+        var a = await DmWorld.SeedAsync(_fixture);
+        var b = await DmWorld.SeedAsync(_fixture);
+        var aliceA = await DmStaff.HeldParticipantAsync(_fixture, a);
+        var personaA = await a.AddPersonaAsync();
+        var evaluatorB = await DmStaff.StaffAsync(_fixture, b, EnrollmentRoles.Evaluator);
+        var boundToA = await DmStaff.StaffAsync(_fixture, b, EnrollmentRoles.Evaluator, sessionExerciseId: a.ExerciseId);
+
+        await using var host = Dm.Host(_fixture);
+        Guid inA;
+        using (var client = host.ClientFor(a.Host, aliceA.Token))
+        {
+            inA = await DmStaff.ConversationOfAsync(await Dm.SendAsync(client, personaA, "exercise A private"));
+        }
+
+        // A staff session is not host-bound: B's session on A's address is scoped to B and sees none of A.
+        using (var staff = host.ClientFor(a.Host, evaluatorB.Token))
+        {
+            var list = await staff.GetAsync(DmStaff.ConversationsUri);
+            list.StatusCode.Should().Be(HttpStatusCode.OK);
+            var raw = await list.Content.ReadAsStringAsync();
+            DmStaff.Ids(JsonDocument.Parse(raw).RootElement).Should().BeEmpty("B has no conversations; A's are out of scope");
+            raw.Should().NotContain(inA.ToString()).And.NotContain("exercise A private");
+            (await staff.GetAsync(DmStaff.MessagesUri(inA))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        // A session bound to A by someone enrolled only on B is refused outright by the staff filter (COR-005).
+        using (var staff = host.ClientFor(a.Host, boundToA.Token))
+        {
+            (await staff.GetAsync(DmStaff.ConversationsUri)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            var thread = await staff.GetAsync(DmStaff.MessagesUri(inA));
+            thread.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await thread.Content.ReadAsStringAsync()).Should().NotContain("exercise A private");
+        }
+    }
+
+    [RequiresDockerFact]
     public async Task Paging_WalksEveryConversationOnce_NewestFirst_WithTiesBrokenById()
     {
         var world = await DmWorld.SeedAsync(_fixture);
@@ -213,6 +290,22 @@ public sealed class DmStaffReadTests
         var older = await Dm.JsonAsync(await client.GetAsync($"{DmStaff.MessagesUri(conversation)}?before=4&limit=2"));
         older.EnumerateArray().Select(m => m.GetProperty("sequence").GetInt64()).Should().Equal(2, 3);
         (await client.GetAsync($"{DmStaff.MessagesUri(conversation)}?before=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [RequiresDockerFact]
+    public async Task ListQuery_ReadsTheLatestMessageOnce_AndNeverNumbersTheMessageTable()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        await using var context = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        var service = new StaffDmReadService(context, new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+
+        var query = service.BuildListQuery(world.ExerciseId, needsReply: true, Guid.NewGuid(), (DateTimeOffset.UtcNow, Guid.NewGuid()), DateTimeOffset.UtcNow);
+        var sql = query.Take(51).ToQueryString();
+
+        sql.Should().NotContain("ROW_NUMBER", "the latest message is a TOP 1 seek per conversation, never a numbering of every message");
+        Regex.Matches(sql, @"TOP\(1\)").Count.Should().Be(1, "the latest message is ONE correlated read, its sender a key join");
+        Regex.Matches(sql, @"FROM \[DmMessages\]|JOIN \[DmMessages\]").Count.Should().Be(2);
+        (await query.Take(51).ToListAsync()).Should().BeEmpty("and the SQL runs");
     }
 
     // ---- AC3 ----------------------------------------------------------------------------------------------------

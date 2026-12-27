@@ -161,6 +161,35 @@ public sealed class DmStaffSendTests
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be((0, 0, 0, 0));
     }
 
+    [RequiresDockerFact]
+    public async Task SendAsASessionHeldPersona_Returns409_ButARevokedOrExpiredSessionDoesNotHoldIt()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await DmStaff.HeldParticipantAsync(_fixture, world);
+
+        // A persona carried by a live participant session but named by NO enrollment: the state a mid-exercise rebind
+        // leaves behind (the enrollment moved, the session was not revoked). Its human can still send as it.
+        var rebound = await world.AddParticipantAsync();
+        var revoked = await world.AddParticipantAsync();
+        var expired = await world.AddParticipantAsync();
+        await DmStaff.EndSessionAsync(_fixture, revoked.SessionId, revoke: true);
+        await DmStaff.EndSessionAsync(_fixture, expired.SessionId, revoke: false);
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var held = await DmStaff.SendAsync(client, rebound.Persona, alice.Persona, "as the rebound persona");
+        held.StatusCode.Should().Be(HttpStatusCode.Conflict, "a live participant session still speaks as this persona");
+        (await Dm.JsonAsync(held)).GetProperty("reason").GetString().Should().Be("participant-held-persona");
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be((0, 0, 0, 0));
+
+        (await DmStaff.SendAsync(client, revoked.Persona, alice.Persona, "revoked")).StatusCode.Should().Be(
+            HttpStatusCode.OK, "a revoked session holds nothing");
+        (await DmStaff.SendAsync(client, expired.Persona, alice.Persona, "expired")).StatusCode.Should().Be(
+            HttpStatusCode.OK, "nor does an expired one");
+    }
+
     // ---- AC4 ----------------------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
@@ -234,6 +263,36 @@ public sealed class DmStaffSendTests
         await using var read = _fixture.CreateContext();
         (await read.Personas.IgnoreQueryFilters().CountAsync(p => p.Id == foreignSender || p.Id == foreignRecipient))
             .Should().Be(2, "the foreign personas exist: the refusal is the scope, not an unknown id");
+    }
+
+    [RequiresDockerFact]
+    public async Task AControllerOfAnotherExercise_OnThisExercisesHost_CannotSendHere()
+    {
+        var a = await DmWorld.SeedAsync(_fixture);
+        var b = await DmWorld.SeedAsync(_fixture);
+        var aliceA = await DmStaff.HeldParticipantAsync(_fixture, a);
+        var personaA = await a.AddPersonaAsync();
+        var controllerB = await DmStaff.StaffAsync(_fixture, b, EnrollmentRoles.Controller);
+        var boundToA = await DmStaff.StaffAsync(_fixture, b, EnrollmentRoles.Controller, sessionExerciseId: a.ExerciseId);
+
+        await using var host = Dm.Host(_fixture);
+
+        // A staff session is not host-bound: B's session on A's address is scoped to B, where A's persona does not resolve.
+        using (var client = host.ClientFor(a.Host, controllerB.Token))
+        {
+            var response = await DmStaff.SendAsync(client, personaA, aliceA.Persona, "from B's controller");
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the scope is B's, so A's sender is unknown there");
+            (await Dm.JsonAsync(response)).GetProperty("error").GetString().Should().Be(DmMessageWriter.SenderNotFoundError);
+        }
+
+        // A session bound to A by someone enrolled only on B is refused outright by the staff filter (COR-005).
+        using (var client = host.ClientFor(a.Host, boundToA.Token))
+        {
+            (await DmStaff.SendAsync(client, personaA, aliceA.Persona, "unassigned")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        (await Dm.CountAsync(_fixture, a.ExerciseId)).Should().Be((0, 0, 0, 0), "nothing is written in A");
+        (await Dm.CountAsync(_fixture, b.ExerciseId)).Should().Be((0, 0, 0, 0), "nor in B");
     }
 
     // ---- AC6: telemetry, rate limit, switch, pause --------------------------------------------------------------

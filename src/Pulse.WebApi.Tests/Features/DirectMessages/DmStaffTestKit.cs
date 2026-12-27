@@ -25,8 +25,13 @@ internal static class DmStaff
 
     public static string MessagesUri(Guid conversationId) => $"/api/staff/dms/conversations/{conversationId}/messages";
 
-    /// <summary>Seeds a staff person enrolled on <paramref name="world"/>'s exercise in <paramref name="role"/>, with a live session.</summary>
-    public static async Task<StaffCaller> StaffAsync(MsSqlContainerFixture fixture, DmWorld world, string role)
+    /// <summary>
+    /// Seeds a staff person enrolled on <paramref name="world"/>'s exercise in <paramref name="role"/>, with a live session
+    /// bound to that exercise, or to <paramref name="sessionExerciseId"/> when given (a session on an exercise the person
+    /// holds no enrollment on).
+    /// </summary>
+    public static async Task<StaffCaller> StaffAsync(
+        MsSqlContainerFixture fixture, DmWorld world, string role, Guid? sessionExerciseId = null)
     {
         var personId = Guid.NewGuid();
         var token = $"dm-staff-{Guid.NewGuid():N}";
@@ -36,7 +41,7 @@ internal static class DmStaff
             TokenHash = SessionTokens.Hash(token),
             RefreshTokenHash = SessionTokens.Hash(token + "-refresh"),
             Kind = "staff",
-            ExerciseId = world.ExerciseId,
+            ExerciseId = sessionExerciseId ?? world.ExerciseId,
             PrincipalId = personId.ToString(),
             StaffUserId = personId,
             PersonId = personId,
@@ -83,6 +88,22 @@ internal static class DmStaff
         var participant = await world.AddParticipantAsync();
         await HoldAsync(fixture, world, participant.Persona);
         return participant;
+    }
+
+    /// <summary>Ends a session: revoked (logout / revoke-all) or, when <paramref name="revoke"/> is false, expired.</summary>
+    public static async Task EndSessionAsync(MsSqlContainerFixture fixture, Guid sessionId, bool revoke)
+    {
+        await using var write = fixture.CreateContext();
+        var now = DateTimeOffset.UtcNow;
+        var sessions = write.Sessions.Where(session => session.Id == sessionId);
+        if (revoke)
+        {
+            await sessions.ExecuteUpdateAsync(set => set.SetProperty(session => session.RevokedAt, now));
+        }
+        else
+        {
+            await sessions.ExecuteUpdateAsync(set => set.SetProperty(session => session.ExpiresAt, now.AddMinutes(-1)));
+        }
     }
 
     /// <summary>Archives a persona (as persona management does).</summary>
