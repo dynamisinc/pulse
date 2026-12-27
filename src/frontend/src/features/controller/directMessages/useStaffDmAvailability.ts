@@ -6,7 +6,8 @@
  *  - Before it has answered: 401/403/404 = not offered; any other failure = not listed either.
  *  - After it has answered: the page is kept through a 401, a network error or a 5xx, so a
  *    transient token refresh failure loses no draft (a real sign-out is the session layer's).
- *    403/404 are definite answers and still remove it.
+ *    A 403/404 is a definite answer (`data` false): the page goes and stays gone until the server
+ *    answers with the list again.
  */
 
 import { useQuery } from '@tanstack/react-query'
@@ -40,8 +41,9 @@ export function useStaffDmAvailability(): {
   })
   const status = statusOf(useLatchedError(query, queryKey))
   const retry = () => void query.refetch()
-  if (status === 403 || status === 404) return { status: 'unavailable', retry }
-  if (query.data === true) return { status: 'available', retry }
+  if (query.data !== undefined) {
+    return { status: query.data ? 'available' : 'unavailable', retry }
+  }
   if (status === 401) return { status: 'unavailable', retry }
   return { status: query.errorUpdateCount > 0 ? 'error' : 'resolving', retry }
 }
