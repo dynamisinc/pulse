@@ -40,7 +40,9 @@ unit of work.
 
 A retry (same sender, pair and `clientMessageId` as a stored message) skips the held and archived checks and is replayed
 by the writer, so a retry after the persona was bound or archived still gets the first answer. An unknown or foreign
-sender is still the identical 400 first.
+sender is still the identical 400 first. Only a staff-sent (`controller-as-persona`) message counts as a retry: a
+participant's own message under the same key never skips the held check. A retry after the RECIPIENT was archived still
+gets story 01's recipient 400, because the writer validates the recipient before its replay lookup.
 
 The recipient need not be a participant-held persona, so a controller can open a thread between two scripted personas.
 Kept allowed: OD-1 lets anyone DM any persona, and a recipient may be bound to a participant later (Sonnet review L2).
@@ -55,6 +57,9 @@ Story 01.
 - `DmStaffSendTests.TipAndReply_RoundTrip (AC-1)`
 - `DmStaffSendTests.ControllerSend_IsIdempotentOnClientMessageId (AC-1)`
 - `DmStaffSendTests.RetryAfterTheSenderBecameHeldOrArchived_ReplaysTheStoredMessage (AC-1, AC-3)`
+- `DmStaffSendTests.RetryOfARemovedStaffMessage_AfterTheSenderBecameHeld_Is409MessageRemoved (AC-1)`
+- `DmStaffSendTests.ReusingAParticipantsKey_AsTheirHeldPersona_IsStill409 (AC-3)`
+- `DmStaffSendTests.SessionsOfAnotherExerciseOrAnotherKind_DoNotHoldAPersona (AC-3, AC-5)`
 - `DmStaffSendTests.SendAsParticipantHeldPersona_Returns409 (AC-3)`
 - `DmStaffSendTests.SendAsASessionHeldPersona_Returns409_ButARevokedOrExpiredSessionDoesNotHoldIt (AC-3)`
 - `DmStaffSendTests.SendAsAPersonaWhoseSessionCanStillRefresh_Returns409_ButBothWindowsClosedDoesNot (AC-3)`
