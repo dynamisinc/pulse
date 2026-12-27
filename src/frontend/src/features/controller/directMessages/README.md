@@ -12,13 +12,24 @@ Two switches, both needed:
 2. The server's `DirectMessages:Enabled`. While it is off the staff list answers 404, and the
    page and its launcher entry are absent (`useStaffDmAvailability`).
 
+## Sign-off order
+
+1. Deploy the frontend with `'direct-messages'` removed from the hidden list. The page stays
+   absent while the server answers 404, so this is safe on its own.
+2. Then set `DirectMessages:Enabled` to `true` on the server.
+
 ## Behaviour notes
 
 - Polls every 10 s. Each poll re-reads the loaded pages starting from page 1.
+- Unconfirmed text, its sender and its `clientMessageId` are kept per conversation while the page
+  is open (`draftStore.ts`), so sending again never duplicates.
 - "Needs reply" rows are lifted to the top of the LOADED rows; the "Needs reply only" filter asks
   the server, so it also finds older ones.
 - "Held by a participant" is known only from conversation rows, so the new-message sender list can
-  offer a held persona with no conversation yet; the server refuses the send (409).
+  offer a held persona with no conversation yet; the server refuses the send (409) and the page
+  then stops offering it. A held-status listing from the server is a follow-up.
+- `dmStaffProbe.ts` is in the entry chunk (the registry reaches it): keep it free of the service
+  and the mock.
 
 ## Viewing on mock data
 

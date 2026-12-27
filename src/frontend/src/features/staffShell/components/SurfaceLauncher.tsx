@@ -52,6 +52,13 @@
  * surface absent from `allowedRoles` for the caller's role is filtered out
  * before this component ever renders a menu item for it.
  *
+ * ## Availability (a feature the server can switch off)
+ * An entry may carry `availability`, a render-nothing probe (`StaffRouteEntry`). The launcher
+ * mounts it for each entry the ROLE already permits and lists that entry only once the probe
+ * reports `true`, so a switched-off or unanswered feature is absent. It only ever narrows the
+ * role gate above; it grants nothing and routing does not consult it (the page handles a typed
+ * URL itself).
+ *
  * ## Reading the CURRENT surface (WR-001)
  * `currentPath` defaults to `useLocation().pathname`. It used to be prop-only,
  * and nothing in production ever passed it — so `isCurrentEntry()` always
