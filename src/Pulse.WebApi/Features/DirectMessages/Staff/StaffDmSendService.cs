@@ -14,8 +14,8 @@ using Pulse.WebApi.Data.Entities;
 /// <b>Sender vetting, one untracked read.</b> The sender must be a persona of THIS exercise (the central filter plus an
 /// explicit predicate, COR-001) that is not archived. An unknown, another exercise's and an archived sender all get the
 /// writer's own <see cref="DmMessageWriter.SenderNotFoundError"/> 400, byte-identical, so the refusal reveals nothing. A
-/// sender held by a live participant-world enrollment is refused 409 <c>participant-held-persona</c> (OD-2): staff never
-/// speak in a trainee's name in a private thread. The read is <c>AsNoTracking</c> and opens no transaction, because the
+/// sender a participant holds (<see cref="StaffDmHeldPersonas"/>: a live enrollment or a live participant session) is
+/// refused 409 <c>participant-held-persona</c> (OD-2): staff never speak in a trainee's name in a private thread. The read is <c>AsNoTracking</c> and opens no transaction, because the
 /// writer needs a clean context with no ambient transaction (see its remarks).
 /// </para>
 /// <para>
@@ -66,15 +66,24 @@ public sealed class StaffDmSendService
             return StaffDmSendResult.Invalid("senderPersonaId is required.");
         }
 
-        // The sender: in THIS exercise, not archived, and held by no participant. One untracked read, no transaction.
-        var held = _dbContext.Enrollments.Active().Where(enrollment => enrollment.ExerciseId == exerciseId);
+        // The sender: in THIS exercise, not archived, and held by no participant (StaffDmHeldPersonas: a live enrollment OR
+        // a live participant session carrying it). One untracked read, no transaction.
+        //
+        // Known race (SG-001), accepted: this check and the writer's insert are not one transaction, so a participant bound
+        // to this persona in the instant between them would find one staff message already in their thread. Closing it
+        // would mean holding locks across the writer's own unit of work, which it must own (see its remarks); a rebind
+        // during a live staff send is an operator collision the console makes visible, not a path a trainee can drive.
+        var held = StaffDmHeldPersonas.For(_dbContext, exerciseId, DateTimeOffset.UtcNow);
+        var heldEnrollments = held.Enrollments;
+        var liveSessions = held.LiveSessions;
         var sender = await _dbContext.Personas
             .AsNoTracking()
             .Where(persona => persona.Id == senderId && persona.ExerciseId == exerciseId)
             .Select(persona => new
             {
                 Archived = persona.ArchivedAt != null,
-                Held = held.Any(enrollment => enrollment.PersonaId == persona.Id),
+                Held = heldEnrollments.Any(enrollment => enrollment.PersonaId == persona.Id)
+                    || liveSessions.Any(session => session.PersonaId == persona.Id),
             })
             .FirstOrDefaultAsync(cancellationToken);
         if (sender is null || sender.Archived)
