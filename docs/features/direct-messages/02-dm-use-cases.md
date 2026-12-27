@@ -42,6 +42,9 @@ A retry (same sender, pair and `clientMessageId` as a stored message) skips the 
 by the writer, so a retry after the persona was bound or archived still gets the first answer. An unknown or foreign
 sender is still the identical 400 first.
 
+The recipient need not be a participant-held persona, so a controller can open a thread between two scripted personas.
+Kept allowed: OD-1 lets anyone DM any persona, and a recipient may be bound to a participant later (Sonnet review L2).
+
 ## Dependencies
 Story 01.
 
