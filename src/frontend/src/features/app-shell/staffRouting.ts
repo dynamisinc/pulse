@@ -44,7 +44,7 @@
  * over the table; only `StaffRouteTree` touches the router).
  */
 
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import type { SessionRole } from '@/core/auth'
 
@@ -164,6 +164,11 @@ export interface StaffRouteEntry {
   readonly element: ReactNode
   /** Fetches the surface's code ahead of time, when it is loaded on demand. */
   readonly preload?: () => Promise<void>
+  /**
+   * For a surface the server can switch off: a render-nothing probe. The launcher lists the entry
+   * only after the probe reports `true`. No role meaning; `allowedRoles` stays the role gate.
+   */
+  readonly availability?: ComponentType<{ onChange: (available: boolean) => void }>
   /**
    * The single source of truth for who may reach this surface — used by BOTH
    * the route tree (for a role not listed here the surface never renders; its

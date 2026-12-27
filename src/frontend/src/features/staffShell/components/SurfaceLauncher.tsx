@@ -101,7 +101,7 @@
  * be used bare on a staff surface). FontAwesome only; MUI 9 `sx`-only.
  */
 
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Box, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Typography } from '@mui/material'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -191,6 +191,16 @@ function StaticLockup({ surfaceName }: { surfaceName: string }) {
   )
 }
 
+/** Runs one entry's availability probe and reports it under the entry's id. */
+function Listing({ id, probe: Probe, report }: {
+  id: string
+  probe: NonNullable<StaffRouteEntry['availability']>
+  report: (id: string, value: boolean) => void
+}) {
+  const onChange = useCallback((value: boolean) => report(id, value), [id, report])
+  return <Probe onChange={onChange} />
+}
+
 /**
  * The staff surface launcher, mounted in `StaffHeader`'s brand-lockup slot.
  * See the module header for the degrade rule and the a11y contract.
@@ -221,15 +231,24 @@ export function SurfaceLauncher({
   const effectiveCurrentPath = currentPath ?? location.pathname
   void effectiveCurrentPath
 
-  // `allowedRoles` (via `staffRoutesForRole`) is the ONLY visibility gate —
-  // see module header. No second list is derived or maintained here.
-  const entries =
+  // `allowedRoles` (via `staffRoutesForRole`) is the ONLY ROLE gate — see module header. No
+  // second role list is derived here. An entry with an `availability` probe (a feature the server
+  // can switch off) is listed once its probe says yes.
+  const permitted =
     effectiveRegistry !== undefined && effectiveRole !== undefined
       ? staffRoutesForRole(effectiveRegistry, effectiveRole)
       : []
+  const [available, setAvailable] = useState<Readonly<Record<string, boolean>>>({})
+  const report = useCallback((id: string, value: boolean) => {
+    setAvailable(current => current[id] === value ? current : { ...current, [id]: value })
+  }, [])
+  const entries = permitted.filter(e => e.availability === undefined || available[e.id] === true)
+  const probes = permitted.map(entry => entry.availability === undefined
+    ? null
+    : <Listing key={entry.id} id={entry.id} probe={entry.availability} report={report} />)
 
   if (entries.length <= 1) {
-    return <StaticLockup surfaceName={surfaceName} />
+    return <>{probes}<StaticLockup surfaceName={surfaceName} /></>
   }
 
   const groups = STAFF_ROUTE_GROUP_ORDER
@@ -247,6 +266,7 @@ export function SurfaceLauncher({
 
   return (
     <>
+      {probes}
       <Box
         component="button"
         type="button"
