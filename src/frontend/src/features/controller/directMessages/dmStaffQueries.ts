@@ -15,14 +15,16 @@ import {
   listStaffMessages,
 } from './dmStaffService'
 import { retryServerFaultOnce, staffDmKeys } from './dmStaffKeys'
+import { useLatchedError } from './useLatchedError'
 import type { StaffDmFilters } from './types'
 
 export const STAFF_DM_POLL_MS = 10_000
 
 export function useStaffConversations(filters: StaffDmFilters) {
   const { exerciseId } = useExerciseContext()
-  return useInfiniteQuery({
-    queryKey: staffDmKeys.list(exerciseId, filters),
+  const queryKey = staffDmKeys.list(exerciseId, filters)
+  const query = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => listStaffConversations(filters, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: last => last.nextBefore ?? undefined,
@@ -31,12 +33,15 @@ export function useStaffConversations(filters: StaffDmFilters) {
     staleTime: 0,
     retry: retryServerFaultOnce,
   })
+  // `failure` is latched until a read succeeds, so polls during an outage do not flash it.
+  return { ...query, failure: useLatchedError(query, queryKey) }
 }
 
 export function useStaffThread(conversationId: string) {
   const { exerciseId } = useExerciseContext()
-  return useInfiniteQuery({
-    queryKey: staffDmKeys.thread(exerciseId, conversationId),
+  const queryKey = staffDmKeys.thread(exerciseId, conversationId)
+  const query = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => listStaffMessages(conversationId, pageParam),
     initialPageParam: undefined as number | undefined,
     // A full page may have older messages before its first (oldest) one.
@@ -50,4 +55,6 @@ export function useStaffThread(conversationId: string) {
     staleTime: 0,
     retry: retryServerFaultOnce,
   })
+  // `failure` is latched until a read succeeds, so polls during an outage do not flash it.
+  return { ...query, failure: useLatchedError(query, queryKey) }
 }

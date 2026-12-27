@@ -2,9 +2,11 @@
  * features/controller/directMessages/useStaffDmAvailability.ts
  * ---------------------------------------------------------------------------
  * Whether the server offers staff direct messages (story 05, dark launch). The probe is the staff
- * list endpoint itself (one row, `dmStaffProbe`): 404 = switched off; 401/403 = not for this
- * session. Either way the page and its launcher entry are absent. A transient failure after a good
- * answer keeps the page; a failure before any answer keeps it unlisted.
+ * list endpoint itself (one row, `dmStaffProbe`).
+ *  - Before it has answered: 401/403/404 = not offered; any other failure = not listed either.
+ *  - After it has answered: the page is kept through a 401, a network error or a 5xx, so a
+ *    transient token refresh failure loses no draft (a real sign-out is the session layer's).
+ *    403/404 are definite answers and still remove it.
  */
 
 import { useQuery } from '@tanstack/react-query'
@@ -12,16 +14,15 @@ import { isAxiosError } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { retryServerFaultOnce, staffDmKeys } from './dmStaffKeys'
 import { probeStaffDms } from './dmStaffProbe'
+import { useLatchedError } from './useLatchedError'
 
 /** How often the probe re-asks, so switching the feature on or off shows without a reload. */
 export const STAFF_DM_PROBE_MS = 60_000
 
 export type StaffDmAvailability = 'resolving' | 'available' | 'unavailable' | 'error'
 
-export function isStaffDmRefusal(error: unknown): boolean {
-  if (!isAxiosError(error)) return false
-  const status = error.response?.status
-  return status === 401 || status === 403 || status === 404
+function statusOf(error: unknown): number | undefined {
+  return isAxiosError(error) ? error.response?.status : undefined
 }
 
 export function useStaffDmAvailability(): {
@@ -29,15 +30,18 @@ export function useStaffDmAvailability(): {
   readonly retry: () => void
 } {
   const { exerciseId } = useExerciseContext()
+  const queryKey = staffDmKeys.availability(exerciseId)
   const query = useQuery({
-    queryKey: staffDmKeys.availability(exerciseId),
+    queryKey,
     queryFn: probeStaffDms,
     staleTime: STAFF_DM_PROBE_MS / 2,
     refetchInterval: STAFF_DM_PROBE_MS,
     retry: retryServerFaultOnce,
   })
+  const status = statusOf(useLatchedError(query, queryKey))
   const retry = () => void query.refetch()
-  if (isStaffDmRefusal(query.error)) return { status: 'unavailable', retry }
+  if (status === 403 || status === 404) return { status: 'unavailable', retry }
   if (query.data === true) return { status: 'available', retry }
-  return { status: query.isError ? 'error' : 'resolving', retry }
+  if (status === 401) return { status: 'unavailable', retry }
+  return { status: query.errorUpdateCount > 0 ? 'error' : 'resolving', retry }
 }

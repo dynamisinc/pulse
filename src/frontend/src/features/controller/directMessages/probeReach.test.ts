@@ -8,7 +8,7 @@ import { readSrcFile } from '@/test/readSource'
 const FEATURE = 'features/controller/directMessages'
 
 describe('the launcher probe', () => {
-  it('statically reaches only the hook, the keys and the probe request', () => {
+  it('statically reaches only the hooks, the keys and the probe request', () => {
     const seen = new Set<string>()
     const walk = (name: string) => {
       if (seen.has(name)) return
@@ -21,6 +21,9 @@ describe('the launcher probe', () => {
     walk('StaffDmListingProbe')
 
     expect([...seen].sort()).toEqual(
-      ['StaffDmListingProbe', 'dmStaffKeys', 'dmStaffProbe', 'useStaffDmAvailability'])
+      [
+        'StaffDmListingProbe', 'dmStaffKeys', 'dmStaffProbe', 'useLatchedError',
+        'useStaffDmAvailability',
+      ])
   })
 })

@@ -23,6 +23,8 @@ Two switches, both needed:
 - Polls every 10 s. Each poll re-reads the loaded pages starting from page 1.
 - Unconfirmed text, its sender and its `clientMessageId` are kept per conversation while the page
   is open (`draftStore.ts`), so sending again never duplicates.
+- Once the server has answered, the page stays through a 401, network error or 5xx (no draft is
+  lost to a failed token refresh). A 403 or 404 removes it.
 - "Needs reply" rows are lifted to the top of the LOADED rows; the "Needs reply only" filter asks
   the server, so it also finds older ones.
 - "Held by a participant" is known only from conversation rows, so the new-message sender list can
