@@ -124,6 +124,9 @@ function shouldStayConnected(error: unknown): boolean {
   return true
 }
 
+/** A retry that gets no answer in this long has failed, so that the next one can start. */
+const RETRY_TIMEOUT_MS = 15_000
+
 /** The state a failed resolution leads to, given the state it failed from. */
 function afterFailure(error: unknown, previous: SessionState): SessionState {
   if (!shouldStayConnected(error)) return { kind: 'error', error }
@@ -150,11 +153,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // StrictMode's simulated remount) is ignored when it settles.
   const attemptRef = useRef(0)
 
-  const attempt = useCallback(() => {
+  const attempt = useCallback((timeoutMs?: number) => {
     attemptRef.current += 1
     const mine = attemptRef.current
 
-    resolveSession()
+    resolveSession({ timeoutMs })
       .then(session => {
         if (attemptRef.current !== mine) return
         setState({ kind: 'ready', session })
@@ -185,14 +188,15 @@ export function SessionProvider({ children }: SessionProviderProps) {
     }
   }, [attempt])
 
-  const retry = useCallback(() => {
+  const retry = useCallback((asked: boolean) => {
     // A deliberate press may call the refresh again even inside the cool-down that a
-    // no-answer refresh started: the cool-down stops AUTOMATIC per-401 hammering.
-    endRefreshCooldown()
+    // no-answer refresh started: the cool-down stops AUTOMATIC per-401 hammering, and the
+    // page's own tries are exactly that.
+    if (asked) endRefreshCooldown()
     setState(previous =>
       previous.kind === 'reconnecting' ? { ...previous, retrying: true } : previous,
     )
-    attempt()
+    attempt(RETRY_TIMEOUT_MS)
   }, [attempt])
 
   if (state.kind === 'loading') return null

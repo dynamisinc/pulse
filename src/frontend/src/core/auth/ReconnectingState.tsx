@@ -59,8 +59,11 @@ export interface ReconnectingStateProps {
   readonly retrying: boolean
   /** How many retries have already failed (0 on the first appearance). */
   readonly failedRetries: number
-  /** Called for each try, asked for or automatic. Never while `retrying`. */
-  readonly onRetry: () => void
+  /**
+   * Called for each try. `asked` is true when the person pressed "Try again". It can come while
+   * `retrying`: the new try replaces the one under way, which may be stuck on a dead network.
+   */
+  readonly onRetry: (asked: boolean) => void
   /** Where "Sign in again" goes (the login entry). */
   readonly signInPath: string
 }
@@ -101,14 +104,13 @@ export function ReconnectingState({
   }, [onRetry])
 
   useEffect(() => {
-    if (retrying) return
     const tryNow = () => {
       setAskedTo(false)
-      onRetryRef.current()
+      onRetryRef.current(false)
     }
     const wait = AUTO_RETRY_DELAYS_MS[failedRetries] ?? LONGEST_AUTO_RETRY_DELAY_MS
     // The random part keeps a room full of people from trying in step after a restart.
-    const timer = setTimeout(tryNow, wait * (0.8 + Math.random() * 0.4))
+    const timer = retrying ? undefined : setTimeout(tryNow, wait * (0.8 + Math.random() * 0.4))
     window.addEventListener('online', tryNow)
     return () => {
       clearTimeout(timer)
@@ -147,8 +149,7 @@ export function ReconnectingState({
             if (showRetrying) return
             setAskedTo(true)
             setEverAsked(true)
-            // An automatic try already under way becomes the one they asked for.
-            if (!retrying) onRetry()
+            onRetry(true)
           }}
         >
           Try again

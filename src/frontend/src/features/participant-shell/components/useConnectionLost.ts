@@ -20,7 +20,8 @@ export function useConnectionLost(): boolean {
   const [lost, setLost] = useState(false)
 
   useEffect(() => {
-    let down = false
+    // `onStateChange` reports changes only: a page opened during a loss must start from it.
+    let down = realtimeConnection.state === HubConnectionState.Reconnecting
     let offline = !navigator.onLine
     let timer: ReturnType<typeof setTimeout> | null = null
 

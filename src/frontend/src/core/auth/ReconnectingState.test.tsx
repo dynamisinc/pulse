@@ -87,12 +87,12 @@ describe('ReconnectingState — controls', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('Try again during an automatic try shows that try, without starting a second', async () => {
+  it('Try again during an automatic try replaces it, in case it is stuck', async () => {
     const user = userEvent.setup()
     const { onRetry } = renderState({ retrying: true })
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(screen.getByRole('status')).toHaveTextContent('Trying to reach Pulse…')
-    expect(onRetry).not.toHaveBeenCalled()
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith(true)
   })
 
   it('Sign in again is a real link to the given path', () => {
@@ -184,11 +184,12 @@ describe('ReconnectingState — tries by itself', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('does not start a second try while one runs', () => {
+  it('starts no timed try while one runs, but a returning network replaces it', () => {
     const { onRetry } = renderState({ retrying: true })
     vi.advanceTimersByTime(60_000)
-    window.dispatchEvent(new Event('online'))
     expect(onRetry).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('online'))
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('an automatic try and its failure change no words, so the live region stays quiet', () => {
