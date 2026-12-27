@@ -2,15 +2,18 @@
  * Direct messages story 05: the staff page on the mock transport. AC mapping is in each
  * describe block's name.
  */
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { api } from '@/core/services/api'
 import { resetSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
 import { mockStaffDmSetEnabled, resetStaffDmMock } from './dmStaffMock'
 import { sendStaffMessage } from './dmStaffService'
 import { renderDirectMessages } from './testKit'
+import { useStaffDmAvailability } from './useStaffDmAvailability'
 
 vi.mock('@/core/auth/sessionResolver', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/auth/sessionResolver')>()),
@@ -258,7 +261,8 @@ describe('send refusals', () => {
     const box = await composer()
     await user().click(box)
     await user().paste('a'.repeat(1001))
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' }))
+      .toHaveAttribute('aria-disabled', 'true')
     expect(box).toHaveAccessibleDescription(/too long/)
   })
 })
@@ -299,7 +303,8 @@ describe('drafts, held senders and focus', () => {
     await typeAndSend('Hello #held')
     expect(await screen.findByText(/A participant holds @kwardFH\. Choose another sender\./))
       .toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' }))
+      .toHaveAttribute('aria-disabled', 'true')
 
     await user().click(screen.getByRole('button', { name: 'Choose sender persona' }))
     const senders = await region('Sender persona')
@@ -440,6 +445,76 @@ describe('focus, held senders, retry ids and announcements', () => {
   })
 })
 
+describe('Send keeps keyboard focus', () => {
+  const send = () => screen.getByRole('button', { name: /^(Send|Sending…)$/ })
+
+  it('stays on the button during and after a send', async () => {
+    let release = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const post = api.post.bind(api)
+    const spy = vi.spyOn(api, 'post').mockImplementation(async (url, data, config) => {
+      await gate
+      return post(url, data, config)
+    })
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    await typeAndSend('Stay here')
+    expect(send()).toHaveFocus()
+    expect(send()).toHaveAttribute('aria-disabled', 'true')
+    await user().keyboard('{Enter}')
+    expect(spy).toHaveBeenCalledTimes(1)
+    await act(async () => release())
+    await screen.findByText(/Message sent/)
+    expect(send()).toHaveFocus()
+  })
+
+  it('stays on the button after a held refusal, which it then ignores', async () => {
+    const post = vi.spyOn(api, 'post')
+    renderDirectMessages()
+    await row(HELD_TO_STAFF)
+    await chooseNewPair()
+    await typeAndSend('Hello #held')
+    await screen.findByTestId('dm-send-error')
+    expect(send()).toHaveFocus()
+    expect(send()).toHaveAttribute('aria-disabled', 'true')
+    await user().keyboard('{Enter}')
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('retry ids', () => {
+  const ids = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.map(call => (call[1] as { clientMessageId: string }).clientMessageId)
+
+  it('reuses the id after a timeout with no response', async () => {
+    const post = vi.spyOn(api, 'post')
+      .mockRejectedValueOnce(new AxiosError('timeout of 25000ms exceeded', 'ECONNABORTED'))
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    await typeAndSend('Slow one')
+    expect(await screen.findByTestId('dm-send-error')).toHaveTextContent(/could not be confirmed/)
+    await user().click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText(/Message sent/)
+    expect(ids(post)[1]).toBe(ids(post)[0])
+  })
+
+  it('keeps other unconfirmed ids when one send succeeds', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValueOnce(failure())
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    await typeAndSend('Unconfirmed')
+    await screen.findByTestId('dm-send-error')
+    await typeAndSend('Goes through')
+    await screen.findByText(/Message sent/)
+    await typeAndSend('Unconfirmed')
+    await screen.findByText(/Message sent/)
+    expect(ids(post)[2]).toBe(ids(post)[0])
+    expect(ids(post)[1]).not.toBe(ids(post)[0])
+  })
+})
+
 describe('load failures', () => {
   it('keeps one alert through repeated failed polls', async () => {
     const get = api.get.bind(api)
@@ -463,6 +538,23 @@ function failDmReads(status?: number) {
     url.startsWith('/staff/dms') ? Promise.reject(failure(status)) : get(url, config))
 }
 
+/** The probe's answer alone: the route would leave the page, and stop asking, on a 403. */
+function Listed() {
+  return <p data-testid="listed">{useStaffDmAvailability().status}</p>
+}
+
+function renderListed() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ExerciseContextProvider>
+        <Listed />
+      </ExerciseContextProvider>
+    </QueryClientProvider>,
+  )
+  return { client }
+}
+
 describe('availability failures', () => {
   it.each([401, 403])('keeps the page unlisted on a %s before any answer', async status => {
     failDmReads(status)
@@ -476,6 +568,28 @@ describe('availability failures', () => {
     expect(await screen.findByRole('button', { name: 'Try again' }, { timeout: 5000 }))
       .toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Direct messages' })).toBeNull()
+  })
+
+  it.each([403, 404])('removes the page when a %s follows a good answer', async status => {
+    const { client } = renderDirectMessages()
+    await row(HELD_TO_STAFF)
+    failDmReads(status)
+    await act(() => client.refetchQueries(probeKey))
+    expect(await screen.findByText('Default staff page')).toBeInTheDocument()
+  })
+
+  it('stays unlisted when a 503 follows a 403', async () => {
+    const { client } = renderListed()
+    const listed = () => screen.getByTestId('listed')
+    await waitFor(() => expect(listed()).toHaveTextContent('available'))
+    const forbidden = failDmReads(403)
+    await act(() => client.refetchQueries(probeKey))
+    await waitFor(() => expect(listed()).toHaveTextContent('unavailable'))
+    forbidden.mockRestore()
+    const down = failDmReads(503)
+    await act(() => client.refetchQueries(probeKey))
+    expect(down).toHaveBeenCalled()
+    expect(listed()).toHaveTextContent('unavailable')
   })
 
   it.each([401, undefined, 503])(
