@@ -20,11 +20,12 @@ const Row = memo(function Row({ row, selected, timeZone, onSelect }: {
   const { lastMessage } = row
   const sender = row.personas.find(p => p.personaId === lastMessage.senderPersonaId)
   return (
-    <Box component="li" sx={{ borderBottom: '1px solid #dcdcdc' }}>
+    <Box component="li" sx={{ borderBottom: '1px solid', borderColor: 'border.main' }}>
       <Box
         component="button"
         type="button"
         data-testid={`dm-row-${row.id}`}
+        data-conversation-id={row.id}
         aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(row)}
         sx={{
@@ -35,11 +36,12 @@ const Row = memo(function Row({ row, selected, timeZone, onSelect }: {
           color: 'inherit',
           cursor: 'pointer',
           border: 0,
-          borderLeft: `4px solid ${selected ? '#1e3a5f' : 'transparent'}`,
-          background: selected ? '#eaf1f9' : '#fff',
+          borderLeft: '4px solid',
+          borderColor: selected ? 'buttonPrimary.main' : 'transparent',
+          bgcolor: selected ? 'grid.main' : 'background.paper',
           px: 1.5,
           py: 1,
-          '&:hover': { background: '#f2f5f9' },
+          '&:hover': { bgcolor: 'grid.light' },
         }}
       >
         <Stack component="span" sx={{ gap: 0.25, fontSize: 12.5 }}>

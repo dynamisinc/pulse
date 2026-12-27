@@ -92,7 +92,8 @@ describe('list: needs-reply order, filter and marker (AC 1, AC 5)', () => {
     expect(messages[0]).toHaveTextContent('Participant')
     expect(messages[1]).toHaveTextContent('Controller as persona')
     expect(messages[1]).toHaveTextContent(/Scenario .+ · Wall .+/)
-    expect(messages[1]).toHaveTextContent('Acting human: human-controller')
+    await waitFor(() => expect(messages[1]).toHaveTextContent('Acting human: Riley Chen'))
+    expect(messages[0]).toHaveTextContent('Acting human ID: human-dreyes_fh')
   })
 })
 
@@ -258,6 +259,62 @@ describe('send refusals', () => {
     await user().paste('a'.repeat(1001))
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     expect(box).toHaveAccessibleDescription(/too long/)
+  })
+})
+
+describe('drafts, held senders and focus', () => {
+  it('reuses the id after an unconfirmed send, a switch away and back', async () => {
+    const post = vi.spyOn(api, 'post')
+    renderDirectMessages()
+    await open(BOTH_STAFF)
+    const radios = await screen.findAllByRole('radio')
+    // Speak as the side that is not the default, so a lost choice would show.
+    const other = radios.find(radio => !(radio as HTMLInputElement).checked) as HTMLElement
+    await user().click(other)
+    await typeAndSend('Stored #flaky')
+    await screen.findByTestId('dm-send-error')
+
+    await open(HELD_TO_STAFF)
+    expect(await composer()).toHaveValue('')
+    await open(BOTH_STAFF)
+    expect(await composer()).toHaveValue('Stored #flaky')
+    await user().click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText(/Message sent/)
+
+    const [first, second] = post.mock.calls.map(call => call[1])
+    expect(second).toEqual(first)
+    expect(await composer()).toHaveValue('')
+    await waitFor(() => expect(screen.getAllByText('Stored #flaky', { selector: 'li p' }))
+      .toHaveLength(1))
+  })
+
+  it('stops offering a sender the server refused as held', async () => {
+    renderDirectMessages()
+    await row(HELD_TO_STAFF)
+    await user().click(screen.getByRole('button', { name: 'New message' }))
+    const region = async (name: string) => within(await screen.findByRole('region', { name }))
+    await user().type((await region('Sender persona')).getByRole('combobox'), 'kward{Enter}')
+    await user().type((await region('Recipient persona')).getByRole('combobox'), 'fulco{Enter}')
+    await typeAndSend('Hello #held')
+    expect(await screen.findByText(/A participant holds @kwardFH\. Choose another sender\./))
+      .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+
+    await user().click(screen.getByRole('button', { name: 'Choose sender persona' }))
+    const senders = await region('Sender persona')
+    expect(senders.queryByText(/@kwardFH/)).toBeNull()
+    expect(senders.getAllByText(/@FulcoEM|@Newsline7/).length).toBeGreaterThan(0)
+  })
+
+  it('returns focus to the open row, or to New message, on close', async () => {
+    renderDirectMessages()
+    await open(HELD_TO_STAFF)
+    await user().click(await screen.findByRole('button', { name: 'Close' }))
+    expect(screen.getByTestId(`dm-row-${HELD_TO_STAFF}`)).toHaveFocus()
+
+    await user().click(screen.getByRole('button', { name: 'New message' }))
+    await user().click(await screen.findByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('button', { name: 'New message' })).toHaveFocus()
   })
 })
 

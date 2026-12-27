@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * A controller starts a conversation (STAFF world): sender persona, recipient persona, text.
  * Both choices use the console's persona picker. Senders known to be participant-held (from the
- * loaded conversations) are not offered; the server refuses the rest with a clear message.
+ * loaded conversations, or refused by the server) are not offered or sent as. The choices and
+ * the text are kept in the draft store until a send is confirmed.
  * The sender's voice notes are shown while writing (CTL-003).
  */
 
@@ -14,20 +15,37 @@ import { PersonaPicker } from '@/features/controller/components/PersonaPicker'
 import { ActivePersonaProvider } from '@/features/controller/hooks/useActivePersona'
 import type { StaffPersona } from '@/features/personas'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import { NEW_MESSAGE_DRAFT, useDraft, type DraftStore } from './draftStore'
 import { SendForm } from './SendForm'
 import type { StaffDmMessage } from './types'
 
 type Slot = 'sender' | 'recipient'
 const SLOT_WORD: Record<Slot, string> = { sender: 'From', recipient: 'To' }
 
-export function NewMessagePane({ personas, heldPersonaIds, onSent, onClose }: {
+export function NewMessagePane({
+  drafts,
+  personas,
+  heldPersonaIds,
+  onSent,
+  onSenderHeld,
+  onClose,
+}: {
+  drafts: DraftStore
   personas: readonly StaffPersona[]
   heldPersonaIds: ReadonlySet<string>
   onSent: (message: StaffDmMessage, recipientPersonaId: string) => void
+  onSenderHeld: (personaId: string) => void
   onClose: () => void
 }) {
-  const [chosen, setChosen] = useState<Partial<Record<Slot, string>>>({})
-  const [picking, setPicking] = useState<Slot | undefined>('sender')
+  const draft = useDraft(drafts, NEW_MESSAGE_DRAFT)
+  const chosen: Partial<Record<Slot, string>> = {
+    sender: draft.senderPersonaId,
+    recipient: draft.recipientPersonaId,
+  }
+  const [picking, setPicking] = useState<Slot | undefined>(() => {
+    if (chosen.sender === undefined) return 'sender'
+    return chosen.recipient === undefined ? 'recipient' : undefined
+  })
   const sender = personas.find(p => p.id === chosen.sender)
   const recipient = personas.find(p => p.id === chosen.recipient)
 
@@ -71,7 +89,9 @@ export function NewMessagePane({ personas, heldPersonaIds, onSent, onClose }: {
             <PersonaPicker
               personas={candidates}
               onSelect={persona => {
-                setChosen(current => ({ ...current, [picking]: persona.id }))
+                drafts.patch(NEW_MESSAGE_DRAFT, picking === 'sender'
+                  ? { senderPersonaId: persona.id }
+                  : { recipientPersonaId: persona.id })
                 setPicking(picking === 'sender' && chosen.recipient === undefined
                   ? 'recipient'
                   : undefined)
@@ -87,6 +107,9 @@ export function NewMessagePane({ personas, heldPersonaIds, onSent, onClose }: {
       )}
       <Box sx={{ flex: 'none' }}>
         <SendForm
+          drafts={drafts}
+          draftKey={NEW_MESSAGE_DRAFT}
+          onSenderHeld={onSenderHeld}
           senderPersonaId={sender?.id}
           senderHandle={sender?.handle ?? ''}
           recipientPersonaId={recipient?.id}

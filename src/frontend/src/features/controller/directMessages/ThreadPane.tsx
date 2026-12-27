@@ -12,10 +12,12 @@ import { Box, FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mu
 import { visuallyHidden } from '@mui/utils'
 import { useCanControl } from '@/features/controller/access/useCanControl'
 import { PersonaContextPanel } from '@/features/controller/components/PersonaContextPanel'
+import { useInjectAssignees } from '@/features/controller/runSheet/useInjectAssignees'
 import type { StaffPersona } from '@/features/personas'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { defaultReplySide, replySides } from './dmModel'
 import { useStaffThread } from './dmStaffQueries'
+import type { DraftStore } from './draftStore'
 import { HeldTag, OriginTag, PersonaName, Times } from './parts'
 import { SendForm } from './SendForm'
 import type { StaffDmConversation, StaffDmMessage } from './types'
@@ -25,6 +27,8 @@ function Messages({ conversation, timeZone }: {
   timeZone: string
 }) {
   const thread = useStaffThread(conversation.id)
+  // Staff names; a participant's id is not in this roster.
+  const { nameOf } = useInjectAssignees()
   const messages = useMemo(() => {
     const seen = new Map<string, StaffDmMessage>()
     for (const page of thread.data?.pages ?? []) {
@@ -102,7 +106,7 @@ function Messages({ conversation, timeZone }: {
               component="li"
               key={message.id}
               data-testid={`dm-message-${message.id}`}
-              sx={{ py: 1, borderBottom: '1px solid #eceff2' }}
+              sx={{ py: 1, borderBottom: '1px solid', borderColor: 'border.main' }}
             >
               <Stack
                 direction="row"
@@ -125,7 +129,9 @@ function Messages({ conversation, timeZone }: {
               />
               {message.actingHumanId !== null && (
                 <Typography sx={{ fontSize: 10.5, color: 'text.muted', overflowWrap: 'anywhere' }}>
-                  {`Acting human: ${message.actingHumanId}`}
+                  {nameOf(message.actingHumanId) === undefined
+                    ? `Acting human ID: ${message.actingHumanId}`
+                    : `Acting human: ${nameOf(message.actingHumanId)}`}
                 </Typography>
               )}
             </Box>
@@ -137,7 +143,9 @@ function Messages({ conversation, timeZone }: {
 }
 
 /** The reply box. Mounted only for a controller. */
-function Reply({ conversation, senderId, onSenderChange }: {
+function Reply({ drafts, conversation, senderId, onSenderChange, onSenderHeld }: {
+  drafts: DraftStore
+  onSenderHeld: (personaId: string) => void
   conversation: StaffDmConversation
   senderId: string | undefined
   onSenderChange: (personaId: string) => void
@@ -154,7 +162,7 @@ function Reply({ conversation, senderId, onSenderChange }: {
     )
   }
   return (
-    <Box sx={{ borderTop: '1px solid #dcdcdc', px: 2, py: 1.5 }}>
+    <Box sx={{ borderTop: '1px solid', borderColor: 'border.main', px: 2, py: 1.5 }}>
       {sides.length > 0 &&
         (sides.length > 1 || sender === undefined || sender.participantHeld) && (
         <RadioGroup
@@ -174,6 +182,9 @@ function Reply({ conversation, senderId, onSenderChange }: {
         </RadioGroup>
       )}
       <SendForm
+        drafts={drafts}
+        draftKey={conversation.id}
+        onSenderHeld={onSenderHeld}
         senderPersonaId={sender?.personaId}
         senderHandle={sender?.handle ?? ''}
         recipientPersonaId={recipient?.personaId}
@@ -185,15 +196,27 @@ function Reply({ conversation, senderId, onSenderChange }: {
   )
 }
 
-export function ThreadPane({ conversation, personas, timeZone, onClose }: {
+export function ThreadPane({
+  drafts,
+  conversation,
+  personas,
+  timeZone,
+  onSenderHeld,
+  onClose,
+}: {
+  drafts: DraftStore
+  onSenderHeld: (personaId: string) => void
   conversation: StaffDmConversation
   personas: readonly StaffPersona[]
   timeZone: string
   onClose: () => void
 }) {
   const canControl = useCanControl()
-  // Chosen once: a poll must never switch who the controller is about to speak as.
-  const [senderId, setSenderId] = useState(() => defaultReplySide(conversation))
+  // Chosen once: a poll must never switch who the controller is about to speak as. A kept
+  // draft keeps its sender too, or a resend could go out as the other persona.
+  const [senderId, setSenderId] = useState(
+    () => drafts.get(conversation.id).senderPersonaId ?? defaultReplySide(conversation),
+  )
   const voice = canControl ? personas.find(p => p.id === senderId) : undefined
   const heading = useRef<HTMLHeadingElement>(null)
   // Opening a conversation moves focus to it, past the rest of a long list.
@@ -211,7 +234,8 @@ export function ThreadPane({ conversation, personas, timeZone, onClose }: {
           gap: 1,
           px: 2,
           py: 1,
-          borderBottom: '1px solid #dcdcdc',
+          borderBottom: '1px solid',
+          borderColor: 'border.main',
         }}
       >
         <Typography
@@ -248,7 +272,16 @@ export function ThreadPane({ conversation, personas, timeZone, onClose }: {
         <Stack sx={{ flex: 1, minWidth: 0, minHeight: { xs: 360, lg: 0 } }}>
           <Messages conversation={conversation} timeZone={timeZone} />
           {canControl && (
-            <Reply conversation={conversation} senderId={senderId} onSenderChange={setSenderId} />
+            <Reply
+              drafts={drafts}
+              conversation={conversation}
+              senderId={senderId}
+              onSenderChange={personaId => {
+                setSenderId(personaId)
+                drafts.patch(conversation.id, { senderPersonaId: personaId })
+              }}
+              onSenderHeld={onSenderHeld}
+            />
           )}
         </Stack>
         {voice !== undefined && (
@@ -258,7 +291,8 @@ export function ThreadPane({ conversation, personas, timeZone, onClose }: {
               width: { xs: 'auto', lg: 300 },
               overflow: { lg: 'auto' },
               p: 1,
-              borderLeft: { lg: '1px solid #dcdcdc' },
+              borderLeft: { lg: '1px solid' },
+              borderColor: { lg: 'border.main' },
             }}
           >
             <PersonaContextPanel persona={voice} maxRecents={2} />

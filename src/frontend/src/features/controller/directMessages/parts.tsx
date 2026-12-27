@@ -30,7 +30,8 @@ export function Tag({ icon, label, color }: {
         alignItems: 'center',
         gap: 0.5,
         color,
-        border: `1px solid ${color}`,
+        border: '1px solid',
+        borderColor: 'currentColor',
         borderRadius: '4px',
         px: 0.75,
         fontSize: 10.5,
@@ -46,11 +47,11 @@ export function Tag({ icon, label, color }: {
 }
 
 export function NeedsReplyTag() {
-  return <Tag icon={faReply} label="Needs reply" color="#8a5300" />
+  return <Tag icon={faReply} label="Needs reply" color="notifications.warningText" />
 }
 
 export function HeldTag() {
-  return <Tag icon={faUserLock} label="Participant-held" color="#1e3a5f" />
+  return <Tag icon={faUserLock} label="Participant-held" color="buttonPrimary.main" />
 }
 
 export function OriginTag({ origin }: { origin: string }) {
@@ -59,7 +60,7 @@ export function OriginTag({ origin }: { origin: string }) {
     <Tag
       icon={staff ? faHeadset : faUser}
       label={originLabel(origin)}
-      color={staff ? '#5b4a7a' : '#4a4f55'}
+      color={staff ? 'info.dark' : 'text.secondary'}
     />
   )
 }

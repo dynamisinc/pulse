@@ -9,7 +9,7 @@
  * Both lists poll about every 10 s (`dmStaffQueries`).
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Checkbox,
@@ -31,6 +31,7 @@ import {
 import { ConversationList } from './ConversationList'
 import { orderConversations } from './dmModel'
 import { useStaffConversations } from './dmStaffQueries'
+import { useDraftStore } from './draftStore'
 import { NewMessagePane } from './NewMessagePane'
 import { ThreadPane } from './ThreadPane'
 import type { StaffDmConversation, StaffDmMessage, StaffDmPersona } from './types'
@@ -81,11 +82,24 @@ export function DirectMessagesPanel() {
   const list = useStaffConversations({ needsReply, personaId })
 
   const rows = useMemo(() => orderConversations(list.data?.pages ?? []), [list.data])
-  const held = useMemo(
-    () => new Set(rows.flatMap(row =>
-      row.personas.filter(p => p.participantHeld).map(p => p.personaId))),
-    [rows],
+  const drafts = useDraftStore()
+  // Senders the server refused as held: a held persona may have no loaded conversation.
+  const [refused, setRefused] = useState<readonly string[]>([])
+  const addRefused = useCallback(
+    (id: string) => setRefused(current => current.includes(id) ? current : [...current, id]),
+    [],
   )
+  const held = useMemo(
+    () => new Set([
+      ...refused,
+      ...rows.flatMap(row =>
+        row.personas.filter(p => p.participantHeld).map(p => p.personaId)),
+    ]),
+    [rows, refused],
+  )
+  const listRef = useRef<HTMLDivElement>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
+  const needsReplyBox = useRef<HTMLInputElement>(null)
 
   // Keep the open conversation current, and keep showing it if a filter drops it from the list.
   if (pane.kind === 'thread') {
@@ -96,7 +110,15 @@ export function DirectMessagesPanel() {
     (row: StaffDmConversation) => setPane({ kind: 'thread', row }),
     [],
   )
-  const close = () => setPane({ kind: 'none' })
+  // Closing the pane would drop focus to the body: put it back where the controller came from.
+  const close = () => {
+    const opened = pane.kind === 'thread' ? pane.row.id : undefined
+    const row = [...listRef.current?.querySelectorAll<HTMLElement>('[data-conversation-id]') ?? []]
+      .find(element => element.dataset.conversationId === opened)
+    const target = row ?? newButton.current ?? needsReplyBox.current
+    target?.focus()
+    setPane({ kind: 'none' })
+  }
 
   const waiting = rows.filter(row => row.needsReply).length
 
@@ -117,6 +139,7 @@ export function DirectMessagesPanel() {
         </Box>
         {canControl && (
           <CobraPrimaryButton
+            ref={newButton}
             onClick={() => setPane({ kind: 'new' })}
             startIcon={<FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />}
           >
@@ -138,13 +161,20 @@ export function DirectMessagesPanel() {
         <Stack
           component="section"
           aria-label="Conversation list"
-          sx={{ minHeight: 0, bgcolor: '#fff', border: '1px solid #dcdcdc', borderRadius: 1 }}
+          sx={{
+            minHeight: 0,
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'border.main',
+            borderRadius: 1,
+          }}
         >
-          <Stack sx={{ p: 1.5, gap: 1, borderBottom: '1px solid #dcdcdc' }}>
+          <Stack sx={{ p: 1.5, gap: 1, borderBottom: '1px solid', borderColor: 'border.main' }}>
             <FormControlLabel
               control={(
                 <Checkbox
                   size="small"
+                  slotProps={{ input: { ref: needsReplyBox } }}
                   checked={needsReply}
                   onChange={event => setNeedsReply(event.target.checked)}
                 />
@@ -178,7 +208,7 @@ export function DirectMessagesPanel() {
                 : `${waiting} ${waiting === 1 ? 'needs' : 'need'} a reply of ${rows.length} loaded`}
             </Typography>
           </Stack>
-          <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+          <Box ref={listRef} sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
             {list.isError && (
               <Typography role="alert" sx={{ p: 1.5, fontSize: 12.5, fontWeight: 600 }}>
                 {list.data === undefined
@@ -221,14 +251,17 @@ export function DirectMessagesPanel() {
           aria-label="Conversation detail"
           sx={{
             minHeight: { xs: 480, md: 0 },
-            bgcolor: '#fff',
-            border: '1px solid #dcdcdc',
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'border.main',
             borderRadius: 1,
           }}
         >
           {pane.kind === 'thread' && (
             <ThreadPane
               key={pane.row.id}
+              drafts={drafts}
+              onSenderHeld={addRefused}
               conversation={pane.row}
               personas={personas}
               timeZone={timeZone}
@@ -237,6 +270,8 @@ export function DirectMessagesPanel() {
           )}
           {pane.kind === 'new' && canControl && (
             <NewMessagePane
+              drafts={drafts}
+              onSenderHeld={addRefused}
               personas={personas}
               heldPersonaIds={held}
               onClose={close}

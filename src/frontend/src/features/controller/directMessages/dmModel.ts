@@ -54,6 +54,8 @@ export interface SendFailure {
   readonly retireClientMessageId: boolean
   /** What staff see about who is held may be out of date. */
   readonly refreshList: boolean
+  /** The server says a participant holds the sender. */
+  readonly senderHeld: boolean
 }
 
 function bodyField(data: unknown, field: 'reason' | 'error'): string | undefined {
@@ -66,7 +68,13 @@ export function sendFailure(error: unknown, senderHandle: string): SendFailure {
   const failure = (
     message: string,
     extra: Partial<Omit<SendFailure, 'message'>> = {},
-  ): SendFailure => ({ message, retireClientMessageId: false, refreshList: false, ...extra })
+  ): SendFailure => ({
+    message,
+    retireClientMessageId: false,
+    refreshList: false,
+    senderHeld: false,
+    ...extra,
+  })
 
   const response = isAxiosError(error) ? error.response : undefined
   const status = response?.status
@@ -76,7 +84,7 @@ export function sendFailure(error: unknown, senderHandle: string): SendFailure {
       return failure(
         `Not sent. A participant holds @${senderHandle}, so staff cannot send as that persona. `
         + 'Choose another sender.',
-        { refreshList: true },
+        { refreshList: true, senderHeld: true },
       )
     }
     if (reason === 'message-removed') {
@@ -101,6 +109,7 @@ export function sendFailure(error: unknown, senderHandle: string): SendFailure {
     return failure('Not sent. Direct messages are switched off.')
   }
   return failure(
-    'The send could not be confirmed. Press Send again; the message will not be duplicated.',
+    'The send could not be confirmed. Press Send again without changing the text; the message '
+    + 'will not be duplicated.',
   )
 }

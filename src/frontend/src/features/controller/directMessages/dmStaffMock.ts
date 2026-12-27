@@ -84,7 +84,8 @@ function build(
     body,
     scenarioTime: new Date(scenarioNow().getTime() - minutesAgo * 60_000).toISOString(),
     origin: staff ? 'controller-as-persona' : 'participant',
-    actingHumanId: staff ? 'human-controller' : `human-${from.replace('persona-', '')}`,
+    // The run-sheet mock's controller, so the roster can name them.
+    actingHumanId: staff ? 'human-controller-01' : `human-${from.replace('persona-', '')}`,
     wallClockTime: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
   }

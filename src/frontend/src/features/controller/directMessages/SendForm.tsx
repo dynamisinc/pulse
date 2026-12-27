@@ -4,12 +4,20 @@
  * The one controller send box, used to reply and to start a conversation (STAFF world). Text
  * only, 1,000 characters; the server sanitizes (NFR-004). One `clientMessageId` per attempt:
  * pressing Send again for the same sender, recipient and text reuses it, so a send that was
- * stored but not confirmed is replayed rather than duplicated. Ctrl/Cmd+Enter sends.
+ * stored but not confirmed is replayed rather than duplicated. The text and that id live in the
+ * panel's draft store, so they survive leaving the conversation. Ctrl/Cmd+Enter sends.
  *
  * Render it only for a controller (`useCanControl()`): for anyone else it is ABSENT.
  */
 
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -23,6 +31,7 @@ import { CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { codePointLength, sendFailure } from './dmModel'
 import { staffDmKeys } from './dmStaffKeys'
 import { sendStaffMessage } from './dmStaffService'
+import { useDraft, type DraftStore } from './draftStore'
 import { STAFF_DM_BODY_MAX, type StaffDmMessage } from './types'
 
 function newClientMessageId(): string {
@@ -33,16 +42,24 @@ function newClientMessageId(): string {
 }
 
 export interface SendFormProps {
+  drafts: DraftStore
+  /** The conversation id, or `NEW_MESSAGE_DRAFT`. */
+  draftKey: string
   /** Undefined until a sender is chosen. */
   senderPersonaId: string | undefined
   senderHandle: string
   recipientPersonaId: string | undefined
   /** A reason sending is off (shown as text), e.g. the sender became participant-held. */
   blocked?: string
+  /** Called only while this box is still on screen. */
   onSent?: (message: StaffDmMessage, recipientPersonaId: string) => void
+  onSenderHeld: (personaId: string) => void
 }
 
 export function SendForm({
+  drafts,
+  draftKey,
+  onSenderHeld,
   senderPersonaId,
   senderHandle,
   recipientPersonaId,
@@ -51,12 +68,15 @@ export function SendForm({
 }: SendFormProps) {
   const { exerciseId } = useExerciseContext()
   const client = useQueryClient()
-  const [body, setBody] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string>()
+  const { body, sending = false, error } = useDraft(drafts, draftKey)
   const [sent, setSent] = useState(false)
-  const attempt = useRef<{ key: string, id: string } | undefined>(undefined)
-  const inFlight = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const blockedId = useId()
 
   const length = codePointLength(body)
@@ -65,35 +85,37 @@ export function SendForm({
     blocked === undefined && body.trim() !== '' && !over
 
   const send = async () => {
-    if (!ready || inFlight.current) return
-    inFlight.current = true
-    setSending(true)
-    setError(undefined)
-    setSent(false)
+    const draft = drafts.get(draftKey)
+    if (!ready || draft.sending === true) return
     const key = JSON.stringify([senderPersonaId, recipientPersonaId, body])
-    if (attempt.current?.key !== key) attempt.current = { key, id: newClientMessageId() }
+    const attempt = draft.attempt?.key === key ? draft.attempt : { key, id: newClientMessageId() }
+    drafts.patch(draftKey, {
+      attempt, senderPersonaId, recipientPersonaId, sending: true, error: undefined,
+    })
+    setSent(false)
     try {
       const message = await sendStaffMessage({
         senderPersonaId,
         recipientPersonaId,
         body,
-        clientMessageId: attempt.current.id,
+        clientMessageId: attempt.id,
       })
-      attempt.current = undefined
-      setBody('')
+      drafts.delete(draftKey)
       setSent(true)
       void client.invalidateQueries({ queryKey: staffDmKeys.all(exerciseId) })
-      onSent?.(message, recipientPersonaId)
+      // The controller may have moved on: never pull them back.
+      if (mounted.current) onSent?.(message, recipientPersonaId)
     } catch (failure) {
       const outcome = sendFailure(failure, senderHandle)
-      setError(outcome.message)
-      if (outcome.retireClientMessageId) attempt.current = undefined
+      drafts.patch(draftKey, {
+        sending: false,
+        error: outcome.message,
+        ...(outcome.retireClientMessageId ? { attempt: undefined } : {}),
+      })
+      if (outcome.senderHeld) onSenderHeld(senderPersonaId)
       if (outcome.refreshList) {
         void client.invalidateQueries({ queryKey: staffDmKeys.all(exerciseId) })
       }
-    } finally {
-      inFlight.current = false
-      setSending(false)
     }
   }
 
@@ -120,7 +142,9 @@ export function SendForm({
         value={body}
         error={over}
         onChange={event => {
-          setBody(event.target.value)
+          drafts.patch(draftKey, {
+            body: event.target.value, senderPersonaId, recipientPersonaId,
+          })
           setSent(false)
         }}
         onKeyDown={onKeyDown}
@@ -143,7 +167,7 @@ export function SendForm({
           role="alert"
           direction="row"
           data-testid="dm-send-error"
-          sx={{ alignItems: 'flex-start', gap: 0.75, mt: 0.5, color: '#b22222' }}
+          sx={{ alignItems: 'flex-start', gap: 0.75, mt: 0.5, color: 'notifications.errorText' }}
         >
           <FontAwesomeIcon
             icon={faTriangleExclamation}
