@@ -202,6 +202,70 @@ public sealed class DmStaffSendTests
         (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "nothing is written");
     }
 
+    [RequiresDockerFact]
+    public async Task SessionsOfAnotherExerciseOrAnotherKind_DoNotHoldAPersona()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var other = await DmWorld.SeedAsync(_fixture);
+        var officials = await world.AddPersonaAsync();
+        var foreignBound = await world.AddPersonaAsync();
+        var staffBound = await world.AddPersonaAsync();
+        var readOnlyBound = await world.AddPersonaAsync();
+
+        // Each persona is carried by a LIVE session that must not count: a participant session bound to ANOTHER exercise
+        // (carrying this exercise's persona id), a staff session, and a read-only session.
+        await other.AddSessionAsync(foreignBound);
+        await world.AddSessionAsync(staffBound, kind: "staff");
+        await world.AddSessionAsync(readOnlyBound, kind: "readonly", isReadOnly: true);
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var conversationOf = new System.Collections.Generic.Dictionary<Guid, Guid>();
+        foreach (var persona in new[] { foreignBound, staffBound, readOnlyBound })
+        {
+            var sent = await DmStaff.SendAsync(client, persona, officials, "scripted");
+            sent.StatusCode.Should().Be(HttpStatusCode.OK, "only a participant session of THIS exercise holds a persona");
+            conversationOf[persona] = await DmStaff.ConversationOfAsync(sent);
+        }
+
+        var items = (await Dm.JsonAsync(await client.GetAsync(DmStaff.ConversationsUri))).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => Guid.Parse(i.GetProperty("id").GetString()!));
+        foreach (var (persona, conversation) in conversationOf)
+        {
+            items[conversation].GetProperty("personas").EnumerateArray()
+                .Single(p => p.GetProperty("personaId").GetString() == persona.ToString())
+                .GetProperty("participantHeld").GetBoolean().Should().BeFalse();
+        }
+    }
+
+    [RequiresDockerFact]
+    public async Task RetryOfARemovedStaffMessage_AfterTheSenderBecameHeld_Is409MessageRemoved()
+    {
+        var world = await DmWorld.SeedAsync(_fixture);
+        var alice = await DmStaff.HeldParticipantAsync(_fixture, world);
+        var persona = await world.AddPersonaAsync();
+        var controller = await DmStaff.StaffAsync(_fixture, world, EnrollmentRoles.Controller);
+
+        await using var host = Dm.Host(_fixture);
+        using var client = host.ClientFor(world.Host, controller.Token);
+
+        var first = await DmStaff.SendAsync(client, persona, alice.Persona, "to be removed", "key-removed");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        await DmStaff.RemoveMessagesAsync(_fixture, await DmStaff.ConversationOfAsync(first));
+        await DmStaff.HoldAsync(_fixture, world, persona);
+        var before = await Dm.CountAsync(_fixture, world.ExerciseId);
+
+        var retry = await DmStaff.SendAsync(client, persona, alice.Persona, "to be removed", "key-removed");
+
+        retry.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Dm.JsonAsync(retry)).GetProperty("reason").GetString().Should().Be(
+            "message-removed", "a retry of a removed staff message gets the writer's answer, not the held refusal");
+        (await retry.Content.ReadAsStringAsync()).Should().NotContain("to be removed", "the removed body is never replayed");
+        (await Dm.CountAsync(_fixture, world.ExerciseId)).Should().Be(before, "nothing is written");
+    }
+
     // ---- AC3 ----------------------------------------------------------------------------------------------------
 
     [RequiresDockerFact]
