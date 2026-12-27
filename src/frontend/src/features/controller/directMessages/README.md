@@ -21,8 +21,15 @@ Two switches, both needed:
 ## Behaviour notes
 
 - Polls every 10 s. Each poll re-reads the loaded pages starting from page 1.
-- Unconfirmed text, its sender and its `clientMessageId` are kept per conversation while the page
-  is open (`draftStore.ts`), so sending again never duplicates.
+- Unconfirmed text and its sender are kept per conversation (and for New message) while the page
+  is open (`draftStore.ts`).
+- A `clientMessageId` is reused, so the server replays instead of duplicating, only when the same
+  sender, recipient and text as an unconfirmed attempt are sent again from the same conversation
+  (or again from New message) while the page stays open. It is not reused after changing the text,
+  sender or recipient; after moving between New message and the conversation; after a reload,
+  leaving the page or switching exercise; or after the server answers `message-removed`.
+- A sender the server refused as held stays blocked until a reload. A send still awaiting
+  confirmation from a sender who has since become held cannot be completed from the page.
 - Once the server has answered, the page stays through a 401, network error or 5xx (no draft is
   lost to a failed token refresh). A 403 or 404 removes it.
 - "Needs reply" rows are lifted to the top of the LOADED rows; the "Needs reply only" filter asks

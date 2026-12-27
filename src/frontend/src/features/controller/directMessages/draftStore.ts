@@ -4,8 +4,8 @@
  * What a controller has typed and not yet had confirmed, per conversation id (or `'new'`). It
  * outlives the send box, so leaving a conversation loses neither the text, the chosen persona nor
  * an attempt's `clientMessageId`: sending again after an unconfirmed send is replayed by the
- * server, never duplicated. A confirmed send deletes the entry, unless it has changed since. Held
- * by the panel, so it goes with the page and with an exercise switch.
+ * server, never duplicated. A confirmed send clears the text it sent (not text changed since) and
+ * forgets that id only. Held by the panel, so it goes with the page and with an exercise switch.
  */
 
 import { useCallback, useState, useSyncExternalStore } from 'react'

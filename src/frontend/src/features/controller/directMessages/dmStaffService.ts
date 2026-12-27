@@ -19,7 +19,10 @@ import type {
 
 export const LIST_PAGE_SIZE = 25
 export const THREAD_PAGE_SIZE = 50
-/** A send that hangs must end as "could not be confirmed", keeping its id. */
+/**
+ * The limit on each HTTP attempt of a send, so a hung one ends as "could not be confirmed" and
+ * keeps its id. A 401 refresh and replay can make the whole send take longer.
+ */
 export const SEND_TIMEOUT_MS = 25_000
 
 const transport = USE_MOCK_DATA ? { adapter: dmStaffMockAdapter } : {}

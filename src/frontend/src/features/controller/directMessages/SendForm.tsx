@@ -107,12 +107,15 @@ export function SendForm({
         body,
         clientMessageId,
       })
-      // Delete only what was sent: anything changed since is still the controller's draft.
+      // Forget only what was sent: other unconfirmed ids stay, and so does anything changed since.
       const now = drafts.get(draftKey)
+      const attempts = { ...now.attempts }
+      delete attempts[key]
       if (attemptKey(now.senderPersonaId, now.recipientPersonaId, now.body) === key) {
         drafts.delete(draftKey)
+        if (Object.keys(attempts).length > 0) drafts.patch(draftKey, { attempts })
       } else {
-        drafts.patch(draftKey, { attempts: undefined, sending: false, error: undefined })
+        drafts.patch(draftKey, { attempts, sending: false, error: undefined })
       }
       setSent(true)
       void client.invalidateQueries({ queryKey: staffDmKeys.all(exerciseId) })
@@ -193,7 +196,15 @@ export function SendForm({
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, mt: 0.75 }}>
         <CobraPrimaryButton
           type="submit"
-          disabled={!ready || sending}
+          // Not `disabled`: that drops keyboard focus to the body. `send` ignores the press.
+          aria-disabled={!ready || sending}
+          sx={{
+            '&[aria-disabled="true"]': {
+              background: 'primary.light',
+              color: 'primary.dark',
+              cursor: 'default',
+            },
+          }}
           aria-describedby={blocked !== undefined ? blockedId : undefined}
           startIcon={<FontAwesomeIcon icon={faPaperPlane} aria-hidden="true" />}
         >
