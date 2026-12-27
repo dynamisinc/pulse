@@ -17,10 +17,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.CadenceLink;
+using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Evaluation;
 using Pulse.WebApi.Tests.Features.Identity.RoleMatrix;
 using Xunit;
 
@@ -430,6 +432,26 @@ public sealed class CadenceLinkTests
             && item.GetProperty("origin").GetString() == "inject");
         items.Should().Contain(item => item.GetProperty("kind").GetString() == "reply" && item.GetProperty("text").ValueKind == JsonValueKind.Null,
             "a withdrawn reply still happened");
+    }
+
+    [RequiresDockerFact]
+    public async Task Timeline_RetractedStory_SendsNeitherItsHeadlineNorItsUpdates()
+    {
+        await using var scene = await SceneAsync();
+        await using (var db = scene.Db())
+        {
+            var staff = Guid.NewGuid();
+            var outlet = TimelineSeeder.NewsOutlet(scene.World.ExerciseId, "retraction");
+            var story = TimelineSeeder.Item(outlet, "retracted", ChannelVocabulary.StatusRetracted, 7, "Withdrawn headline", staff);
+            story.RetractedScenarioTime = story.PublishedScenarioTime!.Value.AddMinutes(5);
+            db.AddRange(outlet, story, TimelineSeeder.Revision(story, 1, ChannelVocabulary.RevisionUpdate, "Withdrawn update", visible: true, minute: 9, staff));
+            await db.SaveChangesAsync();
+        }
+
+        var raw = await scene.Cadence.GetStringAsync($"{Api}/timeline");
+
+        raw.Should().Contain("content_published").And.Contain("content_revised").And.Contain("content_retracted");
+        raw.Should().NotContain("Withdrawn");
     }
 
     [RequiresDockerFact]
