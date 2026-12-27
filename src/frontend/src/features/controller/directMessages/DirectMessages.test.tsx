@@ -445,6 +445,8 @@ describe('focus, held senders, retry ids and announcements', () => {
   })
 })
 
+// What guards SG-4 is the `aria-disabled` assertion and "Enter does not post again". The focus
+// check alone does not: jsdom keeps focus on a button that becomes `disabled`.
 describe('Send keeps keyboard focus', () => {
   const send = () => screen.getByRole('button', { name: /^(Send|Sending…)$/ })
 
@@ -581,15 +583,27 @@ describe('availability failures', () => {
   it('stays unlisted when a 503 follows a 403', async () => {
     const { client } = renderListed()
     const listed = () => screen.getByTestId('listed')
-    await waitFor(() => expect(listed()).toHaveTextContent('available'))
+    await waitFor(() => expect(listed()).toHaveTextContent(/^available$/))
     const forbidden = failDmReads(403)
     await act(() => client.refetchQueries(probeKey))
-    await waitFor(() => expect(listed()).toHaveTextContent('unavailable'))
+    await waitFor(() => expect(listed()).toHaveTextContent(/^unavailable$/))
     forbidden.mockRestore()
     const down = failDmReads(503)
     await act(() => client.refetchQueries(probeKey))
     expect(down).toHaveBeenCalled()
-    expect(listed()).toHaveTextContent('unavailable')
+    expect(listed()).toHaveTextContent(/^unavailable$/)
+  })
+
+  it('lists the page again when the list answers after a 403', async () => {
+    const { client } = renderListed()
+    const listed = () => screen.getByTestId('listed')
+    await waitFor(() => expect(listed()).toHaveTextContent(/^available$/))
+    const forbidden = failDmReads(403)
+    await act(() => client.refetchQueries(probeKey))
+    await waitFor(() => expect(listed()).toHaveTextContent(/^unavailable$/))
+    forbidden.mockRestore()
+    await act(() => client.refetchQueries(probeKey))
+    await waitFor(() => expect(listed()).toHaveTextContent(/^available$/))
   })
 
   it.each([401, undefined, 503])(
