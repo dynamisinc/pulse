@@ -22,7 +22,7 @@ world, COBRA, `/staff/messages`.
 - [x] Keyboard-operable, "Needs reply" shown with text and icon, not colour alone (NFR-001). No participant
       skin is used.
   - Tests: `features/controller/directMessages/DirectMessages.test.tsx` "lists needs-reply rows first, marked with words and an icon", "returns focus to the open row"; `test/a11y/staffScreens.a11y.test.tsx` "direct messages". No participant skin: by review.
-  - **Manual check needed:** colour contrast (axe in jsdom cannot measure it) and a keyboard-only pass in a browser.
+  - **Manual check needed:** colour contrast (axe in jsdom cannot measure it) and a keyboard-only pass in a browser. Check contrast in the Send button's "Sending…" state too.
 - [x] The page is listed only when direct messages are offered; controller guide updated.
   - Tests: `features/controller/directMessages/directMessagesListing.test.tsx`, `features/controller/directMessages/DirectMessages.test.tsx` "availability", `features/controller/directMessages/probeReach.test.ts`. Guide: `docs/guide/controller-guide.md`, "Direct messages".
 

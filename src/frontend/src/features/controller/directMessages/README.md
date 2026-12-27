@@ -25,13 +25,14 @@ Two switches, both needed:
   is open (`draftStore.ts`).
 - A `clientMessageId` is reused, so the server replays instead of duplicating, only when the same
   sender, recipient and text as an unconfirmed attempt are sent again from the same conversation
-  (or again from New message) while the page stays open. It is not reused after changing the text,
-  sender or recipient; after moving between New message and the conversation; after a reload,
-  leaving the page or switching exercise; or after the server answers `message-removed`.
+  (or again from New message) while the page stays open. Changed text, sender or recipient gets
+  its own id; going back to an earlier unconfirmed one reuses that one's id. An id is not reused
+  after moving between New message and the conversation; after a reload, leaving the page or
+  switching exercise; or after the server answers `message-removed`.
 - A sender the server refused as held stays blocked until a reload. A send still awaiting
   confirmation from a sender who has since become held cannot be completed from the page.
 - Once the server has answered, the page stays through a 401, network error or 5xx (no draft is
-  lost to a failed token refresh). A 403 or 404 removes it.
+  lost to a failed token refresh). A 403 or 404 removes it until the list answers again.
 - "Needs reply" rows are lifted to the top of the LOADED rows; the "Needs reply only" filter asks
   the server, so it also finds older ones.
 - "Held by a participant" is known only from conversation rows, so the new-message sender list can
