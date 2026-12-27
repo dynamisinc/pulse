@@ -130,7 +130,10 @@ public sealed class StaffDmPersonaDto
     [JsonPropertyName("verified")]
     public required bool Verified { get; init; }
 
-    /// <summary>Whether a participant holds the persona (<see cref="StaffDmHeldPersonas"/>: a live enrollment or a live participant session).</summary>
+    /// <summary>
+    /// Whether a participant holds the persona (<see cref="StaffDmHeldPersonas"/>: a live enrollment, or a participant
+    /// session that can still be used or renewed).
+    /// </summary>
     [JsonPropertyName("participantHeld")]
     public required bool ParticipantHeld { get; init; }
 

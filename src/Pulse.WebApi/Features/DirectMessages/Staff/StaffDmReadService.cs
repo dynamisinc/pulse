@@ -101,7 +101,8 @@ public sealed class StaffDmReadService
         var nextBefore = hasMore ? FormatCursor(page[^1].LastMessageWallClock, page[^1].Id) : null;
         if (page.Count == 0)
         {
-            return StaffDmReadResult<StaffDmConversationPageDto>.Ok(new StaffDmConversationPageDto { Items = [], NextBefore = null });
+            return StaffDmReadResult<StaffDmConversationPageDto>.Ok(
+                new StaffDmConversationPageDto { Items = [], NextBefore = null });
         }
 
         var lastIds = page.Select(row => row.LastId).ToArray();

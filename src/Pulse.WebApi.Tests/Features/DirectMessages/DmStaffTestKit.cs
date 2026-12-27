@@ -90,20 +90,22 @@ internal static class DmStaff
         return participant;
     }
 
-    /// <summary>Ends a session: revoked (logout / revoke-all) or, when <paramref name="revoke"/> is false, expired.</summary>
+    /// <summary>
+    /// Ends a session: revoked (logout / revoke-all) or, when <paramref name="revoke"/> is false, expired with no refresh
+    /// window (so it can neither be used nor renewed).
+    /// </summary>
     public static async Task EndSessionAsync(MsSqlContainerFixture fixture, Guid sessionId, bool revoke)
     {
+        if (!revoke)
+        {
+            await SetSessionWindowsAsync(fixture, sessionId, TimeSpan.FromMinutes(-1), refresh: null);
+            return;
+        }
+
         await using var write = fixture.CreateContext();
         var now = DateTimeOffset.UtcNow;
-        var sessions = write.Sessions.Where(session => session.Id == sessionId);
-        if (revoke)
-        {
-            await sessions.ExecuteUpdateAsync(set => set.SetProperty(session => session.RevokedAt, now));
-        }
-        else
-        {
-            await sessions.ExecuteUpdateAsync(set => set.SetProperty(session => session.ExpiresAt, now.AddMinutes(-1)));
-        }
+        await write.Sessions.Where(session => session.Id == sessionId)
+            .ExecuteUpdateAsync(set => set.SetProperty(session => session.RevokedAt, now));
     }
 
     /// <summary>

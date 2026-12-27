@@ -20,7 +20,8 @@ using Pulse.WebApi.Data.Entities;
 /// (<c>ExpiresAt</c>) or its refresh window (<c>RefreshExpiresAt</c>) is still open. An idle trainee whose 60-minute access
 /// lapsed is renewed by <c>SessionService.RefreshAsync</c> with the same persona, so their persona stays held until the
 /// refresh window closes too. This is the predicate <c>ParticipantAccessService</c> uses to find the sessions it must end;
-/// it is deliberately wider than <c>SessionValidityExtensions.IsLive</c> (which judges one presented token). The session kind is the resolver's own
+/// it is deliberately wider than <c>SessionValidityExtensions.IsLive</c> (which judges one presented token). The session kind
+/// is the resolver's own
 /// <see cref="DmIdentityResolver.ParticipantSessionKind"/>. <see cref="Session"/> is not exercise-scoped, so the exercise
 /// predicate is explicit on both arms (COR-001).
 /// </para>
@@ -34,7 +35,9 @@ internal sealed class StaffDmHeldPersonas
     }
 
     /// <summary>Live enrollments of the exercise that name a persona.</summary>
-    /// <remarks>Named so the ActiveEnrollmentSweep sees the one real read (below, through <c>.Active()</c>), not this alias.</remarks>
+    /// <remarks>
+    /// Named so the ActiveEnrollmentSweep sees the one real read (below, through <c>.Active()</c>), not this alias.
+    /// </remarks>
     public IQueryable<Enrollment> LiveEnrollments { get; }
 
     /// <summary>Participant-kind sessions of the exercise that carry a persona and can still be used or renewed.</summary>

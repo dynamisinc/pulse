@@ -11,12 +11,13 @@ using Pulse.WebApi.Data.Entities;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Sender vetting, one untracked read.</b> The sender must be a persona of THIS exercise (the central filter plus an
+/// <b>Sender vetting, two untracked reads.</b> The sender must be a persona of THIS exercise (the central filter plus an
 /// explicit predicate, COR-001) that is not archived. An unknown, another exercise's and an archived sender all get the
 /// writer's own <see cref="DmMessageWriter.SenderNotFoundError"/> 400, byte-identical, so the refusal reveals nothing. A
-/// sender a participant holds (<see cref="StaffDmHeldPersonas"/>: a live enrollment or a live participant session) is
-/// refused 409 <c>participant-held-persona</c> (OD-2): staff never speak in a trainee's name in a private thread. The read is <c>AsNoTracking</c> and opens no transaction, because the
-/// writer needs a clean context with no ambient transaction (see its remarks).
+/// sender a participant holds (<see cref="StaffDmHeldPersonas"/>: a live enrollment or a participant session that can
+/// still be used or renewed) is refused 409 <c>participant-held-persona</c> (OD-2): staff never speak in a trainee's name
+/// in a private thread. The second read is the retry check below. Both are <c>AsNoTracking</c> and open no transaction,
+/// because the writer needs a clean context with no ambient transaction (see its remarks).
 /// </para>
 /// <para>
 /// <b>Idempotent first.</b> A retry (same sender, pair and <c>clientMessageId</c> as a stored STAFF-sent message) skips the
@@ -73,7 +74,8 @@ public sealed class StaffDmSendService
         }
 
         // The sender: in THIS exercise, not archived, and held by no participant (StaffDmHeldPersonas: a live enrollment OR
-        // a live participant session carrying it). One untracked read, no transaction.
+        // a usable or renewable participant session carrying it). An untracked read, no transaction; the retry check below
+        // is the second.
         //
         // Known race (SG-001), accepted: this check and the writer's insert are not one transaction, so a participant bound
         // to this persona in the instant between them would find one staff message already in their thread. Closing it

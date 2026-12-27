@@ -8,7 +8,10 @@ using Pulse.WebApi.Features.Identity.RoleMatrix;
 /// <summary>
 /// The staff read routes (story 03, SOC-062), for controllers and evaluators:
 /// <list type="bullet">
-///   <item><c>GET /api/staff/dms/conversations?needsReply=&amp;personaId=&amp;before=&amp;limit=</c> — <c>{items, nextBefore}</c>.</item>
+///   <item>
+///     <c>GET /api/staff/dms/conversations?needsReply=&amp;personaId=&amp;before=&amp;limit=</c> —
+///     <c>{items, nextBefore}</c>.
+///   </item>
 ///   <item><c>GET /api/staff/dms/conversations/{id}/messages?before=&amp;limit=</c> — the messages with provenance.</item>
 /// </list>
 /// </summary>
@@ -84,6 +87,8 @@ public static class StaffDmReadEndpoints
 /// <summary>Route constants shared by the staff DM routes (stories 02 and 03).</summary>
 public static class StaffDmRoutes
 {
-    /// <summary>The prefix of every staff DM route (a staff surface: not lifecycle-gated, like every <c>/api/staff</c> route).</summary>
+    /// <summary>
+    /// The prefix of every staff DM route (a staff surface: not lifecycle-gated, like every <c>/api/staff</c> route).
+    /// </summary>
     public const string RoutePrefix = "/api/staff/dms";
 }
