@@ -148,6 +148,13 @@ public static class CadenceLinkEndpoints
     private static async Task<IResult> GetTimelineAsync(
         HttpContext context, TimelineService service, CancellationToken cancellationToken)
     {
+        // Staff can search and filter, but those look at withdrawn text as well: a row that matches would give it away.
+        if (context.Request.Query.Keys.Any(key => key is not ("limit" or "before")))
+        {
+            return Results.Problem(
+                detail: "Only limit and before can be used here.", statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");
+        }
+
         if (!TimelineQuery.TryParse(context.Request.Query, out var query, out var error))
         {
             return Results.Problem(detail: error, statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");

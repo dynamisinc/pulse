@@ -452,6 +452,8 @@ public sealed class CadenceLinkTests
 
         raw.Should().Contain("content_published").And.Contain("content_revised").And.Contain("content_retracted");
         raw.Should().NotContain("Withdrawn");
+        (await scene.Cadence.GetAsync($"{Api}/timeline?q=Withdrawn")).StatusCode
+            .Should().Be(HttpStatusCode.BadRequest, "a search would tell which rows hold the text");
     }
 
     [RequiresDockerFact]
