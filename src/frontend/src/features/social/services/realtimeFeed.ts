@@ -564,6 +564,8 @@ class RealtimeFeedController implements SessionResettableFeed {
         this.handleEngagementPush(payload)
       },
     )
+    // Opened during a loss: its return is worth announcing here too.
+    this.lost = this.connection.lost === true
     this.unsubscribeState = this.connection.onStateChange((state, reason) => {
       this.handleStateChange(state, reason)
     })

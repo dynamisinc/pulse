@@ -464,8 +464,12 @@ export function Feed({
   // Stable identity - `isFollowing` and `isFollowed` are stable for the component's
   // life and `ownPostStore.has` / `removedPosts.has` are read at call time - so this
   // predicate never re-subscribes the stream, not even when the reader follows someone.
+  // A post already on screen never counts either: a recovery read shows posts the stream may
+  // still deliver.
+  const renderedIdsRef = useRef<ReadonlySet<string>>(new Set())
   const admitArrival = useCallback(
     (post: ParticipantPostView) =>
+      !renderedIdsRef.current.has(post.id) &&
       !ownPostStore.has(post.id) &&
       !removedPosts.has(post.id) &&
       (!isFollowing || isFollowed(post.authorPersonaId)),
@@ -617,7 +621,6 @@ export function Feed({
   // The connection is back after a loss: put the posts it missed behind the pill now, not when the
   // next one happens to arrive. The newest page is enough to raise the pill, and a tap then reads
   // everything (`missedPosts()`). The random wait spreads the reads of a whole room of people.
-  const renderedIdsRef = useRef(renderedIds)
   useLayoutEffect(() => { renderedIdsRef.current = renderedIds }, [renderedIds])
   useEffect(() => {
     if (recoveries === 0 || !streamEnabled) return
@@ -628,8 +631,7 @@ export function Feed({
           if (!current) return
           requeue(page
             .map(toParticipantView)
-            .filter(post => post.inReplyTo == null && !renderedIdsRef.current.has(post.id) &&
-              admitArrival(post)))
+            .filter(post => post.inReplyTo == null && admitArrival(post)))
         },
         () => {
           // Still unreachable. The next recovery, or the next post, tries again.

@@ -44,6 +44,7 @@ const POST_RECEIVED_EVENT = 'PostReceived'
 const POST_REMOVED_EVENT = 'PostRemoved'
 
 class FakeConnection implements RealtimeConnection {
+  lost = false
   state: HubConnectionState = HubConnectionState.Disconnected
   startCallCount = 0
   startImpl: () => Promise<void> = () => Promise.resolve()
@@ -233,6 +234,20 @@ describe('createRealtimeFeed — bounded reconnect window (NFR-003)', () => {
     connection.setState(HubConnectionState.Connected)
     expect(recovered).toHaveBeenCalledTimes(1)
 
+    feed.stop()
+  })
+
+  it('announces the return of a connection that was already lost when the feed opened', async () => {
+    const connection = new FakeConnection()
+    connection.lost = true
+    const feed = createRealtimeFeed({ connection, fetchFeed: () => Promise.resolve([]) })
+    const recovered = vi.fn()
+    feed.subscribeRecovered?.(recovered)
+    connection.startImpl = () => Promise.reject(new Error('still down'))
+    await feed.start()
+    expect(recovered).not.toHaveBeenCalled()
+    connection.setState(HubConnectionState.Connected)
+    expect(recovered).toHaveBeenCalledTimes(1)
     feed.stop()
   })
 

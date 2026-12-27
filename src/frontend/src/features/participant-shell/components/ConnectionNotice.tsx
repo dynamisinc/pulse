@@ -9,6 +9,9 @@
  * never color alone; it covers no control (`pointer-events: none`) and takes no focus. The live
  * region is always mounted, so both the loss and the return are announced. No time of any kind.
  *
+ * It sits above the pause page: someone cut off during a pause would otherwise wait on that page
+ * after everyone else has resumed.
+ *
  * World: participant. Plain React + a CSS module; no COBRA, no MUI.
  */
 
@@ -39,7 +42,7 @@ export function ConnectionNotice() {
       aria-live="polite"
       data-testid="pulse-connection-notice"
       className={styles.region}
-      style={{ zIndex: SHELL_Z.alertBar }}
+      style={{ zIndex: SHELL_Z.overlay + 1 }}
     >
       {(lost || wasLost) && (
         <span className={styles.notice}>

@@ -145,6 +145,13 @@ export interface RealtimeConnection {
 
   /** The current connection state (`Disconnected` before the first start). */
   readonly state: HubConnectionState
+
+  /**
+   * True from the moment a live connection drops until it is back or deliberately stopped. For a
+   * consumer that mounts in between, since `onStateChange` does not replay what it missed. False
+   * for a connection that was never up. Absent (a test double) reads as false.
+   */
+  readonly lost?: boolean
 }
 
 /**
@@ -361,6 +368,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   private deadAfterClose = false
   /** Refills the rebuild budget once the connection has stayed up for STABLE_CONNECTION_MS. */
   private stableTimer: ReturnType<typeof setTimeout> | null = null
+  private isLost = false
 
   constructor(options: CreateRealtimeConnectionOptions = {}) {
     this.buildConnection = options.buildConnection ?? createDefaultHubConnection
@@ -369,6 +377,10 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
 
   get state(): HubConnectionState {
     return this.connection?.state ?? HubConnectionState.Disconnected
+  }
+
+  get lost(): boolean {
+    return this.isLost
   }
 
   subscribe(eventName: string, handler: RealtimeEventHandler): () => void {
@@ -569,6 +581,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   }
 
   private emitState(state: HubConnectionState, reason?: RealtimeStateReason): void {
+    this.isLost = state !== HubConnectionState.Connected && reason !== 'stopped'
     for (const listener of [...this.stateListeners]) {
       try {
         listener(state, reason)

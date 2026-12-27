@@ -54,6 +54,9 @@ import styles from './ReconnectingState.module.css'
 const AUTO_RETRY_DELAYS_MS = [3_000, 5_000, 10_000]
 const LONGEST_AUTO_RETRY_DELAY_MS = 15_000
 
+/** A try with no answer in this long is replaced: the requests have no time limit of their own. */
+const STUCK_AFTER_MS = 20_000
+
 export interface ReconnectingStateProps {
   /** `true` while a user-initiated retry is in flight. */
   readonly retrying: boolean
@@ -108,9 +111,11 @@ export function ReconnectingState({
       setAskedTo(false)
       onRetryRef.current(false)
     }
-    const wait = AUTO_RETRY_DELAYS_MS[failedRetries] ?? LONGEST_AUTO_RETRY_DELAY_MS
+    const wait = retrying
+      ? STUCK_AFTER_MS
+      : AUTO_RETRY_DELAYS_MS[failedRetries] ?? LONGEST_AUTO_RETRY_DELAY_MS
     // The random part keeps a room full of people from trying in step after a restart.
-    const timer = retrying ? undefined : setTimeout(tryNow, wait * (0.8 + Math.random() * 0.4))
+    const timer = setTimeout(tryNow, wait * (0.8 + Math.random() * 0.4))
     window.addEventListener('online', tryNow)
     return () => {
       clearTimeout(timer)

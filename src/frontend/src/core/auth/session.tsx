@@ -124,9 +124,6 @@ function shouldStayConnected(error: unknown): boolean {
   return true
 }
 
-/** A retry that gets no answer in this long has failed, so that the next one can start. */
-const RETRY_TIMEOUT_MS = 15_000
-
 /** The state a failed resolution leads to, given the state it failed from. */
 function afterFailure(error: unknown, previous: SessionState): SessionState {
   if (!shouldStayConnected(error)) return { kind: 'error', error }
@@ -153,11 +150,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // StrictMode's simulated remount) is ignored when it settles.
   const attemptRef = useRef(0)
 
-  const attempt = useCallback((timeoutMs?: number) => {
+  const attempt = useCallback(() => {
     attemptRef.current += 1
     const mine = attemptRef.current
 
-    resolveSession({ timeoutMs })
+    resolveSession()
       .then(session => {
         if (attemptRef.current !== mine) return
         setState({ kind: 'ready', session })
@@ -196,7 +193,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
     setState(previous =>
       previous.kind === 'reconnecting' ? { ...previous, retrying: true } : previous,
     )
-    attempt(RETRY_TIMEOUT_MS)
+    attempt()
   }, [attempt])
 
   if (state.kind === 'loading') return null

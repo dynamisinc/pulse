@@ -7,13 +7,13 @@ import { HubConnectionState } from '@/core/realtime/connection'
 import type { RealtimeStateListener } from '@/core/realtime/connection'
 
 const listeners = vi.hoisted(() => new Set<RealtimeStateListener>())
-const hub = vi.hoisted(() => ({ state: 'Connected' }))
+const hub = vi.hoisted(() => ({ lost: false }))
 
 vi.mock('@/core/realtime/connection', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/realtime/connection')>()),
   realtimeConnection: {
-    get state() {
-      return hub.state
+    get lost() {
+      return hub.lost
     },
     onStateChange: (listener: RealtimeStateListener) => {
       listeners.add(listener)
@@ -34,7 +34,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  hub.state = 'Connected'
+  hub.lost = false
 })
 
 describe('ConnectionNotice', () => {
@@ -64,7 +64,7 @@ describe('ConnectionNotice', () => {
   })
 
   it('tells a person who arrives while the connection is already being restored', () => {
-    hub.state = HubConnectionState.Reconnecting
+    hub.lost = true
     render(<ConnectionNotice />)
     pass(CONNECTION_LOST_AFTER_MS)
     expect(screen.getByRole('status')).toHaveTextContent('Connection lost. Reconnecting…')

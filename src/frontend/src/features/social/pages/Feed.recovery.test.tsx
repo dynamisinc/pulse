@@ -13,18 +13,24 @@ import {
   ShellContextProvider, type ShellVariant,
 } from '@/features/participant-shell/mountContract'
 import { personaIdForHandle } from '@/features/personas'
-import type { Post } from '@/features/social'
+import { toParticipantView, type ParticipantPostView, type Post } from '@/features/social'
 import type { FeedStreamSource } from '../services/feedStreamSource'
 import { postStore } from '../services/postStore'
 
-const recovery = vi.hoisted(() => ({ handlers: new Set<() => void>() }))
+const recovery = vi.hoisted(() => ({
+  handlers: new Set<() => void>(),
+  arrivals: new Set<(post: ParticipantPostView) => void>(),
+}))
 
 // A stream that is cut off: posts reach the server (`postStore`) and never this source.
 vi.mock('../services/feedStreamSource', async importOriginal => {
   const source: FeedStreamSource = {
     mode: 'realtime',
     gaps: 1,
-    subscribe: () => () => undefined,
+    subscribe: handler => {
+      recovery.arrivals.add(handler)
+      return () => recovery.arrivals.delete(handler)
+    },
     subscribeRecovered: handler => {
       recovery.handlers.add(handler)
       return () => recovery.handlers.delete(handler)
@@ -113,6 +119,21 @@ describe('Feed: back after a lost connection', () => {
     reconnect()
     await act(() => new Promise(resolve => setTimeout(resolve, 50)))
     expect(screen.getByTestId('new-posts-pill')).toHaveTextContent('1 new post')
+  })
+
+  it('does not offer a post already on screen when the stream delivers it late', async () => {
+    const user = userEvent.setup()
+    await renderFeed()
+    const missed = missedPost('missed-1')
+    act(() => postStore.appendPost(missed))
+    reconnect()
+    await user.click(await screen.findByRole('button', { name: /1 new post/i }))
+    await waitFor(() => expect(shownIds()).toContain('missed-1'))
+
+    act(() => recovery.arrivals.forEach(handler => handler(toParticipantView(missed))))
+    expect(screen.queryByRole('button', { name: /new post/i })).not.toBeInTheDocument()
+    act(() => recovery.arrivals.forEach(handler => handler(toParticipantView(missedPost('next')))))
+    expect(await screen.findByRole('button', { name: /1 new post/i })).toBeInTheDocument()
   })
 
   it('offers a read-only viewer nothing', async () => {

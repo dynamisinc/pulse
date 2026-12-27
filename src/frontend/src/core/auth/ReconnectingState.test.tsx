@@ -184,12 +184,14 @@ describe('ReconnectingState — tries by itself', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('starts no timed try while one runs, but a returning network replaces it', () => {
+  it('leaves a running try alone for 20 seconds, and replaces it when the network returns', () => {
     const { onRetry } = renderState({ retrying: true })
-    vi.advanceTimersByTime(60_000)
+    vi.advanceTimersByTime(19_999)
     expect(onRetry).not.toHaveBeenCalled()
     window.dispatchEvent(new Event('online'))
     expect(onRetry).toHaveBeenCalledExactlyOnceWith(false)
+    vi.advanceTimersByTime(1)
+    expect(onRetry).toHaveBeenCalledTimes(2)
   })
 
   it('an automatic try and its failure change no words, so the live region stays quiet', () => {
