@@ -32,9 +32,9 @@ The filter isolates exercises only. **Membership is a second check in code**, in
 | `GET /api/dms/conversations/{id}/messages?before=&limit=` | member | `[{id, conversationId, sequence, senderPersonaId, fromSelf, body, scenarioTime}]` |
 | `POST /api/dms/messages` `{recipientPersonaId, body, clientMessageId}` | participant | the message: `{id, conversationId, sequence, senderPersonaId, fromSelf, body, scenarioTime}`. A retry with the same `clientMessageId` returns the stored message; if that message was removed, 409 `{"reason":"message-removed"}` |
 | `POST /api/dms/conversations/{id}/read` `{upToSequence}` | member | 204 |
-| `GET /api/staff/dms/conversations?needsReply=&personaId=` | controller, evaluator | both personas, participant-held flags, last message, needsReply |
-| `GET /api/staff/dms/conversations/{id}/messages` | controller, evaluator | message plus origin, actingHumanId, wallClockTime |
-| `POST /api/staff/dms/messages` `{senderPersonaId, recipientPersonaId, body, clientMessageId}` | controller | the message |
+| `GET /api/staff/dms/conversations?needsReply=&personaId=&before=&limit=` | controller, evaluator | `{items: [{id, personas: [{personaId, handle, displayName, verified, participantHeld}] (low, high), lastMessage{preview, senderPersonaId, origin, scenarioTime, wallClockTime}, needsReply}], nextBefore}`; newest first; `before` is the previous page's opaque `nextBefore` |
+| `GET /api/staff/dms/conversations/{id}/messages?before=&limit=` | controller, evaluator | `[{id, conversationId, sequence, senderPersonaId, body, scenarioTime, origin, actingHumanId, wallClockTime}]` |
+| `POST /api/staff/dms/messages` `{senderPersonaId, recipientPersonaId, body, clientMessageId}` | controller | the message in the staff shape above. 409 `{"reason":"participant-held-persona"}` for a sender a participant holds |
 
 Participant DTOs are separate types from staff DTOs; never one DTO with nullable staff fields.
 
