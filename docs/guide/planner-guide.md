@@ -791,11 +791,12 @@ today's word, which are much easier for players.
 
 ## Getting players signed in
 
-Players can sign in three ways:
+Players can sign in four ways:
 
 | Way | How it works | Best for |
 |---|---|---|
 | **Personal link or QR code** | The player taps their own link or scans the QR code on their card, and is signed in. Nothing to type. | Everyone. This is the main way. |
+| **Group link** | One link for everyone, shared in the meeting chat or as a QR code. Each guest types a name and joins with a citizen persona. See [To let people add themselves with one group link](#to-let-people-add-themselves-with-one-group-link). | Demos and open sessions where you do not know in advance who is coming. Not for players who need an organization persona. |
 | **Today's word** | On the sign-in page, the player types their **Sign-in name** and **Today's word**. | Anyone who lost their card or link, or is on a new device. |
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 
