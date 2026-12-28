@@ -51,6 +51,15 @@ The console shows both, Cadence-style:
   scenario time is stamped on the post.
 - The run sheet and Live world show scenario times (Live world names the time zone: **SCENARIO TIME · …**).
 
+How **SCENARIO** compares with real time in the exercise's time zone:
+
+- **Before the clock starts**, it shows real time. It is not counting scenario time yet.
+- **When the clock starts**, it starts at the current date and time. You cannot set a fictional scenario date,
+  and there is no control to set the clock or jump it forward.
+- **After a Freeze**, it is behind real time by the length of the freeze, because frozen time does not count.
+- **LOCAL** uses your own device's time zone, so it can differ from **SCENARIO** by whole hours. That gap is
+  expected.
+
 > **Tip:** When you brief a time to players or evaluators, use the scenario clock in the header, never your
 > watch.
 
@@ -185,6 +194,7 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | Media the injects need (photos, videos) is in the library | Composer → **From library** |
 | ☐ | **White noise** is at the level you want for the opening (often **Off** until StartEx) | Steering row |
 | ☐ | The pause tier is what you expect. Many teams rest at **ENGINE PAUSED** before StartEx; it must **never** be **WORLD FROZEN** when players arrive | **Pause** pill |
+| ☐ | **SCENARIO** and **LOCAL** match, allowing for the time zone. If the clock is already running and well behind, tell Dynamis support before StartEx | Staff header ([Scenario time](#scenario-time-and-wall-clock-time)) |
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
 | ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
