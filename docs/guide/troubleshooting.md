@@ -84,6 +84,27 @@ players can still sign in, but only to read. Once the exercise is **Archived**, 
 This is expected. Opening a player link in a staff browser tab signs you in as that player and ends
 your staff session. Test player links in a different browser or a private window.
 
+### Joining with the group link
+
+A guest who joins with the group link sees one of these messages on the join page. The group link
+panel is at the top of **Participants** (see
+[the Planner guide](planner-guide.md#to-let-people-add-themselves-with-one-group-link)).
+
+| The guest sees | Why | What to do |
+|---|---|---|
+| "That name is taken. Try adding an initial." | Someone in the exercise has that name, or the guest already joined in another browser | Ask them to add an initial. If they joined before, select **Issue link** on their roster row and send them that link |
+| "Use only letters, numbers and spaces in your name." | The name has symbols or hidden characters | Ask them to type it again, plainly |
+| "Joining is closed right now. Ask your host to open it, then try again." | The link is closed | Select **Reopen link** if they should be in |
+| "This session is full. Ask your host to make room, then try again." | The limit is reached | Raise **Limit** and select **Save limit** |
+| "This session isn't open yet. Try again when your host says it is." | The exercise is still in build | A planner stages it |
+| "This link has expired. Ask your host for a new one." | The link is more than 30 days old | Select **Reopen link** and share it again |
+| "This link isn't working any more. Ask your host for the current one." | The link was replaced, or belongs to another exercise | Share the current link |
+| "This session has ended, so nobody new can join." | The exercise has ended | Nothing: an ended exercise cannot reopen |
+| "Lots of people are joining at once. Wait a minute, then try again." | Many joins from one address at once | Ask them to wait a minute |
+
+A guest can come back only in the same browser, and only until midnight in the exercise time zone.
+After that, or on another device, their name is taken: issue them a personal link from the roster.
+
 ---
 
 ## A player is stuck on the holding page
