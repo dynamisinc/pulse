@@ -219,3 +219,66 @@ public sealed class CadenceFirstResponseDto
     [JsonPropertyName("respondedAt")]
     public required DateTimeOffset RespondedAt { get; init; }
 }
+
+/// <summary>One page of what happened in the exercise, newest first, for Cadence's replay and after-action report.</summary>
+public sealed class CadenceTimelineDto
+{
+    /// <summary>The rows, newest first.</summary>
+    [JsonPropertyName("items")]
+    public required IReadOnlyList<CadenceTimelineItemDto> Items { get; init; }
+
+    /// <summary>Pass this as <c>before</c> to read the next (older) page. Null on the last page.</summary>
+    [JsonPropertyName("nextBefore")]
+    public required string? NextBefore { get; init; }
+}
+
+/// <summary>
+/// One thing that happened. It names the account that players saw and never the person behind it (COR-018): Cadence's
+/// readers are not Pulse staff.
+/// </summary>
+public sealed class CadenceTimelineItemDto
+{
+    /// <summary>The stable row id.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>What happened (<see cref="Evaluation.TimelineVocabulary"/> kinds).</summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+
+    /// <summary><c>social</c>, <c>news</c>, <c>press</c>, <c>weather</c> or <c>system</c>.</summary>
+    [JsonPropertyName("channel")]
+    public required string Channel { get; init; }
+
+    /// <summary><c>participant</c>, <c>persona</c>, <c>inject</c> or <c>engine</c>.</summary>
+    [JsonPropertyName("origin")]
+    public required string Origin { get; init; }
+
+    /// <summary>The scenario time (COR-053), ISO 8601.</summary>
+    [JsonPropertyName("scenarioTime")]
+    public required string ScenarioTime { get; init; }
+
+    /// <summary>The real time, ISO 8601 UTC, or null where Pulse keeps none (takedowns, retractions and alerts).</summary>
+    [JsonPropertyName("wallClockTime")]
+    public required string? WallClockTime { get; init; }
+
+    /// <summary>The name players saw, or null when it is not known.</summary>
+    [JsonPropertyName("name")]
+    public required string? Name { get; init; }
+
+    /// <summary>The account's handle, without the @, or null when it is not an account.</summary>
+    [JsonPropertyName("handle")]
+    public required string? Handle { get; init; }
+
+    /// <summary>What it said, shortened, or null when it was taken down or retracted since.</summary>
+    [JsonPropertyName("text")]
+    public required string? Text { get; init; }
+
+    /// <summary>The post or item the row is about.</summary>
+    [JsonPropertyName("targetId")]
+    public required string TargetId { get; init; }
+
+    /// <summary>The post that a reply answers, or null.</summary>
+    [JsonPropertyName("parentId")]
+    public required string? ParentId { get; init; }
+}
