@@ -50,6 +50,7 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Ops.OrgAdminSeed;
 using Pulse.WebApi.Features.OrganizationResolution;
 using Pulse.WebApi.Features.ParticipantShell;
+using Pulse.WebApi.Features.ReadyScenarios;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.Social.Moderation; // demo-polish B6
@@ -265,6 +266,7 @@ builder.Services.AddPersonaAdmin();       // demo-polish PE-BE
 // in place before the reaction loop, review tick, burst runner or noise pacer run (demo-feedback/18, DF-24..DF-28).
 builder.Services.AddExerciseRuntimePersistence(); // demo-feedback/18 restart-proof pause tier, clock, overlay
 builder.Services.AddScenario();                // engine-content-seed/04 + engine-runtime/07: GET/PUT /api/staff/scenario; safety state and AI story back before the loop ticks
+builder.Services.AddReadyScenarios();          // exercise-build-golive/13 GET /api/staff/ready-scenarios, POST .../{key}/load
 builder.Services.AddReactionLoopHost();    // #285 reaction-loop host + IEnginePublishService
 builder.Services.AddEngineReview();        // #286 review queue API + autonomy/safety wiring + SignalR push
 
@@ -597,6 +599,7 @@ app.MapEngineReview();    // #286 GET queue + approve/edit/veto/re-roll/batch + 
 app.MapPauseTierSteering();   // #350 pause tier (Freeze reaches the real clock)
 app.MapRuntimeStateReset();   // demo-feedback/18 POST /api/steering/runtime-state/reset (S-5; controller only)
 app.MapScenario();             // engine-content-seed/04 GET/PUT /api/staff/scenario
+app.MapReadyScenarios();       // exercise-build-golive/13 /api/staff/ready-scenarios* (planner only)
 app.MapStorylineSteering();   // #352 storyline actual/target read + target set
 app.MapInjects();             // #452 /api/injects* (staff gate; mutations controller-only)
 app.MapPortalResources();     // exercise-portal 04: /api/portal/resources*

@@ -22,6 +22,7 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
@@ -56,6 +57,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
 - [Live AI](#live-ai)
+- [Ready-made scenarios](#ready-made-scenarios)
 - [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
@@ -434,6 +436,42 @@ story**, so check them before you approve any. If the line says nobody can post 
 **Include in AI cast** for at least one persona, then save the scenario again.
 
 The scenario survives a server restart, and stops when the exercise ends.
+
+---
+
+## Ready-made scenarios
+
+Pulse and Cadence ship the same three complete, fictional exercises, each about 60 minutes long. Pulse holds the
+accounts, opening posts, news stories and AI scenario. Cadence holds the inject list, objectives and evaluation tasks.
+
+| Scenario | What happens |
+|---|---|
+| **Operation Dark Switch** | A cyberattack locks an electric cooperative's offices, and scammers target its customers. |
+| **Operation Red Signal** | A freight train derails beside a street fair and leaks ammonia. |
+| **Operation Quiet Line** | An ice storm knocks out 911 and most cell service. |
+
+To run one with both products:
+
+1. In Cadence, open **Exercises > Ready-made Scenarios** and create the exercise.
+2. In Pulse, use an exercise with nothing in it yet. Open **Exercise Settings > Ready-made scenarios**, select
+   **Load scenario** and confirm.
+3. On the run sheet, select **Connect Cadence** and make a key. Paste it into the Cadence exercise's settings, then select
+   **Send injects to Pulse** there.
+4. In Pulse, set the start time, add your players, and clear what **Readiness** still lists. The scenario fills in the
+   place name that participants see, unless you already set one.
+5. Start both exercises. Each social media inject is published when a controller fires it in Cadence.
+
+Good to know:
+
+- Load it **on the day of the exercise or the day before**. The opening posts are dated back from the moment you load.
+- You can only load while the exercise is being built or is staged, and one exercise holds one scenario.
+- Loading adds what is missing and leaves everything else as it is, so it is safe to load again if it was interrupted.
+  There is no undo.
+- Some stories stay **drafts**. A Cadence inject with the method **News Page (Pulse)** tells you when to publish each one.
+  Check the facts in a draft first: players may have decided something different.
+- The scenario fills in **Live AI > Scenario for the AI** unless you already typed your own. It does not turn live AI on.
+  The text covers only the first minutes, so that AI accounts do not give away what happens later.
+- Weather arrives as posts. The scenarios add nothing to the Weather site.
 
 ---
 
