@@ -86,6 +86,7 @@ import {
 import { SHELL_Z } from '../../mountContract'
 import { useChromeConfig } from '../../chromeConfig'
 import { alertPauseBridge, useAlertPauseBridge } from '../../alertPauseBridge'
+import { ConnectionNoticeMirror } from '../ConnectionNotice'
 import { useOverlayState } from './overlayState'
 import { useLeaveFullscreenWhileActive } from './useLeaveFullscreenWhileActive'
 import { useOverlayFocusTrap } from './useOverlayFocusTrap'
@@ -477,6 +478,7 @@ function InFictionMaintenancePage({ containerRef, variant }: ControlPageProps) {
         <p style={inFictionBodyStyle}>{body}</p>
       </div>
       {mirror}
+      <ConnectionNoticeMirror />
       <ExerciseWatermarkSlot />
     </div>
   )
@@ -517,6 +519,7 @@ function OutOfFictionControlPage({ containerRef, variant }: ControlPageProps) {
         <p style={outOfFictionBodyStyle}>{body}</p>
       </div>
       {mirror}
+      <ConnectionNoticeMirror />
     </div>
   )
 }

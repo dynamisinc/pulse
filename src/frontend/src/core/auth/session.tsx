@@ -185,10 +185,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
     }
   }, [attempt])
 
-  const retry = useCallback(() => {
+  const retry = useCallback((asked: boolean) => {
     // A deliberate press may call the refresh again even inside the cool-down that a
-    // no-answer refresh started: the cool-down stops AUTOMATIC per-401 hammering.
-    endRefreshCooldown()
+    // no-answer refresh started: the cool-down stops AUTOMATIC per-401 hammering, and the
+    // page's own tries are exactly that.
+    if (asked) endRefreshCooldown()
     setState(previous =>
       previous.kind === 'reconnecting' ? { ...previous, retrying: true } : previous,
     )

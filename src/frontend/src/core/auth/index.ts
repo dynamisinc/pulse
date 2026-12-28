@@ -33,7 +33,7 @@ export type { SessionProviderProps } from './session'
 export { ReadOnlySessionScope, useOptionalSession } from './session'
 export type { ReadOnlySessionScopeProps } from './session'
 
-export { resolveSession, isSessionExpired, SESSION_TTL_MS } from './sessionResolver'
+export { resolveSession, isSessionExpired, isSessionOver, SESSION_TTL_MS } from './sessionResolver'
 export type { Session, ExerciseSession, OrgSession, SessionWorld } from './sessionResolver'
 export { SessionExpiredError } from './sessionExpiredError'
 
