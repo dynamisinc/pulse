@@ -361,6 +361,10 @@ material. These markings are the only exercise wording in the player world.
 
 This section saves on its own. Its **Revert changes** button only affects this section.
 
+The **Top banner text** is also the classification line in every staff header for this exercise, even
+with the banners turned off. Left blank, staff headers read `UNCLASSIFIED // FOUO`. Your own header
+changes when you save; other staff see the change within about 30 seconds.
+
 ---
 
 ## Practice mode
@@ -719,7 +723,7 @@ player. Each person on it has three things:
 - a **persona**, which is the account they post as;
 - a **personal link**, which signs them in when they tap it.
 
-![The Participants screen, with today's word panel above the roster table.](img/roster.png)
+![The Participants screen's roster table, with each person's link state and actions.](img/roster.png)
 
 The roster table shows **Name**, **Agency**, **Role**, **Sign-in name**, **Persona**, **Link**, **Last
 sign-in**, **Live sessions** and **Access**. **Role** is a job title such as "EOC Liaison". It is not
@@ -806,11 +810,12 @@ today's word, which are much easier for players.
 
 ## Getting players signed in
 
-Players can sign in three ways:
+Players can sign in four ways:
 
 | Way | How it works | Best for |
 |---|---|---|
 | **Personal link or QR code** | The player taps their own link or scans the QR code on their card, and is signed in. Nothing to type. | Everyone. This is the main way. |
+| **Group link** | One link for everyone, shared in the meeting chat or as a QR code. Each guest types a name and joins with a citizen persona. See [To let people add themselves with one group link](#to-let-people-add-themselves-with-one-group-link). | Demos and open sessions where you do not know in advance who is coming. Not for players who need an organization persona. |
 | **Today's word** | On the sign-in page, the player types their **Sign-in name** and **Today's word**. | Anyone who lost their card or link, or is on a new device. |
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 

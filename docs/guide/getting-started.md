@@ -94,9 +94,9 @@ holding page.
   and **End exercise**. Pausing and freezing are separate controls in the Controller Console. See the
   [Controller guide](controller-guide.md).
 
-> **Important:** **End exercise** is final. Never select it in a shared demo exercise: resetting the
-> demo does not bring an ended exercise back. See
-> [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
+> **Important:** **End exercise** is final: resetting a demo does not bring an ended exercise back. In the
+> shared demo exercise it is turned off (greyed out, with a lock), and the director announces EndEx aloud
+> instead. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 
 ## Scenario time
 
