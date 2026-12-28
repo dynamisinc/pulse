@@ -9,6 +9,7 @@ exactly what Pulse shows on screen.
 - [A player is stuck on the holding page](#a-player-is-stuck-on-the-holding-page)
 - [A player still sees the feed after EndEx](#a-player-still-sees-the-feed-after-endex)
 - [The feed is not updating](#the-feed-is-not-updating)
+- [The scenario clock looks wrong](#the-scenario-clock-looks-wrong)
 - [The app looks out of date on a phone](#the-app-looks-out-of-date-on-a-phone)
 - [Staff cannot sign in](#staff-cannot-sign-in)
 - [Cards, email and import problems](#cards-email-and-import-problems)
@@ -142,6 +143,26 @@ sign in to read.
 
 If many players have problems at the same time, check your venue's network first, then
 [contact support](#who-to-contact).
+
+---
+
+## The scenario clock looks wrong
+
+Compare **SCENARIO** with **LOCAL** in the staff header. See
+[Scenario time and wall-clock time](controller-guide.md#scenario-time-and-wall-clock-time).
+
+- **SCENARIO is whole hours away from LOCAL.** Usually the time zone: **LOCAL** uses your own device's
+  zone, **SCENARIO** the exercise's. Check **Time zone** under **Exercise Settings > Identity &
+  schedule**.
+- **SCENARIO is behind real time in the exercise's zone.** Expected after a Freeze: frozen time does not
+  count. If nobody froze the world, [contact support](#who-to-contact).
+- **SCENARIO is not moving.** Check the pause pill. **WORLD FROZEN** stops the clock; select **Resume**
+  when the exercise director says so. If the world is not frozen, see step 5 of
+  [The feed is not updating](#the-feed-is-not-updating).
+- **No Start exercise button.** The pill reads **LIVE**: the exercise has already started, which is
+  normal in the shared demo exercise. The pill reads **STAGED**: you are not signed in as a
+  controller. The pill reads **BUILD**: a planner has not staged the exercise yet.
+- **"Freeze is not applicable before StartEx — this exercise is STAGED."** Start the exercise first.
 
 ---
 
