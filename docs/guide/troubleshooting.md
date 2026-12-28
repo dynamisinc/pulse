@@ -8,6 +8,7 @@ exactly what Pulse shows on screen.
 - [A player cannot join](#a-player-cannot-join)
 - [A player is stuck on the holding page](#a-player-is-stuck-on-the-holding-page)
 - [A player still sees the feed after EndEx](#a-player-still-sees-the-feed-after-endex)
+- [End exercise is greyed out](#end-exercise-is-greyed-out)
 - [The feed is not updating](#the-feed-is-not-updating)
 - [The app looks out of date on a phone](#the-app-looks-out-of-date-on-a-phone)
 - [Staff cannot sign in](#staff-cannot-sign-in)
@@ -116,6 +117,22 @@ sign in to read.
    [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 3. **EndEx cannot be undone.** No screen reopens an ended exercise, and resetting a demo exercise does
    not bring it back.
+
+---
+
+## End exercise is greyed out
+
+**"End is turned off for this exercise."** with a lock icon. This is expected in the shared demo
+exercise: Dynamis operations turn End off there, because an ended exercise cannot be reopened. The
+exercise director announces EndEx aloud instead. See
+[Ending the exercise](controller-guide.md#ending-the-exercise-endex) for how to finish the session.
+
+**End exercise has no lock in the demo exercise.** The protection is not active there. Do not press
+it, and [contact support](#who-to-contact) before the session.
+
+**End was pressed in the demo exercise.** The state pill reads **ENDEX**, and nothing undoes it: not
+a screen, not any role, not the demo reset. [Contact support](#who-to-contact) at once; the session
+needs another exercise.
 
 ---
 

@@ -254,7 +254,8 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   PAUSED**) and select **Resume**. Do not select **Change**: that applies a pause tier again. Then check that the
 >   engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set a white noise level if you want
 >   background chatter.
-> - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
+> - **End exercise** is greyed out with a lock and "End is turned off for this exercise." If it has no lock, do
+>   not press it, and tell Dynamis support (see [Ending the exercise](#ending-the-exercise-endex)).
 
 Next to **Start exercise** a short line shows the planner's readiness check, for example "Readiness: all
 blocking items done" or "Readiness: 2 blocking items open — starting is still allowed". It is information
@@ -265,12 +266,21 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 
 ### Ending the exercise (EndEx)
 
-> **Warning: never press End exercise in the shared demo exercise.** EndEx cannot be undone, and the demo reset
-> does not restore an ended exercise: it puts back the content, the clock and the pause state, but not the
-> exercise state. An ended demo stays ended for everyone who uses it afterwards. To finish a demo or a training
-> session, select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to **Off**. If you
-> froze the world during the session, **Resume** before you leave: the scenario clock does not advance while the
-> world is frozen.
+> **In the shared demo exercise, End is turned off.** EndEx cannot be undone, and the demo reset does not restore
+> an ended exercise: it puts back the content, the clock and the pause state, but not the exercise state. So
+> Dynamis operations protect the demo exercise: **End exercise** is greyed out with a lock icon, and the line
+> beside it reads "End is turned off for this exercise." Pressing it does nothing, and the server refuses End
+> however it is asked. Everything else in the console works as normal.
+>
+> **Finishing a demo session.** EndEx is spoken, not pressed: the exercise director announces it, and the
+> exercise stays **LIVE** (players see no ended banner and can still post). Then either **Freeze world** to hold
+> the screens still, or select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to
+> **Off**. If you froze the world, **Resume** before you leave: the scenario clock does not advance while the
+> world is frozen. Tell Dynamis staff the session is over, so they can reset the demo before the next one.
+>
+> **If End has no lock in the demo exercise**, the protection is not active there. Do not press it, and tell
+> Dynamis support. Any other exercise used for a demo or rehearsal is protected only if Dynamis operations
+> have listed it.
 
 1. Select **End exercise**.
 2. In **End the exercise?**, read the exercise name, then type `END` in **Type END to confirm**.
@@ -297,6 +307,8 @@ engine:
 - **Post as a persona** still publishes.
 - The AI engine keeps drafting. **Approve** still publishes, and while **Swamped mode** is on, an undecided burst
   still posts when its countdown ends.
+- The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has
+  ended.
 
 A post made after EndEx is not pushed into a page a player already has open, but it is saved in the exercise, so a
 player who reloads or opens Pulse afterwards can see it. Close out by hand before you end (the steps are in the
