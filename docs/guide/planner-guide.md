@@ -361,6 +361,10 @@ material. These markings are the only exercise wording in the player world.
 
 This section saves on its own. Its **Revert changes** button only affects this section.
 
+The **Top banner text** is also the classification line in every staff header for this exercise, even
+with the banners turned off. Left blank, staff headers read `UNCLASSIFIED // FOUO`. Your own header
+changes when you save; other staff see the change within about 30 seconds.
+
 ---
 
 ## Practice mode
@@ -700,7 +704,7 @@ player. Each person on it has three things:
 - a **persona**, which is the account they post as;
 - a **personal link**, which signs them in when they tap it.
 
-![The Participants screen, with today's word panel above the roster table.](img/roster.png)
+![The Participants screen's roster table, with each person's link state and actions.](img/roster.png)
 
 The roster table shows **Name**, **Agency**, **Role**, **Sign-in name**, **Persona**, **Link**, **Last
 sign-in**, **Live sessions** and **Access**. **Role** is a job title such as "EOC Liaison". It is not

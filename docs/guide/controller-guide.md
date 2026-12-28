@@ -35,7 +35,8 @@ What this means for you:
   role label appear only in the console.
 - **Never show the console to participants.** If you need to see what they see, use **Preview as participant**
   (below), or keep a separate participant device signed in.
-- **The console header has a classification line** (`UNCLASSIFIED // FOUO`) and the words **Controller Console**.
+- **The console header has a classification line** (the exercise's top banner text, or `UNCLASSIFIED // FOUO`
+  when none is set) and the words **Controller Console**.
   If you can see those, you are looking at the staff world.
 
 ### Scenario time and wall-clock time
@@ -1224,7 +1225,7 @@ queue is docked below them.*
 - **Always visible in the header:** the exercise name and your role (for example **CONTROLLER**), the
   **SCENARIO** clock, the state
   pill (**LIVE**, **INJECTS PAUSED**, **ENGINE PAUSED**, **WORLD FROZEN**; it always has a dot and
-  words, never colour alone) and `UNCLASSIFIED // FOUO`. On a narrow portrait screen the state pill
+  words, never colour alone) and the classification line. On a narrow portrait screen the state pill
   and the marking stack in one cell.
 - **The ⋯ (More header options) button:** below 1280 px the **LOCAL** wall clock, the staff presence
   avatars (with their names listed) and **Preview as participant** live behind this button. While a
