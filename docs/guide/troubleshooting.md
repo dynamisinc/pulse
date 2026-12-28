@@ -133,9 +133,8 @@ sign in to read.
 
 1. **If a player has no banner, or can still type a post**, ask them to reload the page. Pulse
    refuses anything they try to post.
-2. **If new posts appear after a reload**, staff are still publishing. EndEx does not stop injects or
-   the AI engine: a controller should stop firing and posting as personas, turn **Swamped mode** off
-   and set the engine switch to **ENGINE · STOPPED**. See
+2. **If new posts appear after a reload**, a controller is still using **Post as a persona**, which
+   EndEx does not stop. Ask them to stop. Injects and AI posts stop on their own at EndEx. See
    [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 3. **EndEx cannot be undone.** No screen reopens an ended exercise, and resetting a demo exercise does
    not bring it back.
@@ -349,7 +348,8 @@ What happens to the live run state depends on whether your server has the curren
 and no holding page. If you were frozen or paused, re-apply the pause in the Controller Console at
 once, and check the scenario clock.
 
-**In both cases, the AI engine's run settings are not restored.** After any restart, open the engine
+**The AI carries on with the same story**, and a stopped engine stays stopped. Anything that lets the AI
+post without a person goes back to off. After any restart, open the engine
 controls in the Controller Console and check the engine state and autonomy before you carry on. See
 the [Controller guide](controller-guide.md).
 

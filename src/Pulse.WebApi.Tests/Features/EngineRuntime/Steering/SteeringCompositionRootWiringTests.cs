@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
@@ -141,8 +142,8 @@ public sealed class SteeringCompositionRootWiringTests
 
         factory.Services.GetServices<IExerciseLifecycleTransitionObserver>().Select(observer => observer.GetType())
             .Should().Equal(
-                [typeof(StartClockOnLiveObserver), typeof(LifecycleOverlayPublisher)],
-                "both are wired, and the clock starts before the overlay push, which can take up to 5 seconds");
+                [typeof(StartClockOnLiveObserver), typeof(ScenarioLifecycleObserver), typeof(LifecycleOverlayPublisher)],
+                "all are wired, and the clock and the AI start or stop before the overlay push, which can take up to 5 seconds");
 
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ExerciseLifecycleService>().Should().NotBeNull(

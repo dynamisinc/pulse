@@ -243,7 +243,7 @@ import {
 } from '../exerciseSettingsSections'
 import { ExerciseSettingsPanel } from '../components/ExerciseSettingsPanel'
 import { ComplianceChromePanel } from '../components/ComplianceChromePanel'
-import { LiveAiPanel } from '@/features/liveAi'
+import { LiveAiPanel, ScenarioPanel } from '@/features/liveAi'
 import { PracticeModePanel } from '../components/PracticeModePanel'
 import { AccountImport } from '../components/AccountImport'
 import { ReadinessPanel } from '../components/ReadinessPanel'
@@ -335,11 +335,20 @@ const SECTIONS: readonly ExerciseConfigSection[] = [
     content: { kind: 'panel', panel: <PracticeModePanel /> },
   },
   {
-    // autonomy-safety story 08: this exercise's live-AI switch.
+    // autonomy-safety story 08: this exercise's live-AI switch, and what the AI plays
+    // (engine-content-seed story 04).
     id: 'live-ai',
     label: 'Live AI',
     icon: faRobot,
-    content: { kind: 'panel', panel: <LiveAiPanel scope="exercise" /> },
+    content: {
+      kind: 'panel',
+      panel: (
+        <>
+          <LiveAiPanel scope="exercise" />
+          <ScenarioPanel />
+        </>
+      ),
+    },
   },
   {
     // Label matches `AccountImport`'s own `h2` verbatim (same precedent as

@@ -309,21 +309,16 @@ write. Anyone who opens or reloads Pulse after EndEx sees the same read-only vie
 what happened. On the staff side, white noise stops (its status line reads **Stopped: the exercise has ended**),
 ambient chatter stops, and a Freeze is refused.
 
-**What EndEx does not stop.** EndEx closes the exercise to players. It does not stop the staff side or the AI
-engine:
+**What stops with it.** Once the exercise ends, Pulse publishes no more injects and no more AI posts:
 
-- The scenario clock keeps running.
-- A burst that is still firing keeps posting its remaining posts.
-- **Fire**, **Fire next** and **Retry** on the run sheet still publish.
-- **Post as a persona** still publishes.
-- The AI engine keeps drafting. **Approve** still publishes, and while **Swamped mode** is on, an undecided burst
-  still posts when its countdown ends.
-- The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has
-  ended.
+- A burst that is still firing stops where it is.
+- **Fire**, **Fire next** and **Retry** are refused, with the reason. That includes an inject fired from Cadence.
+- The AI stops drafting. A draft whose countdown ends is held, and **Approve** is refused.
 
-A post made after EndEx is not pushed into a page a player already has open, but it is saved in the exercise, so a
-player who reloads or opens Pulse afterwards can see it. Close out by hand before you end (the steps are in the
-**Important** box below), and stop firing and posting once the pill reads **ENDEX**.
+**What EndEx does not stop.** The scenario clock keeps running, and **Post as a persona** still publishes. Stop posting
+as a persona once the pill reads **ENDEX**: a player who reloads or opens Pulse afterwards can see it.
+
+The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has ended.
 
 #### On a tablet
 
@@ -335,18 +330,13 @@ once, so a double tap or a stray touch cannot end the exercise. The typed `END`,
 log entry are the same as on a desktop. **Cancel** (or Esc on a hardware keyboard) closes the dialog and puts you
 back on **End exercise**.
 
-> **Important: EndEx does not stop injects or the AI engine on its own.** A burst that is still firing, an inject
-> you fire late, a burst you approve late, or one Swamped mode auto-sends is still published after EndEx. The
-> exceptions are **white noise** and **ambient chatter**: both stop at EndEx ([section 10](#ambient-chatter)).
+> **Important: let your last burst finish first.** EndEx cuts off a burst that is still **Firing**.
 >
-> Close out by hand, in this order:
+> Close out in this order:
 >
 > 1. Let any burst that is still **Firing** finish, or **Hold** it ([section 5](#5-the-run-sheet)).
-> 2. Set **white noise** to **Off** ([section 8](#8-white-noise-background-chatter)).
-> 3. Stop the engine: **Pause engine** ([section 9](#9-pausing-and-freezing)) and set the engine switch to
->    **ENGINE · STOPPED** ([section 10](#10-the-ai-engine)). Turn **Swamped mode** off. Do this before EndEx.
-> 4. Select **End exercise** as above.
-> 5. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
+> 2. Select **End exercise** as above.
+> 3. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
 >    read-only view with the "exercise has ended" banner.
 
 ### Who can start and end
@@ -772,8 +762,8 @@ frozen time does not count.
 - **A server restart does not undo a pause.** If Pulse restarts mid-exercise, the pause tier, the scenario clock and
   the holding page come back exactly as they were. A running clock counts the downtime as elapsed scenario time; a
   frozen clock stays at its frozen minute.
-- **The engine settings do not survive a restart.** After a restart, check the engine switch and autonomy
-  ([section 10](#10-the-ai-engine)).
+- **A restart never makes the AI bolder.** A stopped engine stays stopped and a switch to the offline generator stays in
+  place. Automatic sending, Swamped mode and ambient chatter go back to off ([section 10](#10-the-ai-engine)).
 - A director-only "break fiction" broadcast to all participants is not yet available. Use **Freeze world** with
   the out-of-fiction page instead.
 
@@ -944,8 +934,9 @@ The escalation dial in the steering row shows each storyline's actual intensity 
 arrow keys on the track to set a **TARGET**; the engine moves the storyline toward it while it is in the Escalating
 or Peak phase.
 
-> **Note:** The engine settings, the engine switch and Swamped mode reset if the Pulse server restarts. After any
-> restart, check the engine bar before you carry on.
+> **Note:** If the Pulse server restarts, the AI carries on with the same story. A stopped engine stays stopped, and a
+> switch to the offline generator stays in place. Everything that lets the AI post without you (automatic sending,
+> Swamped mode, ambient chatter) goes back to off. After any restart, check the engine bar before you carry on.
 
 ## 11. Personas
 

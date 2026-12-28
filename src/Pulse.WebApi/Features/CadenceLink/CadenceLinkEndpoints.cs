@@ -41,6 +41,7 @@ public static class CadenceLinkEndpoints
         services.TryAddScoped<ExerciseFactsReader>();
         services.TryAddScoped<CadenceLinkService>();
         services.TryAddScoped<CadencePushService>();
+        services.TryAddScoped<CadenceResponseService>();
 
         services.Configure<CadenceSignOnOptions>(configuration.GetSection(CadenceSignOnOptions.SectionName));
         services.TryAddSingleton<JoinUrlBuilder>();
@@ -80,6 +81,7 @@ public static class CadenceLinkEndpoints
         cadence.MapGet(string.Empty, GetExerciseAsync);
         cadence.MapPost("/injects", PushAsync);
         cadence.MapPost("/fire", FireAsync).RequireRateLimiting(InjectFireRateLimiterPolicy.PolicyName);
+        cadence.MapGet("/responses", GetResponsesAsync).AddEndpointFilter<NoStoreEndpointFilter>();
         cadence.MapPost("/sign-on", IssueSignOnAsync).AddEndpointFilter<NoStoreEndpointFilter>();
 
         endpoints.MapPost(SignOnRoute, RedeemSignOnAsync)
@@ -136,6 +138,9 @@ public static class CadenceLinkEndpoints
         await facts.GetAsync(exerciseContext.CurrentExerciseId ?? Guid.Empty, cancellationToken) is { } exercise
             ? Results.Json(new CadenceLinkedExerciseDto { ExerciseName = exercise.Name })
             : Results.Unauthorized();
+
+    private static async Task<IResult> GetResponsesAsync(CadenceResponseService service, CancellationToken cancellationToken) =>
+        await service.GetAsync(cancellationToken) is { } responses ? Results.Json(responses) : Results.Unauthorized();
 
     private static async Task<IResult> IssueSignOnAsync(
         CadenceSignOnRequest? request,

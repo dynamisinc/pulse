@@ -94,6 +94,9 @@ async function send(scope: LiveAiScope, enabled?: boolean): Promise<LiveAiState>
   return parse(scope, data)
 }
 
+/** The React Query key of a switch, shared by every panel that reads it. */
+export const liveAiQueryKey = (scope: LiveAiScope) => ['staff', 'live-ai', scope] as const
+
 /** Reads a switch. */
 export const getLiveAi = (scope: LiveAiScope): Promise<LiveAiState> => send(scope)
 

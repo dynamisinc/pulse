@@ -14,7 +14,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
-using Pulse.WebApi.Features.EngineRuntime.Addressing;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Ops.Bootstrap;
@@ -87,9 +87,7 @@ public sealed partial class EngineContentSeedService
     private readonly PulseDbContext _dbContext;
     private readonly BootstrapOptions _options;
     private readonly PersonaCastSeeder _personaSeeder;
-    private readonly IReactionLoopRegistry _registry;
-    private readonly IAddressingInbox _addressingInbox;
-    private readonly EngineAutonomyRegistry _autonomyRegistry;
+    private readonly ScenarioLoopStarter _loopStarter;
     private readonly IExerciseClock _exerciseClock;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EngineContentSeedService> _logger;
@@ -98,9 +96,7 @@ public sealed partial class EngineContentSeedService
     /// <param name="dbContext">The persistence context the persona rows + the single audit event commit through (one unit of work).</param>
     /// <param name="options">The bound options carrying the REUSED bootstrap secret (the fail-closed gate).</param>
     /// <param name="personaSeeder">Story 01's idempotent persona-cast seeder (shares <paramref name="dbContext"/>).</param>
-    /// <param name="registry">The in-memory reaction-loop registry this service populates (the #324 gap).</param>
-    /// <param name="addressingInbox">The engine's official-post inbox, cleared when a fresh storyline is registered (engine-runtime/06).</param>
-    /// <param name="autonomyRegistry">The per-exercise autonomy-state registry the cockpit reads/writes — the SHARED instance the registration must use (AC3).</param>
+    /// <param name="loopStarter">Registers the loop against the SHARED autonomy state (AC3) and clears the official-post inbox (engine-runtime/06).</param>
     /// <param name="exerciseClock">Read for the scenario minute the starter storyline is seeded at; never started here.</param>
     /// <param name="timeProvider">The server wall-clock source (never client input): the telemetry envelope, and <c>ScenarioStart</c> when the exercise stores no scenario time.</param>
     /// <param name="logger">Diagnostics logger — records the seeder's mutations to EXISTING rows (Gate-1 S-B); never logs a secret.</param>
@@ -108,9 +104,7 @@ public sealed partial class EngineContentSeedService
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
         PersonaCastSeeder personaSeeder,
-        IReactionLoopRegistry registry,
-        IAddressingInbox addressingInbox,
-        EngineAutonomyRegistry autonomyRegistry,
+        ScenarioLoopStarter loopStarter,
         IExerciseClock exerciseClock,
         TimeProvider timeProvider,
         ILogger<EngineContentSeedService> logger)
@@ -118,9 +112,7 @@ public sealed partial class EngineContentSeedService
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(personaSeeder);
-        ArgumentNullException.ThrowIfNull(registry);
-        ArgumentNullException.ThrowIfNull(addressingInbox);
-        ArgumentNullException.ThrowIfNull(autonomyRegistry);
+        ArgumentNullException.ThrowIfNull(loopStarter);
         ArgumentNullException.ThrowIfNull(exerciseClock);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
@@ -128,9 +120,7 @@ public sealed partial class EngineContentSeedService
         _dbContext = dbContext;
         _options = options.Value ?? new BootstrapOptions();
         _personaSeeder = personaSeeder;
-        _registry = registry;
-        _addressingInbox = addressingInbox;
-        _autonomyRegistry = autonomyRegistry;
+        _loopStarter = loopStarter;
         _exerciseClock = exerciseClock;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -187,8 +177,19 @@ public sealed partial class EngineContentSeedService
         // One wall-clock read for the fallback ScenarioStart + the telemetry envelope (server-authoritative, COR-053).
         var now = _timeProvider.GetUtcNow();
 
+        // 4. A scenario staff typed (story 04) wins over the starter story and is played again from the beginning. When the
+        //    exercise has its own AI cast, the starter's Fairhaven personas are not added to that world.
+        //    The ops seam has no resolved scope, so the read restates the host-resolved exercise (COR-001).
+        var scenario = await _dbContext.ExerciseScenarios
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(row => row.ExerciseId == exerciseId, cancellationToken);
+        var typed = scenario is { IsStarter: false } ? scenario : null;
+        var ownCast = typed is null ? [] : await _personaSeeder.ReadCastAsync(exerciseId, cancellationToken);
+
         // 4a. Seed the persona cast (story 01) — ADDED to the tracked context, committed below with the event.
-        var seedResult = await _personaSeeder.SeedAsync(exerciseId, cancellationToken);
+        var seedResult = ownCast.Count > 0
+            ? new PersonaCastSeedResult([], [])
+            : await _personaSeeder.SeedAsync(exerciseId, cancellationToken);
         var seeded = seedResult.Personas;
         var personasCreated = seeded.Count(persona => persona.Created);
         var personasReused = seeded.Count - personasCreated;
@@ -240,31 +241,32 @@ public sealed partial class EngineContentSeedService
         // concern — the eligible cast is filtered here, not merely ordered. #971: the staff-created personas
         // switched on (castable, unarchived, unbound) follow the catalog personas, so they voice the storyline
         // and ambient chatter too.
-        var castable = seeded
-            .Where(persona => persona.Castable)
-            .Select(persona => new EnginePersona(persona.InstanceId, persona.Dossier))
-            .Concat(seedResult.AdditionalCast)
-            .ToList();
-        var handles = castable.Select(persona => persona.Dossier.Handle).ToList();
-        var storyline = StarterStorylineFactory.Build(
-            exerciseId,
-            handles,
-            new StarterStorylineOptions { ResponseWindowMinutes = request.ResponseWindowMinutes },
-            _exerciseClock.CurrentScenarioMinute(exerciseId));
+        var castable = ownCast.Count > 0
+            ? ownCast
+            : seeded
+                .Where(persona => persona.Castable)
+                .Select(persona => new EnginePersona(persona.InstanceId, persona.Dossier))
+                .Concat(seedResult.AdditionalCast)
+                .ToList();
+        var scenarioMinute = _exerciseClock.CurrentScenarioMinute(exerciseId);
+        Storyline storyline;
+        if (typed is not null)
+        {
+            typed.StorylineId = Guid.NewGuid();
+            typed.StorylineStateJson = null;
+            storyline = ScenarioStoryline.Build(typed, castable, scenarioMinute);
+        }
+        else
+        {
+            storyline = StarterStorylineFactory.Build(
+                exerciseId,
+                castable.Select(persona => persona.Dossier.Handle).ToList(),
+                new StarterStorylineOptions { ResponseWindowMinutes = request.ResponseWindowMinutes },
+                scenarioMinute);
 
-        // 4c. Resolve Autonomy from the SHARED per-exercise singleton (AC3, the load-bearing correctness point)
-        //     — the exact instance the cockpit's kill-switch/swamped-mode/auto-HOLD read and mutate. Never a
-        //     fresh, detached EngineAutonomyState.Create(...).
-        var autonomy = _autonomyRegistry.GetOrCreate(exerciseId);
-
-        // 4d. Build the eligible cast keyed by handle (handle → dossier + persona instance id).
-        // OrdinalIgnoreCase to match the storyline factory's ordering comparer and the DB's
-        // case-insensitive handle collation — so a future variable-casing cast input (decision (b))
-        // can never silently drop a persona from the eligible set on a case mismatch.
-        var personasByHandle = castable.ToDictionary(
-            persona => persona.Dossier.Handle,
-            persona => persona,
-            StringComparer.OrdinalIgnoreCase);
+            // Stored like a typed scenario, so a restart brings the starter story back too (engine-runtime/07).
+            StoreStarter(scenario, storyline, now);
+        }
 
         // 4e. Response matching (engine-runtime/06). Auto-confirm is OFF unless the operator opted in on this
         //     request: the trust curve is only ever enabled by a human, never by the engine (§8.2).
@@ -275,23 +277,6 @@ public sealed partial class EngineContentSeedService
             responseMatching.EnableAutoConfirm();
         }
 
-        var registration = new ReactionLoopRegistration
-        {
-            ExerciseId = exerciseId,
-            ExerciseBrief = ExerciseBrief,
-            // Ambient chatter is set in the world by name only, never in the incident brief above (W-3).
-            AmbientPlaceName = exercise.WorldName,
-            TimeZone = exercise.TimeZone,
-            ScenarioStart = ColdClockStart.ResolveInstant(exercise.CurrentScenarioTime, now),
-            TimeZoneInfo = ResolveTimeZone(exercise.TimeZone),
-            Storylines = [storyline],
-            PersonasByHandle = personasByHandle,
-            RateConfig = RateGovernanceConfig.Default,
-            Autonomy = autonomy,
-            ControllerDeskId = Guid.NewGuid(),
-            ResponseMatching = responseMatching,
-        };
-
         // 5. Exactly one XC-004 audit event (COR-001-stamped with the exercise's own id) in the SAME unit of
         //    work as story 01's persona writes (AC7).
         _dbContext.TelemetryEvents.Add(BuildSeededTelemetry(
@@ -301,12 +286,10 @@ public sealed partial class EngineContentSeedService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // 6. Register (or REPLACE) the loop AFTER a successful commit, so a persist failure never leaves a loop
-        //    registered against un-persisted personas. Register overwrites by exerciseId — never duplicated.
-        _registry.Register(registration);
-
-        // 7. Drop any official posts still queued for the PREVIOUS registration (engine-runtime/06): a post made
-        //    during an earlier run must never satisfy the fresh storyline built above.
-        _addressingInbox.Clear(exerciseId);
+        //    registered against un-persisted personas. Register overwrites by exerciseId — never duplicated — and drops
+        //    any official posts still queued for the PREVIOUS registration (engine-runtime/06).
+        _loopStarter.Register(
+            exercise, typed?.Situation ?? ExerciseBrief, storyline, castable, responseMatching);
 
         return EngineContentSeedResult.Provisioned(
             exerciseId,
@@ -365,30 +348,26 @@ public sealed partial class EngineContentSeedService
     internal static string DescribeHandles(IEnumerable<string> handles) =>
         string.Join(", ", handles.Select(handle => "@" + handle));
 
-    /// <summary>
-    /// Turns the exercise's IANA time-zone string into a <see cref="TimeZoneInfo"/> for the scenario clock,
-    /// falling back to <see cref="TimeZoneInfo.Utc"/> on an unrecognized/invalid id. The first place in the
-    /// codebase that needs this conversion — a small, local helper, not worth a shared utility for one caller.
-    /// </summary>
-    private static TimeZoneInfo ResolveTimeZone(string timeZone)
+    /// <summary>Writes the starter story into the exercise's scenario row, creating it on the first seed.</summary>
+    private void StoreStarter(ExerciseScenario? row, Storyline storyline, DateTimeOffset now)
     {
-        if (string.IsNullOrWhiteSpace(timeZone))
+        if (row is null)
         {
-            return TimeZoneInfo.Utc;
+            row = new ExerciseScenario { ExerciseId = storyline.ExerciseId };
+            _dbContext.ExerciseScenarios.Add(row);
         }
 
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById(timeZone);
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return TimeZoneInfo.Utc;
-        }
-        catch (InvalidTimeZoneException)
-        {
-            return TimeZoneInfo.Utc;
-        }
+        row.StorylineId = storyline.Id;
+        row.Situation = ExerciseBrief;
+        row.Concern = storyline.Title;
+        row.Expectation = storyline.Expectation;
+        row.Hashtag = StarterStorylineFactory.PrimaryHashtag;
+        row.ResponseWindowMinutes = storyline.ResponseWindowMin;
+        row.CurveName = StarterStorylineFactory.CurveName;
+        row.IsStarter = true;
+        row.StorylineStateJson = null;
+        row.UpdatedAt = now;
+        row.UpdatedByStaffUserId = null;
     }
 
     /// <summary>

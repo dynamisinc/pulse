@@ -88,4 +88,7 @@ public sealed class ExerciseRuntimePersistenceOptions
 
     /// <summary>The write retries' first backoff in milliseconds; it doubles per retry (default 250).</summary>
     public int WriteRetryInitialDelayMilliseconds { get; set; } = 250;
+
+    /// <summary>How often a safety control that could not be stored is tried again, in milliseconds (default 15000).</summary>
+    public int FailedSafetyWriteRetryMilliseconds { get; set; } = 15_000;
 }

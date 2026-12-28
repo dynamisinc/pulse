@@ -15,6 +15,7 @@ using Pulse.WebApi.Features.EngineRuntime.Telemetry;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Identity.RoleMatrix;
 using Xunit;
 
 /// <summary>
@@ -38,9 +39,9 @@ public sealed class EnginePublishServiceTests
     private static IExerciseContext ScopeFor(Guid exerciseId) =>
         new ExerciseContext { CurrentExerciseId = exerciseId };
 
-    private ServiceProvider BuildHost()
+    private ServiceProvider BuildHost(IServiceCollection? services = null)
     {
-        var services = new ServiceCollection();
+        services ??= new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IExerciseContext, ExerciseContext>();
         services.AddDbContext<PulseDbContext>(options => options.UseSqlServer(_fixture.ConnectionString));
@@ -114,6 +115,34 @@ public sealed class EnginePublishServiceTests
             .SingleAsync(e => e.EventType == "post" && e.Target!.EntityId == published.PostId!.Value.ToString());
         postEvent.Actor.ActingHumanId.Should().BeNull();
         postEvent.Actor.PersonaId.Should().Be(personaId.ToString());
+    }
+
+    [RequiresDockerFact]
+    public async Task PublishBurst_WhenTheExerciseEndsBetweenTwoPosts_RefusesTheRest()
+    {
+        var world = await RoleMatrixWorld.SeedAsync(_fixture);
+        var services = new ServiceCollection();
+        services.AddSingleton<IPostPublishedObserver>(new EndTheExerciseOnTheFirstPost(_fixture));
+        await using var host = BuildHost(services);
+        var burst = BurstFor(world.ExerciseId, Guid.NewGuid(), "is the water safe to drink?");
+        burst = burst with { Posts = [burst.Posts[0], burst.Posts[0] with { Text = "still nothing from the county" }] };
+
+        var result = await host.GetRequiredService<IEnginePublishService>().PublishBurstAsync(burst);
+
+        result.Posts.Select(post => post.Outcome).Should().Equal(EnginePublishOutcome.Published, EnginePublishOutcome.Invalid);
+        result.Posts[1].Error.Should().Be(PostIngestService.ExerciseEndedError);
+        await using var read = _fixture.CreateContext(ScopeFor(world.ExerciseId));
+        (await read.Posts.CountAsync(post => post.Origin == "engine")).Should().Be(1, "nothing lands after EndEx (#640)");
+    }
+
+    private sealed class EndTheExerciseOnTheFirstPost(MsSqlContainerFixture fixture) : IPostPublishedObserver
+    {
+        public void OnPostPublished(Guid exerciseId, Post post)
+        {
+            using var context = fixture.CreateContext();
+            context.Exercises.IgnoreQueryFilters().Where(e => e.Id == exerciseId)
+                .ExecuteUpdate(set => set.SetProperty(e => e.Status, "completed"));
+        }
     }
 
     [RequiresDockerFact]

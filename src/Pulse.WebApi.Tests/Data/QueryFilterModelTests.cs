@@ -41,6 +41,8 @@ public class QueryFilterModelTests
     [InlineData(typeof(ExerciseGroupLink))] // easy-login/15
     [InlineData(typeof(NoisePost))]       // demo-feedback/01
     [InlineData(typeof(ExerciseRuntimeState))] // demo-feedback/17
+    [InlineData(typeof(ExerciseScenario))] // engine-content-seed/04
+    [InlineData(typeof(EngineSafetyState))] // engine-runtime/07
     [InlineData(typeof(PostEdit))]        // demo-feedback/17
     [InlineData(typeof(Outlet))]          // channels-foundation/01 (M1)
     [InlineData(typeof(ContentItem))]     // channels-foundation/01 (M1)

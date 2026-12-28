@@ -96,6 +96,7 @@ public sealed class EngineDraftCeilingIntegrationTests
         var manualTime = new ManualTimeProvider(ScenarioStart);
         await SeedPersonaAsync(exerciseId, "@rosa");
         await SeedPersonaAsync(exerciseId, "@lena");
+        await SeedLiveExerciseAsync(exerciseId);
 
         // @ghost has no persona in this exercise, so ingest refuses that post (Invalid); the other two are valid.
         var item = Item(draftId, exerciseId, AutonomyLevel.DelayedAuto, DraftDisposition.CountingDown, "@rosa", "@ghost", "@lena");
@@ -213,6 +214,23 @@ public sealed class EngineDraftCeilingIntegrationTests
         await using var scope = host.CreateAsyncScope();
         ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
         await scope.ServiceProvider.GetRequiredService<EngineReviewService>().EvaluateAutoHoldAsync();
+    }
+
+    /// <summary>#640: only a live exercise sends anything by itself.</summary>
+    private async Task SeedLiveExerciseAsync(Guid exerciseId)
+    {
+        await using var context = _fixture.CreateContext();
+        var organization = new Organization { Id = Guid.NewGuid(), Name = $"Org {exerciseId:N}", Slug = $"org-{exerciseId:N}" };
+        context.Add(organization);
+        context.Exercises.Add(new Exercise
+        {
+            Id = exerciseId,
+            OrganizationId = organization.Id,
+            Name = "Live exercise",
+            TimeZone = "UTC",
+            Status = "live",
+        });
+        await context.SaveChangesAsync();
     }
 
     private async Task SeedPersonaAsync(Guid exerciseId, string handle)
