@@ -48,11 +48,14 @@ const PAGES = [
  * none, so the browser's wall clock is pinned to a sentinel far from every fixture instead and
  * the sentinel must not show in any form. The mock scenario clock mirrors the wall clock, so it
  * is pinned too; that is what is wanted, because a mock page showing ANY "now" is a leak (the
- * fixtures' datelines are fixed instants and do not move).
+ * fixtures' datelines are fixed instants and do not move). This holds while the e2e mock clock
+ * mirrors the wall clock or is anchored; a future "wall clock plus an offset" mock clock would
+ * move scenario "now" with the pin, and this check would need revisiting. The year 2461 cannot
+ * be read as a 24-hour time ("2041Z" could), so product text cannot collide with it.
  */
-const SENTINEL = new Date('2041-07-17T16:00:00Z') // noon in the config's America/New_York
+const SENTINEL = new Date('2461-07-17T16:00:00Z') // noon in the config's America/New_York
 const SENTINEL_DATE =
-  /(?<![A-Za-z0-9])(jul(y|\.)?\s*17|17\s*jul(y)?|0?7\/17|07-17|2041)(?![0-9])/i
+  /(?<![A-Za-z0-9])(jul(y|\.)?\s*17|17\s*jul(y)?|0?7\/17|07-17|2461)(?![0-9])/i
 
 async function expectNoSentinelDate(page: Page): Promise<void> {
   const text = await page.locator('body').innerText()
