@@ -207,6 +207,9 @@ public sealed class PostAttributionResolver
             AuthorPersonaId = authorPersonaId,
             Origin = ControllerAsPersonaOrigin,
 
+            // The lifecycle gate exempts staff, so the funnel refuses their posts once the exercise has ended (#640).
+            RefusedAfterEnd = true,
+
             // COR-018: the operating human is the STAFF USER behind the session, never the body's
             // actingHumanId. A body value that disagrees is ignored SILENTLY rather than rejected — the console
             // sends whatever identity string it happens to hold, and refusing the write over a field the

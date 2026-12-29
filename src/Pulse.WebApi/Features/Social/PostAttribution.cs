@@ -46,9 +46,9 @@ public sealed class PostAttribution
     public required string ActingHumanId { get; init; }
 
     /// <summary>
-    /// Whether the post is refused once the exercise has ended (#640). Set by the two writers that publish on their own
-    /// time, injects and the AI: ingest re-reads the status right before the save, so what they checked earlier cannot go
-    /// stale while a burst goes out.
+    /// Whether the post is refused once the exercise has ended (#640). Set for injects, the AI
+    /// and staff posting as a persona, none of which the lifecycle gate covers. Ingest reads the status right before the
+    /// save, so an End that lands while a post is being prepared, or partway through a burst, still counts.
     /// </summary>
     public bool RefusedAfterEnd { get; init; }
 }
