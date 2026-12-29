@@ -56,6 +56,12 @@ public sealed partial class DmMessageWriter
     /// </summary>
     public const string RecipientNotFoundError = "The recipient persona is not in this exercise.";
 
+    /// <summary>
+    /// The one 400 for a sender persona that is not in this exercise. Story 02's staff send answers an archived sender with
+    /// this same text, so unknown, cross-exercise and archived senders are indistinguishable.
+    /// </summary>
+    public const string SenderNotFoundError = "The sender persona is not in this exercise.";
+
     /// <summary>SQL Server: a duplicate key in a unique index.</summary>
     private const int DuplicateKeyErrorNumber = 2601;
 
@@ -160,7 +166,7 @@ public sealed partial class DmMessageWriter
             .ToListAsync(cancellationToken);
         if (!resolved.Any(persona => persona.Id == command.SenderPersonaId))
         {
-            return DmSendResult.Invalid("The sender persona is not in this exercise.");
+            return DmSendResult.Invalid(SenderNotFoundError);
         }
 
         if (!resolved.Any(persona => persona.Id == recipientId && !persona.Archived))
