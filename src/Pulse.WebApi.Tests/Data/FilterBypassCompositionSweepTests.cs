@@ -28,8 +28,13 @@ using Xunit;
 /// <para>
 /// <b>Not covered:</b> a single-table <c>IgnoreQueryFilters()</c> with no exercise predicate; a bypass composed with a query that
 /// a helper method returns or a parameter carries (<c>ReleaseEvaluationService.Releases()</c>, say); a predicate removed from a
-/// vetted statement, or a table swapped for one of the same name. Review still has to catch those. This reads text, not syntax:
-/// a <c>;</c> inside a string literal ends the statement early.
+/// vetted statement, or another use of a table it already names. Locals are followed by simple text rules, so an assignment
+/// without braces, in one branch of an <c>if</c>, or inside a <c>using</c> block can be missed. Review still has to catch those.
+/// </para>
+/// <para>
+/// <b>False alarms:</b> this reads text up to the next <c>;</c>, so it can flag a bypass in an <c>if</c> or <c>foreach</c> header
+/// together with the block's first statement, or in-memory data whose property is named like a DbSet (<c>request.Posts</c>). Move
+/// the bypass's result, or that data, into a local of its own, or vet the statement as "not one composed query".
 /// </para>
 /// </remarks>
 public sealed class FilterBypassCompositionSweepTests
@@ -66,7 +71,7 @@ public sealed class FilterBypassCompositionSweepTests
         ("Features/Portal/Seed/FillerSeedService.cs", "ContentItem", OneTable),
         ("Features/Press/Approval/PressApprovalSettingsService.cs", "PressReleaseEvent+PressReleaseEvents", "the subquery restates ExerciseId and DeletedAt"),
         ("Features/Press/Evaluation/ReleaseEvaluationService.cs", "ContentItem", OneTable),
-        ("Features/Social/PersonaAdmin/PersonaAdminQueries.cs", "ContentItem+Enrollments+Follows+InjectItemPosts+NoisePosts+Outlet+Personas+PostReactions+Posts+Sessions", "separate awaited queries chained with ||, not one composed query"),
+        ("Features/Social/PersonaAdmin/PersonaAdminQueries.cs", "ContentItem+Enrollments+Follows+InjectItemPosts+NoisePosts+Outlet+Personas+PostReactions+Posts+Sessions", "separate awaited queries chained with ||, not one composed query (composition inside it is not checked)"),
         ("Features/Social/PersonaLibrary/PersonaLibraryAccess.cs", "Enrollments+Exercises", OrgJoin),
         ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", "ContentItems", SweepIds),
         ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", "ChannelAlerts", SweepIds),
@@ -91,9 +96,9 @@ public sealed class FilterBypassCompositionSweepTests
     /// <summary>A call that runs the query here. Production runs queries asynchronously; a synchronous one is flagged.</summary>
     private static readonly Regex Executes = new(@"\b\w+Async\s*(?:<[^<>]*>)?\s*\(", RegexOptions.CultureInvariant);
 
-    /// <summary>A local being declared or assigned; <c>name</c> is the local.</summary>
+    /// <summary>A local being declared or assigned (not a property in an object initializer); <c>name</c> is the local.</summary>
     private static readonly Regex Assignment = new(
-        @"(?:\b(?:var|\w*Queryable<[^=]*>)\s+|(?:^|[{}])\s*)(?<name>\w+)\s*=(?![=>])", RegexOptions.CultureInvariant);
+        @"(?:\b(?:var|\w*Queryable<[^=]*>)\s+|(?:^|(?<!\bnew\b[^;{}]*)[{}])\s*)(?<name>\w+)\s*=(?![=>])", RegexOptions.CultureInvariant);
 
     /// <summary>The start of a type member.</summary>
     private static readonly Regex Member = new(@"\b(?:public|private|protected|internal)\s", RegexOptions.CultureInvariant);
@@ -132,6 +137,7 @@ public sealed class FilterBypassCompositionSweepTests
     [InlineData("var x = await _db.Accounts.IgnoreQueryFilters().Select(a => a.Enrollment.PersonaId).ToListAsync(ct);", true)]
     [InlineData("var a = _db.ContentItems.Where(i => w.ToList().Contains(i.Id));\nvar b = a.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => b.Contains(o.Id)).ToListAsync(ct);", true)]
     [InlineData("IQueryable<Guid> ids;\nids = _db.ContentItems.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", true)]
+    [InlineData("_db.PostEdits.Add(new PostEdit { Id = a });\nvar x = await _db.IncludingSoftDeleted<Outlet>().Select(o => new Row { Name = o.Name, Id = o.Id }).ToListAsync(ct);", false)]
     [InlineData("// _db.ContentItems with IncludingSoftDeleted<Outlet>()\nvar x = 1;", false)]
     public void TheSweep_SeesAComposedOrUnexecutedBypass_AndNotAStandaloneOne(string code, bool flagged) =>
         ComposedBypasses(code).Any().Should().Be(flagged);
