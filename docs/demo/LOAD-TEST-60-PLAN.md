@@ -171,7 +171,24 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
 If the first check finds a change that matters, settle it before setting anything up. Don't count on the setup script and
 `--dry-run` to catch it: they don't test joining, the live feed, posts, reactions, firing injects, approving drafts or teardown.
 
+## Run it unattended
+
+**Actions → Load test (UAT) → Run workflow**, on `main`, does the whole [sequence](#sequence) below:
+
+- **check only** (the default) does checks 2 to 6 of the morning recheck, except the live AI switches. It changes nothing and
+  sends no load.
+- **run** does the checks again, then steps 1 to 6: address, exercise, load, teardown, address off, metrics and verdict. About two
+  hours. It is real load with live AI, so agree each run with the owner first.
+- **cleanup only** takes down what an interrupted run left behind.
+
+It signs in to Azure as Deploy Backend does, and reads the staff logins and the bootstrap secret from the App Service's settings, so nobody
+types or stores one. While it runs, a backend deploy waits. The verdict is on the run's page, and the measurements are its
+artifact `load-test-results` (public, like the repository; it holds no join links). The rechecks for #1039 are still done by hand from
+`samples.csv`. Each address works for one run: give the next number in `exercise_host` once its DNS records exist.
+
 ## Sequence
+
+The same by hand.
 
 Allow two and a half hours: about 20 minutes to set up, 65 to run, 10 for the metrics to arrive, 10 to tear down, and the rest
 spare.

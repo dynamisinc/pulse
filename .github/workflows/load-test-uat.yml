@@ -1,0 +1,140 @@
+name: Load test (UAT)
+
+# The 60-user load test of docs/demo/LOAD-TEST-60-PLAN.md, unattended (#1022). Started by hand only.
+#
+#   check only    reads Azure and UAT, changes nothing, sends no load (a few minutes)
+#   run           checks, adds the test address, makes a throwaway exercise, runs 60 users with live AI for about an
+#                 hour, takes everything down again and judges the result (about two hours)
+#   cleanup only  takes down what an interrupted run left behind
+#
+# A run needs the owner's agreement each time: it is real load on UAT and uses live AI. Nobody else should be on UAT.
+# It uses the "uat" environment's AZURE_CREDENTIALS, like Deploy Backend, and needs no other secret: the script reads the
+# staff logins from the App Service's settings and masks them. This repository's logs and artifacts are PUBLIC, so only
+# measurements are uploaded, never the join links.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        required: true
+        default: "check only"
+        type: choice
+        options:
+          - check only
+          - run
+          - cleanup only
+      exercise_host:
+        description: "Test address (each one works for a single run)"
+        required: true
+        default: "pulse-loadtest3-api.cobrasoftware.com"
+        type: string
+
+# The same group as Deploy Backend for UAT: a backend deploy, which restarts the API, waits until the test has ended.
+# "queue: max" makes this run wait behind a deploy that is already waiting; the default would cancel that deploy.
+concurrency:
+  group: deploy-backend-uat
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  EXERCISE_HOST: ${{ inputs.exercise_host }}
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  load-test:
+    name: ${{ inputs.mode }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: uat
+    timeout-minutes: 200
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Azure Login
+        uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Check UAT (read-only)
+        id: check
+        if: inputs.mode != 'cleanup only'
+        run: |
+          if (-not (Get-Command dig -ErrorAction SilentlyContinue)) { sudo apt-get update -q && sudo apt-get install -y -q dnsutils }
+          ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Check -ExerciseHost $env:EXERCISE_HOST
+
+      # Built before anything is set up on UAT, so a build problem costs nothing.
+      - name: Setup .NET
+        if: inputs.mode != 'cleanup only'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build the load tool
+        if: inputs.mode != 'cleanup only'
+        run: dotnet build tools/Pulse.LoadTest -c Release
+
+      - name: Add the test address
+        if: inputs.mode == 'run'
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step AddAddress -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Make the load-test exercise
+        if: inputs.mode == 'run'
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Setup -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Check the exercise (no load)
+        if: inputs.mode == 'run'
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step DryRun -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Run 60 users for an hour
+        id: load
+        if: inputs.mode == 'run'
+        timeout-minutes: 90
+        env:
+          RISE: ${{ steps.check.outputs.rise }}
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Run -ExerciseHost $env:EXERCISE_HOST -Rise $env:RISE
+
+      # Straight away, so the measurements survive whatever happens next.
+      - name: Upload the measurements
+        if: always() && steps.load.outcome != 'skipped' && inputs.mode == 'run'
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-test-run
+          path: loadtest-results/
+          if-no-files-found: warn
+
+      # Not after a failed check: the address may then belong to somebody else's exercise.
+      - name: End the load-test exercise
+        if: always() && (inputs.mode == 'cleanup only' || (inputs.mode == 'run' && steps.check.outcome == 'success'))
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Teardown -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Remove the test address
+        if: always() && (inputs.mode == 'cleanup only' || (inputs.mode == 'run' && steps.check.outcome == 'success'))
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step RemoveAddress -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Wait for Azure's metrics
+        if: "!cancelled() && inputs.mode == 'run' && steps.load.outcome != 'skipped'"
+        run: Start-Sleep -Seconds 480
+
+      - name: Judge the result
+        if: "!cancelled() && inputs.mode == 'run' && steps.load.outcome != 'skipped'"
+        run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Results -ExerciseHost $env:EXERCISE_HOST
+
+      - name: Upload the results with Azure's metrics
+        if: "!cancelled() && inputs.mode == 'run' && steps.load.outcome != 'skipped'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-test-results
+          path: loadtest-results/
+          if-no-files-found: warn
