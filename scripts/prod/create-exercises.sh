@@ -71,8 +71,8 @@ time_zone() { # exercise-id
   now=$(field .timeZone)
   [ "$CODE" = 200 ] && [ -n "$now" ] || stop "Could not read the exercise settings ($CODE)."
   if [ "$now" = UTC ] && [ "$ZONE" != UTC ]; then
-    # The server replaces every setting, so send back all that it returned.
-    jq --arg z "$ZONE" '.timeZone = $z' <<<"$REPLY_BODY" >"$TMP/body"
+    # The server replaces every setting, so send back all that it returned. It takes the channels under another name.
+    jq --arg z "$ZONE" '.timeZone = $z | .enabledChannels = [.channels[] | select(.enabled) | .id]' <<<"$REPLY_BODY" >"$TMP/body"
     call PUT /api/staff/exercise-settings planner <"$TMP/body"
     [ "$CODE" = 200 ] || stop "Could not set the time zone to $ZONE ($CODE): ${REPLY_BODY:0:300}"
     now=$(field .timeZone)

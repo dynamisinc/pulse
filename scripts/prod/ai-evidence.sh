@@ -106,3 +106,4 @@ grep -E '^ *\[(GUARD|BLOCKED-[A-Z]+)\]' "$TMP/g.log" | sed 's/^ */      /'
 
 printf '\nCollected %s. ' "$(date -u '+%Y-%m-%d %H:%M UTC')"
 if [ "$FAILED" = 0 ]; then echo 'Checks a to e and g passed.'; else echo 'At least one check FAILED: do not sign yet.'; fi
+exit "$FAILED"
