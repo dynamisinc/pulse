@@ -92,6 +92,18 @@ describe('Reserve on the run sheet (#681)', () => {
     expect(screen.getByRole('button', { name: 'Hold Alpha' })).toBeInTheDocument()
   })
 
+  it('H holds a timeline item but not a pending reserve item', async () => {
+    const hold = vi.spyOn(injectMock, 'hold')
+    await mountPanel()
+    for (const title of ['Spare one', 'Alpha']) {
+      fireEvent.focus(rowOf(title))
+      fireEvent.keyDown(rowOf(title), { key: 'h' })
+    }
+    await waitFor(() => expect(itemOf('Alpha').status).toBe('held'))
+    expect(hold).toHaveBeenCalledOnce()
+    expect(itemOf('Spare one').status).toBe('pending')
+  })
+
   it('is never next and never due, even when nothing else is left', async () => {
     await mountPanel()
     expect(badge).toHaveBeenLastCalledWith('runSheet', 2)

@@ -137,6 +137,9 @@ export function isEditable(status: InjectStatus): boolean {
 export const canFire = (status: InjectStatus): boolean => status === 'pending'
 /** `pending -> held`, and `firing -> held` for a burst (suspends its remaining posts). */
 export const canHold = (status: InjectStatus): boolean => status === 'pending' || status === 'firing'
+/** Button or key: a pending Reserve item is off the timeline already; only its firing burst holds. */
+export const canHoldItem = (item: Pick<InjectItemDto, 'status' | 'isReserve'>): boolean =>
+  canHold(item.status) && !(item.isReserve === true && item.status === 'pending')
 export const canRelease = (status: InjectStatus): boolean => status === 'held'
 export const canSkip = (status: InjectStatus): boolean => status === 'pending' || status === 'held'
 export const canUnskip = (status: InjectStatus): boolean => status === 'skipped'

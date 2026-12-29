@@ -62,7 +62,7 @@ import { MarkFiredAction } from './MarkFiredAction'
 import {
   canDelete,
   canFire,
-  canHold,
+  canHoldItem,
   canMarkFired,
   canMoveReserve,
   canRelease,
@@ -360,7 +360,7 @@ export function RunSheetRow({
             onClick={onRelease}
           />
         ) : null}
-        {canControl && canHold(item.status) && !(reserve && item.status === 'pending') ? (
+        {canControl && canHoldItem(item) ? (
           <RunSheetButton
             icon={faPause}
             label="Hold"

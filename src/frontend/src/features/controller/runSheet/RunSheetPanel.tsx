@@ -97,7 +97,7 @@ import { describeActionError, MESSAGES, type InjectAction } from './injectMessag
 import {
   canDelete,
   canFire,
-  canHold,
+  canHoldItem,
   canMarkFired,
   canMoveReserve,
   canRelease,
@@ -460,7 +460,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   const toggleHold = (item: InjectItemDto): void => {
     if (canRelease(item.status)) {
       void queue.release(item.id).then(outcome => report('release', outcome, item.id))
-    } else if (canHold(item.status)) {
+    } else if (canHoldItem(item)) {
       void queue.hold(item.id).then(outcome => report('hold', outcome, item.id))
     }
   }
