@@ -69,6 +69,8 @@ new_environment() { # repo
   local repo=$1 id branch='"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}'
   if gh api "repos/$repo/environments/production" >/dev/null 2>&1; then
     echo "  $repo already has one. Its protection rules were left as they are."
+    [ -n "$(gh api "repos/$repo/environments/production/deployment-branch-policies" --jq '.branch_policies[].name' 2>/dev/null)" ] \
+      || todo "In $repo, Settings > Environments > production has no branch named. Allow only the main branch."
     return
   fi
   id=$(gh api user --jq .id)
@@ -92,8 +94,8 @@ for repo in "$PULSE" "$CADENCE"; do
   HAVE[$repo]=$(gh secret list --repo "$repo" --env production --json name --jq '.[].name') || stop "Could not list the secrets of $repo."
 done
 has() { grep -qx "$2" <<<"${HAVE[$1]}"; }
-put() { # repo name value
-  if has "$1" "$2"; then echo "  $1 $2: already set, left alone"; return; fi
+put() { # repo name value [replace]
+  if [ "${4:-}" != replace ] && has "$1" "$2"; then echo "  $1 $2: already set, left alone"; return; fi
   [ -n "$3" ] || stop "No value was made for $2."
   printf '%s' "$3" | gh secret set "$2" --repo "$1" --env production >/dev/null || stop "Could not set $2 in $1."
   echo "  $1 $2: set"
@@ -154,9 +156,10 @@ deployment_account() { # app repo role...
       || { todo "$name did not get the role $role."; return; }
   done
   echo "  $name: $*"
-  put "$repo" AZURE_CLIENT_ID "$client"
-  put "$repo" AZURE_TENANT_ID "$TENANT"
-  put "$repo" AZURE_SUBSCRIPTION_ID "$SUB"
+  # Always written: they must match the subscription and account above, also after a run for another subscription.
+  put "$repo" AZURE_CLIENT_ID "$client" replace
+  put "$repo" AZURE_TENANT_ID "$TENANT" replace
+  put "$repo" AZURE_SUBSCRIPTION_ID "$SUB" replace
 }
 say 'Creating the deployment accounts'
 az group create -n "$DEPLOY_GROUP" -l "$LOCATION" --tags Environment=prod Application=deployment -o none || stop "Could not create $DEPLOY_GROUP."
