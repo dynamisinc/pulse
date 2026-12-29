@@ -14,7 +14,7 @@
  *    shows it only in an exercise that already has Press on; in an exercise with Press off,
  *    Portal setup lists it as not available.
  *  - Portal: offered (Tom, 24 Dec 2026, for the January training). Its December stories are merged
- *    except 21 (evergreen filler) and 23 (conformance). Exercise Settings offers its checkbox; the
+ *    except 23 (conformance). Exercise Settings offers its checkbox; the
  *    console offers Portal setup and the Top Stories board; the Evaluator World view (a mock-only
  *    route today) shows its tab. Participants see the portal only in an exercise with Portal on.
  *  - Direct messages (staff page, not a channel but switched the same way): hidden until

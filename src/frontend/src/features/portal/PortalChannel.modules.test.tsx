@@ -6,9 +6,10 @@
 import { render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api } from '@/core/services/api'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
+import { getRegisteredChannels } from '@/features/channels/routing'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import { ChannelRouter } from '@/features/participant-shell/channelRouter'
 import { ShellLayout } from '@/features/participant-shell/ShellLayout'
@@ -23,6 +24,16 @@ const realGet = api.get.bind(api)
 const CHANNELS = ['social', 'portal', 'news', 'press', 'weather']
 
 afterEach(() => vi.restoreAllMocks())
+
+// The portal page and its modules load on demand. Compiling them takes 11-13 s on a loaded
+// machine, longer than the 5 s that `findBy*` waits, so they are loaded here, under their own
+// timeout, and the page then renders straight away. `preload` never rejects: a failed load
+// leaves the page to load on demand, and the assertions below still catch it.
+beforeAll(async () => {
+  const preload = getRegisteredChannels().find(channel => channel.id === 'portal')?.preload
+  if (preload === undefined) throw new Error('The portal channel is not registered with a preload')
+  await preload()
+}, 60_000)
 
 describe('real modules on the portal', () => {
   it('draws each registered module in the page', async () => {
