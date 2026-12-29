@@ -90,6 +90,7 @@
 import { toParticipantView, type ParticipantPostView, type Post } from '@/features/social'
 import { compareNewestFirst, resolveFeed } from '../services/feedService'
 import { defaultFeedStreamSource, type FeedStreamSource } from '../services/feedStreamSource'
+import { heldPosts } from '../services/heldPosts'
 import { removedPosts as sessionRemovedPosts } from '../services/removedPosts'
 
 /** Most posts the baseline keeps (the newest-200 the contract serves). */
@@ -204,6 +205,7 @@ export function createExploreFeedStore(
   let applied = 0 // the newest refresh read applied: a slower, older one is ignored
   let unsubscribeSource: (() => void) | undefined
   let unsubscribeRemoved: (() => void) | undefined
+  let releaseHeld: (() => void) | undefined
   let batchTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -308,6 +310,7 @@ export function createExploreFeedStore(
     // Takedowns are listened to for the whole run — even an observer / read-only consumer
     // (D1-011) with no arrival transport can be told in mock mode / by a same-tab console.
     unsubscribeRemoved = removed.subscribe(onRemoved)
+    releaseHeld = heldPosts.register(() => byId.values())
     // Subscribe BEFORE the read so nothing that lands while it is in flight is lost;
     // duplicates between the two are removed by id. An observer / read-only consumer
     // (D1-011) opens no transport at all: the read below is all it gets.
@@ -333,6 +336,8 @@ export function createExploreFeedStore(
     unsubscribeSource = undefined
     unsubscribeRemoved?.()
     unsubscribeRemoved = undefined
+    releaseHeld?.()
+    releaseHeld = undefined
     // Only stop a source THIS run started: `stop()` is the shared transport's own
     // ref-count release, so stopping one we never started would drop another user's hold.
     if (streaming) source.stop()

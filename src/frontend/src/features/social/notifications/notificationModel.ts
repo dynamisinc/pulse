@@ -85,6 +85,7 @@
  * keeps just ids, a persona id, an instant and a <=140-character excerpt per event.
  */
 
+import type { HeldPost } from '../services/heldPosts'
 import type { ParticipantPostView } from '../types/post'
 import {
   ACTOR_PREVIEW_MAX,
@@ -179,6 +180,8 @@ interface Group {
 
 /** One of my posts: what the like / repost rows and the thread URL need. */
 interface MyPost {
+  /** Its scenario instant (ISO). */
+  readonly at: string
   readonly excerpt: string
   /** The like count last seen. */
   likes: number
@@ -347,6 +350,15 @@ export class NotificationModel {
     return id
   }
 
+  /** The posts these rows are about: mine, and every reply and mention counted. */
+  heldPosts(): HeldPost[] {
+    const held = [...this.mine].map(([id, own]) => ({ id, scenarioTime: own.at }))
+    for (const group of this.groups.values()) {
+      for (const [id, member] of group.members) held.push({ id, scenarioTime: member.at })
+    }
+    return held
+  }
+
   /** Withdraws the newest {@link noteOwnReaction} for the post (its write failed / did nothing). */
   cancelOwnReaction(postId: string, kind: CountKind): void {
     const key = recordKey(kind, postId)
@@ -411,6 +423,7 @@ export class NotificationModel {
     const known = this.mine.get(post.id)
     if (known === undefined) {
       const own: MyPost = {
+        at: post.scenarioTime,
         excerpt: toExcerpt(post.text),
         likes: post.counts.like,
         reposts: post.counts.repost,

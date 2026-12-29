@@ -33,6 +33,14 @@ a refresh.
 - [ ] **Staff world only** for the action (`@/theme/styledComponents`), participant CSS Modules for the feed
       change; no scenario wall-clock leaks to participants.
 
+- [x] **After an outage (added 2026-12-29, #462).** `PostRemoved` is pushed once. A post taken down while a
+      participant's connection was down leaves when the connection is back, without a reload and without moving
+      the reader: the main feed (All Posts, Following, older pages, posts behind the "new posts" button),
+      hashtag, search, profile, thread, Pinned, an embedded post and notifications. Nothing is removed on an
+      answer that failed, was malformed, or belongs to another sign-in (COR-001).
+- [x] **Open threads (added 2026-12-29, #462).** A thread that is open drops the post at once: a reply becomes
+      the tombstone, a post above it goes, and the thread's own post makes the thread unavailable.
+
 ## Out of Scope
 Restore/undo, Director notification, an incident report view, bulk takedown, participant self-delete, AAR/replay
 filtering, removing the post from profile/hashtag lists live.
@@ -46,6 +54,10 @@ filtering, removing the post from profile/hashtag lists live.
 - Mock mode: `takedownService` removes from `postStore` and notifies the same `removedPosts` store, so the full
   beat is demonstrable on `npm run dev`.
 
+- After an outage: `social/services/removalCatchUp.ts` reads `GET /api/feed?includeReplies=true` around the
+  posts the tab holds (`heldPosts`) and records the missing ones in `removedPosts`. A new surface that shows
+  posts registers with `hooks/useHeldPosts` and filters by `removedPosts`.
+
 ## Dependencies
 B6 (endpoint), C2 (row slot), F2 (`realtimeFeed.ts`), F4 (`Feed.tsx`). **Live check** once B6 is deployed: take
 a post down from the console, the open participant feed drops it.
@@ -55,3 +67,5 @@ a post down from the console, the open participant feed drops it.
   states, absent for non-controller, exactly one telemetry call.
 - `realtimeFeed.test.ts`: `PostRemoved` valid/invalid/unknown id; `removedPosts` store; `Feed` hides displayed
   and buffered posts and moves focus; regression of the existing feed/pill tests.
+- After an outage: `removalCatchUp.test.ts` (rules), `removalCatchUp.surfaces.test.tsx` (each surface),
+  `src/test/removedDuringOutage.test.tsx` (wiring).

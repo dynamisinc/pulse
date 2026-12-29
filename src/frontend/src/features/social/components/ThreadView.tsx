@@ -23,6 +23,9 @@
  * renders. `<PostCard>` itself is never forked; the focused post is visually enlarged
  * only via `.focusedWrap`'s wrapper CSS.
  *
+ * A post taken down while the thread is open leaves it at once (`useThread`), and focus it held
+ * moves to this region.
+ *
  * Tombstone (SOC-005/D1-009): the canonical `<Tombstone>` component (posts/05)
  * does not exist yet. A taken-down reply renders a MINIMAL, INTERIM inline
  * element here instead — plainly commented, not a reusable component — reading
@@ -107,7 +110,9 @@
  * handlers' functional no-op.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent,
+} from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan } from '@fortawesome/free-solid-svg-icons'
 import { buildAndEmit } from '@/core/telemetry'
@@ -123,6 +128,7 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { toPostView } from '../services/feedService'
 import { consumeReplyFocus, requestReplyFocus } from '../services/replyIntent'
+import { useRemovedPostIds } from '../hooks/useRemovedPostIds'
 import { useThread, type ThreadReplyView } from '../hooks/useThread'
 import { useSocialDirectory } from '../layout/socialDirectory'
 import { ReplyComposer } from './ReplyComposer'
@@ -308,10 +314,33 @@ export function ThreadView({
     </p>
   )
 
+  // Focus continuity (NFR-001): a post taken down while this thread is open can take the focused
+  // control with it (the composer too, when it is the post itself). Focus then goes to the thread's
+  // own region instead of the page. An element still in the document is left alone.
+  const regionRef = useRef<HTMLElement>(null)
+  const lastFocusedRef = useRef<HTMLElement | null>(null)
+  const removed = useRemovedPostIds()
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (lastFocusedRef.current === null || lastFocusedRef.current.isConnected) return
+    lastFocusedRef.current = null
+    if (active === null || active === document.body) {
+      regionRef.current?.focus({ preventScroll: true })
+    }
+  }, [removed])
+  const region = {
+    ref: regionRef,
+    className: styles.thread,
+    tabIndex: -1,
+    onFocus: (event: FocusEvent<HTMLElement>) => { lastFocusedRef.current = event.target },
+    'data-testid': 'thread-view',
+    'aria-label': 'Thread',
+  }
+
   // A status-only thread (loading / unavailable): the SAME <section> and live region as the
   // full render below, so the polite region is one DOM node across every state.
   const statusOnly = (text: string) => (
-    <section className={styles.thread} data-testid="thread-view" aria-label="Thread">
+    <section {...region}>
       {liveRegion}
       <p className={styles.status}>{text}</p>
     </section>
@@ -337,7 +366,7 @@ export function ThreadView({
   }
 
   return (
-    <section className={styles.thread} data-testid="thread-view" aria-label="Thread">
+    <section {...region}>
       {liveRegion}
 
       {ancestors.map(ancestor => {

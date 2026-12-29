@@ -115,6 +115,7 @@ import {
   type PostEngagementChangedEvent,
 } from '../services/realtimeFeed'
 import { toParticipantView } from '../services/postService'
+import { heldPosts } from '../services/heldPosts'
 import { removedPosts } from '../services/removedPosts'
 import { NotificationModel } from './notificationModel'
 import {
@@ -413,6 +414,7 @@ interface ActiveSession {
   unsubscribeArrivals: (() => void) | undefined
   unsubscribeEngagement: (() => void) | undefined
   unsubscribeRemoved: (() => void) | undefined
+  releaseHeld: (() => void) | undefined
   unsubscribeVisibility: (() => void) | undefined
   sourceStarted: boolean
 }
@@ -724,11 +726,13 @@ export function createNotificationsStore(
     s.unsubscribeArrivals?.()
     s.unsubscribeEngagement?.()
     s.unsubscribeRemoved?.()
+    s.releaseHeld?.()
     s.unsubscribeVisibility?.()
     s.unsubscribeStorage?.()
     s.unsubscribeArrivals = undefined
     s.unsubscribeEngagement = undefined
     s.unsubscribeRemoved = undefined
+    s.releaseHeld = undefined
     s.unsubscribeVisibility = undefined
     s.unsubscribeStorage = undefined
     if (s.sourceStarted) {
@@ -800,6 +804,7 @@ export function createNotificationsStore(
       unsubscribeArrivals: undefined,
       unsubscribeEngagement: undefined,
       unsubscribeRemoved: undefined,
+      releaseHeld: undefined,
       unsubscribeVisibility: undefined,
       sourceStarted: false,
     }
@@ -820,6 +825,7 @@ export function createNotificationsStore(
     s.unsubscribeEngagement = deps.engagement().subscribeEngagementChanged(frame =>
       onEngagement(s, deps, frame))
 
+    s.releaseHeld = heldPosts.register(() => s.model.heldPosts())
     s.unsubscribeRemoved = deps.removed.subscribe(() => {
       // A takedown drops the row at once (no waiting for the coalescing window).
       if (applyRemoved(s, deps) && s.loaded) publishNow(s, deps)

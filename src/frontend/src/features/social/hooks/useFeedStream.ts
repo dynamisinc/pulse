@@ -92,6 +92,7 @@ import {
   type FeedStreamSource,
   type FeedTransportMode,
 } from '../services/feedStreamSource'
+import { useHeldPosts } from './useHeldPosts'
 
 /**
  * Bounded-buffer cap (SOC-071). At the NFR-002 stress load (120 posts/min) this
@@ -184,6 +185,7 @@ export function useFeedStream({
   // anything but the pill's number (NFR-002/SOC-071).
   const bufferRef = useRef<ParticipantPostView[]>([])
   const bufferedIdsRef = useRef<Set<string>>(new Set())
+  useHeldPosts(() => bufferRef.current)
   const [newCount, setNewCount] = useState(0)
 
   // What the stream had missed when the feed was last read: evictions since then, and the state

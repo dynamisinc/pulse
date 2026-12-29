@@ -67,12 +67,20 @@
  * `<ThreadView>`'s polite live region announces ("1 new reply"); the viewer's own
  * reply is not announced as new.
  *
+ * TAKEN DOWN WHILE OPEN (CTL-025, #462). The thread is shown minus `removedPosts`, as a new read
+ * would return it: a reply becomes the tombstone (its content dropped here, not only hidden), an
+ * ancestor is left out, and with the focused post gone `focused` is `undefined`, the same answer
+ * as for an id the server does not know. A removed reply stays in `newReplyCount`, so the polite
+ * region is not re-announced for it.
+ *
  * Reconnect gap: a reply that arrived while the transport was down is not
  * replayed here (the feed's polling fallback reads the top-level feed only), so
  * a reload is the recovery path. Not in this story's scope.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from 'react'
 import type { AxiosAdapter } from 'axios'
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
@@ -85,6 +93,8 @@ import {
 } from '@/features/social'
 import { hasWellFormedV2Members } from '../services/postService'
 import { postStore } from '../services/postStore'
+import { removedPosts } from '../services/removedPosts'
+import { useHeldPosts } from './useHeldPosts'
 import { listDemoFixturePosts, listDemoTakenDownPosts } from '../services/mockFixtures'
 import { defaultArrivalSource, type FeedStreamSource } from '../services/feedStreamSource'
 
@@ -413,6 +423,19 @@ interface LiveReply {
   readonly announce: boolean
 }
 
+/** What a reply taken down while the thread is open becomes: its place, and nothing it said. */
+function withdrawn(reply: ThreadReplyView): ThreadReplyView {
+  return {
+    id: reply.id,
+    authorPersonaId: reply.authorPersonaId,
+    text: '',
+    counts: { reply: 0, repost: 0, like: 0 },
+    scenarioTime: reply.scenarioTime,
+    replyToPersonaId: reply.replyToPersonaId,
+    status: 'taken-down',
+  }
+}
+
 /**
  * Resolves a flattened thread for a component. A thin useState/useEffect
  * wrapper over `resolveThread()` (mirrors `usePersonas()`) that narrows every
@@ -509,6 +532,14 @@ export function useThread(focusedPostId: string, options: UseThreadOptions = {})
     [addLiveReply],
   )
 
+  useHeldPosts(() => [
+    ...ancestors,
+    ...(focused !== undefined ? [focused] : []),
+    ...fetchedReplies.filter(reply => reply.status === 'visible'),
+    ...liveReplies.map(entry => entry.view),
+  ])
+  const removed = useSyncExternalStore(removedPosts.subscribe, removedPosts.getAll)
+
   // The overlay, minus anything the fetch already returned (a late fetch that
   // already includes the live reply must not show it twice or count it twice).
   const { replies, focusedWithLive, newReplyCount } = useMemo(() => {
@@ -518,30 +549,40 @@ export function useThread(focusedPostId: string, options: UseThreadOptions = {})
     // is the focused post's author (the contract's `replyToPersonaId`) — an
     // opaque id, never derived from the handle.
     const focusedAuthorId = focused?.authorPersonaId ?? ''
+    const all = overlay.length === 0
+      ? fetchedReplies
+      : [
+        ...fetchedReplies,
+        ...overlay.map((entry): ThreadReplyView => ({
+          ...entry.view,
+          replyToPersonaId: focusedAuthorId,
+          status: 'visible',
+        })),
+      ]
+    const standing = overlay.filter(entry => !removed.has(entry.view.id)).length
     return {
-      replies: overlay.length === 0
-        ? fetchedReplies
-        : [
-          ...fetchedReplies,
-          ...overlay.map((entry): ThreadReplyView => ({
-            ...entry.view,
-            replyToPersonaId: focusedAuthorId,
-            status: 'visible',
-          })),
-        ],
-      focusedWithLive: focused !== undefined && overlay.length > 0
+      replies: all.some(reply => removed.has(reply.id))
+        ? all.map(reply => (removed.has(reply.id) ? withdrawn(reply) : reply))
+        : all,
+      focusedWithLive: focused !== undefined && standing > 0
         ? {
           ...focused,
-          counts: { ...focused.counts, reply: focused.counts.reply + overlay.length },
+          counts: { ...focused.counts, reply: focused.counts.reply + standing },
         }
         : focused,
       newReplyCount: overlay.filter(entry => entry.announce).length,
     }
-  }, [fetchedReplies, liveReplies, focused])
+  }, [fetchedReplies, liveReplies, focused, removed])
+  const standingAncestors = useMemo(
+    () => (ancestors.some(post => removed.has(post.id))
+      ? ancestors.filter(post => !removed.has(post.id))
+      : ancestors),
+    [ancestors, removed],
+  )
 
   return {
-    ancestors,
-    focused: focusedWithLive,
+    ancestors: standingAncestors,
+    focused: focused !== undefined && removed.has(focused.id) ? undefined : focusedWithLive,
     replies,
     loading,
     error,
