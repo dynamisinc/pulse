@@ -179,6 +179,10 @@ param appServicePlanSkuTier string = 'Basic'
 @description('Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes.')
 param sqlAutoPauseDelay int = 60
 
+@allowed([0, 50, 100, 200])
+@description('Fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. It never pauses, and the auto-pause and free-allowance settings do not apply. 0 = serverless.')
+param sqlDtus int = 0
+
 @description('Use the subscription\'s Azure SQL free monthly allowance for this database.')
 param sqlUseFreeLimit bool = true
 
@@ -428,6 +432,7 @@ module database 'modules/database.bicep' = if (deployDatabase) {
     entraAdminLogin: sqlEntraAdminLogin
     entraAdminObjectId: sqlEntraAdminObjectId
     autoPauseDelay: sqlAutoPauseDelay
+    dtus: sqlDtus
     useFreeLimit: sqlUseFreeLimit
     backupStorageRedundancy: sqlBackupStorageRedundancy
     tags: tags

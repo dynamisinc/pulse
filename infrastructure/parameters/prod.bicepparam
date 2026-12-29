@@ -27,13 +27,13 @@ param deployAiStandardModel = false // gpt-5.4: the engine does not use it, and 
 param aiModelVersionUpgradeOption = 'NoAutoUpgrade'
 
 // --- Size -----------------------------------------------------------------------
-// P1v3 is the size the load-test plan prepares for (#1022). Confirm it against the 28 December result. It needs App
+// P1v3 passed the 60-user test of 29 December at 11% CPU (docs/demo/LOAD-TEST-REPORT.md section 7). It needs App
 // Service quota in the production subscription, which starts without any (docs/PRODUCTION-LAUNCH.md step 1). One instance only: the engine keeps its state in memory.
 param appServicePlanSkuName = 'P1v3'
 param appServicePlanSkuTier = 'PremiumV3'
-// Never pause: the first person in after a quiet hour would otherwise meet an error.
-param sqlAutoPauseDelay = -1
-param sqlUseFreeLimit = false
+// S3, fixed size: it never pauses and costs about a third less than serverless that never pauses. It has about 1 vCore. With 60 to
+// 100 users the database peaked at 14% of 2 vCores, and with 200 at 26% (docs/demo/LOAD-TEST-REPORT.md).
+param sqlDtus = 100
 param sqlBackupStorageRedundancy = 'Geo'
 
 // --- AI generation: OFF until signed for production -------------------------------

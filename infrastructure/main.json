@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "14531459265362672232"
+      "templateHash": "14756050546755462338"
     }
   },
   "parameters": {
@@ -350,6 +350,19 @@
       "defaultValue": 60,
       "metadata": {
         "description": "Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes."
+      }
+    },
+    "sqlDtus": {
+      "type": "int",
+      "defaultValue": 0,
+      "allowedValues": [
+        0,
+        50,
+        100,
+        200
+      ],
+      "metadata": {
+        "description": "Fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. It never pauses, and the auto-pause and free-allowance settings do not apply. 0 = serverless."
       }
     },
     "sqlUseFreeLimit": {
@@ -1170,6 +1183,9 @@
           "autoPauseDelay": {
             "value": "[parameters('sqlAutoPauseDelay')]"
           },
+          "dtus": {
+            "value": "[parameters('sqlDtus')]"
+          },
           "useFreeLimit": {
             "value": "[parameters('sqlUseFreeLimit')]"
           },
@@ -1187,7 +1203,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "7342451173314454591"
+              "templateHash": "8430014719839729754"
             }
           },
           "parameters": {
@@ -1218,9 +1234,22 @@
               "type": "int",
               "defaultValue": 60
             },
+            "dtus": {
+              "type": "int",
+              "defaultValue": 0,
+              "allowedValues": [
+                0,
+                50,
+                100,
+                200
+              ],
+              "metadata": {
+                "description": "A fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. 0 = serverless."
+              }
+            },
             "maxSizeBytes": {
               "type": "int",
-              "defaultValue": 34359738368
+              "defaultValue": "[if(greater(parameters('dtus'), 0), json('268435456000'), json('34359738368'))]"
             },
             "useFreeLimit": {
               "type": "bool",
@@ -1274,22 +1303,8 @@
               "apiVersion": "2023-08-01-preview",
               "name": "[format('{0}/{1}', parameters('serverName'), parameters('databaseName'))]",
               "location": "[parameters('location')]",
-              "sku": {
-                "name": "GP_S_Gen5",
-                "tier": "GeneralPurpose",
-                "family": "Gen5",
-                "capacity": 2
-              },
-              "properties": {
-                "collation": "SQL_Latin1_General_CP1_CI_AS",
-                "maxSizeBytes": "[parameters('maxSizeBytes')]",
-                "autoPauseDelay": "[parameters('autoPauseDelay')]",
-                "minCapacity": "[json('0.5')]",
-                "useFreeLimit": "[parameters('useFreeLimit')]",
-                "freeLimitExhaustionBehavior": "[if(parameters('useFreeLimit'), 'BillOverUsage', null())]",
-                "requestedBackupStorageRedundancy": "[parameters('backupStorageRedundancy')]",
-                "zoneRedundant": false
-              },
+              "sku": "[if(greater(parameters('dtus'), 0), createObject('name', 'Standard', 'tier', 'Standard', 'capacity', parameters('dtus')), createObject('name', 'GP_S_Gen5', 'tier', 'GeneralPurpose', 'family', 'Gen5', 'capacity', 2))]",
+              "properties": "[union(createObject('collation', 'SQL_Latin1_General_CP1_CI_AS', 'maxSizeBytes', parameters('maxSizeBytes'), 'requestedBackupStorageRedundancy', parameters('backupStorageRedundancy'), 'zoneRedundant', false()), if(greater(parameters('dtus'), 0), createObject(), createObject('autoPauseDelay', parameters('autoPauseDelay'), 'minCapacity', json('0.5'), 'useFreeLimit', parameters('useFreeLimit'), 'freeLimitExhaustionBehavior', if(parameters('useFreeLimit'), 'BillOverUsage', null()))))]",
               "tags": "[parameters('tags')]",
               "dependsOn": [
                 "[resourceId('Microsoft.Sql/servers', parameters('serverName'))]"
