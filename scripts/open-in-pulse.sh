@@ -4,11 +4,12 @@
 #
 #   bash open-in-pulse.sh uat
 #   bash open-in-pulse.sh production <production subscription id>
+#   add  check  at the end to see whether it is on in both apps, and stays on after Deploy Infrastructure. Changes nothing.
 #   add  off  at the end to turn it off again, for example because the private key may have leaked
 #
 # It makes a new key pair, gives the private half to Cadence and the public half to Pulse, and keeps both in GitHub so that a
 # later Deploy Infrastructure does not undo it. The private key is never shown. Running it again replaces the key.
-# IT RESTARTS BOTH APIs: never during an exercise.
+# EXCEPT WITH check, IT RESTARTS BOTH APIs: never during an exercise.
 set -uo pipefail
 umask 077
 
@@ -27,7 +28,7 @@ case "$ENVIRONMENT" in
   *) stop "$usage" ;;
 esac
 MODE="${1:-on}"
-[ "$MODE" = on ] || [ "$MODE" = off ] || stop "$usage"
+case "$MODE" in on | off | check) ;; *) stop "$usage" ;; esac
 PULSE_RG="rg-pulse-$SHORT-centralus" CADENCE_RG="rg-cadence-$SHORT-centralus"
 PULSE_HOST="$PULSE_APP.azurewebsites.net" CADENCE_HOST="$CADENCE_APP.azurewebsites.net"
 PULSE_REPO=dynamisinc/pulse CADENCE_REPO=dynamisinc/cadence
@@ -46,6 +47,40 @@ done
 setting() { # web-app resource-group name
   az webapp config appsettings list -n "$1" -g "$2" --query "[?name=='$3'].value | [0]" -o tsv --only-show-errors
 }
+names_in() { # repo variables|secrets
+  gh api "repos/$1/environments/$ENVIRONMENT/$2?per_page=100" --jq ".$2[].name"
+}
+
+if [ "$MODE" = check ]; then
+  BAD=0
+  verdict() { # result description
+    if [ "$1" = 0 ]; then echo "  OK   $2"; else echo "  NO   $2"; BAD=1; fi
+  }
+  same() { [ -n "$2" ] && [ "${1,,}" = "${2,,}" ]; verdict $? "$3"; }
+  printf '\nOpen in Pulse in %s:\n' "$ENVIRONMENT"
+  key=$(setting "$PULSE_APP" "$PULSE_RG" CadenceSignOn__PublicKeys__0)
+  # Pulse's half worked out from Cadence's, through a pipe: the private key is never shown or saved.
+  half=$(setting "$CADENCE_APP" "$CADENCE_RG" Pulse__SignOn__PrivateKey | base64 -d 2>/dev/null \
+    | openssl pkey -inform DER -pubout -outform DER 2>/dev/null | base64 -w0)
+  same "$(setting "$PULSE_APP" "$PULSE_RG" CadenceLink__Enabled)" true 'the Cadence connection is on in Pulse'
+  same "$(setting "$PULSE_APP" "$PULSE_RG" CadenceSignOn__Enabled)" true 'it is on in Pulse'
+  same "$(setting "$CADENCE_APP" "$CADENCE_RG" Pulse__SignOn__Enabled)" true 'it is on in Cadence'
+  base=$(setting "$CADENCE_APP" "$CADENCE_RG" Pulse__BaseUrl)
+  same "${base%/}" "https://$PULSE_HOST" 'Cadence points at this Pulse'
+  [ -n "$half" ] && [ "$half" = "$key" ]; verdict $? 'both apps hold halves of the same key'
+  saved=$(gh api "repos/$PULSE_REPO/environments/$ENVIRONMENT/variables/CADENCE_SIGN_ON_PUBLIC_KEY" --jq .value 2>/dev/null)
+  [ -n "$key" ] && [ "$saved" = "$key" ]; verdict $? 'GitHub has the same public key for the next Deploy Infrastructure of Pulse'
+  names=$(names_in "$CADENCE_REPO" secrets 2>/dev/null)
+  grep -qx PULSE_SIGN_ON_PRIVATE_KEY <<<"$names"; verdict $? 'GitHub has a private key for the next Deploy Infrastructure of Cadence'
+  same "$(setting "$CADENCE_APP" "$CADENCE_RG" Email__Provider)" AzureCommunicationServices 'Cadence can email people to confirm their address'
+  for address in "https://$PULSE_HOST/health" "https://$CADENCE_HOST/api/health/live"; do
+    [ "$(curl -s -o /dev/null -m 30 -w '%{http_code}' "$address")" = 200 ]; verdict $? "$address answers"
+  done
+  [ "$BAD" = 0 ] || stop 'Something is not right: see the lines with NO.'
+  printf '\nEverything is in place.\n'
+  exit 0
+fi
+
 if [ "$MODE" = on ]; then
   link=$(setting "$PULSE_APP" "$PULSE_RG" CadenceLink__Enabled) || stop "Could not read the settings of $PULSE_APP."
   [ "${link,,}" = true ] || stop "The Cadence connection is off in $PULSE_APP (CadenceLink__Enabled). Turn it on first."
@@ -86,8 +121,8 @@ if [ "$MODE" = off ]; then
   # Gone already is fine; still there is not, because Deploy Infrastructure would turn it on again.
   gh variable delete CADENCE_SIGN_ON_PUBLIC_KEY --repo "$PULSE_REPO" --env "$ENVIRONMENT" >/dev/null 2>&1
   gh secret delete PULSE_SIGN_ON_PRIVATE_KEY --repo "$CADENCE_REPO" --env "$ENVIRONMENT" >/dev/null 2>&1
-  names=$(gh api "repos/$PULSE_REPO/environments/$ENVIRONMENT/variables?per_page=100" --jq '.variables[].name') || LEFT=1
-  names+=$'\n'$(gh api "repos/$CADENCE_REPO/environments/$ENVIRONMENT/secrets?per_page=100" --jq '.secrets[].name') || LEFT=1
+  names=$(names_in "$PULSE_REPO" variables) || LEFT=1
+  names+=$'\n'$(names_in "$CADENCE_REPO" secrets) || LEFT=1
   ! grep -qxE 'CADENCE_SIGN_ON_PUBLIC_KEY|PULSE_SIGN_ON_PRIVATE_KEY' <<<"$names" || LEFT=1
   wait_for "https://$PULSE_HOST/health"
   wait_for "https://$CADENCE_HOST/api/health/live"

@@ -376,7 +376,8 @@ bash open-in-pulse.sh production <production subscription id>
 It makes a key pair, a separate one for each environment, and never shows the private key. It changes the app settings below and
 the matching ones in Cadence. It also saves the public key as the `CADENCE_SIGN_ON_PUBLIC_KEY` variable of this repository's
 GitHub environment and the private key as the `PULSE_SIGN_ON_PRIVATE_KEY` secret of Cadence's. **Deploy Infrastructure** reads
-those, so it keeps the feature on.
+those, so it keeps the feature on. After a deployment, `check` at the end of the command shows whether both apps still have it on,
+and changes nothing.
 
 | App setting | Meaning |
 |---|---|
