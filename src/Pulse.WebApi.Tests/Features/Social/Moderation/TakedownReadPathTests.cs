@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Pulse.WebApi.Features.Social.Moderation;
 using Pulse.WebApi.Tests.Data;
 using Xunit;
 
@@ -39,7 +40,7 @@ public sealed class TakedownReadPathTests
         var stillLive = await _seed.SeedPostAsync(exercise.Id, author);
 
         var participant = await _seed.SeedParticipantSessionAsync(exercise.Id, reader);
-        var controller = await _seed.SeedControllerSessionAsync(exercise.Id);
+        var (controller, staffUserId) = await _seed.SeedControllerWithIdAsync(exercise.Id);
 
         using var factory = new ModerationWebApplicationFactory(_seed.ConnectionString);
         using var participantClient = factory.CreateClientFor(exercise.Host, participant);
@@ -50,8 +51,11 @@ public sealed class TakedownReadPathTests
         (await GetFeedIdsAsync(participantClient, "/api/feed?scope=following")).Should().Contain(takenDown.ToString());
         (await GetFocusedIdAsync(participantClient, takenDown)).Should().Be(takenDown.ToString());
 
-        var takedown = await controllerClient.DeleteAsync(new Uri($"/api/staff/posts/{takenDown}", UriKind.Relative));
+        var takedown = await controllerClient.DeleteAsync(
+            new Uri($"/api/staff/posts/{takenDown}?category=real-world-reference", UriKind.Relative));
         takedown.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await _seed.ReadTakenDownEventsAsync(takenDown)).Should().ContainSingle(
+            "the staff-side record exists (story 07), so its absence below is the participant boundary, not a missing write");
 
         // After: gone from every participant source, while the other post stays.
         var feed = await GetRawAsync(participantClient, "/api/feed");
@@ -72,7 +76,10 @@ public sealed class TakedownReadPathTests
         foreach (var payload in new[] { feed, following, thread })
         {
             payload.Should().NotContain(takenDown.ToString(), "no participant payload names the taken-down post")
-                .And.NotContain(ModerationSeeder.BodyOf(takenDown), "no participant payload carries its text");
+                .And.NotContain(ModerationSeeder.BodyOf(takenDown), "no participant payload carries its text")
+                .And.NotContain(staffUserId.ToString(), "no actor of the takedown reaches a participant (XC-002, story 07)")
+                .And.NotContain("real-world-reference", "nor its category")
+                .And.NotContain(PostTakedownService.TakenDownEventType, "nor the staff-side record");
         }
     }
 

@@ -1,6 +1,6 @@
 # Story: Server-authored takedown record (optional)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward; build only after 05 and 06, open decision 7)  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward; build only after 05 and 06, open decision 7)  ·  **Status:** In Progress
 **Requirements:** EVL-001, COR-018, XC-004, CTL-025  ·  **Design decisions:** none  ·  **Issue:** —
 
 ## Context
@@ -44,3 +44,41 @@ Story 05.
 ## Tests
 - Integration (SQL Server): one event per takedown, none on repeat or race, rollback leaves neither.
 - Integration: HTTP refusal of the type; timeline row shows the name; cross-exercise 404.
+
+**Wire change (additive).** `TimelineItemDto` gains an optional `takedownCategory` (`inappropriate` | `pii` |
+`real-world-reference` | `other`), present only on a `takedown` row with a matching server record and omitted from the
+JSON otherwise. `actingHumanName` on a `takedown` row is now filled from that record (null when there is none). No
+participant DTO or SignalR payload changes.
+
+**Index (Gate 1 W-001).** The timeline reads the `post_taken_down` records on most 10 s polls, so migration
+`Evaluation_PostTakenDownIndex` adds the filtered index `IX_TelemetryEvents_PostTakenDown` on `TelemetryEvents(ExerciseId)`
+`INCLUDE (ScenarioTime, WallClockTime)` `WHERE [EventType] = N'post_taken_down'`. `Target_EntityId` cannot be a key (it is
+`nvarchar(max)`) or an included column (EF cannot name an owned, table-split property on the owner's index), so the few
+matching rows are looked up by primary key. The query inlines the event type as a literal (pinned by
+`TimelineTakedownIndexTests`), which SQL Server needs to match the filter.
+
+**Double counting (checked 26 Dec).** No server code, report, export or metric counts takedowns from telemetry: the only
+`TelemetryEvents` readers are scheduling (`content_scheduled`), engine usage (`engine.generated`), press evaluation
+(press types), the ingest dedup and this timeline; the exercise report's `postsTakenDown` counts `Post.DeletedAt`. The
+client `steering_action` and `post_taken_down` are different types, so nothing counts both. A future takedown metric
+should count `post_taken_down` only.
+
+**Linked tests** (`src/Pulse.WebApi.Tests/`; the SQL ones are `[RequiresDockerFact]`/`[RequiresDockerTheory]`):
+- `Features/Social/Moderation/TakedownRecordTests.ATakedown_CommitsExactlyOnePostTakenDownEvent_WithTheStaffUserCategoryTargetScenarioTimeAndZone` (AC-1)
+- `TakedownRecordTests.ARepeatedTakedown_WritesNoSecondEvent_AndAnAbsentCategoryIsRecordedAsOther`, `APostAlreadyTakenDown_WritesNoEvent` (AC-1: repeat)
+- `TakedownRecordTests.TwoRacingTakedowns_StampOnce_AndWriteExactlyOneEvent_TheLosersNone` (AC-1: race)
+- `TakedownRecordTests.AFailureAfterTheStamp_RollsBackBoth_AndARetryOnTheSameContextWritesExactlyOneEvent` (AC-1: atomic, rollback)
+- `TakedownRecordTests.ARetractionHide_ThroughThePairedSeam_RecordsCategoryOther_WithNoActingHumanWhenThereIsNone`,
+  `Features/Channels/Social/PairedSocialPosterSqlTests.ARetract_HidesThePairedPost_ThroughTheRealTakedown_AndNeverAnotherExercisesPost` (technical note: retraction hides)
+- `Telemetry/TelemetryIngestTests.PostTakenDown_IsRefusedWith400_ForEverySessionKind_AndPersistsNothing`,
+  `Telemetry/TelemetryEnvelopeAuthorityTests.AServerOwnedEventType_IsRefusedWith400_ForEverySessionKind`, `AServerOwnedEventType_IsRefused_InAnyCaseOrWithSurroundingSpaces` (AC-2)
+- `TelemetryEnvelopeAuthorityTests.TheServerOwnedSet_IsExactlyThePinnedList_SoAddingPostTakenDownChangedNoOtherChannelsTypes` (AC-2: the shared list changed by one entry only)
+- `Features/Evaluation/TimelineTakedownRecordSqlTests.ATakedownRow_NamesTheControllerAndCategory_FromTheServerRecord_WhileAnOlderTakedownStaysUnnamed` (AC-3)
+- `TimelineTakedownRecordSqlTests.ATakedownRecord_IsUsedOnlyWhenItsTargetAndScenarioTimeMatch_AndOnlyFromThisExercise_WithNamesBoundedToIt` (AC-3 match rule, AC-4 read isolation)
+- `TakedownRecordTests.AnotherExercisesPostId_Is404_AndWritesNoEventInEitherExercise`, `TheEvent_IsVisibleOnlyThroughItsOwnExercisesScope` (AC-4)
+- `Features/Evaluation/TimelineTakedownIndexTests.TheModel_HasTheFilteredIndex_KeyedByExercise_OnThePostTakenDownType`,
+  `TheTimelinesTakedownRead_InlinesTheEventTypeAsALiteral_SoTheFilteredIndexCanBeUsed`, `TheMigratedDatabase_HasTheFilteredIndex` (Gate 1 W-001)
+- `Features/Channels/Social/PairedPostLifecycleObserverTests.WithNoStaffSession_TheTakedownRecordNamesNobody_NeverThePublisher`,
+  `AStaffSession_IsTheActor` (retraction hides record the staff session's user, or nobody)
+- `TakedownLiveRemovalTests.Takedown_PushesPostRemovedWithOnlyThePostId_ToItsExercise_NeverAnotherExercise_AndOnceToStaff`,
+  `TakedownReadPathTests.AfterTakedown_TheFeedTheFollowingFeedAndTheThread_OmitThePost_AndCarryNoneOfItsContent` (AC-5)

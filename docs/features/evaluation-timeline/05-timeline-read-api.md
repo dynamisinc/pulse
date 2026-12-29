@@ -1,6 +1,6 @@
 # Story: Timeline read API (backend)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Review
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Complete (merged as PR #1055, 36e22a8c)
 **Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-018  ·  **Design decisions:** D6-004  ·  **Issue:** —
 
 ## Context
@@ -30,7 +30,8 @@ so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 | `scenarioTime`, `wallClockTime` | ISO; `wallClockTime` is null where the source has none |
 | `actorName`, `personaHandle` | display; handle null for non-persona rows |
 | `origin` | normalised to the five values above (`controller-as-persona` and content `controller` become `persona`) |
-| `actingHumanName` | staff-only (COR-018); the human behind the row's **action**, null when unknown. A visible revision names the revision's acting human even on an engine- or noise-origin item; every other row's action is the content's own, so engine and noise origin never name a human. `alert_cleared` names nobody: a staff clear persists no clearer on the alert |
+| `actingHumanName` | staff-only (COR-018); the human behind the row's **action**, null when unknown. A visible revision names the revision's acting human even on an engine- or noise-origin item; so does a `takedown` row with a server `post_taken_down` record (story 07). Every other row's action is the content's own, so engine and noise origin never name a human. `alert_cleared` names nobody: a staff clear persists no clearer on the alert |
+| `takedownCategory` | *(added by story 07; optional, omitted when absent)* on a `takedown` row with a server record only: `inappropriate`, `pii`, `real-world-reference` or `other` |
 | `text` | plain text excerpt, max 500 chars |
 | `mediaCount` | posts only |
 | `flags` | `takenDown`, `retracted`, `edited`, `revised`, `setup`, `preStart` |
@@ -40,7 +41,7 @@ so this keeps a takedown on the newest page a 10 s poll reads. Each item:
 | Rows | Source | Time | Notes |
 |---|---|---|---|
 | post / reply | `Posts` (+ `PostEdits` #1) | `CreatedScenarioTime` / `CreatedWallClock` | An edited post shows the text **as first posted** and `edited` |
-| takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction; no "who" (story 07) |
+| takedown | `Posts.DeletedAt` | scenario only | Covers console takedowns and posts hidden by a content retraction. "Who" and category come from the server's `post_taken_down` event when its target and scenario time match `DeletedAt` (story 07); older takedowns stay unnamed |
 | (setup) | `Posts` with `IsSetupContent` | | Never hidden. A setup post's row and its takedown row both carry `setup: true`. A setup post removed during preparation (`PersonaHistoryService` stamps `DeletedAt = CreatedScenarioTime`) therefore appears as a SETUP-labelled takedown: a real console takedown with no clock loaded stores the same value, so no stored marker tells the two apart (orchestrator, 26 Dec: hiding a real takedown is worse) |
 | content_published | `ContentItems` with `PublishedScenarioTime` | both | Drafts and unpublished scheduled items never appear; current headline |
 | content_revised | `ContentItemRevisions` where `Visible` | both | |

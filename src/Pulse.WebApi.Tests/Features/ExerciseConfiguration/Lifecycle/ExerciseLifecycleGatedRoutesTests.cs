@@ -25,6 +25,7 @@ public sealed class ExerciseLifecycleGatedRoutesTests
                 "/api/press",
                 "/api/portal",
                 "/api/clock",
+                "/api/dms",
                 "/api/shell-state",
                 "/api/chrome-config",
                 "/api/brand-tokens",
@@ -35,7 +36,8 @@ public sealed class ExerciseLifecycleGatedRoutesTests
             "the covered set is implementation.md's 'participant-gating seam' list, verbatim, plus demo-polish BM's "
             + "/api/media (implementation.md demo-polish §1.6), plus fix/noise-new-posts-clock's /api/clock (gated like /api/personas), "
             + "plus press-room story 04's /api/press (the participant release author routes), "
-            + "plus exercise-portal's /api/portal (the participant portal and its resources)");
+            + "plus exercise-portal's /api/portal (the participant portal and its resources), "
+            + "plus direct-messages 01's /api/dms (the participant DM reads and writes)");
 
     /// <summary>AC3: every covered participant route matches, including the templated thread route.</summary>
     [Theory]
@@ -52,6 +54,8 @@ public sealed class ExerciseLifecycleGatedRoutesTests
     [InlineData("/api/portal/resources")]
     [InlineData("/api/portal/resources/6b1f3e6c-2f60-4a3c-9d4a-2a4d1f7bd6d1")]
     [InlineData("/api/clock")]
+    [InlineData("/api/dms/conversations")]
+    [InlineData("/api/dms/messages")]
     [InlineData("/api/shell-state")]
     [InlineData("/api/chrome-config")]
     [InlineData("/api/brand-tokens")]

@@ -7,6 +7,7 @@
  *    time is secondary and labelled "Wall". PRE-START / SETUP say the time is not exercise time.
  *  - Retracted / taken down / edited: word + icon + colour, never colour alone (NFR-001); the
  *    original text stays visible.
+ *  - A `takedown` row with a server record names its category in words (story 07).
  *  - All text is rendered as React text, never as HTML (NFR-004).
  */
 
@@ -27,6 +28,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { formatScenarioTime } from '@/core/clock'
 import { formatWall } from '@/features/controller/content/zonedTime'
+import { TAKEDOWN_CATEGORIES } from '@/features/controller/services/takedownCategories'
 import { cobraTheme } from '@/theme/cobraTheme'
 import type {
   TimelineRow,
@@ -113,6 +115,9 @@ export const TimelineRowItem = memo(function TimelineRowItem({
   const takenDown = flags.takenDown || row.kind === 'takedown'
   const retracted = flags.retracted || row.kind === 'content_retracted'
   const handle = row.personaHandle ? `@${row.personaHandle}` : null
+  const categoryLabel = row.kind === 'takedown'
+    ? TAKEDOWN_CATEGORIES.find(option => option.value === row.takedownCategory)?.label
+    : undefined
 
   return (
     <Box
@@ -276,6 +281,11 @@ export const TimelineRowItem = memo(function TimelineRowItem({
         >
           {row.text}
         </Typography>
+        {categoryLabel !== undefined && (
+          <Typography sx={{ fontSize: 11, fontWeight: 700, color: NEUTRAL, mt: 0.25 }}>
+            {`Category: ${categoryLabel}`}
+          </Typography>
+        )}
         {row.mediaCount !== null && row.mediaCount > 0 && (
           <Typography sx={{ fontSize: 10.5, color: cobraTheme.palette.text.muted }}>
             <FontAwesomeIcon icon={faPaperclip} aria-hidden="true" />
