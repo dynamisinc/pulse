@@ -34,6 +34,9 @@ vi.mock('@/core/realtime/connection', async importOriginal => ({
   realtimeConnection: {
     get state() { return hub.state },
     start: hub.start,
+    // The connection notice inside the pause page listens for drops.
+    lost: false,
+    onStateChange: () => () => undefined,
   },
 }))
 vi.mock('@/core/exerciseContext', async importOriginal => ({

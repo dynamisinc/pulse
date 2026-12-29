@@ -124,6 +124,7 @@ public sealed class EnginePublishService : IEnginePublishService
                 AuthorPersonaId = post.PersonaId,
                 Origin = "engine",
                 ActingHumanId = string.Empty,
+                RefusedAfterEnd = true,
             };
 
             var result = await ingestService.IngestAsync(request, attribution, cancellationToken);

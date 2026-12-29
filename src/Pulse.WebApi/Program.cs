@@ -3,9 +3,11 @@ using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Diagnostics;
+using Pulse.WebApi.Features.DeviceCheck;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Chrome;
@@ -48,6 +50,7 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Ops.OrgAdminSeed;
 using Pulse.WebApi.Features.OrganizationResolution;
 using Pulse.WebApi.Features.ParticipantShell;
+using Pulse.WebApi.Features.ReadyScenarios;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.Social.Moderation; // demo-polish B6
@@ -245,6 +248,7 @@ builder.Services.AddSocialRealtimeHub();   // #272 exercise-grouped hub + IFeedB
 builder.Services.AddScenarioClockApi();    // fix/noise-new-posts-clock ScenarioClockChanged push (clock observer)
 builder.Services.AddPostEditing();         // demo-feedback/19 edit own post (S-5; after the realtime hub)
 builder.Services.AddSocialModeration();    // demo-polish B6
+builder.Services.AddDeviceCheck();         // exercise-isolation/09 (needs AddMedia for the picture check)
 builder.Services.AddSocialThreads();       // demo-polish B2
 builder.Services.AddSocialReactions();     // demo-polish B3
 builder.Services.AddMedia(builder.Configuration); // demo-polish BM
@@ -261,6 +265,8 @@ builder.Services.AddPersonaAdmin();       // demo-polish PE-BE
 // rehydrator, which MUST be the first ticking hosted service so a restored pause tier, clock and holding page are
 // in place before the reaction loop, review tick, burst runner or noise pacer run (demo-feedback/18, DF-24..DF-28).
 builder.Services.AddExerciseRuntimePersistence(); // demo-feedback/18 restart-proof pause tier, clock, overlay
+builder.Services.AddScenario();                // engine-content-seed/04 + engine-runtime/07: GET/PUT /api/staff/scenario; safety state and AI story back before the loop ticks
+builder.Services.AddReadyScenarios();          // exercise-build-golive/13 GET /api/staff/ready-scenarios, POST .../{key}/load
 builder.Services.AddReactionLoopHost();    // #285 reaction-loop host + IEnginePublishService
 builder.Services.AddEngineReview();        // #286 review queue API + autonomy/safety wiring + SignalR push
 
@@ -502,6 +508,7 @@ app.MapSocialRealtimeHub();       // #272 SignalR hub at /hubs/exercise
 app.MapScenarioClockEndpoints();  // fix/noise-new-posts-clock GET /api/clock (any live session; 401 unresolved)
 app.MapSocialModerationEndpoints(); // demo-polish B6
 app.MapMedia(); // demo-polish BM
+app.MapDeviceCheck(); // exercise-isolation/09 anonymous device check (echo + test hub)
 app.MapPersonaAdminEndpoints(); // demo-polish PE-BE (staff + controller + read-only gates inside)
 
 // Participant-shell config reads — the six GET endpoints the frozen frontend shell seams call
@@ -591,6 +598,8 @@ app.MapEngineReview();    // #286 GET queue + approve/edit/veto/re-roll/batch + 
 // only (above).
 app.MapPauseTierSteering();   // #350 pause tier (Freeze reaches the real clock)
 app.MapRuntimeStateReset();   // demo-feedback/18 POST /api/steering/runtime-state/reset (S-5; controller only)
+app.MapScenario();             // engine-content-seed/04 GET/PUT /api/staff/scenario
+app.MapReadyScenarios();       // exercise-build-golive/13 /api/staff/ready-scenarios* (planner only)
 app.MapStorylineSteering();   // #352 storyline actual/target read + target set
 app.MapInjects();             // #452 /api/injects* (staff gate; mutations controller-only)
 app.MapPortalResources();     // exercise-portal 04: /api/portal/resources*

@@ -76,6 +76,9 @@
  * instead. `beginCatchUp()` is called before that read and returns what to call once it lands, so
  * anything missed DURING the read still counts.
  *
+ * `onRecovered` runs when a lost connection is back, so `<Feed>` can offer what was missed straight
+ * away. Otherwise a reader learns of it only when the next post raises the pill.
+ *
  * ISOLATION (COR-001) / XC-002. The hook adds no `exerciseId` and never widens
  * a post's shape — it moves already-narrowed `ParticipantPostView`s from the
  * source into a buffer and back out. Both guarantees are inherited from the
@@ -129,6 +132,8 @@ export interface UseFeedStreamOptions {
    * actually accepted.
    */
   readonly admit?: (post: ParticipantPostView) => boolean
+  /** Called when a lost connection is back (module header). MUST be stable, like `source`. */
+  readonly onRecovered?: () => void
 }
 
 export interface UseFeedStreamResult {
@@ -172,6 +177,7 @@ export function useFeedStream({
   enabled,
   source = defaultFeedStreamSource,
   admit,
+  onRecovered,
 }: UseFeedStreamOptions): UseFeedStreamResult {
   // The buffer + its id-set live in refs: buffered posts are NOT render state
   // (only their count is), so admitting one must not force a full re-render of
@@ -262,6 +268,11 @@ export function useFeedStream({
       source.stop()
     }
   }, [enabled, source, admit])
+
+  useEffect(() => {
+    if (!enabled || onRecovered === undefined) return
+    return source.subscribeRecovered?.(onRecovered)
+  }, [enabled, source, onRecovered])
 
   const loadBuffered = useCallback((): ParticipantPostView[] => {
     // Drain newest-first: the buffer is filled in arrival order, and new posts

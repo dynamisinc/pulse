@@ -1105,6 +1105,19 @@ public sealed class EngineReviewServiceTests
     private async Task SeedAsync(params EngineReviewItemEntity[] items)
     {
         await using var seed = _fixture.CreateContext();
+        foreach (var exerciseId in items.Select(item => item.ExerciseId).Distinct())
+        {
+            // #640: only a live exercise sends anything by itself.
+            if (!await seed.Exercises.AnyAsync(exercise => exercise.Id == exerciseId))
+            {
+                seed.Exercises.Add(new Exercise
+                {
+                    Id = exerciseId, OrganizationId = Organization.DefaultOrganizationId, Name = "Review",
+                    Hostname = $"review-{exerciseId:N}.example.com", TimeZone = "UTC", Status = "live",
+                });
+            }
+        }
+
         seed.EngineReviewItems.AddRange(items);
         await seed.SaveChangesAsync();
     }

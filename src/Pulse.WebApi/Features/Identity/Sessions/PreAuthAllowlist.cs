@@ -112,6 +112,9 @@ public static class PreAuthAllowlist
         "POST /api/ops/seed-engine-content",
         "POST /api/ops/bind-participant-persona",
         "GET /api/build",
+        "POST /api/auth/device-check",
+        $"{AnyMethod} /hubs/device-check",
+        $"{AnyMethod} /hubs/device-check/negotiate",
     };
 
     /// <summary>

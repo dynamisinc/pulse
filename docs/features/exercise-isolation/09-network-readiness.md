@@ -1,6 +1,6 @@
 # Story: Network readiness (self-test, allowlist, GFE guidance)
 
-**Feature:** Exercise isolation  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Exercise isolation  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** In progress
 **Requirements:** COR-009  ·  **Design decisions:** none  ·  **Issue:** #52
 
 ## Context
@@ -10,13 +10,14 @@ specification for customer IT, and verification guidance for locked-down GFE dev
 is an item on the go-live readiness dashboard (COR-009, COR-042).
 
 ## Acceptance Criteria
-- [ ] A participant-facing **connectivity self-test page** (reachable pre-exercise) checks the
-      WebSocket/SSE, media, and auth paths and reports pass/fail per check.
+- [x] A participant-facing **connectivity self-test page** (reachable pre-exercise) checks the
+      WebSocket/SSE, media, and auth paths and reports pass/fail per check. (`/check`)
 - [ ] The self-test conveys results by text/icon, not color alone (NFR-001), and is usable on
-      locked-down GFE.
-- [ ] A published **allowlist/firewall specification** (hosts, ports, protocols) is available for
-      customer IT.
-- [ ] Network readiness surfaces as an item on the go-live readiness dashboard (COR-042).
+      locked-down GFE. (Built; not yet tried on a government device.)
+- [x] A published **allowlist/firewall specification** (hosts, ports, protocols) is available for
+      customer IT. (`docs/guide/network-requirements.md`)
+- [ ] Network readiness surfaces as an item on the go-live readiness dashboard (COR-042). (For now the Readiness
+      panel tells the planner to send people the link. No result is stored.)
 
 ## Out of Scope
 The readiness dashboard itself (exercise-build-golive COR-042); the real-time transport (SignalR) build.
