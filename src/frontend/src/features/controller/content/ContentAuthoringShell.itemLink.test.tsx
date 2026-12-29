@@ -10,7 +10,9 @@ import { ContentAuthoringShell } from './ContentAuthoringShell'
 import { ContentAuthoringRoute } from './ContentAuthoringRoute'
 import { contentMock, resetContentMock } from './contentMock'
 import { DRAFT_ID } from './contentTestKit'
-import { MOCK_TIMELINE_WARNING_ID } from '@/features/weather/staff/timeline/weatherTimelineMock'
+// A literal, not the mock's export: importing the timeline mock would register its item source
+// and hide a missing wire. Only ContentAuthoringRoute -> editors -> weather/staff/register may.
+const MOCK_TIMELINE_WARNING_ID = '7a1f0c34-2b5d-4e8a-9c10-5d6e7f8a9b01'
 
 vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
