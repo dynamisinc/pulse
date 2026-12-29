@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Xunit;
 
 /// <summary>
@@ -96,6 +97,35 @@ public sealed class InjectBurstRunnerTests
         (await FiredCountAsync(host, seeded, item)).Should().Be(2);
         await TickAtAsync(host, released, 60 + 23);
         (await FiredCountAsync(host, seeded, item)).Should().Be(3, "the original 23 s spacing between posts 2 and 3 holds");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("completed")]
+    [InlineData("complete")]
+    [InlineData("archived")]
+    public async Task EndEx_StopsTheBurst_AndRefusesAnotherFire(string status)
+    {
+        await using var host = await StartAsync();
+        var (seeded, item, released) = await FireBurstAsync(host);
+
+        await SetStatusAsync(host, seeded, status);
+        await TickAtAsync(host, released, 600);
+        (await PostCountAsync(host, seeded)).Should().Be(1, "nothing is published after EndEx (#640)");
+        using (var refused = await host.ActionAsync(item, "fire"))
+        {
+            refused.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+            (await refused.Content.ReadAsStringAsync()).Should().Contain("has ended");
+        }
+
+        await SetStatusAsync(host, seeded, "live");
+        await host.Runner.RunTickAsync();
+        (await PostCountAsync(host, seeded)).Should().Be(2, "a reopened exercise continues the burst, one post at a time");
+    }
+
+    private static async Task SetStatusAsync(InjectTestHost host, SeededExercise seeded, string status)
+    {
+        await using var db = host.Db(seeded.ExerciseId);
+        await db.Exercises.Where(e => e.Id == seeded.ExerciseId).ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, status));
     }
 
     [RequiresDockerFact]

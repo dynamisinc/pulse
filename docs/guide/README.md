@@ -31,6 +31,7 @@ Everyone on the staff side should also keep the [Glossary](glossary.md) and
 | [Controller guide](controller-guide.md) | Running the exercise from the Controller Console. |
 | [Participant guide](participant-guide.md) | A one-page handout for players. It is written to be used outside Pulse. |
 | [Exercise ground rules](ground-rules.md) | Text to hand out: direct message visibility, what is recorded and how long records are kept. |
+| [Network requirements](network-requirements.md) | A page for IT teams: the device check, and the addresses a network has to allow. |
 | [Troubleshooting](troubleshooting.md) | Common problems on exercise day and how to fix them. |
 | [Glossary](glossary.md) | Pulse terms in plain language. |
 

@@ -349,15 +349,24 @@ test.describe('alert bar: emergency + pause overlay interplay (Tom, 10/16)', () 
     expect(await page.evaluate(() => document.body.innerText)).toBe(before)
   })
 
-  test('the pause dialog has empty polite and assertive alert-change regions at open', async ({ page }) => {
+  test('the pause dialog gives the alert at open, and never calls it a change', async ({ page }) => {
     await seedOverlay(page, { state: 'pause', register: 'in-fiction', message: '' })
     await openFeedWith(page, [EMERGENCY])
     const live = page.getByTestId('pulse-overlay-pause-alert-live')
     const assertive = page.getByTestId('pulse-overlay-pause-alert-live-assertive')
+    const active = `Active alert. EMERGENCY: ${EMERGENCY.message}`
+    await expect(page.getByTestId('pulse-overlay-pause-in-fiction'))
+      .toHaveAccessibleDescription(active)
     await expect(live).toBeEmpty()
     await expect(live).toHaveAttribute('aria-live', 'polite')
-    await expect(assertive).toBeEmpty()
     await expect(assertive).toHaveAttribute('aria-live', 'assertive')
+    // The pause state and the alerts are two separate reads, so either can land first. If the
+    // alert lands after the dialog opened, it is announced as active. OverlayLayer.test.tsx
+    // pins both orders.
+    await page.evaluate(() => new Promise(done => {
+      requestAnimationFrame(() => requestAnimationFrame(done))
+    }))
+    expect(['', active]).toContain(await assertive.textContent())
   })
 
   test('pause holds the ticker rotation', async ({ page }) => {

@@ -206,6 +206,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
         PreAuth("POST /api/auth/guest"); // easy-login/15: group-link guest join (off by default: a bodyless 401)
+        PreAuth("POST /api/auth/device-check"); // exercise-isolation/09: echoes a value, writes nothing
         PreAuth("POST /api/auth/refresh");
         PreAuth("POST /api/auth/logout");
         PreAuth("POST /api/ops/bootstrap-exercise");
@@ -242,6 +243,8 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
         Probe("PUT /api/staff/live-ai", PlannerOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
+        Probe("PUT /api/staff/scenario", PlannerOrController); // engine-content-seed/04 ({} is a 400: writes nothing)
+        Probe("POST /api/staff/ready-scenarios/{key}/load", PlannerOnly); // exercise-build-golive/13 (unknown key is a 404: writes nothing)
         Probe("PUT /api/org/live-ai", OrgAdminOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/enrollments/{id:guid}/lead", PlannerOnly);
 

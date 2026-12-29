@@ -242,6 +242,12 @@ public class PulseDbContext : DbContext
     /// <summary>Per-exercise steering runtime state that survives a restart (demo-feedback/17, DF-24). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<ExerciseRuntimeState> ExerciseRuntimeStates => Set<ExerciseRuntimeState>();
 
+    /// <summary>The story live AI plays, one row per exercise (engine-content-seed/04). Exercise-scoped.</summary>
+    public DbSet<ExerciseScenario> ExerciseScenarios => Set<ExerciseScenario>();
+
+    /// <summary>The engine's lowering safety controls, one row per exercise (engine-runtime/07). Exercise-scoped.</summary>
+    public DbSet<EngineSafetyState> EngineSafetyStates => Set<EngineSafetyState>();
+
     /// <summary>The edit history of participants' own posts (demo-feedback/17, DF-29..DF-31). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<PostEdit> PostEdits => Set<PostEdit>();
 
@@ -769,6 +775,17 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ExerciseId).IsRequired();
             entity.HasIndex(e => e.ExerciseId);
 
+            // Evaluation-timeline story 07 (Gate 1 W-001): the timeline reads the server-owned post_taken_down records of
+            // its exercise on most 10 s polls. This FILTERED index holds only those rows, keyed by exercise, so the read
+            // seeks a handful of takedown records instead of every view and dwell event of the exercise. The literal must
+            // match PostTakedownService.TakenDownEventType, and the query must inline it (not a parameter) for SQL Server
+            // to use the index (pinned by TimelineTakedownIndexTests). Target_EntityId cannot be a key or included
+            // column here: it is nvarchar(max) (no key) and an owned (table-split) property, which EF cannot name on the
+            // owner's index; the few matching rows are looked up by primary key instead.
+            entity.HasIndex(e => e.ExerciseId, "IX_TelemetryEvents_PostTakenDown")
+                .HasFilter("[EventType] = N'post_taken_down'")
+                .IncludeProperties(e => new { e.ScenarioTime, e.WallClockTime });
+
             // payload is the OPAQUE JSON extension point — stored as nvarchar(max), never parsed here.
             entity.Property(e => e.Payload).HasColumnType("nvarchar(max)");
 
@@ -1273,6 +1290,35 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.OverlayRegister).HasMaxLength(ExerciseRuntimeState.MaxOverlayRegisterLength);
             entity.Property(e => e.OverlayMessage).HasMaxLength(ExerciseRuntimeState.MaxOverlayMessageLength);
             entity.Property(e => e.OverlaySequence).IsRequired().HasDefaultValue(0L);
+        });
+
+        modelBuilder.Entity<ExerciseScenario>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.ExerciseId).ValueGeneratedNever();
+            entity.HasOne<Exercise>()
+                .WithOne()
+                .HasForeignKey<ExerciseScenario>(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(e => e.Situation).IsRequired().HasMaxLength(ExerciseScenario.MaxSituationLength);
+            entity.Property(e => e.Concern).IsRequired().HasMaxLength(ExerciseScenario.MaxConcernLength);
+            entity.Property(e => e.Expectation).IsRequired().HasMaxLength(ExerciseScenario.MaxExpectationLength);
+            entity.Property(e => e.Hashtag).HasMaxLength(ExerciseScenario.MaxHashtagLength);
+            entity.Property(e => e.CurveName).IsRequired().HasMaxLength(ExerciseScenario.MaxCurveNameLength);
+            entity.Property(e => e.StorylineStateJson).HasColumnType("nvarchar(max)");
+        });
+
+        modelBuilder.Entity<EngineSafetyState>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.ExerciseId).ValueGeneratedNever();
+            entity.HasOne<Exercise>()
+                .WithOne()
+                .HasForeignKey<EngineSafetyState>(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(e => e.DegradedReason).HasMaxLength(EngineSafetyState.MaxDegradedReasonLength);
         });
 
         modelBuilder.Entity<PostEdit>(entity =>

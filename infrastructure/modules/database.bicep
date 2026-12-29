@@ -7,7 +7,11 @@ param adminPassword string
 param entraAdminLogin string = ''
 param entraAdminObjectId string = ''
 param autoPauseDelay int = 60
-param maxSizeBytes int = 34359738368 // 32 GB
+@description('A fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. 0 = serverless.')
+@allowed([0, 50, 100, 200])
+param dtus int = 0
+// 32 GB, or the 250 GB that a Standard database includes (it does not accept 32 GB).
+param maxSizeBytes int = dtus > 0 ? 268435456000 : 34359738368
 param useFreeLimit bool = true
 @allowed(['Local', 'Zone', 'Geo'])
 param backupStorageRedundancy string = 'Local'
@@ -63,22 +67,27 @@ resource sqlDatabase 'Microsoft.Sql/servers/databases@2023-08-01-preview' = {
   parent: sqlServer
   name: databaseName
   location: location
-  sku: {
+  sku: dtus > 0 ? {
+    name: 'Standard'
+    tier: 'Standard'
+    capacity: dtus
+  } : {
     name: 'GP_S_Gen5'
     tier: 'GeneralPurpose'
     family: 'Gen5'
     capacity: 2
   }
-  properties: {
+  properties: union({
     collation: 'SQL_Latin1_General_CP1_CI_AS'
     maxSizeBytes: maxSizeBytes
+    requestedBackupStorageRedundancy: backupStorageRedundancy
+    zoneRedundant: false
+  }, dtus > 0 ? {} : {
     autoPauseDelay: autoPauseDelay
     minCapacity: json('0.5')
     useFreeLimit: useFreeLimit
     freeLimitExhaustionBehavior: useFreeLimit ? 'BillOverUsage' : null
-    requestedBackupStorageRedundancy: backupStorageRedundancy
-    zoneRedundant: false
-  }
+  })
   tags: tags
 }
 

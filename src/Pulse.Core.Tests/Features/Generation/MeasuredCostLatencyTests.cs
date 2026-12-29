@@ -59,6 +59,12 @@ public sealed class MeasuredCostLatencyTests
                      (GenerationTier.Ambient, AmbientInPrice, AmbientOutPrice),
                  })
         {
+            if (tier == GenerationTier.Standard && LiveFoundryEndpoint.AmbientOnly)
+            {
+                _output.WriteLine("Standard  | skipped — this account has no `standard` deployment.");
+                continue;
+            }
+
             var latencies = new List<double>();
             var inTokens = new List<int>();
             var outTokens = new List<int>();

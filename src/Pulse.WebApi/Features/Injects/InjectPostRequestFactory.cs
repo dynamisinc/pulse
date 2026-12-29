@@ -74,6 +74,7 @@ public static class InjectPostRequestFactory
             AuthorPersonaId = child.PersonaId,
             Origin = InjectOrigin,
             ActingHumanId = actingHumanId.ToString(),
+            RefusedAfterEnd = true,
         };
 
         return (request, attribution);

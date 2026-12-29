@@ -37,6 +37,12 @@ public sealed record GenerationRequest
     /// defaults to <c>false</c>.
     /// </summary>
     public bool IsAmbient { get; init; }
+
+    /// <summary>
+    /// The storyline's hashtags, for the offline provider only: it does not read the prompt, so this is how its canned lines
+    /// avoid naming the built-in water story's incident inside another story. Null when the caller does not say.
+    /// </summary>
+    public IReadOnlyList<string>? StorylineHashtags { get; init; }
 }
 
 /// <summary>One generated post, attributable to a persona (XC-005). Its engine origin is captured for
