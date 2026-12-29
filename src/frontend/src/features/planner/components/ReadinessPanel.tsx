@@ -51,6 +51,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import { DEVICE_CHECK_PATH } from '@/features/app-shell/constants'
 import CobraStyles from '@/theme/CobraStyles'
 import { useReadiness } from '../hooks/useReadiness'
 import type {
@@ -209,8 +210,9 @@ function ReadinessRow({ item }: { item: ReadinessItem }) {
 
 const visuallyHidden = {
   position: 'absolute',
-  width: 1,
-  height: 1,
+  // Strings: in `sx` a bare 1 means 100%
+  width: '1px',
+  height: '1px',
   overflow: 'hidden',
   clip: 'rect(0 0 0 0)',
   whiteSpace: 'nowrap',
@@ -282,13 +284,20 @@ export function ReadinessPanel() {
         Warnings are worth a look but never stop you. Items marked &ldquo;Not checked
         yet&rdquo; cannot be evaluated until a later release and do not block.
       </Typography>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+        A week ahead, ask everyone to open{' '}
+        <Box component="span" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+          {`${window.location.origin}${DEVICE_CHECK_PATH}`}
+        </Box>
+        {' '}on the device and network they will use. It says whether Pulse will work there.
+      </Typography>
 
       <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mt: 1.5 }}>
         {/* The live region: its text changes only when the outcome does. */}
         <Box role="status" data-testid="readiness-summary" sx={{ minHeight: 24 }}>
           {query.isPending ? (
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-              <CircularProgress size={16} />
+              <CircularProgress size={16} aria-hidden="true" />
               <Typography variant="body2">Loading readiness&hellip;</Typography>
             </Stack>
           ) : null}
@@ -325,7 +334,7 @@ export function ReadinessPanel() {
           }}
           startIcon={
             query.isFetching ? (
-              <CircularProgress size={14} color="inherit" />
+              <CircularProgress size={14} color="inherit" aria-hidden="true" />
             ) : (
               <FontAwesomeIcon icon={faRotate} aria-hidden />
             )

@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * Public surface of the Evaluator Dashboard feature. The staff route registry
  * (`@/features/staff/staffRouteRegistry`) mounts `EvaluatorDashboardRoute` at
- * `/staff/evaluate` in mock/dev builds only (absent from non-mock registries);
+ * `/staff/evaluate` (live Timeline only in real builds);
  * `EvaluatorDashboardPage` is the bare work-area surface for
  * callers that supply their own shell. See `README.md` for the full summary.
  */

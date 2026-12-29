@@ -76,7 +76,19 @@ public sealed partial class ExerciseResolutionMiddleware
         // validates/normalizes it and returns null for anything absent, malformed, or un-provisioned.
         var site = RequestedSite.Read(context.Request);
         var address = site.IsNamed ? site.Host : context.Request.Host.Host;
-        var resolvedExerciseId = await resolver.ResolveExerciseIdAsync(address, context.RequestAborted);
+        Guid? resolvedExerciseId;
+        try
+        {
+            resolvedExerciseId = await resolver.ResolveExerciseIdAsync(address, context.RequestAborted);
+        }
+        catch (ScopeLookupUnavailableException)
+        {
+            // Already logged by the resolver. The scope stays unset (fail closed), and the request goes on: a staff session
+            // does not need the host's exercise, and neither do health, build info, refresh or logout. Whatever does need
+            // it answers 503 from this mark instead of 403 or 404 (#1020).
+            context.SetScopeLookupFailed();
+            resolvedExerciseId = null;
+        }
 
         if (resolvedExerciseId is { } exerciseId && exerciseId != Guid.Empty)
         {

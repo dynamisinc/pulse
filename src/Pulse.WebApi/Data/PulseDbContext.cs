@@ -227,11 +227,26 @@ public class PulseDbContext : DbContext
     /// <summary>The hashed "word for the day", one per exercise per local date (easy-login/01, EL-9). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<ExerciseDayWord> ExerciseDayWords => Set<ExerciseDayWord>();
 
+    /// <summary>The link guests join with, one per exercise (easy-login/15). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
+    public DbSet<ExerciseGroupLink> ExerciseGroupLinks => Set<ExerciseGroupLink>();
+
+    /// <summary>The key that lets Cadence send and fire injects, one per exercise (#529). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
+    public DbSet<CadenceLinkKey> CadenceLinkKeys => Set<CadenceLinkKey>();
+
+    /// <summary>One-time codes that sign staff in from Cadence. Unscoped: looked up by code hash before any exercise is known.</summary>
+    public DbSet<CadenceSignOnCode> CadenceSignOnCodes => Set<CadenceSignOnCode>();
+
     /// <summary>The white-noise post pool (demo-feedback/01, DF-12). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<NoisePost> NoisePosts => Set<NoisePost>();
 
     /// <summary>Per-exercise steering runtime state that survives a restart (demo-feedback/17, DF-24). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<ExerciseRuntimeState> ExerciseRuntimeStates => Set<ExerciseRuntimeState>();
+
+    /// <summary>The story live AI plays, one row per exercise (engine-content-seed/04). Exercise-scoped.</summary>
+    public DbSet<ExerciseScenario> ExerciseScenarios => Set<ExerciseScenario>();
+
+    /// <summary>The engine's lowering safety controls, one row per exercise (engine-runtime/07). Exercise-scoped.</summary>
+    public DbSet<EngineSafetyState> EngineSafetyStates => Set<EngineSafetyState>();
 
     /// <summary>The edit history of participants' own posts (demo-feedback/17, DF-29..DF-31). Exercise-scoped (<see cref="IExerciseScoped"/>).</summary>
     public DbSet<PostEdit> PostEdits => Set<PostEdit>();
@@ -296,6 +311,8 @@ public class PulseDbContext : DbContext
             // bounded, backfilled from Name by the AdminIdentityFoundation migration.
             entity.Property(e => e.Slug).IsRequired().HasMaxLength(Organization.MaxSlugLength);
             entity.HasIndex(e => e.Slug).IsUnique();
+
+            entity.Property(e => e.LiveAiEnabled).IsRequired().HasDefaultValue(false);
 
             // NOT IOrganizationOwned / IOrganizationScoped: Organization IS the tenant scope, exactly as
             // Exercise is the exercise scope. It carries no filter of its own.
@@ -374,6 +391,7 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ComplianceChromeEnabled).IsRequired().HasDefaultValue(true);
             entity.Property(e => e.WatermarkEnabled).IsRequired().HasDefaultValue(true);
             entity.Property(e => e.IsPracticeMode).IsRequired().HasDefaultValue(false);
+            entity.Property(e => e.LiveAiEnabled).IsRequired().HasDefaultValue(true);
 
             // demo-feedback/01 (DF-12): the white-noise level. Required-WITH-DEFAULT 'off' (the TimeZone/Status shape),
             // so the migration adds it NOT NULL to the existing table and every existing exercise reads 'off'. The CLR
@@ -850,6 +868,7 @@ public class PulseDbContext : DbContext
             // enrollment whenever the session is projected (a lead change revokes nothing).
             entity.HasIndex(e => e.PersonId);
             entity.Property(e => e.Origin).HasMaxLength(Session.MaxOriginLength);
+            entity.Property(e => e.SignInMethod).HasMaxLength(Session.MaxSignInMethodLength);
 
             // M-6: no exercise (org scope) is an orgAdmin-only shape. One direction only — legacy revoked orgAdmin rows
             // keep their exercise; "orgAdmin => no exercise" is the session issuer's guard.
@@ -1144,6 +1163,27 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ProtectedToken).HasMaxLength(ParticipantLink.MaxProtectedTokenLength);
         });
 
+        // #529: one Cadence key per exercise, found by its hash. IExerciseScoped, so the loop below scopes it.
+        modelBuilder.Entity<CadenceLinkKey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired();
+            entity.HasIndex(e => e.ExerciseId).IsUnique();
+            entity.Property(e => e.KeyHash).IsRequired().HasMaxLength(CadenceLinkKey.KeyHashLength);
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+        });
+
+        modelBuilder.Entity<CadenceSignOnCode>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CodeHash).IsRequired().HasMaxLength(CadenceSignOnCode.CodeHashLength);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.HasIndex(e => e.StatementId).IsUnique();
+            entity.HasIndex(e => e.ExpiresAt);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(Person.MaxEmailLength);
+            entity.Property(e => e.CadenceUserId).IsRequired().HasMaxLength(CadenceSignOnCode.MaxCadenceUserIdLength);
+        });
+
         modelBuilder.Entity<ExerciseDayWord>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -1162,6 +1202,26 @@ public class PulseDbContext : DbContext
             // overwriting the other staff member's rotation and losing its increment. DayWordService re-reads and
             // re-applies (bounded). Model-only: the existing int column, no DDL.
             entity.Property(e => e.ReplacedCount).IsConcurrencyToken();
+        });
+
+        // easy-login/15: one group link per exercise, found by its hash. IExerciseScoped, so the loop below scopes it.
+        modelBuilder.Entity<ExerciseGroupLink>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired();
+            entity.HasIndex(e => e.ExerciseId).IsUnique();
+            entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(ExerciseGroupLink.MaxTokenHashLength);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.Property(e => e.ProtectedToken).IsRequired().HasMaxLength(ExerciseGroupLink.MaxProtectedTokenLength);
+        });
+
+        // easy-login/15: a guest's browser can create at most one account per exercise with one key.
+        modelBuilder.Entity<Account>(entity =>
+        {
+            entity.Property(e => e.GuestJoinKeyHash).HasMaxLength(Account.MaxGuestJoinKeyHashLength);
+            entity.HasIndex(e => new { e.ExerciseId, e.GuestJoinKeyHash })
+                .IsUnique()
+                .HasFilter("[GuestJoinKeyHash] IS NOT NULL");
         });
 
         // ==========================================================================================
@@ -1210,6 +1270,35 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.OverlayRegister).HasMaxLength(ExerciseRuntimeState.MaxOverlayRegisterLength);
             entity.Property(e => e.OverlayMessage).HasMaxLength(ExerciseRuntimeState.MaxOverlayMessageLength);
             entity.Property(e => e.OverlaySequence).IsRequired().HasDefaultValue(0L);
+        });
+
+        modelBuilder.Entity<ExerciseScenario>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.ExerciseId).ValueGeneratedNever();
+            entity.HasOne<Exercise>()
+                .WithOne()
+                .HasForeignKey<ExerciseScenario>(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(e => e.Situation).IsRequired().HasMaxLength(ExerciseScenario.MaxSituationLength);
+            entity.Property(e => e.Concern).IsRequired().HasMaxLength(ExerciseScenario.MaxConcernLength);
+            entity.Property(e => e.Expectation).IsRequired().HasMaxLength(ExerciseScenario.MaxExpectationLength);
+            entity.Property(e => e.Hashtag).HasMaxLength(ExerciseScenario.MaxHashtagLength);
+            entity.Property(e => e.CurveName).IsRequired().HasMaxLength(ExerciseScenario.MaxCurveNameLength);
+            entity.Property(e => e.StorylineStateJson).HasColumnType("nvarchar(max)");
+        });
+
+        modelBuilder.Entity<EngineSafetyState>(entity =>
+        {
+            entity.HasKey(e => e.ExerciseId);
+            entity.Property(e => e.ExerciseId).ValueGeneratedNever();
+            entity.HasOne<Exercise>()
+                .WithOne()
+                .HasForeignKey<EngineSafetyState>(e => e.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(e => e.DegradedReason).HasMaxLength(EngineSafetyState.MaxDegradedReasonLength);
         });
 
         modelBuilder.Entity<PostEdit>(entity =>

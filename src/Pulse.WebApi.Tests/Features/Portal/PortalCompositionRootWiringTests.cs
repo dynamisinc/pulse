@@ -19,6 +19,7 @@ using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Portal;
 using Pulse.WebApi.Features.Portal.Config;
 using Pulse.WebApi.Features.Portal.Contracts;
+using Pulse.WebApi.Features.Portal.Seed;
 using Xunit;
 
 /// <summary>
@@ -137,6 +138,36 @@ public sealed class PortalCompositionRootWiringTests
             "{0} {1}: an anonymous caller is refused before any handler or database work (an unwired route would 404)",
             method,
             pattern);
+    }
+
+    [Fact]
+    public void ProgramCs_ResolvesTheFillerSeedService_AndMapsTheSeedRoute_ExactlyOnce()
+    {
+        using var factory = new WiringProbeFactory();
+        using (var scope = factory.Services.CreateScope())
+        {
+            ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = Guid.NewGuid();
+            scope.ServiceProvider.GetRequiredService<FillerSeedService>().Should().NotBeNull("story 21's service is registered by AddPortal");
+        }
+
+        factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Count(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, FillerSeedEndpoints.Route, StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") ?? false))
+            .Should().Be(1, "POST /api/portal/filler/seed is wired exactly once (MapPortal -> MapPortalFillerSeed)");
+        FillerSeedEndpoints.Route.Should().Be("/api/portal/filler/seed", "the frozen path the frontend calls");
+    }
+
+    [Fact]
+    public async Task AnAnonymousSeed_IsRefused_NeverA404()
+    {
+        using var factory = new WiringProbeFactory(resolveExercise: true);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync(new Uri(FillerSeedEndpoints.Route, UriKind.Relative), content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "an anonymous caller is refused before any database work");
     }
 
     /// <summary>

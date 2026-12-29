@@ -271,6 +271,16 @@ public static class ExerciseLifecycleStates
         BehaviourOf(state).ParticipantReadsAccepted;
 
     /// <summary>
+    /// Whether the run is over (<c>completed</c> or <c>archived</c>), so nothing may still be fired or published into it
+    /// (#640). An unknown literal is not "over": the callers' other checks decide it.
+    /// </summary>
+    /// <param name="state">A canonical or legacy lifecycle literal.</param>
+    /// <returns><c>true</c> after EndEx.</returns>
+    public static bool HasEnded(string? state) =>
+        TryParse(state, out var canonical)
+        && canonical is Completed or Archived;
+
+    /// <summary>
     /// The per-state behaviour hooks (AC7) other subsystems subscribe to instead of each keeping its own copy
     /// of the lifecycle. <c>exercise-build-golive</c> reads the transitions; <c>exercise-clock</c> reads
     /// <see cref="ExerciseLifecycleBehaviour.ClockRuns"/>; E8 reads

@@ -255,7 +255,7 @@ function ControllerConsoleContent() {
   // then hands the id back to the palette so it closes and the dock opens.
   const renderPersonaResults = useCallback(
     ({ query, onSelectPersona }: CommandPalettePersonaSlot) => (
-      <Stack sx={{ gap: 1.25 }}>
+      <Stack sx={{ gap: 1.25, p: 1.5 }}>
         {/* "+ New persona" (persona-create, #55): first in tab order so it is one Tab from the
             search; gated inside (planner/controller only). The new persona becomes the active
             one, so selecting it here closes the palette and opens the dock to post as it. */}
@@ -342,7 +342,9 @@ function ControllerConsoleContent() {
  */
 function ConsoleWorkArea() {
   const { active } = usePreview()
-  return active ? <PreviewAsParticipant /> : <ControllerConsoleContent />
+  return active
+    ? <PreviewAsParticipant defaultChannel="social" />
+    : <ControllerConsoleContent />
 }
 
 /**

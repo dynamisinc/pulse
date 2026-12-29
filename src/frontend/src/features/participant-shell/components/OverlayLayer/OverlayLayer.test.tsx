@@ -215,6 +215,21 @@ describe('OverlayLayer — pause leaves the alert bar visible; EndEx covers it (
     expect(assertive).toHaveAttribute('aria-live', 'assertive')
   })
 
+  it('announces an alert that loads after the dialog opened as active, not as changed', () => {
+    mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register: 'in-fiction' }))
+    render(<OverlayLayer />)
+    const polite = screen.getByTestId('pulse-overlay-pause-alert-live')
+    const assertive = screen.getByTestId('pulse-overlay-pause-alert-live-assertive')
+    expect(polite).toBeEmptyDOMElement()
+    expect(assertive).toBeEmptyDOMElement()
+
+    act(() => alertPauseBridge.setAlert('EMERGENCY: Evacuate now.', 'emergency'))
+    expect(assertive).toHaveTextContent(/^Active alert\. EMERGENCY: Evacuate now\.$/)
+    expect(polite).toBeEmptyDOMElement()
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      'Active alert. EMERGENCY: Evacuate now.')
+  })
+
   it('announces "Alert cleared." politely when the alert clears mid-pause', () => {
     act(() => alertPauseBridge.setAlert('EMERGENCY: Evacuate now.', 'emergency'))
     mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register: 'in-fiction' }))
@@ -421,6 +436,18 @@ describe('OverlayLayer — only break-fiction gets the alarm treatment', () => {
 })
 
 describe('OverlayLayer — accessibility (NFR-001): modal role + trapped focus', () => {
+  it.each(['in-fiction', 'out-of-fiction'] as const)(
+    'carries the connection notice inside the %s pause dialog, where screen readers can reach it',
+    register => {
+      mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register }))
+
+      render(<OverlayLayer />)
+
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByTestId('pulse-connection-notice-mirror')).toBeInTheDocument()
+    },
+  )
+
   it('pause is role="dialog" (not alertdialog) with aria-modal, and receives focus on activation', () => {
     mockUseOverlayState.mockReturnValue(overlayState({ state: 'pause', register: 'in-fiction' }))
 

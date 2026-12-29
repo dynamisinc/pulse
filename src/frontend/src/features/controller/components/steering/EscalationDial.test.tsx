@@ -386,8 +386,8 @@ describe('EscalationDial — explanatory UX (story 09, AC5)', () => {
     await renderDial()
 
     const legend = screen.getByTestId('escalation-dial-actual-target-legend')
-    expect(legend).toHaveTextContent(/ACTUAL = current real-world attention/i)
-    expect(legend).toHaveTextContent(/TARGET = your controller-set goal/i)
+    expect(legend).toHaveTextContent(/ACTUAL \d+attention right now/i)
+    expect(legend).toHaveTextContent(/TARGET \w+the level you want/i)
   })
 
   it('exposes a one-line phase-meaning description via an accessible tooltip WITHOUT destroying the phase label\'s accessible name (Gate-1 W-003)', async () => {

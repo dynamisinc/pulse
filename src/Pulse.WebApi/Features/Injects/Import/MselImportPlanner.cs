@@ -791,6 +791,10 @@ public sealed record PlannedMedia(Guid AssetId, string Alt);
 /// Whether the file has at least one of the <c>Pulse Likes</c> / <c>Pulse Reposts</c> / <c>Pulse Replies</c> headers.
 /// Then the file is the source for all three (blank is not set); without any, an update keeps the item's baseline.
 /// </param>
+/// <param name="KeepExistingMedia">
+/// Whether an update keeps the item's attachments (#529: Cadence has none to send). A file never sets it: there, no
+/// <c>Pulse Media</c> means no attachments.
+/// </param>
 public sealed record ImportCandidate(
     string ExternalRef,
     string Title,
@@ -804,7 +808,8 @@ public sealed record ImportCandidate(
     int? BaselineLike,
     int? BaselineRepost,
     int? BaselineReply,
-    bool EngagementInFile);
+    bool EngagementInFile,
+    bool KeepExistingMedia = false);
 
 /// <summary>One data row's plan: a final outcome (skipped/failed), or a candidate the queue decides on.</summary>
 public sealed class PlannedImportRow
@@ -895,6 +900,18 @@ public sealed class PlannedImportRow
         ImportCandidate candidate,
         IReadOnlyList<string> warnings) =>
         new(rowNumber, injectNumber, title, personaHandle, plannedMinute, null, null, candidate, warnings);
+
+    /// <summary>
+    /// This row as another product sent it rather than a file (#529): with the planned minute it was sent with, and
+    /// keeping the attachments a controller added in the console. A skipped or failed row is returned as it is.
+    /// </summary>
+    /// <param name="plannedMinute">The planned minute.</param>
+    /// <returns>The row.</returns>
+    public PlannedImportRow AsSent(int? plannedMinute) => Candidate is null
+        ? this
+        : new(
+            RowNumber, InjectNumber, Title, PersonaHandle, plannedMinute, FinalStatus, Message,
+            Candidate with { PlannedMinute = plannedMinute, KeepExistingMedia = true }, Warnings);
 
     /// <summary>The report row for this plan with <paramref name="status"/> and the given extra message.</summary>
     /// <param name="status">The status.</param>

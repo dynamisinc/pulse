@@ -67,6 +67,11 @@
  * runs on every route (the rail's bell keeps counting on Home), and starts only for an
  * interactive, persona-bound, not read-only participant.
  *
+ * DIRECT MESSAGES (story 04). `useDmAvailability()` is called HERE, once: it drives the
+ * Messages item and its unread count, and is published through `DmContext` for the page
+ * and the profile's Message button. On `/messages` the right rail is not rendered and the
+ * main column widens to hold the two panes.
+ *
  * SCENARIO TIME: nothing in this file renders time. Every post still renders its own
  * scenario-time stamp (COR-053).
  *
@@ -86,6 +91,7 @@ import { BottomTabBar } from './layout/BottomTabBar'
 import { NavRail } from './layout/NavRail'
 import { NotificationsEngine } from './notifications/NotificationsEngine'
 import { RightRailContent } from './layout/RightRailContent'
+import { DmContext, useDmAvailability } from './messages/dmAvailability'
 import { SocialDirectoryProvider } from './layout/SocialDirectoryProvider'
 import { SocialNavigationProvider } from './layout/SocialNavigationProvider'
 import { SocialRoutes } from './layout/SocialRoutes'
@@ -128,6 +134,9 @@ function SocialFrame() {
   const { location, kind } = useSocialNavigation()
   // Phones (< 600px) get the bottom tab bar instead of the left rail (MT-D2).
   const phone = usePhoneLayout()
+  const dm = useDmAvailability()
+  const dmNav = dm.status === 'available' ? { messagesUnread: dm.unread } : {}
+  const onMessages = matchSocialRoute(location.pathname) === 'messages'
 
   const mainRef = useRef<HTMLElement>(null)
   const postButtonRef = useRef<HTMLButtonElement>(null)
@@ -204,37 +213,44 @@ function SocialFrame() {
 
       {/* `inert` while the compose modal is open: nothing behind it can take focus
           or be read by assistive tech (the modal also traps Tab itself). */}
-      <div className={styles.frame} inert={composeOpen && mayCompose}>
-        {phone ? (
-          <BottomTabBar
-            {...(canCompose ? { onCompose: openCompose } : {})}
-            postButtonRef={postButtonRef}
-            self={self}
-            showNotifications={affordancesAvailable(variant)}
-          />
-        ) : (
-          <NavRail
-            {...(canCompose ? { onCompose: openCompose } : {})}
-            postButtonRef={postButtonRef}
-            self={self}
-            showAccount={showAccount && !awaitingSelf}
-            showNotifications={affordancesAvailable(variant)}
-          />
-        )}
-
-        <main
-          id={MAIN_ID}
-          ref={mainRef}
-          tabIndex={-1}
-          className={styles.main}
-          data-testid="social-main"
-          data-route={matchSocialRoute(location.pathname)}
+      <DmContext.Provider value={dm}>
+        <div
+          className={onMessages ? `${styles.frame} ${styles.frameMessages}` : styles.frame}
+          inert={composeOpen && mayCompose}
         >
-          <SocialRoutes />
-        </main>
+          {phone ? (
+            <BottomTabBar
+              {...(canCompose ? { onCompose: openCompose } : {})}
+              postButtonRef={postButtonRef}
+              self={self}
+              showNotifications={affordancesAvailable(variant)}
+              {...dmNav}
+            />
+          ) : (
+            <NavRail
+              {...(canCompose ? { onCompose: openCompose } : {})}
+              postButtonRef={postButtonRef}
+              self={self}
+              showAccount={showAccount && !awaitingSelf}
+              showNotifications={affordancesAvailable(variant)}
+              {...dmNav}
+            />
+          )}
 
-        <RightRailContent />
-      </div>
+          <main
+            id={MAIN_ID}
+            ref={mainRef}
+            tabIndex={-1}
+            className={styles.main}
+            data-testid="social-main"
+            data-route={matchSocialRoute(location.pathname)}
+          >
+            <SocialRoutes />
+          </main>
+
+          {!onMessages && <RightRailContent />}
+        </div>
+      </DmContext.Provider>
 
       {/* Outside the (inert-while-composing) frame on purpose: see the header. */}
       <NotificationsEngine />

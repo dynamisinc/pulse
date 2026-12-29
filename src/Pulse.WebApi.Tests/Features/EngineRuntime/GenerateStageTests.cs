@@ -195,4 +195,31 @@ public sealed class GenerateStageTests
             Enumerable.Range(1, GenerateStage.DefaultMaxAttempts).Select(attempt => (attempt, attempt - 1)),
             "each attempt is announced before its provider call is made");
     }
+
+    [Fact]
+    public async Task GenerateAsync_LiveAiSwitchedOffBeforeAReRoll_IsDropped_KeepingTheCallAlreadyMade()
+    {
+        var stage = new GenerateStage(new OffAfterOneCallProvider(), new PromptAssembler());
+
+        var result = await stage.GenerateAsync(RequestFor([Dossier("@rosa")]));
+
+        result.Disposition.Should().Be(GenerateDisposition.Dropped);
+        result.Generation.Should().NotBeNull("the first call was made and paid for, so usage must still count it");
+        result.Attempts.Should().Be(1);
+    }
+
+    /// <summary>Returns one burst the guard refuses, then reports live AI as switched off.</summary>
+    private sealed class OffAfterOneCallProvider : IGenerationProvider
+    {
+        private readonly StubGenerationProvider _first = new([
+            new GeneratedPost("@gen0", "the exercise is over, everyone go home", 0.0, []),
+        ]);
+
+        public string Name => _first.Name;
+
+        public GenerationGovernance Governance => _first.Governance;
+
+        public Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken = default) =>
+            _first.Calls == 0 ? _first.GenerateAsync(request, cancellationToken) : throw new LiveAiOffException();
+    }
 }

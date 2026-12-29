@@ -52,6 +52,13 @@
  * stage mounts the channel at its default moment, `now` — the live scenario clock.
  * Scenario time only (COR-053), never wall-clock.
  *
+ * CHANNEL CHOICE AND NOTICES (exercise-portal story 24). A surface that passes
+ * `defaultChannel` gets a Social / Portal radio group (only when this deployment offers Portal);
+ * without it the stage is Social, as before (the evaluator). The choice is not stored. The strip
+ * also says: Portal is off for this exercise; saved settings are shown, not unsaved input; and,
+ * politely, which link the preview did not follow. A link to another channel is followed
+ * inside the stage, with a Back button; a followed channel participants cannot open is named.
+ *
  * WHAT THE SWAP COSTS (decided, not accidental). The console's work area unmounts for
  * as long as the preview is up, so React state it held is gone on Exit. What SURVIVES
  * lives above the swap or in a module store: the active persona (`ActivePersonaProvider`),
@@ -80,30 +87,192 @@
  * no participant tokens in the staff strip.
  */
 
-import { useMemo } from 'react'
-import { Box, Stack, Typography } from '@mui/material'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Box, FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faXmark } from '@fortawesome/free-solid-svg-icons'
+import {
+  faArrowLeft,
+  faCircleInfo,
+  faTriangleExclamation,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
+import { useEnabledChannelIds } from '@/features/controller/portalSetup/usePortalSetup'
 import {
   STAFF_COARSE_POINTER_MEDIA,
   STAFF_TOUCH_TARGET_PX,
   staffShellTokens,
 } from '../staffShellTokens'
-import { PREVIEW_FRAME_FULL_WIDTH_PX, PREVIEW_FRAME_NAV_WIDTH_PX } from '../previewFrameMetrics'
-import { resolvePreviewMomentInstant, usePreview } from '../previewContext'
-import { PreviewChannelHost } from './PreviewChannelHost'
+import {
+  PREVIEW_FRAME_FULL_WIDTH_PX,
+  PREVIEW_FRAME_NAV_WIDTH_PX,
+  PREVIEW_FRAME_PORTAL_WIDTH_PX,
+} from '../previewFrameMetrics'
+import { resolvePreviewMomentInstant, usePreview, type PreviewChannel } from '../previewContext'
+import {
+  PreviewChannelHost,
+  type PreviewedChannel,
+  type PreviewedChannelId,
+} from './PreviewChannelHost'
+import type { PreviewHistory } from '../previewRouter'
 import { PreviewErrorBoundary } from './PreviewErrorBoundary'
 
 /** The accessible name of the preview's region (Gate-2 W-3). */
 export const PREVIEW_REGION_LABEL = 'Participant preview (read-only)'
 
-export function PreviewAsParticipant() {
+/** The names staff read for a link the preview did not follow. */
+function linkName(pathname: string | null): string {
+  if (pathname === null) return 'outside'
+  const first = (pathname.split('/')[1] ?? '').toLowerCase()
+  const names: Record<string, string> = {
+    news: 'News',
+    press: 'Press',
+    weather: 'Weather',
+    portal: 'Portal',
+    alerts: 'alerts history',
+    staff: 'staff',
+    login: 'sign-in',
+  }
+  return names[first] ?? 'Social'
+}
+
+const CHANNEL_NAMES: Record<PreviewedChannelId, string> = {
+  social: 'Social',
+  portal: 'Portal',
+  news: 'News',
+  weather: 'Weather',
+  press: 'Press',
+}
+
+/** Why a followed channel shows the participant not-found. */
+function blockedText({ id, blocked }: PreviewedChannel): string {
+  const where = blocked === 'hidden' ? 'not available in this deployment' : 'off for this exercise'
+  return `${CHANNEL_NAMES[id]} is ${where}: participants cannot open it`
+}
+
+/** A staff notice in the strip: icon and words, never colour alone. */
+function StripNotice({
+  icon,
+  testId,
+  children,
+}: {
+  readonly icon: typeof faCircleInfo
+  readonly testId: string
+  readonly children: string
+}) {
+  return (
+    <Typography
+      component="div"
+      role="note"
+      data-testid={testId}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.75,
+        width: '100%',
+        fontSize: 12,
+        fontWeight: 700,
+        color: staffShellTokens.accent.secondaryText,
+      }}
+    >
+      <FontAwesomeIcon icon={icon} aria-hidden="true" />
+      {children}
+    </Typography>
+  )
+}
+
+/** Mounted only while Portal is shown: says so when the exercise has Portal off. */
+function PortalOffNotice() {
+  // `data` is absent while loading or unreadable: no notice is better than a wrong one.
+  const channels = useEnabledChannelIds()
+  if (!channels.data || channels.data.includes('portal')) return null
+  return (
+    <StripNotice icon={faTriangleExclamation} testId="preview-portal-off">
+      Portal is off for this exercise: participants cannot open it
+    </StripNotice>
+  )
+}
+
+/** Read by assistive tech, not seen. */
+const visuallyHidden = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const
+
+/** The strip's pill buttons (Back, Exit). */
+const stripButtonSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.625,
+  border: `1px solid ${staffShellTokens.toolstrip.borderColor}`,
+  borderRadius: '999px',
+  background: 'transparent',
+  color: staffShellTokens.accent.secondaryText,
+  font: '700 11px ui-sans-serif, system-ui, sans-serif',
+  px: 1.25,
+  py: 0.625,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+  flex: 'none',
+  // 44px under a coarse pointer, as real layout space (story 13).
+  [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
+} as const
+
+export interface PreviewAsParticipantProps {
+  /**
+   * The channel to open on. Passing it offers the Social / Portal choice; without it the
+   * stage shows Social.
+   */
+  readonly defaultChannel?: PreviewChannel
+  /** The surface behind the stage holds unsaved input (the preview shows saved settings). */
+  readonly hasUnsavedInput?: boolean
+}
+
+export function PreviewAsParticipant({
+  defaultChannel,
+  hasUnsavedInput = false,
+}: PreviewAsParticipantProps = {}) {
   const { moment, toggle, returnFocus } = usePreview()
 
   // One instant per selected moment (always the default, `now`, while no picker is rendered): the
   // channel below must not re-render (and every memoized feed row with it) because the staff
   // strip did.
   const momentInstant = useMemo(() => resolvePreviewMomentInstant(moment), [moment])
+
+  const offersChoice = defaultChannel !== undefined && isChannelOffered('portal')
+  const [chosen, setChosen] = useState<PreviewChannel>(defaultChannel ?? 'social')
+  const channel: PreviewChannel = offersChoice ? chosen : 'social'
+
+  // Opening moves focus into the named region (NFR-001).
+  const frameRef = useRef<HTMLElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    frameRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  // The refused-link message. `count` alternates a trailing space, so the same link pressed
+  // twice still changes the live region and is announced again.
+  const [refusal, setRefusal] = useState({ text: '', count: 0 })
+  const onRefused = useCallback((pathname: string | null) => {
+    setRefusal(current => ({
+      text: `Preview doesn't open ${linkName(pathname)} links`,
+      count: current.count + 1,
+    }))
+  }, [])
+  // A new page starts at the top, with no stale message.
+  const [history, setHistory] = useState<PreviewHistory | null>(null)
+  const onNavigated = useCallback((_pathname: string, next: PreviewHistory) => {
+    if (stageRef.current) stageRef.current.scrollTop = 0
+    setRefusal(current => (current.text === '' ? current : { ...current, text: '' }))
+    setHistory(next)
+  }, [])
+
+  // The channel on screen: the chosen one, or one reached by a link.
+  const [followed, setFollowed] = useState<PreviewedChannel>({ id: channel, blocked: null })
 
   // Exit unmounts this stage, and the button the keyboard user pressed with it: hand focus back to
   // the control that OPENED the preview (the header toggle, which stays mounted) in the same
@@ -153,6 +322,53 @@ export function PreviewAsParticipant() {
           PREVIEW AS PARTICIPANT — READ-ONLY
         </Typography>
 
+        {offersChoice && (
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+            {/* The starting channel only: a followed link does not move the checked radio. */}
+            <Typography aria-hidden sx={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+              Start on
+            </Typography>
+            <RadioGroup
+              row
+              aria-label="Start on"
+              name="preview-channel"
+              value={channel}
+              onChange={event => {
+                setChosen(event.target.value === 'portal' ? 'portal' : 'social')
+                setRefusal({ text: '', count: 0 })
+                setHistory(null)
+              }}
+            >
+              {(['social', 'portal'] as const).map(value => (
+                <FormControlLabel
+                  key={value}
+                  value={value}
+                  control={<Radio size="small" />}
+                  label={value === 'social' ? 'Social' : 'Portal'}
+                  sx={{
+                    mr: 1.5,
+                    '& .MuiFormControlLabel-label': { fontSize: 12, fontWeight: 700 },
+                    [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
+                  }}
+                />
+              ))}
+            </RadioGroup>
+          </Stack>
+        )}
+
+        {history?.canGoBack && (
+          <Box
+            component="button"
+            type="button"
+            data-testid="preview-back"
+            onClick={history.back}
+            sx={stripButtonSx}
+          >
+            <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
+            Back in preview
+          </Box>
+        )}
+
         <Box sx={{ flex: 1 }} />
 
         <Typography
@@ -171,31 +387,52 @@ export function PreviewAsParticipant() {
           type="button"
           data-testid="preview-exit"
           onClick={exit}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.625,
-            border: `1px solid ${staffShellTokens.toolstrip.borderColor}`,
-            borderRadius: '999px',
-            background: 'transparent',
-            color: staffShellTokens.accent.secondaryText,
-            font: '700 11px ui-sans-serif, system-ui, sans-serif',
-            px: 1.25,
-            py: 0.625,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            flex: 'none',
-            // 44px under a coarse pointer, as real layout space (story 13).
-            [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
-          }}
+          sx={stripButtonSx}
         >
           <FontAwesomeIcon icon={faXmark} size="sm" />
           Exit preview
         </Box>
+
+        {followed.blocked !== null && (
+          <StripNotice icon={faTriangleExclamation} testId="preview-blocked">
+            {blockedText(followed)}
+          </StripNotice>
+        )}
+        {followed.id === 'portal' && followed.blocked === null && <PortalOffNotice />}
+        {hasUnsavedInput && (
+          <StripNotice icon={faCircleInfo} testId="preview-unsaved">
+            Showing saved settings. Your unsaved changes are not included.
+          </StripNotice>
+        )}
+        {/* Always mounted, so the first refusal is announced. */}
+        <Typography
+          component="div"
+          role="status"
+          data-testid="preview-refused"
+          sx={{
+            width: refusal.text ? '100%' : 0,
+            fontSize: 12,
+            fontWeight: 700,
+            color: staffShellTokens.accent.secondaryText,
+          }}
+        >
+          {refusal.text && (
+            <>
+              <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />{' '}
+              {refusal.text}
+              {refusal.count % 2 === 0 ? '\u00a0' : ''}
+            </>
+          )}
+          {/* Why a followed channel is not there. The note above shows it; this announces it. */}
+          {!refusal.text && followed.blocked !== null && (
+            <Box component="span" sx={visuallyHidden}>{blockedText(followed)}</Box>
+          )}
+        </Typography>
       </Stack>
 
       {/* 2. The stage: a neutral staff-world mat framing the participant-world render. */}
       <Box
+        ref={stageRef}
         data-testid="preview-stage"
         sx={{
           flex: 1,
@@ -213,6 +450,8 @@ export function PreviewAsParticipant() {
           // can tell where the participant's view starts (landmark navigation) and that it is a
           // read-only rendering, not the console. The channel inside brings the one `main`.
           component="section"
+          ref={frameRef}
+          tabIndex={-1}
           aria-label={PREVIEW_REGION_LABEL}
           data-testid="preview-frame"
           // The participant world starts here: the staff shell's focus rule stops at this edge.
@@ -232,19 +471,35 @@ export function PreviewAsParticipant() {
             // A transform makes this the containing block for `position: fixed`
             // descendants (the channel's skip link), keeping them off the staff header.
             transform: 'translateZ(0)',
-            // The channel's breakpoints are VIEWPORT media queries (3 columns at
-            // >= 1184px, nav + main at >= 840px): give the frame the width the matching
-            // breakpoint lays out for, and let the mat scroll when the work area is narrower.
-            [`@media (min-width: ${PREVIEW_FRAME_FULL_WIDTH_PX}px)`]: {
-              minWidth: PREVIEW_FRAME_FULL_WIDTH_PX,
-            },
-            [`@media (min-width: ${PREVIEW_FRAME_NAV_WIDTH_PX}px) and (max-width: ${PREVIEW_FRAME_FULL_WIDTH_PX - 1}px)`]: {
-              minWidth: PREVIEW_FRAME_NAV_WIDTH_PX,
-            },
+            // The channels' breakpoints are VIEWPORT media queries (Social: 3 columns at
+            // >= 1184px, nav + main at >= 840px; Portal: 2 columns at >= 1024px): give the
+            // frame the width the matching breakpoint lays out for, and let the mat scroll
+            // when the work area is narrower.
+            ...(followed.id !== 'social'
+              ? {
+                [`@media (min-width: ${PREVIEW_FRAME_PORTAL_WIDTH_PX}px)`]: {
+                  minWidth: PREVIEW_FRAME_PORTAL_WIDTH_PX,
+                },
+              }
+              : {
+                [`@media (min-width: ${PREVIEW_FRAME_FULL_WIDTH_PX}px)`]: {
+                  minWidth: PREVIEW_FRAME_FULL_WIDTH_PX,
+                },
+                [`@media (min-width: ${PREVIEW_FRAME_NAV_WIDTH_PX}px) and (max-width: ${PREVIEW_FRAME_FULL_WIDTH_PX - 1}px)`]: {
+                  minWidth: PREVIEW_FRAME_NAV_WIDTH_PX,
+                },
+              }),
           }}
         >
-          <PreviewErrorBoundary>
-            <PreviewChannelHost scenarioNow={momentInstant} />
+          {/* Keyed: each channel starts afresh, with a fresh error boundary. */}
+          <PreviewErrorBoundary key={channel}>
+            <PreviewChannelHost
+              channel={channel}
+              scenarioNow={momentInstant}
+              onRefused={onRefused}
+              onNavigated={onNavigated}
+              onChannel={setFollowed}
+            />
           </PreviewErrorBoundary>
         </Box>
       </Box>

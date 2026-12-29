@@ -188,6 +188,7 @@ internal static class RosterEntryProjection
         LiveSessions = liveSessions,
         LastSignInAt = account.LastLoginAt is { } lastLogin ? EasyLoginWire.Instant(lastLogin) : null,
         CreatedAt = EasyLoginWire.Instant(account.CreatedAt),
+        JoinedByGroupLink = account.GuestJoinKeyHash is null ? null : true,
         Warnings = warnings,
     };
 

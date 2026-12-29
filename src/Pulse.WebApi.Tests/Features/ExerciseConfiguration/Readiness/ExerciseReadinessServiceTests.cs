@@ -134,7 +134,7 @@ public sealed class ExerciseReadinessServiceTests
 
         var methods = Blocking(report, "sign-in-methods");
         methods.Status.Should().Be(ReadinessItemStatuses.NotChecked);
-        methods.Detail.Should().Be("Not checked yet — needs identity-auth-roles 22 (sign-in methods).");
+        methods.Detail.Should().Be("Pulse does not check this for you. Try one participant link before you start.");
         report.Ready.Should().BeTrue("a not-checked item never blocks");
     }
 
@@ -452,7 +452,7 @@ public sealed class ExerciseReadinessServiceTests
 
         item.Status.Should().Be(ReadinessItemStatuses.Open);
         item.Detail.Should().Be(
-            "No lead controller — swamped mode and autonomy raises are unavailable until a planner sets one.");
+            "No lead controller is set. Only a lead can let AI drafts post without review. Set one under Staff.");
         report.Ready.Should().BeTrue("no lead is a warning, not a blocker (§5.3)");
     }
 

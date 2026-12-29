@@ -40,7 +40,7 @@ const TONES: Readonly<Record<InjectStatus, Tone>> = {
   firing: { icon: faBolt, color: chrome.blue },
   fired: { icon: faCheck, color: chrome.green },
   skipped: { icon: faForwardStep, color: chrome.inkFaint },
-  failed: { icon: faTriangleExclamation, color: chrome.red },
+  failed: { icon: faTriangleExclamation, color: chrome.redText },
 }
 
 const MARKED_FIRED_TONE: Tone = { icon: faClipboardCheck, color: chrome.green }

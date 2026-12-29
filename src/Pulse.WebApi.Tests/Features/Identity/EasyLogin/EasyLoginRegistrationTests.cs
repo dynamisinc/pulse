@@ -85,6 +85,9 @@ public sealed class EasyLoginRegistrationTests
             ["Authentication:EasyLogin:WordPermitPerMinute"] = "20",
             ["Authentication:EasyLogin:DayRolloverHour"] = "3",
             ["Authentication:EasyLogin:MaxCardsPerRequest"] = "100",
+            ["Authentication:EasyLogin:GroupLinkEnabled"] = "true",
+            ["Authentication:EasyLogin:GuestJoinPermitPerMinute"] = "250",
+            ["Authentication:EasyLogin:GroupLinkValidDays"] = "14",
         });
 
         provider.GetRequiredService<IOptions<EasyLoginOptions>>().Value.Should().BeEquivalentTo(new EasyLoginOptions
@@ -93,6 +96,9 @@ public sealed class EasyLoginRegistrationTests
             WordPermitPerMinute = 20,
             DayRolloverHour = 3,
             MaxCardsPerRequest = 100,
+            GroupLinkEnabled = true,
+            GuestJoinPermitPerMinute = 250,
+            GroupLinkValidDays = 14,
         });
     }
 
@@ -105,6 +111,8 @@ public sealed class EasyLoginRegistrationTests
     [InlineData("JoinPermitPerMinute", "abc")]
     [InlineData("WordPermitPerMinute", "-5")]
     [InlineData("WordPermitPerMinute", "1e3")]
+    [InlineData("GuestJoinPermitPerMinute", "0")]
+    [InlineData("GroupLinkValidDays", "91")]
     [InlineData("MaxCardsPerRequest", "0")]
     [InlineData("MaxCardsPerRequest", "99999999999")]
     public async Task Options_OutOfRangeOrNonNumeric_FallBackToTheDefault_AndOnlyTheKeyIsLoggedOnceAtStartup(string name, string value)
@@ -132,6 +140,19 @@ public sealed class EasyLoginRegistrationTests
         var warnings = log.Messages.Where(m => m.Contains(key, StringComparison.Ordinal)).ToList();
         warnings.Should().ContainSingle("the refused key is logged once, at startup");
         warnings[0].Should().NotContain(value, "the log names the key, never the value");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("yes")]
+    [InlineData("1")]
+    public void TheGroupLinkSwitch_IsOffUnlessItSaysTrue(string? value)
+    {
+        // easy-login/15: an exception to COR-011, so a missing or mistyped value must never open it.
+        using var provider = BuildProvider(new Dictionary<string, string?> { ["Authentication:EasyLogin:GroupLinkEnabled"] = value });
+
+        provider.GetRequiredService<IOptions<EasyLoginOptions>>().Value.GroupLinkEnabled.Should().BeFalse();
     }
 
     [Fact]
@@ -336,6 +357,8 @@ public sealed class EasyLoginRegistrationTests
         nameof(EasyLoginOptions.WordPermitPerMinute) => options.WordPermitPerMinute,
         nameof(EasyLoginOptions.DayRolloverHour) => options.DayRolloverHour,
         nameof(EasyLoginOptions.MaxCardsPerRequest) => options.MaxCardsPerRequest,
+        nameof(EasyLoginOptions.GuestJoinPermitPerMinute) => options.GuestJoinPermitPerMinute,
+        nameof(EasyLoginOptions.GroupLinkValidDays) => options.GroupLinkValidDays,
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 

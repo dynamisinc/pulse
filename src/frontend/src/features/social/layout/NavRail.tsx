@@ -2,10 +2,11 @@
  * features/social/layout/NavRail.tsx
  * ---------------------------------------------------------------------------
  * The left rail of the three-column frame (demo-polish F1; D1-013 "240px nav
- * rail"): the Pulse logomark, the pill links **Home - Explore - Notifications -
- * Profile**, the **Post** button, and the account card. It is the `nav[aria-label="Primary"]`
- * landmark -- the whole rail, so the logo, the links, Post and the account card
- * are one navigation region, as on the platforms this mimics.
+ * rail"): the Pulse logomark, the pill links
+ * **Home - Explore - Notifications - Messages - Profile**, the **Post** button, and the
+ * account card. It is the `nav[aria-label="Primary"]` landmark -- the whole rail, so the logo,
+ * the links, Post and the account card are one navigation region, as on the platforms this
+ * mimics.
  *
  * LINKS ARE REAL ANCHORS (`<a href>`), not buttons: you can see the URL, copy it,
  * open it in a new tab. A plain left-click is intercepted and routed through the
@@ -33,7 +34,9 @@
  *     session itself: it asks the notifications store (`useNotificationsSummary`), so this
  *     component stays renderable on its own. A read-only, observer, kiosk, preview or
  *     persona-less session therefore gets no bell at all, never a disabled one (D1-011).
- *   - Messages is NOT here: out of scope, and a dangling door is worse than none.
+ *   - **Messages** (direct messages) appears only when the host passes `messagesUnread`, which
+ *     it does only while DMs are available to this viewer. Its badge and name carry the count
+ *     the same way the bell's do.
  *
  * THE BELL'S BADGE is the unread count as TEXT ("3", capped at "99+"), never a colour-only
  * dot, and the link's accessible name carries it: "Notifications, 3 unread" (just
@@ -60,6 +63,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBell,
+  faEnvelope,
   faFeatherPointed,
   faHashtag,
   faHouse,
@@ -69,6 +73,7 @@ import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import type { Persona } from '@/features/personas'
 import { formatUnreadBadge, notificationsLinkName } from '../notifications/unreadBadge'
 import { useNotificationsSummary } from '../notifications/useNotifications'
+import { messagesLinkName } from '../messages/dmUnread'
 import { ParticipantTooltip } from '../components/ParticipantTooltip'
 import { AccountCard } from './AccountCard'
 import { NAV_ICON_RAIL_QUERY } from './frameMetrics'
@@ -76,6 +81,7 @@ import { PulseLogo } from './PulseLogo'
 import {
   EXPLORE_PATH,
   HOME_PATH,
+  MESSAGES_PATH,
   NOTIFICATIONS_PATH,
   soleSegment,
   socialPaths,
@@ -106,10 +112,12 @@ export interface NavRailProps {
    * staff preview can never show a bell that belongs to another mount's session (D1-011).
    */
   showNotifications?: boolean
+  /** Unread direct messages. Omit it and Messages is ABSENT (no DMs for this viewer). */
+  messagesUnread?: number
 }
 
 interface NavItemSpec {
-  readonly id: 'home' | 'explore' | 'notifications' | 'profile'
+  readonly id: 'home' | 'explore' | 'notifications' | 'messages' | 'profile'
   readonly label: string
   readonly path: string
   readonly icon: IconDefinition
@@ -121,6 +129,7 @@ export function NavRail({
   self,
   showAccount,
   showNotifications = false,
+  messagesUnread,
 }: NavRailProps) {
   const { location } = useSocialNavigation()
   const handleLinkClick = useSocialLinkClick()
@@ -142,6 +151,9 @@ export function NavRail({
       icon: faBell,
     })
   }
+  if (messagesUnread !== undefined) {
+    items.push({ id: 'messages', label: 'Messages', path: MESSAGES_PATH, icon: faEnvelope })
+  }
   if (self !== undefined) {
     items.push({
       id: 'profile',
@@ -156,6 +168,7 @@ export function NavRail({
     if (item.id === 'home') return current === 'home'
     if (item.id === 'explore') return current === 'explore'
     if (item.id === 'notifications') return current === 'notifications'
+    if (item.id === 'messages') return current === 'messages'
     return self !== undefined && current === self.handle.toLowerCase()
   }
 
@@ -183,6 +196,11 @@ export function NavRail({
           {items.map(item => {
             const active = isActive(item)
             const isBell = item.id === 'notifications'
+            const isMail = item.id === 'messages'
+            const count = isBell ? unread : isMail ? messagesUnread ?? 0 : 0
+            const countedName = isBell
+              ? notificationsLinkName(unread)
+              : isMail ? messagesLinkName(count) : undefined
             return (
               <li key={item.id}>
                 <ParticipantTooltip
@@ -194,20 +212,20 @@ export function NavRail({
                     className={active ? `${styles.link} ${styles.linkActive}` : styles.link}
                     href={item.path}
                     aria-current={active ? 'page' : undefined}
-                    // The bell's name carries the count ("Notifications, 3 unread"); the badge
+                    // The name carries the count ("Notifications, 3 unread"); the badge
                     // below is the same count as visible TEXT, so it is hidden from AT.
-                    aria-label={isBell ? notificationsLinkName(unread) : undefined}
+                    aria-label={countedName}
                     onClick={event => handleLinkClick(event, item.path)}
                   >
                     <FontAwesomeIcon icon={item.icon} aria-hidden="true" className={styles.icon} />
                     <span className={styles.label}>{item.label}</span>
-                    {isBell && unread > 0 && (
+                    {count > 0 && (
                       <span
                         className={styles.badge}
                         aria-hidden="true"
-                        data-testid="notifications-badge"
+                        data-testid={`${item.id}-badge`}
                       >
-                        {formatUnreadBadge(unread)}
+                        {formatUnreadBadge(count)}
                       </span>
                     )}
                   </a>

@@ -54,7 +54,7 @@ export interface PinForAllActionProps {
 const ROW_BUTTON_SX = {
   minHeight: 0,
   minWidth: 0,
-  px: '8px',
+  px: '5px',
   py: '2px',
   borderRadius: '3px',
   fontSize: 11,

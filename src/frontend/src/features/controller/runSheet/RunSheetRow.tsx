@@ -30,7 +30,7 @@
  * a row selects it, so a keyboard shortcut always acts on the row you are in.
  */
 
-import type { Ref } from 'react'
+import { useEffect, useRef, type Ref } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -163,6 +163,12 @@ export function RunSheetRow({
   onMoveDown,
   rowRef,
 }: RunSheetRowProps) {
+  // The confirm opens under the row: bring it into view, or on a short screen Delete does nothing
+  // you can see.
+  const deleteConfirmRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (confirmingDelete) deleteConfirmRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [confirmingDelete])
   // Story 11 (DF-14): a non-controller gets only View (read-only) on a row.
   const canControl = useCanControl()
   // Story 17: planners may also edit / delete / reorder injects; fire, hold, skip stay controller.
@@ -416,6 +422,7 @@ export function RunSheetRow({
       {/* Inline delete confirm (not a modal) */}
       {confirmingDelete ? (
         <Box
+          ref={deleteConfirmRef}
           data-testid="row-delete-confirm"
           role="group"
           aria-label={`Confirm delete ${item.title}`}

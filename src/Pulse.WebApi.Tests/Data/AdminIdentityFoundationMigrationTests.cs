@@ -96,6 +96,8 @@ public sealed class AdminIdentityFoundationMigrationTests
         await db.MigrateToAsync(MigrationUnderTest);
 
         await using var after = db.CreateContext();
+        // The session service reads the current schema, so bring the database the rest of the way up first.
+        await after.Database.MigrateAsync();
         (await SessionServiceOver(after).GetCurrentAsync(accessToken)).Outcome.Should().NotBe(
             SessionQueryOutcome.Live, "the old access token no longer authenticates (GET /api/session → 401)");
         (await SessionServiceOver(after).RefreshAsync(refreshToken)).Outcome.Should().Be(

@@ -405,11 +405,9 @@ describe('locked while an upload is in flight', () => {
 })
 
 describe('entries that are not built yet', () => {
-  it('shows the Beat asset picker as a disabled, labelled entry, and the post embed as disabled', async () => {
+  it('are not offered: no dead buttons in front of the author', async () => {
     await mount()
-    const beat = screen.getByRole('button', { name: 'Beat asset (Coming with E9)' }) as HTMLButtonElement
-    expect(beat.disabled).toBe(true)
-    expect((screen.getByRole('button', { name: /Embed a Pulse post/ }) as HTMLButtonElement).disabled)
-      .toBe(true)
+    expect(screen.queryByRole('button', { name: /beat asset/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /embed a pulse post/i })).toBeNull()
   })
 })

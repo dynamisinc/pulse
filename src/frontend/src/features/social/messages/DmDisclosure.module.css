@@ -1,0 +1,28 @@
+/*
+ * features/social/messages/DmDisclosure.module.css
+ * The standing DM disclosure line (story 06). `--pc-ink` on `--pc-panel` is well above
+ * WCAG AA 4.5:1. Light only; no COBRA / MUI.
+ */
+
+.disclosure {
+  composes: tokens from '../theme/social.module.css';
+
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--pc-line);
+  background: var(--pc-panel);
+  color: var(--pc-ink);
+  font-family: 'Figtree', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}

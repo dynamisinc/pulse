@@ -40,6 +40,7 @@ import { faCircleExclamation, faFloppyDisk, faPlus, faXmark } from '@fortawesome
 import type { StaffPersona } from '@/features/personas'
 import { useMediaLibrary } from '@/core/media'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { DiscardDialog } from '../components/DiscardDialog'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton, RunSheetIconButton } from './RunSheetButtons'
 import { RunSheetField } from './RunSheetField'
@@ -140,6 +141,8 @@ export function InjectItemEditor({
   const [draft, setDraft] = useState<Draft>(() =>
     item && mode !== 'create' ? draftFromItem(item) : blankDraft(me ?? ''),
   )
+  const [opened] = useState(draft)
+  const [askingDiscard, setAskingDiscard] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [serverForm, setServerForm] = useState<string | undefined>()
   const [serverFields, setServerFields] = useState<Readonly<Record<string, string>>>({})
@@ -286,10 +289,17 @@ export function InjectItemEditor({
     }
   }
 
+  // One stray Esc must not throw away a burst someone spent five minutes typing.
+  const requestCancel = (): void => {
+    if (!readOnly && JSON.stringify(draft) !== JSON.stringify(opened)) setAskingDiscard(true)
+    else onCancel()
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (askingDiscard) return
     if (event.key === 'Escape') {
       event.preventDefault()
-      onCancel()
+      requestCancel()
     } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault()
       void submit()
@@ -324,8 +334,16 @@ export function InjectItemEditor({
           {heading}
         </Box>
         {item && mode !== 'create' ? <RunSheetStatusChip item={item} /> : null}
-        <RunSheetIconButton icon={faXmark} ariaLabel="Close editor" onClick={onCancel} />
+        <RunSheetIconButton icon={faXmark} ariaLabel="Close editor" onClick={requestCancel} />
       </Box>
+
+      {askingDiscard ? (
+        <DiscardDialog
+          title="Discard this item?"
+          onKeep={() => setAskingDiscard(false)}
+          onDiscard={onCancel}
+        />
+      ) : null}
 
       {readOnly && canEdit && item ? (
         <Box
@@ -365,7 +383,7 @@ export function InjectItemEditor({
             control={
               <Radio
                 size="small"
-                sx={{ color: chrome.inkMuted, '&.Mui-checked': { color: chrome.blue } }}
+                sx={{ color: chrome.inkMuted, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue } }}
               />
             }
             label={kind === 'post' ? 'Single post' : 'Burst (pile-on)'}
@@ -526,7 +544,7 @@ export function InjectItemEditor({
           label={readOnly ? 'Close' : 'Cancel'}
           ariaLabel={readOnly ? 'Close editor' : 'Cancel editing'}
           testId="editor-cancel"
-          onClick={onCancel}
+          onClick={requestCancel}
         />
         {!readOnly ? (
           <RunSheetButton

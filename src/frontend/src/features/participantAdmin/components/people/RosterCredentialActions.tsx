@@ -153,12 +153,12 @@ export function RosterCredentialActions({ entry, timeZone = 'UTC' }: RosterCrede
           <CobraLinkButton
             type="button"
             data-roster-action="resetLink"
-            aria-label={`Reset link for ${entry.name}`}
+            aria-label={`Password reset link for ${entry.name}`}
             startIcon={<FontAwesomeIcon icon={faLink} />}
             sx={BUTTON_SX}
             onClick={event => open('resetLink', event.currentTarget)}
           >
-            Reset link
+            Password reset link
           </CobraLinkButton>
         )
         : null}

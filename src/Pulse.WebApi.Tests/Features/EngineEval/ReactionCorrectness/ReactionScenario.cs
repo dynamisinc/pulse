@@ -158,6 +158,18 @@ internal sealed class ReactionScenario : IAsyncDisposable
         services.AddPauseTierSteering(); // the PauseTierRegistry the driver requires (CTL-023)
 
         var built = services.BuildServiceProvider();
+        using (var scope = built.CreateScope())
+        {
+            // #640: only a live exercise sends anything by itself.
+            var db = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
+            db.Exercises.Add(new Exercise
+            {
+                Id = exerciseId, OrganizationId = Organization.DefaultOrganizationId, Name = "Scenario",
+                Hostname = "scenario.example.com", TimeZone = "UTC", Status = "live",
+            });
+            db.SaveChanges();
+        }
+
         built.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
 
         var autonomy = built.GetRequiredService<EngineAutonomyRegistry>().GetOrCreate(exerciseId);

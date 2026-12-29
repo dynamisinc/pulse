@@ -1,8 +1,17 @@
 # Story: Engine state survives a restart — the kill switch and the cut-to-Fake lever hold, the loop comes back by itself  `[backend] [SAFETY-CRITICAL] [TIER-2 schema]`
 
-**Feature:** engine-runtime  ·  **Epic:** E8  ·  **Phase:** 2  ·  **Stack:** backend  ·  **Status:** Ready (decisions recorded 2026-10-17) — **gated** (see Gates); build post-demo
+**Feature:** engine-runtime  ·  **Epic:** E8  ·  **Phase:** 2  ·  **Stack:** backend  ·  **Status:** In progress — the lowering controls and the loop reload are built; the rest is below
 **Requirements:** ADP-042 (kill switch / degraded mode), ADP-040 (review queue), CTL-034, ADP-011, ADP-002a, COR-001, XC-004, NFR-005, NFR-003 (E8 arch §8.1/§8.2/§8.4)  ·  **Design decisions:** D5-014/1.1 (auto-HOLD, never auto-send; inherited, not re-decided)  ·  **Issue:** —
 **Wave:** Session C wave C3 (`docs/NEXT-WAVE-SESSION-BRIEF.md` §C4)  ·  **World:** staff/backend. No participant surface; the only UI touch is one staff banner on the existing controller engine cockpit (COBRA).
+
+## What is built, and what is left
+
+**Built** (with `engine-content-seed/04`): the kill switch, the degraded clamp and cut-to-Fake are stored
+(`EngineSafetyStates`) and applied at startup before anything ticks. If those rows cannot be read, generation starts
+stopped for every exercise until its lead restores it. The loop of a live or paused exercise comes back with its story.
+
+**Left:** Delayed-auto, swamped mode, ambient and auto-confirm are not stored, so they start off; the staff banner that offers
+to restore them; the tier policy; `engine.state_restored` telemetry.
 
 ## Context
 

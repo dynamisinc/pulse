@@ -247,6 +247,35 @@ public sealed class RosterService
     }
 
     /// <summary>
+    /// Stages the account and citizen persona of a guest who joined with the group link (story 15), by the rules a staff
+    /// add follows, on the caller's context. Never matches, updates or binds anything that already exists, and issues no
+    /// personal link. Does not save. The caller has already checked the name (<c>GuestDisplayName</c>) and that it is free.
+    /// </summary>
+    /// <param name="exerciseId">The host-resolved exercise.</param>
+    /// <param name="name">The accepted name.</param>
+    /// <param name="now">The server clock.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The staged account, or <c>null</c> when the roster rules would not create a new person from the name.</returns>
+    internal async Task<Account?> StageGuestAsync(
+        Guid exerciseId,
+        string name,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var (workspace, _) = await LoadWorkspaceAsync(track: false, cancellationToken);
+        var outcome = workspace.Apply(RosterRowRules.Normalize(new RosterRowWrite { Name = name }));
+        if (outcome.Status != RosterRowStatuses.Created || outcome.Participant is not { PersonaCreated: true } participant)
+        {
+            return null;
+        }
+
+        AddCreatedPersona(exerciseId, participant);
+        var account = NewAccount(exerciseId, participant, now);
+        _dbContext.Accounts.Add(account);
+        return account;
+    }
+
+    /// <summary>
     /// Resolves the staff caller, their role on the resolved exercise and that exercise's facts, failing closed: no
     /// staff session or no resolved scope is 401, a role other than controller or planner is 403 (defense in depth
     /// behind <see cref="RosterStaffRoleFilter"/>), and a scope with no exercise row is 401.
@@ -358,31 +387,9 @@ public sealed class RosterService
 
         foreach (var participant in workspace.Created)
         {
-            AddCreatedPersona(caller, participant);
+            AddCreatedPersona(caller.ExerciseId, participant);
 
-            var account = new Account
-            {
-                Id = participant.Id,
-                ExerciseId = caller.ExerciseId,
-                Username = participant.SignInName,
-                DisplayName = participant.Name,
-                Agency = participant.Agency,
-                JobRole = participant.JobRole,
-                Email = participant.Email,
-                CredentialHash = null,
-                CreatedAt = now,
-                PersonaAutoCreated = participant.PersonaAutoCreated,
-
-                // identity-auth-roles/16: the participant-role enrollment carries the role and the persona.
-                Enrollment = new Enrollment
-                {
-                    Id = Guid.NewGuid(),
-                    ExerciseId = caller.ExerciseId,
-                    Role = participant.ExerciseRole,
-                    PersonaId = participant.Persona?.Id,
-                    CreatedAt = now,
-                },
-            };
+            var account = NewAccount(caller.ExerciseId, participant, now);
             _dbContext.Accounts.Add(account);
 
             // The staff caller who provisioned the participant is recorded as the issuer. A link the issuer staged as
@@ -400,7 +407,7 @@ public sealed class RosterService
         {
             // A matched participant who had no persona gets one (implementation.md, amended f07c1ea). Enrollment.PersonaId has
             // no foreign key, so the persona row must be inserted here or the id would dangle. No link is issued for them.
-            AddCreatedPersona(caller, participant);
+            AddCreatedPersona(caller.ExerciseId, participant);
 
             var account = accountsById[participant.Id];
             account.DisplayName = participant.Name;
@@ -438,13 +445,38 @@ public sealed class RosterService
     }
 
     /// <summary>Inserts the auto citizen persona this request created for <paramref name="participant"/>, if it created one.</summary>
-    private void AddCreatedPersona(RosterCaller caller, RosterParticipant participant)
+    private void AddCreatedPersona(Guid exerciseId, RosterParticipant participant)
     {
         if (participant.PersonaCreated && participant.Persona is { } persona)
         {
-            _dbContext.Personas.Add(CitizenPersonaFactory.Create(persona.Id, caller.ExerciseId, participant.Name, persona.Handle));
+            _dbContext.Personas.Add(CitizenPersonaFactory.Create(persona.Id, exerciseId, participant.Name, persona.Handle));
         }
     }
+
+    /// <summary>The account row for a participant the workspace created: no credential, scoped to the exercise.</summary>
+    private static Account NewAccount(Guid exerciseId, RosterParticipant participant, DateTimeOffset now) => new()
+    {
+        Id = participant.Id,
+        ExerciseId = exerciseId,
+        Username = participant.SignInName,
+        DisplayName = participant.Name,
+        Agency = participant.Agency,
+        JobRole = participant.JobRole,
+        Email = participant.Email,
+        CredentialHash = null,
+        CreatedAt = now,
+        PersonaAutoCreated = participant.PersonaAutoCreated,
+
+        // identity-auth-roles/16: the participant-role enrollment carries the role and the persona.
+        Enrollment = new Enrollment
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            Role = participant.ExerciseRole,
+            PersonaId = participant.Persona?.Id,
+            CreatedAt = now,
+        },
+    };
 
     private static RosterImportRowDto ToReportRow(int rowNumber, RosterRowInput input, RosterRowOutcome outcome)
     {

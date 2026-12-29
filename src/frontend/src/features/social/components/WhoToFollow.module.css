@@ -91,7 +91,6 @@
 .nameRow {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
 }
@@ -112,11 +111,20 @@
 }
 
 .handle {
+  overflow: hidden;
   color: var(--wtf-ink-muted);
   font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bio {
+  /* A taste of the bio; the profile has all of it. Unclamped, one account filled the rail. */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   margin-top: 2px;
   overflow-wrap: break-word;
   color: var(--wtf-ink);

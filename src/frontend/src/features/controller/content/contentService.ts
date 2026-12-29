@@ -178,6 +178,14 @@ export function createLiveContentService(): ContentService {
       return data.filter((row): row is StaffOutletDto => isOutletDto(row) && isRecord(row)
         && typeof row.enabled === 'boolean')
     },
+    async addDefaultOutlets(channelId) {
+      const data = await call(() => api.post<unknown>('/outlets/defaults', { channelId }))
+      if (!isRecord(data) || !Array.isArray(data.created)) {
+        throw new Error('Unrecognised response from POST /api/outlets/defaults')
+      }
+      return data.created.filter((row): row is StaffOutletDto => isOutletDto(row) && isRecord(row)
+        && typeof row.enabled === 'boolean')
+    },
     async create(body: ContentWriteRequest) {
       return expectItem(await call(() => api.post<unknown>(ITEMS, body)), `POST /api${ITEMS}`)
     },

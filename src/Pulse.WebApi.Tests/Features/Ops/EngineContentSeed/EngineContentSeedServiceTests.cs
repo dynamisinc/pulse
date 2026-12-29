@@ -21,6 +21,7 @@ using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Realtime;
@@ -87,9 +88,14 @@ public sealed class EngineContentSeedServiceTests
             db,
             Options.Create(new BootstrapOptions { Secret = configuredSecret }),
             new PersonaCastSeeder(db),
-            registry,
-            addressingInbox ?? new AddressingInbox(),
-            autonomy,
+            new ScenarioLoopStarter(
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                registry,
+                autonomy,
+                addressingInbox ?? new AddressingInbox(),
+                exerciseClock ?? new ExerciseClockService(TimeProvider.System),
+                timeProvider ?? TimeProvider.System,
+                NullLogger<ScenarioLoopStarter>.Instance),
             exerciseClock ?? new ExerciseClockService(TimeProvider.System),
             timeProvider ?? TimeProvider.System,
             NullLogger<EngineContentSeedService>.Instance);

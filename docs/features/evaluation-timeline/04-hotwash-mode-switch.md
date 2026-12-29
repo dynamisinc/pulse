@@ -1,6 +1,6 @@
 # Story: Hotwash mode switch (participant-visible replay)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-014 (hotwash-exclusion clause), EVL-033, COR-054  ·  **Design decisions:** D6-007  ·  **Issue:** #233
 
 ## Context

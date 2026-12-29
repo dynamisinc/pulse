@@ -10,6 +10,9 @@ rumours, agencies post updates, and lookalike accounts spread false information.
 environment for an exercise, so that public information officers, EOC staff and leaders can practise
 working in it.
 
+Players can have a social network (Social), a news portal (Portal), news sites (News) and a weather
+service (Weather). Each exercise chooses which to turn on. The Press Room is not available yet.
+
 Pulse belongs to the Dynamis family of exercise tools, alongside **Cadence**, which builds the MSEL,
 and **COBRA**. You can load a Cadence MSEL into Pulse. See
 [Importing a Cadence MSEL](planner-guide.md#importing-a-cadence-msel-run-sheet).
@@ -29,7 +32,7 @@ Pulse has two separate sides, and they are kept apart on purpose.
 | | Participant world (the fiction) | Staff world (the machine) |
 |---|---|---|
 | Who sees it | Players | Planners, controllers, evaluators, org admins |
-| What it looks like | A familiar consumer social network, branded for your exercise | Dense, plain operator screens in the COBRA style |
+| What it looks like | Familiar consumer social, news and weather apps, branded for your exercise | Dense, plain operator screens in the COBRA style |
 | Times shown | Scenario time only | Scenario time and real time |
 | Help and instructions | None inside the app | Built into the screens |
 
@@ -55,7 +58,7 @@ controller in another.
 | **Org admin** | Open **Exercise Management** to create exercises and see every exercise the organization owns. Open **People** to invite staff to the organization and give them a sign-in. Org admins do not run or configure an individual exercise. |
 | **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** to manage the roster, links, today's word and the view-only code, and **Exercise Management** to see the organization's exercises. They cannot create, rename or archive an exercise. |
 | **Evaluator** | Read everything and change nothing. Evaluators land on a read-only **Controller Console**, marked with a **View only** chip, and can open the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
-| **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Participants can never reach a staff screen. |
+| **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Read its portal, news and weather pages where it has them. Participants can never reach a staff screen. |
 
 Some participant accounts have the **PIO** role. For now a PIO uses the social network exactly as a
 participant does.
@@ -71,7 +74,7 @@ Every exercise moves through these states, in this order. The state appears as a
 | State | What it means | What players see |
 |---|---|---|
 | **Build** | You are preparing content. Every new exercise starts here. | Nothing. Players cannot get in. |
-| **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The exercise's social network. |
+| **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The channels the exercise has turned on. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
 | **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
 | **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |
@@ -91,9 +94,9 @@ holding page.
   and **End exercise**. Pausing and freezing are separate controls in the Controller Console. See the
   [Controller guide](controller-guide.md).
 
-> **Important:** **End exercise** is final. Never select it in a shared demo exercise: resetting the
-> demo does not bring an ended exercise back. See
-> [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
+> **Important:** **End exercise** is final: resetting a demo does not bring an ended exercise back. In the
+> shared demo exercise it is turned off (greyed out, with a lock), and the director announces EndEx aloud
+> instead. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 
 ## Scenario time
 
@@ -119,17 +122,17 @@ the zone named, because staff need real times for troubleshooting.
    follow **Sign in here** under "Staff or controller?" at the bottom of the player sign-in page.
 2. What you see first depends on the address:
    - On **an exercise's address** (`<exercise address>/staff/login`), the page opens on **Username**
-     and **Secret** for that exercise. If you sign in with an email and password instead, select
+     and **Password** for that exercise. If you sign in with an email and password instead, select
      **Sign in with email instead**.
    - On your **organization's address** (`<address>/o/<your organization>`) or on the platform's own
      address, the page opens on **Email** and **Password**. If you were given a username and a secret
-     for one exercise, select **Use a username and secret instead**.
+     for one exercise, select **Use a username and password instead**.
 3. Enter your details and select **Sign in**. (Accounts without an email, such as a shared break-glass
    login, type their username in the **Email** field.) If your email belongs to you in more than one
    organization, Pulse asks you to choose one first. See
    [Signing in to your organization](#signing-in-to-your-organization).
 
-> **Org admins:** sign in with your email and password. Signing in with a username and secret on an
+> **Org admins:** sign in with your email and password. Signing in with a username and password on an
 > exercise's address gives you that exercise only, not **Exercise Management** with the create form.
 >
 > If you are an org admin and the address you were given is a shared exercise address, the page opens on
