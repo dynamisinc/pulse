@@ -67,11 +67,13 @@
  * `<ThreadView>`'s polite live region announces ("1 new reply"); the viewer's own
  * reply is not announced as new.
  *
- * TAKEN DOWN WHILE OPEN (CTL-025, #462). The thread is shown minus `removedPosts`, as a new read
- * would return it: a reply becomes the tombstone (its content dropped here, not only hidden), an
- * ancestor is left out, and with the focused post gone `focused` is `undefined`, the same answer
- * as for an id the server does not know. A removed reply stays in `newReplyCount`, so the polite
- * region is not re-announced for it.
+ * TAKEN DOWN WHILE OPEN (CTL-025, #462). The thread is shown minus `removedPosts`, laid out as a
+ * new read would return it: a reply becomes the tombstone (its content dropped here, not only
+ * hidden), an ancestor is left out, and with the focused post gone `focused` is `undefined`, the
+ * same answer as for an id the server does not know. A removed reply stays in `newReplyCount`,
+ * so the polite region is not re-announced for it. The focused post's own reply count is left to
+ * the server: a live takedown is followed by a count push, which a tab that was offline has
+ * missed.
  *
  * Reconnect gap: a reply that arrived while the transport was down is not
  * replayed here (the feed's polling fallback reads the top-level feed only), so

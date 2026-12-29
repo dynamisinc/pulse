@@ -339,6 +339,8 @@ describe('an open thread', () => {
       .toBeInTheDocument()
     expect(cards()).toHaveLength(0)
     expect(screen.getByTestId('thread-view')).toHaveFocus()
+    expect(screen.getByTestId('thread-live-region'))
+      .toHaveTextContent('This post is no longer available.')
   }, 30_000)
 })
 

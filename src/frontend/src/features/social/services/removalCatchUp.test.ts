@@ -15,6 +15,8 @@ import {
   DOWN_CHECK_MS,
   FIRST_CONNECT_GRACE_MS,
   MAX_READS,
+  READ_DEADLINE_MS,
+  RETRY_MAX_MS,
   RETRY_MS,
   SETTLE_MS,
   type RemovalCatchUp,
@@ -45,7 +47,7 @@ let registered: () => void
 let catchUp: RemovalCatchUp
 const caughtUp = vi.fn()
 
-const readPage = vi.fn((page: PostPageRequest): Promise<readonly HeldPost[]> => {
+function serve(page: PostPageRequest): Promise<readonly HeldPost[]> {
   const before = page.before === undefined ? '~' : exact(page.before)
   return Promise.resolve(server
     .filter(({ id, scenarioTime }) => {
@@ -56,7 +58,8 @@ const readPage = vi.fn((page: PostPageRequest): Promise<readonly HeldPost[]> => 
     .sort((a, b) => exact(b.scenarioTime).localeCompare(exact(a.scenarioTime))
       || (a.id < b.id ? 1 : -1))
     .slice(0, page.take))
-})
+}
+const readPage = vi.fn(serve)
 
 function go(next: HubConnectionState, reason?: RealtimeStateReason) {
   state = next
@@ -202,6 +205,42 @@ describe('after an outage', () => {
     expect(removed.size).toBe(0)
     await pass(RETRY_MS + CATCH_UP_SPREAD_MS)
     expect([...removed]).toEqual(['p2'])
+  })
+
+  it('gives up on a read that never answers, ignores a late answer, and tries again', async () => {
+    server = range(1, 3)
+    held = range(1, 3)
+    let late: (page: readonly HeldPost[]) => void = () => {}
+    readPage.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+    drop()
+    takeDown('p2')
+    reconnect()
+    await pass(CATCH_UP_SPREAD_MS + READ_DEADLINE_MS)
+    late([])
+    await pass(0)
+    expect(removed.size).toBe(0)
+    await pass(RETRY_MS + CATCH_UP_SPREAD_MS)
+    expect([...removed]).toEqual(['p2'])
+  })
+
+  it('asks a failing server ever less often, and never from a hidden tab', async () => {
+    held = range(1, 3)
+    readPage.mockImplementation(() => Promise.reject(new Error('503')))
+    try {
+      drop()
+      reconnect()
+      await pass(10 * 60_000)
+      const asked = readPage.mock.calls.length
+      expect(asked).toBeGreaterThanOrEqual(600_000 / (RETRY_MAX_MS + CATCH_UP_SPREAD_MS))
+      expect(asked).toBeLessThanOrEqual(15)
+
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      await pass(10 * 60_000)
+      expect(readPage).toHaveBeenCalledTimes(asked)
+    } finally {
+      vi.mocked(readPage).mockImplementation(serve)
+      vi.restoreAllMocks()
+    }
   })
 
   it('asks nothing when nothing is held', async () => {

@@ -34,6 +34,9 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  /* As tall as the page and first in it, so the browser would hold the RAIL in place when rows above
+   * the reader go, and the post they are reading would jump (CTL-025, D1-005). */
+  overflow-anchor: none;
   width: 68px;
   padding: 4px 8px 0;
   background: var(--pc-bg);

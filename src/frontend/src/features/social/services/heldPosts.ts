@@ -5,8 +5,8 @@
  * them was taken down while nothing was being pushed (CTL-025, #462). Participant world: a leaf
  * module, no UI, no network.
  *
- * Every place that keeps posts registers a function returning them. It is called only when a check
- * runs, so registering costs nothing on render or on an arrival (NFR-002).
+ * Every participant surface that keeps posts registers a function returning them. It is called
+ * only when a check runs, so registering costs nothing on render or on an arrival (NFR-002).
  *
  * Ids and scenario times only (XC-002, COR-053), and no exercise id: what is held came from the
  * session's own reads (COR-001).
@@ -39,7 +39,7 @@ function register(source: HeldPostSource): () => void {
 function getAll(): readonly HeldPost[] {
   const byId = new Map<string, HeldPost>()
   for (const source of sources) {
-    for (const post of source()) byId.set(post.id, post)
+    for (const { id, scenarioTime } of source()) byId.set(id, { id, scenarioTime })
   }
   return [...byId.values()]
 }

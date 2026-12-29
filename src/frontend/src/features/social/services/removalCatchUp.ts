@@ -21,12 +21,16 @@
  *     unfollowed, and that is not a removal;
  *   - a page that ends on a held post's own millisecond has not covered it (the wire carries more
  *     digits than `Date` keeps): the next read goes on from the page's last post;
- *   - a failed or malformed read judges nothing and is tried again.
+ *   - a failed or malformed read judges nothing and is tried again, as is one with no answer
+ *     within `READ_DEADLINE_MS` (the client sets no timeout, and a phone that changed network can
+ *     leave a request hanging).
  *
- * WHEN. After a loss, once `Connected`: after a short random wait, so a whole room does not ask in
- * the same instant, and once more `SETTLE_MS` later for posts a read brought in meanwhile that may
- * predate the removal. While only the live connection is down, about every `DOWN_CHECK_MS`. A page
- * load whose first connection comes up promptly checks nothing.
+ * WHEN. After a loss, once `Connected`: after a short random wait, so a whole room does not ask
+ * in the same instant, and once more `SETTLE_MS` later for posts a read brought in meanwhile
+ * that may predate the removal. While only the live connection is down, about every
+ * `DOWN_CHECK_MS`. Repeated failures are retried ever more slowly, and not in a hidden tab, so a
+ * server that is struggling is not held down. A page load whose first connection comes up
+ * promptly checks nothing.
  *
  * ISOLATION (COR-001). The answer is about the session the request is signed with, so nothing is
  * asked or believed unless this page's sign-in is still the stored one (`canRead`): another tab's
@@ -43,8 +47,13 @@ import type { PostCursor, PostPageRequest } from './postPaging'
 export const CATCH_UP_SPREAD_MS = 1_500
 /** The wait before the second check after a reconnect. */
 export const SETTLE_MS = 10_000
-/** The wait after a check that failed or has more to ask. Both are followed by the random wait. */
+/** The wait after a check that has more to ask, and after a first failure. Like every wait here it
+ *  is followed by the random one. */
 export const RETRY_MS = 5_000
+/** The wait doubles with each failure in a row, up to this. */
+export const RETRY_MAX_MS = 60_000
+/** A read without an answer for this long has failed. */
+export const READ_DEADLINE_MS = 15_000
 /** How often held posts are checked while the live connection is down. */
 export const DOWN_CHECK_MS = 30_000
 /** A first connection that takes longer than this counts as a loss. */
@@ -86,6 +95,16 @@ interface Timed extends HeldPost {
 const isTabHidden = () =>
   typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
+/** Rejects at the deadline; an answer after that is ignored. */
+function withDeadline<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('removalCatchUp: no answer in time')), READ_DEADLINE_MS)
+  })
+  return Promise.race([read, expiry]).finally(() => clearTimeout(timer))
+}
+
 export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCatchUp {
   const { connection, readPage, held, removed, canRead, onCaughtUp } = options
 
@@ -97,11 +116,14 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
   const judged = new Set<string>()
   /** Bumped whenever a check in flight stops being wanted. */
   let run = 0
+  /** Checks failed in a row since the connection last changed. */
+  let failures = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let grace: ReturnType<typeof setTimeout> | undefined
 
   function cancel(): void {
     run += 1
+    failures = 0
     clearTimeout(timer)
     clearTimeout(grace)
     grace = undefined
@@ -142,11 +164,11 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
       if (reads === MAX_READS) return false
 
       const take = Math.min(MAX_TAKE, rest.length + TAKE_SLACK)
-      const page = await readPage({
+      const page = await withDeadline(readPage({
         take,
         // One millisecond past it: `before` is exclusive, and `ms` has dropped the finer digits.
         ...(after ?? { before: new Date(newest.ms + 1).toISOString() }),
-      })
+      }))
       if (mine !== run) return true
       if (!canRead()) {
         reset()
@@ -188,7 +210,7 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
       return
     }
     const live = connection.state === HubConnectionState.Connected
-    if (!live && isTabHidden()) {
+    if ((!live || failures > 0) && isTabHidden()) {
       schedule(DOWN_CHECK_MS)
       return
     }
@@ -197,10 +219,14 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
     try {
       complete = await lookUp(mine)
     } catch {
-      if (mine === run) schedule(live ? RETRY_MS : DOWN_CHECK_MS)
+      if (mine !== run) return
+      const wait = Math.min(RETRY_MS * 2 ** failures, RETRY_MAX_MS)
+      failures += 1
+      schedule(live ? wait : Math.max(wait, DOWN_CHECK_MS))
       return
     }
     if (mine !== run) return
+    failures = 0
     if (!complete) {
       schedule(RETRY_MS)
     } else if (!live) {

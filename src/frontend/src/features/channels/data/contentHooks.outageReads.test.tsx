@@ -74,6 +74,20 @@ describe('an open list', () => {
     expect(shown()).toEqual({ status: 'ready', ids: [retracted.id, kept.id] })
   })
 
+  it('leaves a list that failed to load on its error state', async () => {
+    connection.state = HubConnectionState.Disconnected
+    answer = () => Promise.reject(new Error('Network Error'))
+    const seen: string[] = []
+    renderHook(() => {
+      seen.push(useContentList({ channelId: 'news' }, { stream: { connection } }).status)
+    }, { wrapper: makeWrapper().Wrapper })
+    await pass(5_000)
+    expect(seen.at(-1)).toBe('error')
+    seen.length = 0
+    await pass(4 * PERIOD)
+    expect(seen).not.toContain('loading')
+  })
+
   it('reads nothing while connected, or in a hidden tab', async () => {
     await open()
     const reads = get().mock.calls.length

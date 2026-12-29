@@ -27,9 +27,9 @@ a refresh.
       unknown ids ignored) to subscribers; a small `removedPosts` store records the ids; `Feed` hides any
       displayed post whose id is removed, immediately, without a refresh — including a post still in the "new
       posts" buffer — and moves focus to the feed region if the focused card was removed.
-- [ ] **Quiet elsewhere.** Profile and hashtag lists drop the post on their next fetch (the server omits it); a
-      removed reply shows the thread tombstone on the next thread read (B2); no participant payload or DOM
-      retains the removed post's text (XC-002).
+- [ ] **Quiet elsewhere.** The post also leaves the open profile, hashtag, search, Pinned and thread views (a
+      removed reply shows the thread tombstone, B2); no participant payload or DOM retains the removed post's
+      text (XC-002).
 - [ ] **Staff world only** for the action (`@/theme/styledComponents`), participant CSS Modules for the feed
       change; no scenario wall-clock leaks to participants.
 
@@ -37,13 +37,14 @@ a refresh.
       participant's connection was down leaves when the connection is back, without a reload and without moving
       the reader: the main feed (All Posts, Following, older pages, posts behind the "new posts" button),
       hashtag, search, profile, thread, Pinned, an embedded post and notifications. Nothing is removed on an
-      answer that failed, was malformed, or belongs to another sign-in (COR-001).
+      answer that failed, was malformed, or belongs to another sign-in (COR-001). "Without moving the reader" is
+      checked in Chromium, with its scroll anchoring and without it; not yet on an iPhone.
 - [x] **Open threads (added 2026-12-29, #462).** A thread that is open drops the post at once: a reply becomes
       the tombstone, a post above it goes, and the thread's own post makes the thread unavailable.
 
 ## Out of Scope
 Restore/undo, Director notification, an incident report view, bulk takedown, participant self-delete, AAR/replay
-filtering, removing the post from profile/hashtag lists live.
+filtering.
 
 ## Technical Notes
 - Files: implementation.md §4.1 row C5 — new `controller/liveWorld/TakedownAction.tsx` and

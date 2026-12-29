@@ -7,10 +7,13 @@
  *
  * - A failed read changes nothing on screen: what a confirmed page shows is withheld only after a
  *   gap has ENDED (`readConfirmation.ts`), and with no network at all that is the reader's page.
+ * - With nothing read yet there is nothing to withdraw, and a read would swap the error state and
+ *   its retry button for the loading one every time: that read is the reader's, or the resync's.
  * - It joins a read that is running and never interrupts "Load more". A hidden tab reads nothing.
  * - When the connection is back, a read of this hook's own that is still waiting is dropped: it
  *   began before the reconnect, so it proves nothing, and the resync read would wait behind it.
- *   Call this hook BEFORE `useChannelStream`, so that happens before `onResync`.
+ *   The hooks call this one before `useChannelStream` for that, but nothing breaks the other way
+ *   round: a resync that joined the dropped read reads again.
  */
 
 import { useEffect } from 'react'
@@ -46,7 +49,11 @@ export function useOutageReads({
     }
     function read(): void {
       timer = undefined
-      if (document.visibilityState !== 'hidden' && !isFetchingKey(queryClient, queryKey)) {
+      if (
+        document.visibilityState !== 'hidden'
+        && queryClient.getQueryData(queryKey) !== undefined
+        && !isFetchingKey(queryClient, queryKey)
+      ) {
         reading = true
         void queryClient
           .refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: false })

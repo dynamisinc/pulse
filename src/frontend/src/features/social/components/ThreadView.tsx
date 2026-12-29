@@ -298,9 +298,15 @@ export function ThreadView({
     })
   }, [focusedPostId, exerciseId, timeZone, session.accountId])
 
+  const removed = useRemovedPostIds()
+
   // The polite "N new replies" region is the FIRST child of the one <section> in every
   // state, so it is the same DOM node from the first render (loading included) and a
   // later change is announced. Nothing below depends on its position.
+  const replyNews = newReplyCount === 0
+    ? ''
+    : `${newReplyCount} new ${newReplyCount === 1 ? 'reply' : 'replies'}`
+  const liveMessage = removed.has(focusedPostId) ? 'This post is no longer available.' : replyNews
   const liveRegion = (
     <p
       className={styles.srOnly}
@@ -308,9 +314,7 @@ export function ThreadView({
       aria-live="polite"
       data-testid="thread-live-region"
     >
-      {newReplyCount === 0
-        ? ''
-        : `${newReplyCount} new ${newReplyCount === 1 ? 'reply' : 'replies'}`}
+      {liveMessage}
     </p>
   )
 
@@ -319,7 +323,6 @@ export function ThreadView({
   // own region instead of the page. An element still in the document is left alone.
   const regionRef = useRef<HTMLElement>(null)
   const lastFocusedRef = useRef<HTMLElement | null>(null)
-  const removed = useRemovedPostIds()
   useLayoutEffect(() => {
     const active = document.activeElement
     if (lastFocusedRef.current === null || lastFocusedRef.current.isConnected) return
