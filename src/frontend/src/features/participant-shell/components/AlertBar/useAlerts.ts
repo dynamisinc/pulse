@@ -30,11 +30,11 @@
  * a read that failed, the set is read about every {@link ALERTS_FALLBACK_READ_MS}
  * while a session is signed in. Without it one failed resync read left a cancelled
  * alert up until the next push, and the bar could disagree with a weather page,
- * which does re-read. When such a read changes the set, or is the first to succeed
- * after a failure, the `/alerts` history is read again too, so the page under the
- * bar follows it. A failed read keeps the last known set: hiding a warning because
- * the network dropped would be the worse mistake, and the shell's notice says when a
- * live connection was lost.
+ * which does re-read. When such a read changes the set, the `/alerts` history is
+ * read again too, so the page under the bar follows it; also when the first read to
+ * succeed after a failure finds that the history's own read failed. A failed read
+ * keeps the last known set: hiding a warning because the network dropped would be the
+ * worse mistake, and the shell's notice says when a live connection was lost.
  *
  * ORDER. The returned set is sorted severity-then-recency
  * (`sortAlertsBySeverityThenRecency`) whatever order the server or a push
@@ -106,7 +106,7 @@ export function useAlerts(): readonly Alert[] {
   })
 
   // A push and a resync refresh the history themselves; a fallback read does it here. A failed
-  // read means the history's own may have failed with it, so the recovery refreshes it as well.
+  // read means the history's own may have failed with it; if so, the recovery reads it again.
   const alerts = data ?? NO_ALERTS
   const previousRef = useRef(alerts)
   const failedRef = useRef(false)
@@ -116,9 +116,11 @@ export function useAlerts(): readonly Alert[] {
     const recovered = isSuccess && failedRef.current
     if (isError) failedRef.current = true
     else if (isSuccess) failedRef.current = false
-    if (!recovered && !(changed && pushDown)) return
-    // Cancelled first, for the reason given at `cancel` below.
     const history = { queryKey: alertsHistoryQueryKey(exerciseId), exact: true }
+    // Same set: a good list is left alone, as one more failed read would replace it with an error.
+    const historyFailed = queryClient.getQueryState(history.queryKey)?.status === 'error'
+    if (!(changed && (pushDown || recovered)) && !(recovered && historyFailed)) return
+    // Cancelled first, for the reason given at `cancel` below.
     void queryClient.cancelQueries(history).then(() => queryClient.invalidateQueries(history))
   }, [alerts, isError, isSuccess, pushDown, queryClient, exerciseId])
 

@@ -175,6 +175,24 @@ describe('useAlerts: the /alerts page under the bar', () => {
     expect(ids(result.current.page.alerts)).toEqual(['warning'])
   })
 
+  it('is left alone when only the bar had failed: its good list is not put at risk', async () => {
+    server.alerts = [wireAlert({ id: 'warning', severity: 'emergency' })]
+    const { result } = barAndPage()
+    await pass(0)
+    server.hubUp = false
+    act(() => transport.latest().triggerClose())
+    server.apiUp = false
+    await pass(ONE_READ_MS)
+    const historyReads = () =>
+      vi.mocked(api.get).mock.calls.filter(([url]) => url.includes('history')).length
+    const before = historyReads()
+
+    server.apiUp = true
+    await pass(ONE_READ_MS)
+    expect(historyReads()).toBe(before)
+    expect(ids(result.current.page.alerts)).toEqual(['warning'])
+  })
+
   it('is not left on the older answer of a first read the bar overtook', async () => {
     server.hubUp = false
     let answerFirst = (): void => {}
