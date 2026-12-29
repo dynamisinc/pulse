@@ -49,7 +49,7 @@ public sealed class TakedownLiveRemovalTests
         var postA = await _seed.SeedPostAsync(exerciseA.Id);
         var participantAToken = await _seed.SeedParticipantSessionAsync(exerciseA.Id);
         var participantBToken = await _seed.SeedParticipantSessionAsync(exerciseB.Id);
-        var controllerA = await _seed.SeedControllerSessionAsync(exerciseA.Id);
+        var (controllerA, staffUserA) = await _seed.SeedControllerWithIdAsync(exerciseA.Id);
 
         using var factory = new ModerationWebApplicationFactory(_seed.ConnectionString, useRealBroadcaster: true);
         await using var participantA = await ConnectAsync(factory, exerciseA.Host, participantAToken);
@@ -78,6 +78,12 @@ public sealed class TakedownLiveRemovalTests
                 new[] { "postId" }, "on the wire PostRemoved carries the post id and nothing else (XC-002)");
             payload.RootElement.GetProperty("postId").GetString().Should().Be(postA.ToString());
         }
+
+        // Story 07: the takedown now writes a staff-side record with its actor and category, and none of that reached
+        // the participant's PostRemoved (checked above field by field, and here by value).
+        (await _seed.ReadTakenDownEventsAsync(postA)).Should().ContainSingle()
+            .Which.Actor.ActingHumanId.Should().Be(staffUserA.ToString());
+        participantA.Payloads[0].Should().NotContain(staffUserA.ToString()).And.NotContain("pii");
 
         staffA.Payloads.Should().ContainSingle(
             "a staff connection is in both groups but PostRemoved goes to the exercise-wide group only, so it arrives once");

@@ -1,6 +1,6 @@
 # Story: Live evaluator timeline on the real route (frontend)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Review
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4 (pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Complete (merged as PR #1059, 163e98c2)
 **Requirements:** EVL-001 (partial), EVL-002 (partial), EVL-004, COR-013, COR-018, COR-053  ·  **Design decisions:** D6-002, D6-004  ·  **Issue:** —
 
 ## Context

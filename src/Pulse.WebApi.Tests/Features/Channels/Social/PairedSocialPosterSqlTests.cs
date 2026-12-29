@@ -16,6 +16,7 @@ using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.Moderation;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
 using Xunit;
@@ -107,10 +108,25 @@ public sealed class PairedSocialPosterSqlTests
         hides.Should().ContainSingle("one event for the one hide").Which.ExerciseId.Should().Be(exerciseA);
         hides[0].ScenarioTime.Should().Be(hiddenA.DeletedAt!.Value, "the event carries the takedown's scenario stamp");
 
+        // Evaluation-timeline story 07: the hide went through Social's takedown, so it also carries the server's own
+        // post_taken_down record (category other), in A only, at the same scenario stamp and in A's zone.
+        var records = await all.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => e.EventType == PostTakedownService.TakenDownEventType && (e.ExerciseId == exerciseA || e.ExerciseId == exerciseB))
+            .ToListAsync();
+        var record = records.Should().ContainSingle("one takedown record for the one hide").Subject;
+        record.ExerciseId.Should().Be(exerciseA);
+        record.Target!.EntityId.Should().Be(postA.ToString());
+        record.ScenarioTime.Should().Be(hiddenA.DeletedAt!.Value);
+        record.TimeZone.Should().Be("America/Chicago");
+        record.Payload.Should().Be("{\"category\":\"other\"}");
+
         // A second hide (a delete after the retract, or a repeat) is the takedown's idempotent no-op: no second event.
         await RetractHideAsync(provider, exerciseA, itemA.Id);
         (await all.TelemetryEvents.IgnoreQueryFilters().CountAsync(e => e.EventType == "steering_action" && e.ExerciseId == exerciseA))
             .Should().Be(1);
+        (await all.TelemetryEvents.IgnoreQueryFilters().CountAsync(
+                e => e.EventType == PostTakedownService.TakenDownEventType && e.ExerciseId == exerciseA))
+            .Should().Be(1, "nor a second takedown record");
     }
 
     [RequiresDockerFact]
