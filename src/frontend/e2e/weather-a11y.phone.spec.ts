@@ -16,7 +16,7 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import {
-  boxOf, boxesOverlap, expectNoHorizontalScroll, expectNoWallClock, seedChannels, signInAs,
+  boxOf, boxesOverlap, expectNoHorizontalScroll, seedChannels, signInAs,
 } from './kit'
 
 const AXE_PATH = fileURLToPath(new URL('../node_modules/axe-core/axe.min.js', import.meta.url))
@@ -43,6 +43,22 @@ const PAGES = [
   },
 ] as const
 
+/**
+ * COR-053. The kit's `expectNoWallClock` needs the year, and this skin's compact dateline has
+ * none, so the browser's wall clock is pinned to a sentinel far from every fixture instead and
+ * the sentinel must not show in any form. The mock scenario clock mirrors the wall clock, so it
+ * is pinned too; that is what is wanted, because a mock page showing ANY "now" is a leak (the
+ * fixtures' datelines are fixed instants and do not move).
+ */
+const SENTINEL = new Date('2041-07-17T16:00:00Z') // noon in the config's America/New_York
+const SENTINEL_DATE =
+  /(?<![A-Za-z0-9])(jul(y|\.)?\s*17|17\s*jul(y)?|0?7\/17|07-17|2041)(?![0-9])/i
+
+async function expectNoSentinelDate(page: Page): Promise<void> {
+  const text = await page.locator('body').innerText()
+  expect(text.match(SENTINEL_DATE)?.[0], 'wall-clock date visible (COR-053)').toBeUndefined()
+}
+
 interface AxeResult {
   readonly violations: ReadonlyArray<{
     readonly id: string
@@ -65,6 +81,7 @@ async function seriousViolations(page: Page): Promise<string[]> {
 async function open(page: Page, path: string, ready: string): Promise<void> {
   await signInAs(page, 'participant')
   await seedChannels(page)
+  await page.clock.setFixedTime(SENTINEL)
   await page.goto(path)
   await expect(page.getByTestId(ready)).toBeVisible()
 }
@@ -91,13 +108,29 @@ for (const width of [320, 390, 768]) {
     for (const { name, path, ready } of PAGES) {
       test(`${name}: axe, no sideways scroll, scenario time only`, async ({ page }) => {
         await open(page, path, ready)
-        await expectNoWallClock(page)
+        await expectNoSentinelDate(page)
         // accessibility.spec.ts owns axe and reflow for `/weather` at 320 px.
         if (path === '/weather' && width === 320) return
         await expectNoHorizontalScroll(page)
         expect(await seriousViolations(page)).toEqual([])
       })
     }
+
+    test('the pinned wall clock is in force and its dateline forms are caught', async ({ page }) => {
+      await open(page, '/weather', 'weather-alerts-panel')
+      const forms = await page.evaluate(() => {
+        const now = new Date()
+        const short = { month: 'short', day: 'numeric' } as const
+        return [
+          now.toLocaleDateString('en-US', short).toUpperCase(),
+          now.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }),
+          now.toLocaleDateString('en-GB', short),
+          now.toLocaleDateString('en-US'),
+          `${now.toLocaleDateString('en-US', short)} \u00b7 12:00 PM`,
+        ]
+      })
+      for (const form of forms) expect(form).toMatch(SENTINEL_DATE)
+    })
 
     test('text-only warning: the EXERCISE chip is clear of the headline and times', async ({ page }) => {
       await open(page, '/weather/weather-desk/tornado-warning-2', 'weather-product-page')

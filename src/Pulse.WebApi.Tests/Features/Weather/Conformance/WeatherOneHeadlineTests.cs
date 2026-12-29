@@ -190,6 +190,26 @@ public sealed class WeatherOneHeadlineTests
 
         (await factory.Sweeper.SweepExerciseAsync(exerciseId)).Should().Be(0, "the funnel already converged the bar");
         (await ReadSurfacesAsync(client, id)).Should().Be(expected, "a sweep never moves any surface off the stored headline");
+
+        // Positive control: the zero above is the sweep LOOKING and finding nothing, not a skip (no scenario time, busy gate,
+        // no raiser, unswept status, no candidates all return 0 too). Lose the warning's alert behind the funnel's back, and
+        // the same sweep in the same setup must repair it with the same stored headline.
+        await ClearActiveAlertAsync(factory, exerciseId, id);
+        (await factory.Sweeper.SweepExerciseAsync(exerciseId)).Should().Be(1, "the sweep really runs here: it re-raises a lost alert");
+        (await ReadSurfacesAsync(client, id)).Should().Be(expected, "the repaired alert carries the same stored headline");
+    }
+
+    /// <summary>Clears the product's active alert row directly (a raise lost outside the funnel), at scenario now.</summary>
+    private static async Task ClearActiveAlertAsync(WeatherConformanceFactory factory, Guid exerciseId, Guid id)
+    {
+        using var scope = Scope(factory, exerciseId);
+        var db = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
+        var active = await db.ChannelAlerts
+            .Where(alert => alert.SourceContentId == id && alert.ClearedScenarioTime == null)
+            .ToListAsync();
+        active.Should().ContainSingle("the control starts from the one converged alert");
+        active[0].ClearedScenarioTime = factory.Services.GetRequiredService<IExerciseClock>().CurrentScenarioTime(exerciseId);
+        await db.SaveChangesAsync();
     }
 
     // ---- writes (the real funnel) ---------------------------------------------------------------------------------
