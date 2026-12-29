@@ -6,7 +6,7 @@
  * it never collides with a developer's `npm run dev` on 5198.
  *
  * The one difference from `npm run dev`: a tiny in-memory Vite plugin lets the
- * browser override three MOCK seams through localStorage (see
+ * browser override the MOCK seams through localStorage (see
  * MOCK_SEAM_REWRITES below):
  *   - pulse.guideShots.role    the mock session's role (and, derived from it,
  *                              its world). In plain mock mode the session is
@@ -16,6 +16,7 @@
  *   - pulse.guideShots.alerts  JSON alert list for the participant alert bar
  *                              (the stock mock has none).
  *   - pulse.guideShots.overlay JSON pause/EndEx overlay state (stock: none).
+ *   - pulse.guideShots.weather 'on' enables the weather channel (stock: disabled).
  * The rewrite happens at transform time only — no file on disk changes, nothing
  * in src/ is edited, and with no key set the app renders exactly as `npm run dev`.
  *
@@ -85,6 +86,14 @@ const MOCK_SEAM_REWRITES = [
     find: 'const MOCK_ALERTS: readonly Alert[] = []',
     replace: k => `const MOCK_ALERTS: readonly Alert[] = ${readOverride(k, true)} ?? []`,
     key: 'pulse.guideShots.alerts',
+  },
+  {
+    // Weather channel enablement (weather-source story 14 e2e). Off unless the key is exactly 'on'.
+    file: 'src/features/participant-shell/channelNavConfig.ts',
+    find: "{ id: 'weather', label: 'Weather', icon: 'weather', enabled: false },",
+    replace: k => `{ id: 'weather', label: 'Weather', icon: 'weather', ` +
+      `enabled: ${readOverride(k, false)} === 'on' },`,
+    key: 'pulse.guideShots.weather',
   },
   {
     // Participant overlay: JSON { state: 'pause'|'endex'|'broadcast', register, message }

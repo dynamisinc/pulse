@@ -27,21 +27,21 @@ written standalone on the harnesses that exist. This story does not build the ge
 - [ ] **One headline (D4-010).** Given a published warning with the default post, then one integration test sees the identical string on `GET /api/alerts`, the `@WeatherDesk` post, `/api/weather/summary` `top.headline` and the product permalink. After a headline correction, the alert, summary and permalink show the new string and **the post keeps the original** (a correction leaves the post as written; story 04). A `delivery.post.text` override changes only the post.
 - [ ] **Fictional-NWS guard (WX-001).** Given every string in weather production source (frontend including mocks and site fixtures, and backend `Features/Weather`; comments stripped) and the default weather outlet, then a scan fails on `National Weather Service`, `NWS`, `NOAA`, `weather.gov`, `WFO`, `SAME`, `VTEC`, `FIPS` or an absolute URL, with any exception listed by file and reason.
 - [ ] **Script payloads on the rendered page (NFR-004).** Given `<script>` and `<img onerror>` text in a product's headline, narrative and IBW and in a forecast's discussion, then the product and forecast pages show it as literal text and create no `script` or `img` element from it.
-- [ ] **Watermark and scenario time (NFR-008, COR-053).** A scan fails if participant weather code renders product or forecast imagery by any route other than `ProductImagery`, or shows the words "scenario time". The text-only warning case follows open question 1.
-- [ ] **Browser a11y sweep (NFR-001, #680).** Given the site, product and forecast pages in a real browser at 320, 390 and 768 px with the severity matrix, then axe (colour contrast included) reports no serious or critical violation, there is no sideways scroll, keyboard alone reaches the zone selector, alerts and permalinks, and no wall-clock date is visible (subject to open question 2).
+- [ ] **Watermark and scenario time (NFR-008, COR-053).** A scan fails if participant weather code renders product or forecast imagery by any route other than `ProductImagery`, or shows the words "scenario time". A text-only warning page also carries the EXERCISE slot (decision 1).
+- [ ] **Browser a11y sweep (NFR-001, #680).** Given the site, product and forecast pages in a real browser at 320, 390 and 768 px with the severity matrix, then axe (colour contrast included) reports no serious or critical violation, there is no sideways scroll, keyboard alone reaches the zone selector, alerts and permalinks, and no wall-clock date is visible .
 
 ## Out of Scope
 The generic conformance kit (F20, #716), rewriting anything in the table above, the staff timeline's own a11y (story 12), watermarking the alert bar (shell-owned), CSP rollout, load testing the scheduler, visual regression of the skin.
 
 ## Technical Notes
-- **Files:** `src/Pulse.WebApi.Tests/Features/Weather/Conformance/**`; `src/frontend/src/features/weather/testing/**` (test files only: `weather.static.test.ts` scans any non-test file there); `src/frontend/e2e/weather-*.phone.spec.ts`. Read-only against other stories' files except as the open questions allow.
+- **Files:** `src/Pulse.WebApi.Tests/Features/Weather/Conformance/**`; `src/frontend/src/features/weather/testing/**` (test files only: `weather.static.test.ts` scans any non-test file there); `src/frontend/e2e/weather-*.phone.spec.ts`. Read-only against other stories' files except as the decisions allow.
 - **Backend helpers:** `ContentReadTestHost` / `ContentReadSeeder` (F06 routes), `WeatherDeliveryHarness`, `WeatherReadHarness`.
 - **Frontend helpers:** `seriousAxeViolations` (`features/channels/primitives/primitivesTestUtils`), `@/test/readSource`, `@/test/twoWorlds`, `features/weather/contract` fixtures.
 - **e2e:** `e2e/kit` (`signInAs`, `expectNoHorizontalScroll`, `expectNoWallClock`); inject the existing `axe-core` devDependency into the page (no new package); set a 320 px viewport in the spec. The mock channel config has `weather` **disabled** and no seam enables it, so the spec needs one in `tools/guide-screenshots/serve.mjs`, beside `pulse.guideShots.role`.
 
-## Open questions (product owner)
-1. **A warning page with no image has no EXERCISE slot.** NFR-008 names weather warning products; D4-012 covers only the imagery slot, and `ProductPage` mounts no `WatermarkSlot` without media (press's `ReleasePaper` does). With banners off, such a page carries no exercise mark in its own content. *Recommended: add the slot to `ProductPage` when there is no imagery,* as a small fix in this story (one file outside the test folders), with a test for chrome-off.
-2. **Real-browser sweep.** It needs the mock seam above; jsdom cannot check layout, contrast or tab order. *Recommended: build it;* if December is tight, drop this AC and record the gap on #680.
+## Decisions (Tom, 2026-12-24)
+1. **EXERCISE slot on a warning page with no image:** yes, added to `ProductPage` in this story, with a chrome-off test.
+2. **Real-browser a11y sweep:** yes, with the opt-in weather seam in `tools/guide-screenshots/serve.mjs` (off by default).
 
 ## Dependencies
 01–11, 13 and 15 (all shipped). Does **not** wait for F20 (#716, open) or story 12. Can start now.

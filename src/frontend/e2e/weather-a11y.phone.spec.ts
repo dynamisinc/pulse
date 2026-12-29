@@ -1,0 +1,128 @@
+/**
+ * e2e/weather-a11y.phone.spec.ts
+ * ---------------------------------------------------------------------------
+ * The weather pages in a real browser (weather-source story 14, #765; NFR-001, #680, COR-053):
+ * the site (every alert state in the mock data), product pages of each severity and a forecast
+ * page, at 320, 390 and 768 px. Per page: axe (colour contrast included) reports no serious or
+ * critical violation, nothing scrolls sideways, and no wall-clock date shows. Keyboard alone
+ * reaches the zone selector, every alert link and a permalink.
+ *
+ * The spec sets its own widths, so it runs under ONE project (phone-390), not all three.
+ * The mock has `weather` disabled: the `pulse.guideShots.weather` seam (serve.mjs) turns it on.
+ */
+import { fileURLToPath } from 'node:url'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { expectNoHorizontalScroll, expectNoWallClock, seedStorage, signInAs } from './kit'
+
+const AXE_PATH = fileURLToPath(new URL('../node_modules/axe-core/axe.min.js', import.meta.url))
+
+const PAGES = [
+  { name: 'site', path: '/weather', ready: 'weather-alerts-panel' },
+  { name: 'empty zone', path: '/weather/zones/harbor-point', ready: 'weather-alerts-panel' },
+  { name: 'warning', path: '/weather/weather-desk/tornado-warning-2', ready: 'weather-product-page' },
+  { name: 'watch', path: '/weather/weather-desk/flood-watch-1', ready: 'weather-product-page' },
+  {
+    name: 'advisory',
+    path: '/weather/weather-desk/dense-fog-advisory-1',
+    ready: 'weather-product-page',
+  },
+  {
+    name: 'cancelled warning',
+    path: '/weather/weather-desk/flash-flood-warning-2',
+    ready: 'weather-product-page',
+  },
+  {
+    name: 'forecast',
+    path: '/weather/weather-desk/forecast-north-am',
+    ready: 'weather-forecast-page',
+  },
+] as const
+
+interface AxeResult {
+  readonly violations: ReadonlyArray<{
+    readonly id: string
+    readonly impact?: string | null
+    readonly nodes: ReadonlyArray<{ readonly target: unknown, readonly failureSummary?: string }>
+  }>
+}
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  await page.addScriptTag({ path: AXE_PATH })
+  return page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: { run: (node: Document) => Promise<AxeResult> } }
+    const results = await axe.run(document)
+    return results.violations
+      .filter(v => v.impact === 'serious' || v.impact === 'critical')
+      .flatMap(v => v.nodes.map(n => `${v.id} ${JSON.stringify(n.target)}: ${n.failureSummary}`))
+  })
+}
+
+async function open(page: Page, path: string, ready: string): Promise<void> {
+  await signInAs(page, 'participant')
+  await seedStorage(page, { 'pulse.guideShots.weather': 'on' })
+  await page.goto(path)
+  await expect(page.getByTestId(ready)).toBeVisible()
+}
+
+/** Presses Tab until `target` has focus. No pointer is ever used. */
+async function tabTo(page: Page, target: Locator, what: string): Promise<void> {
+  for (let presses = 0; presses < 80; presses += 1) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate(el => el === document.activeElement)) return
+  }
+  throw new Error(`keyboard never reached ${what}`)
+}
+
+// Playwright requires the fixtures argument to be a destructuring pattern, even when unused.
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(({}, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone-390', 'sets its own widths')
+})
+
+for (const width of [320, 390, 768]) {
+  test.describe(`weather at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } })
+
+    for (const { name, path, ready } of PAGES) {
+      test(`${name}: axe, no sideways scroll, scenario time only`, async ({ page }) => {
+        await open(page, path, ready)
+        await expectNoHorizontalScroll(page)
+        await expectNoWallClock(page)
+        expect(await seriousViolations(page)).toEqual([])
+      })
+    }
+
+    test('keyboard alone: zone selector, alerts and permalinks', async ({ page }) => {
+      await open(page, '/weather', 'weather-alerts-panel')
+      const links = page.getByTestId('weather-alert-link')
+      const count = await links.count()
+      // The severity matrix: warning, watch, advisory, pending and the ended rows.
+      expect(count).toBeGreaterThanOrEqual(8)
+      for (let index = 0; index < count; index += 1) {
+        await tabTo(page, links.nth(index), `alert link ${index}`)
+      }
+
+      const select = page.getByTestId('weather-zone-selector').locator('select')
+      await tabTo(page, select, 'the zone selector')
+      await page.keyboard.type('Harbor')
+      await expect(select).toHaveValue('harbor-point')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/weather\/zones\/harbor-point$/)
+      await expect(page.getByTestId('weather-no-alerts')).toBeVisible()
+
+      await open(page, '/weather', 'weather-alerts-panel')
+      await tabTo(page, links.first(), 'the warning permalink')
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/weather\/weather-desk\/tornado-warning-2$/)
+      await expect(page.getByTestId('weather-product-page')).toBeVisible()
+    })
+
+    test('keyboard alone: the forecast permalink leads back to the current forecast', async ({ page }) => {
+      await open(page, '/weather/weather-desk/forecast-north-am', 'weather-forecast-page')
+      await tabTo(page, page.getByTestId('weather-current-forecast-link'), 'Current forecast')
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/weather\/zones\/kestrel-county-north$/)
+    })
+  })
+}
