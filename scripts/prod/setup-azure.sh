@@ -13,7 +13,7 @@ SHARED_SANDBOX='2a127d53-c9bf-471a-8196-3155eae6cb1b' # UAT's
 LOCATION='centralus'
 PULSE='dynamisinc/pulse'
 CADENCE='dynamisinc/cadence'
-SERVICES=(Web Sql Storage OperationalInsights Insights AlertsManagement Communication CognitiveServices)
+SERVICES=(Web Sql Storage OperationalInsights Insights AlertsManagement Communication CognitiveServices ManagedIdentity)
 TODO=()
 
 say()  { printf '\n== %s\n' "$*"; }
@@ -100,7 +100,22 @@ put() { # repo name value
 }
 random() { openssl rand -hex 32; }
 
+# Cadence had a production environment before this script, with two secrets nobody can read back. Offer to replace them, but
+# only while no production server uses them: afterwards a new value would lock the app out of its database.
+replace_old() { # name
+  local since servers
+  since=$(gh secret list --repo "$CADENCE" --env production --json name,updatedAt --jq ".[] | select(.name == \"$1\") | .updatedAt[:10]")
+  [ -n "$since" ] && [[ "$since" < '2026-12-29' ]] || return 0
+  servers=$(az resource list -g rg-cadence-prod-centralus --query 'length(@)' -o tsv) || { todo "Could not check whether $1 is in use."; return 0; }
+  if [ "$servers" != 0 ]; then echo "  $CADENCE $1: from $since, but servers exist, so it stays"; return 0; fi
+  if ask "  $CADENCE $1 was set on $since, before this setup. No production server exists yet. Replace it with a new value?"; then
+    HAVE[$CADENCE]=$(grep -vx "$1" <<<"${HAVE[$CADENCE]}")
+  fi
+}
+
 say 'Setting secrets'
+replace_old SQL_ADMIN_PASSWORD
+replace_old JWT_SECRET_KEY
 for repo in "$PULSE" "$CADENCE"; do
   put "$repo" SQL_ADMIN_PASSWORD "Pw9_$(random)"
   put "$repo" JWT_SECRET_KEY "$(random)"
@@ -115,30 +130,36 @@ staff() { printf '%s\n%s\n%s\n' "$(random)" "$(random)" "$(random)" | jq -cRn '[
 put "$PULSE" STAFF_IDENTITY_ACCOUNTS_JSON "$(staff)"
 
 # --- Deployment accounts --------------------------------------------------------------
+# Managed identities, so no right to register applications is needed and there is no password to renew: Azure trusts the
+# GitHub `production` environment itself. They sit in their own group, where the accounts have no rights over themselves.
+DEPLOY_GROUP='rg-deploy-prod-centralus'
 deployment_account() { # app repo role...
-  local app=$1 repo=$2 name="sp-$1-prod" scope="/subscriptions/$SUB/resourceGroups/rg-$1-prod-centralus" id sp password role
+  local app=$1 repo=$2 name="id-$1-prod" scope="/subscriptions/$SUB/resourceGroups/rg-$1-prod-centralus" principal client role owner ids
   shift 2
-  if has "$repo" AZURE_CREDENTIALS; then echo "  $name: $repo already has AZURE_CREDENTIALS, left alone"; return; fi
-  id=$(az ad app list --display-name "$name" --query "[?displayName=='$name'].appId | [0]" -o tsv)
-  if [ -n "$id" ]; then
-    ask "  $name already exists. It will get rights on rg-$app-prod-centralus and a new password." || { todo "$name was not set up."; return; }
-  else
-    id=$(az ad app create --display-name "$name" --sign-in-audience AzureADMyOrg --query appId -o tsv --only-show-errors)
-    [ -n "$id" ] || { NEED_ADMIN=1; todo "$name could not be created."; return; }
-  fi
-  sp=$(az ad sp show --id "$id" --query id -o tsv 2>/dev/null)
-  [ -n "$sp" ] || sp=$(az ad sp create --id "$id" --query id -o tsv --only-show-errors)
-  [ -n "$sp" ] || { NEED_ADMIN=1; todo "$name has no service principal, and it could not be created."; return; }
+  if has "$repo" AZURE_CREDENTIALS; then todo "$repo production has an AZURE_CREDENTIALS secret that this script did not make."; fi
+  az identity create -n "$name" -g "$DEPLOY_GROUP" -l "$LOCATION" -o none --only-show-errors || { todo "$name could not be created."; return; }
+  principal=$(az identity show -n "$name" -g "$DEPLOY_GROUP" --query principalId -o tsv)
+  client=$(az identity show -n "$name" -g "$DEPLOY_GROUP" --query clientId -o tsv)
+  [ -n "$principal" ] && [ -n "$client" ] || { todo "$name could not be read."; return; }
+  # GitHub names the environment in one of two ways, with or without ids, depending on the repository's age and settings.
+  ids=$(gh api "repos/$repo" --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')
+  [ -n "$ids" ] || { todo "Could not read the ids of $repo."; return; }
+  for owner in "github $repo" "github-ids $ids"; do
+    az identity federated-credential create --name "${owner%% *}" --identity-name "$name" -g "$DEPLOY_GROUP" \
+      --issuer https://token.actions.githubusercontent.com --subject "repo:${owner#* }:environment:production" \
+      --audiences api://AzureADTokenExchange -o none --only-show-errors || { todo "$name does not trust $repo yet."; return; }
+  done
   for role in "$@"; do
-    az role assignment create --assignee-object-id "$sp" --assignee-principal-type ServicePrincipal --role "$role" --scope "$scope" -o none --only-show-errors \
+    az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal --role "$role" --scope "$scope" -o none --only-show-errors \
       || { todo "$name did not get the role $role."; return; }
   done
-  password=$(az ad app credential reset --id "$id" --append --display-name github-production --years 1 --query password -o tsv --only-show-errors)
-  [ -n "$password" ] || { NEED_ADMIN=1; todo "$name could not be given a password."; return; }
-  put "$repo" AZURE_CREDENTIALS "$(printf '%s' "$password" | jq -cRs --arg c "$id" --arg s "$SUB" --arg t "$TENANT" '{clientId: $c, clientSecret: ., subscriptionId: $s, tenantId: $t}')"
+  echo "  $name: $*"
+  put "$repo" AZURE_CLIENT_ID "$client"
+  put "$repo" AZURE_TENANT_ID "$TENANT"
+  put "$repo" AZURE_SUBSCRIPTION_ID "$SUB"
 }
-NEED_ADMIN=0
 say 'Creating the deployment accounts'
+az group create -n "$DEPLOY_GROUP" -l "$LOCATION" --tags Environment=prod Application=deployment -o none || stop "Could not create $DEPLOY_GROUP."
 deployment_account pulse "$PULSE" 'Contributor' 'User Access Administrator'
 deployment_account cadence "$CADENCE" 'Contributor'
 
@@ -153,13 +174,4 @@ else
 fi
 
 say 'Result'
-if [ "$NEED_ADMIN" = 1 ]; then
-  cat <<TEXT
-Your tenant does not let you create the deployment accounts. Send this to its administrator, then run this script again:
-
-  Please register two applications in Microsoft Entra ID, sp-pulse-prod and sp-cadence-prod (single tenant, each with a
-  service principal), and make $LOGIN an owner of both. They need no API permissions and no directory roles.
-
-TEXT
-fi
 if [ "${#TODO[@]}" = 0 ]; then echo 'Done. Step 1 is complete.'; else echo 'Not finished:'; printf '  - %s\n' "${TODO[@]}"; exit 1; fi

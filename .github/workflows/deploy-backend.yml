@@ -50,6 +50,10 @@ on:
           - uat
           - production
 
+permissions:
+  contents: read
+  id-token: write # production's Azure sign-in
+
 concurrency:
   # Never let two backend deploys race the same App Service / database.
   group: deploy-backend-${{ github.event.inputs.environment || 'uat' }}
@@ -138,6 +142,10 @@ jobs:
       - name: Azure Login
         uses: azure/login@v3
         with:
+          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository). UAT has only AZURE_CREDENTIALS.
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       # Production has its own subscription, so that its costs are separate. UAT stays in Shared SandBox.
@@ -146,7 +154,7 @@ jobs:
         run: |
           SUBSCRIPTION=$(az account show --query id -o tsv)
           if [ -z "$SUBSCRIPTION" ] || [ "$SUBSCRIPTION" = "2a127d53-c9bf-471a-8196-3155eae6cb1b" ]; then
-            echo "::error::AZURE_CREDENTIALS on the production environment must sign in to the production subscription, not Shared SandBox. Nothing was deployed."
+            echo "::error::AZURE_SUBSCRIPTION_ID on the production environment must be the production subscription, not Shared SandBox. Nothing was deployed."
             exit 1
           fi
 

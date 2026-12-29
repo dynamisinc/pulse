@@ -40,7 +40,7 @@ straight to GitHub without showing them, deploys nothing, and can be run again. 
 2. **Turn on the Azure services** the servers need. The deployment accounts cannot, because they only have rights on the
    resource groups. Wait until all say `Registered`, usually a few minutes.
    ```powershell
-   $services = 'Web','Sql','Storage','OperationalInsights','Insights','AlertsManagement','Communication','CognitiveServices'
+   $services = 'Web','Sql','Storage','OperationalInsights','Insights','AlertsManagement','Communication','CognitiveServices','ManagedIdentity'
    $services | ForEach-Object { az provider register --namespace "Microsoft.$_" }
    $services | ForEach-Object { "$_ " + (az provider show --namespace "Microsoft.$_" --query registrationState -o tsv) }
    ```
@@ -71,20 +71,27 @@ straight to GitHub without showing them, deploys nothing, and can be run again. 
    az group create -n rg-pulse-prod-centralus -l centralus --tags Environment=prod Application=pulse ManagedBy=Bicep
    az group create -n rg-cadence-prod-centralus -l centralus --tags Environment=prod Application=cadence ManagedBy=Bicep
    $rgs = "/subscriptions/$sub/resourceGroups"
-   az ad sp create-for-rbac -n sp-pulse-prod --role Contributor --scopes "$rgs/rg-pulse-prod-centralus" --json-auth
-   az ad sp create-for-rbac -n sp-cadence-prod --role Contributor --scopes "$rgs/rg-cadence-prod-centralus" --json-auth
-   $pulse = az ad sp list --display-name sp-pulse-prod --query "[0].id" -o tsv
-   az role assignment create --assignee-object-id $pulse --assignee-principal-type ServicePrincipal --role "User Access Administrator" --scope "$rgs/rg-pulse-prod-centralus"
+   az group create -n rg-deploy-prod-centralus -l centralus --tags Environment=prod Application=deployment
+   foreach ($app in 'pulse', 'cadence') {
+     $id = az identity create -n "id-$app-prod" -g rg-deploy-prod-centralus -l centralus | ConvertFrom-Json
+     az identity federated-credential create --name github --identity-name "id-$app-prod" -g rg-deploy-prod-centralus `
+       --issuer https://token.actions.githubusercontent.com --subject "repo:dynamisinc/${app}:environment:production" --audiences api://AzureADTokenExchange
+     $roles = if ($app -eq 'pulse') { 'Contributor', 'User Access Administrator' } else { , 'Contributor' }
+     foreach ($role in $roles) {
+       az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role $role --scope "$rgs/rg-$app-prod-centralus"
+     }
+     "$app AZURE_CLIENT_ID: $($id.clientId)"
+   }
    ```
-   The two `create-for-rbac` commands each print JSON with a password. Paste it straight into that repository's
-   `AZURE_CREDENTIALS` secret in the next step, and nowhere else. It expires after a year. If the
-   commands are refused, the tenant does not let you register applications: ask its administrator to create the two accounts.
+   These are managed identities that trust the GitHub `production` environment. They need no right to register applications,
+   and there is no password to keep or renew. If GitHub's sign-in is refused with a subject that has numbers in it
+   (`repo:owner@123/...`), add a second credential with that subject; the script adds both.
 5. **Create the `production` environment** in both GitHub repositories. Add yourself as a required reviewer and allow only
    `main`. Then add its secrets. Use new values: never copy UAT's.
 
    | Secret | Pulse | Cadence |
    |---|---|---|
-   | `AZURE_CREDENTIALS` (service principal JSON) | yes | yes |
+   | `AZURE_CLIENT_ID` (printed above), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | yes | yes |
    | `SQL_ADMIN_PASSWORD` | yes | yes |
    | `JWT_SECRET_KEY` (32 characters or more) | yes | yes |
    | `GUEST_SIGNING_KEY` (32 or more, not the JWT key) | | yes |

@@ -26,6 +26,10 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+  id-token: write # production's Azure sign-in
+
 concurrency:
   group: deploy-infra-${{ github.event.inputs.environment }}
   cancel-in-progress: false
@@ -67,6 +71,9 @@ jobs:
       - name: Check the production secrets are set
         if: github.event.inputs.environment == 'prod'
         env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
           SQL_ENTRA_ADMIN_LOGIN: ${{ secrets.SQL_ENTRA_ADMIN_LOGIN }}
@@ -82,11 +89,16 @@ jobs:
           printf '%s' "$STAFF_IDENTITY_ACCOUNTS_JSON" | jq -se 'length == 1 and (.[0] | type == "array" and length > 0)' >/dev/null 2>&1 \
             || { echo "::error::STAFF_IDENTITY_ACCOUNTS_JSON is not set on the production environment, or is not a JSON array with at least one account"; MISSING=1; }
           # BOOTSTRAP_SECRET is not checked: removing it after launch is how the setup routes are turned off.
+          [ -n "$AZURE_CLIENT_ID" ] && [ -n "$AZURE_TENANT_ID" ] && [ -n "$AZURE_SUBSCRIPTION_ID" ] || { echo "::error::AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID must all be set on the production environment"; MISSING=1; }
           exit $MISSING
 
       - name: Azure Login
         uses: azure/login@v3
         with:
+          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository). UAT has only AZURE_CREDENTIALS.
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       # Production has its own subscription, so that its costs are separate. UAT stays in Shared SandBox.
@@ -95,7 +107,7 @@ jobs:
         run: |
           SUBSCRIPTION=$(az account show --query id -o tsv)
           if [ -z "$SUBSCRIPTION" ] || [ "$SUBSCRIPTION" = "2a127d53-c9bf-471a-8196-3155eae6cb1b" ]; then
-            echo "::error::AZURE_CREDENTIALS on the production environment must sign in to the production subscription, not Shared SandBox. Nothing was deployed."
+            echo "::error::AZURE_SUBSCRIPTION_ID on the production environment must be the production subscription, not Shared SandBox. Nothing was deployed."
             exit 1
           fi
 
@@ -217,6 +229,10 @@ jobs:
       - name: Azure Login
         uses: azure/login@v3
         with:
+          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository). UAT has only AZURE_CREDENTIALS.
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Get Log Analytics Workspace ID
