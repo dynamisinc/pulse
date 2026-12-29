@@ -19,12 +19,15 @@
  * hides controls and authorizes nothing, the server enforces every write.
  *
  * `initialPreviewId` opens a preview on arrival (the run sheet's Preview link: `?preview={id}`).
+ * `initialItemId` (`?item={id}`) opens that item in its editor on arrival. It is read BY ID, not
+ * from the filtered, capped list; a read-only role gets the preview instead, and an id the server
+ * does not have in this exercise (404) shows "not found" and no content (XC-001).
  * KEYBOARD. `N` moves focus to the first "New" button (hint shown); every control is a real button.
  * An outcome line (`role="status"`) says what the last action did, including any side effect that
  * failed without blocking a publish.
  */
 
-import { useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faKeyboard, faPlus } from '@fortawesome/free-solid-svg-icons'
@@ -41,13 +44,15 @@ import {
   subscribeContentKindEditors,
 } from './kindEditors'
 import { CONTENT_LIST_LIMIT } from './contentService'
-import { useContentList, useContentOutlets } from './useContentData'
+import { useContentItem, useContentList, useContentOutlets } from './useContentData'
 import { CONTENT_KINDS, type ChannelContentStaffDto, type ContentKind } from '@/features/channels/contract'
-import { EMPTY_FILTERS, type ContentListFilters } from './types'
+import { ContentApiError, EMPTY_FILTERS, type ContentListFilters } from './types'
 
 export interface ContentAuthoringShellProps {
   /** Opens this item's participant preview on arrival (`?preview={id}` from the run sheet). */
   readonly initialPreviewId?: string | null
+  /** Opens this item in its editor on arrival (`?item={id}`). */
+  readonly initialItemId?: string | null
 }
 
 type View =
@@ -58,14 +63,27 @@ type View =
     readonly item: ChannelContentStaffDto | null
   }
 
+const isNotFound = (error: unknown): boolean =>
+  error instanceof ContentApiError && error.kind === 'notFound'
+
+/** A 404 is final: say "not found" at once. Anything else gets the usual single retry. */
+const retryLinkedRead = (failureCount: number, error: Error): boolean =>
+  !isNotFound(error) && failureCount < 1
+
 const KEY_SX = { fontSize: 11, border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.75 } as const
 
-export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthoringShellProps) {
+export function ContentAuthoringShell({
+  initialPreviewId = null,
+  initialItemId = null,
+}: ContentAuthoringShellProps) {
   const canControl = useCanControl()
   const [filters, setFilters] = useState<ContentListFilters>(EMPTY_FILTERS)
   const [view, setView] = useState<View>({ name: 'list' })
   const [previewId, setPreviewId] = useState<string | null>(initialPreviewId)
   const [notice, setNotice] = useState('')
+  // The `?item=` id still to be opened; cleared once opened, or once the user opens something else.
+  const [linkedId, setLinkedId] = useState<string | null>(initialItemId || null)
+  const linked = useContentItem(linkedId, { retry: retryLinkedRead })
   const list = useContentList(filters)
   const outlets = useContentOutlets()
   const { me, nameOf } = useInjectAssignees()
@@ -79,6 +97,18 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
 
   const items = list.data ?? []
   const previewItem = previewId === null ? undefined : items.find(item => item.id === previewId)
+
+  // Only a read made since arriving opens the editor: a cached copy could carry an old version.
+  const linkedItem = linkedId !== null && linked.isFetchedAfterMount && !linked.isError
+    ? linked.data
+    : undefined
+  useEffect(() => {
+    if (linkedItem === undefined) return
+    setLinkedId(null)
+    if (canControl) setView({ name: 'editor', kind: linkedItem.kind, item: linkedItem })
+    else setPreviewId(linkedItem.id)
+  }, [linkedItem, canControl])
+  const linkedMissing = isNotFound(linked.error)
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!canControl || view.name !== 'list') return
@@ -94,6 +124,7 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
 
   const openEditor = (kind: ContentKind, item: ChannelContentStaffDto | null): void => {
     setNotice('')
+    setLinkedId(null)
     setView({ name: 'editor', kind, item })
   }
 
@@ -140,6 +171,18 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
       <Box role="status" aria-live="polite" data-testid="content-notice" sx={{ fontSize: 13, minHeight: notice === '' ? 0 : undefined }}>
         {notice}
       </Box>
+
+      {linkedId !== null && linked.isError ? (
+        <Box role="alert" data-testid="content-linked-error" sx={{ fontSize: 14, fontWeight: 600 }}>
+          {linkedMissing
+            ? 'Content item not found in this exercise.'
+            : 'That item could not be loaded. Reload the page to try again.'}
+        </Box>
+      ) : linkedId !== null ? (
+        <Box role="status" data-testid="content-linked-loading" sx={{ fontSize: 13 }}>
+          Opening the item…
+        </Box>
+      ) : null}
 
       {view.name === 'editor' ? (
         <ContentEditorView
@@ -197,7 +240,10 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
             me={me}
             nameOf={nameOf}
             onOpen={item => openEditor(item.kind, item)}
-            onPreview={item => setPreviewId(item.id)}
+            onPreview={item => {
+              setLinkedId(null)
+              setPreviewId(item.id)
+            }}
             loading={list.isPending}
             failed={list.isError}
             limit={CONTENT_LIST_LIMIT}

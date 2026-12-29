@@ -55,13 +55,19 @@ export function useContentList(filters: Pick<ContentListFilters, 'channel' | 'ou
   })
 }
 
-export function useContentItem(id: string | null) {
+/** `retry` overrides the client's default for this caller only. */
+export function useContentItem(
+  id: string | null,
+  options: { readonly retry?: (failureCount: number, error: Error) => boolean } = {},
+) {
   const { exerciseId } = useExerciseContext()
   return useQuery<ChannelContentStaffDto>({
     queryKey: contentKeys.item(exerciseId, id ?? ''),
     queryFn: () => getContentService().get(id ?? ''),
     enabled: id !== null,
     staleTime: 0,
+    // Spread, not `retry: options.retry`: an explicit undefined would replace the client default.
+    ...(options.retry ? { retry: options.retry } : {}),
   })
 }
 

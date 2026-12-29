@@ -14,6 +14,8 @@
  *
  * `?preview={contentItemId}` (the run sheet's Preview link for a `content` inject) opens that
  * item's participant preview on arrival.
+ * `?item={contentItemId}` (the weather timeline's Open) opens that item in its editor; a read-only
+ * role gets the preview instead.
  */
 
 import { useSearchParams } from 'react-router-dom'
@@ -33,7 +35,10 @@ export function ContentAuthoringRoute() {
         header={<StaffHeader surfaceName={CONTENT_AUTHORING_ROUTE.label} />}
         toolstrip={<Toolstrip />}
       >
-        <ContentAuthoringShell initialPreviewId={params.get('preview')} />
+        <ContentAuthoringShell
+          initialPreviewId={params.get('preview')}
+          initialItemId={params.get('item')}
+        />
       </StaffShellFrame>
     </ToolstripProvider>
   )

@@ -23,6 +23,8 @@ import { ForecastEditor } from './ForecastEditor'
 import { ProductEditor } from './ProductEditor'
 import { forecastReadiness } from './model/forecastModel'
 import { productReadiness } from './model/productModel'
+// Mock mode: makes the timeline's demo items findable by id on a fresh load of Channel content.
+import './timeline/weatherTimelineMock'
 
 registerContentKindEditor('weather_product', ProductEditor, {
   ownsDeliveryOptions: true,
