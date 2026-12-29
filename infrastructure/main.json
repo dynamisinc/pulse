@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "14756050546755462338"
+      "templateHash": "3706799338453380703"
     }
   },
   "parameters": {
@@ -417,6 +417,17 @@
       "defaultValue": "",
       "metadata": {
         "description": "Custom domain bound to the Static Web App (e.g. pulse-uat.cobrasoftware.com). Empty = none. Requires a registrar CNAME to the SWA default hostname (managed at the registrar, not here)."
+      }
+    },
+    "staticWebAppSku": {
+      "type": "string",
+      "defaultValue": "Free",
+      "allowedValues": [
+        "Free",
+        "Standard"
+      ],
+      "metadata": {
+        "description": "Site plan. Free allows two custom domains, so a third site address needs Standard ($9 a month)."
       }
     },
     "jwtSecretKey": {
@@ -2226,6 +2237,9 @@
           "customDomainName": {
             "value": "[parameters('staticWebAppCustomDomain')]"
           },
+          "sku": {
+            "value": "[parameters('staticWebAppSku')]"
+          },
           "tags": {
             "value": "[variables('tags')]"
           }
@@ -2237,7 +2251,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "752890639234710602"
+              "templateHash": "5293663599500910906"
             }
           },
           "parameters": {
@@ -2265,6 +2279,17 @@
               "metadata": {
                 "description": "Custom domain to bind (e.g. pulse-uat.cobrasoftware.com). Empty = none. A subdomain validated via a CNAME to defaultHostname; Azure auto-issues the managed TLS cert. Leave empty to skip."
               }
+            },
+            "sku": {
+              "type": "string",
+              "defaultValue": "Free",
+              "allowedValues": [
+                "Free",
+                "Standard"
+              ],
+              "metadata": {
+                "description": "Free allows two custom domains. Standard allows at least five, at $9 a month."
+              }
             }
           },
           "resources": [
@@ -2274,8 +2299,8 @@
               "name": "[parameters('staticWebAppName')]",
               "location": "[parameters('location')]",
               "sku": {
-                "name": "Free",
-                "tier": "Free"
+                "name": "[parameters('sku')]",
+                "tier": "[parameters('sku')]"
               },
               "properties": {
                 "allowConfigFileUpdates": true,
@@ -2312,10 +2337,6 @@
             "customDomain": {
               "type": "string",
               "value": "[parameters('customDomainName')]"
-            },
-            "deploymentToken": {
-              "type": "string",
-              "value": "[listSecrets(resourceId('Microsoft.Web/staticSites', parameters('staticWebAppName')), '2023-12-01').properties.apiKey]"
             }
           }
         }
@@ -3004,10 +3025,6 @@
     "staticWebAppCustomDomain": {
       "type": "string",
       "value": "[reference(resourceId('Microsoft.Resources/deployments', 'staticWebAppDeploy'), '2025-04-01').outputs.customDomain.value]"
-    },
-    "staticWebAppDeploymentToken": {
-      "type": "string",
-      "value": "[reference(resourceId('Microsoft.Resources/deployments', 'staticWebAppDeploy'), '2025-04-01').outputs.deploymentToken.value]"
     },
     "sqlServerFqdn": {
       "type": "string",

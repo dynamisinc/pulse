@@ -217,6 +217,10 @@ param repositoryUrl string = 'https://github.com/dynamisinc/pulse'
 @description('Custom domain bound to the Static Web App (e.g. pulse-uat.cobrasoftware.com). Empty = none. Requires a registrar CNAME to the SWA default hostname (managed at the registrar, not here).')
 param staticWebAppCustomDomain string = ''
 
+@allowed(['Free', 'Standard'])
+@description('Site plan. Free allows two custom domains, so a third site address needs Standard ($9 a month).')
+param staticWebAppSku string = 'Free'
+
 // ============================================================================
 // Secrets (set via parameter file or --parameters on CLI)
 // ============================================================================
@@ -557,6 +561,7 @@ module staticWebApp 'modules/staticwebapp.bicep' = {
     staticWebAppName: staticWebAppName
     repositoryUrl: repositoryUrl
     customDomainName: staticWebAppCustomDomain
+    sku: staticWebAppSku
     tags: tags
   }
 }
@@ -646,7 +651,7 @@ output functionAppName string = deployFunctions ? functionApp.outputs.name! : ''
 output staticWebAppName string = staticWebApp.outputs.name
 output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
 output staticWebAppCustomDomain string = staticWebApp.outputs.customDomain
-output staticWebAppDeploymentToken string = staticWebApp.outputs.deploymentToken
+// The site's deployment token is not an output: the deployment prints its outputs in the log. finish-setup.sh reads it from Azure.
 #disable-next-line BCP318
 output sqlServerFqdn string = deployDatabase ? database.outputs.serverFqdn! : ''
 #disable-next-line BCP318
