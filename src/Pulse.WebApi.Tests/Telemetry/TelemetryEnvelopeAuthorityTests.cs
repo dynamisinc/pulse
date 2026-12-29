@@ -578,10 +578,10 @@ public class TelemetryEnvelopeAuthorityTests
     }
 
     [Fact]
-    public void TheServerOwnedSet_IsExactlyThePinnedList_SoAddingPostTakenDownChangedNoOtherChannelsTypes()
+    public void TheServerOwnedSet_IsExactlyThePinnedList()
     {
-        // Evaluation-timeline story 07 added ONE entry, post_taken_down, to this shared list. This pins the whole list, so any
-        // other change to it (a channel's type removed, renamed or added) fails here and has to be made on purpose.
+        // This pins the whole shared list, so any change to it (a channel's type removed, renamed or added) fails here and
+        // has to be made on purpose. Evaluation-timeline story 07 added post_taken_down; direct-messages story 01 added dm.
         ServerOwnedTelemetryEventTypes.All.Should().BeEquivalentTo(
             [
                 // F04 content-publish funnel.
@@ -598,8 +598,11 @@ public class TelemetryEnvelopeAuthorityTests
                 // E6 weather and E3 portal.
                 "weather_zone_changed", "portal_config_changed", "display_command", "display_session_started",
 
-                // Social moderation (story 07): the only addition.
+                // Social moderation (evaluation-timeline 07).
                 "post_taken_down",
+
+                // F2.7 direct messages (direct-messages 01): only DmMessageWriter emits it.
+                "dm",
             ],
             "the shared server-owned list holds exactly these types");
         ServerOwnedTelemetryEventTypes.Contains("steering_action").Should().BeFalse(

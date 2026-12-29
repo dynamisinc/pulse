@@ -18,8 +18,8 @@
  * row, though: a clock out by more than the token's lifetime would read every answer as expired,
  * so after that it is the ordinary beat again (still not a failure, never over).
  *
- * It also restarts the SHARED realtime connection once SignalR's own reconnect has given up,
- * so alerts and retractions come back without anyone at the screen.
+ * It also asks the SHARED realtime connection to start if it is down. The connection keeps trying
+ * by itself too; both join one attempt.
  * A cheap local look at the token store also notices a refusal that some OTHER request ran into.
  * Nothing is logged: an axios error carries the bearer token.
  *
