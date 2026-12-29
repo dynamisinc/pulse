@@ -484,6 +484,7 @@ public class TelemetryEnvelopeAuthorityTests
     [InlineData("content_scheduled")]
     [InlineData("content_revised")]
     [InlineData("content_schedule_failed")]
+    [InlineData("post_taken_down")]
     public void AServerOwnedEventType_IsRefusedWith400_ForEverySessionKind(string eventType)
     {
         foreach (var identity in new[] { Participant(), Staff(), ReadOnly() })
@@ -507,6 +508,8 @@ public class TelemetryEnvelopeAuthorityTests
     [InlineData("Content_Published")]
     [InlineData("press_embargo_set ")]
     [InlineData(" press_release")]
+    [InlineData("POST_TAKEN_DOWN")]
+    [InlineData("post_taken_down ")]
     public void AServerOwnedEventType_IsRefused_InAnyCaseOrWithSurroundingSpaces(string eventType)
     {
         // The database collation is case-insensitive and SQL Server's = ignores trailing spaces, so these variants
@@ -572,6 +575,38 @@ public class TelemetryEnvelopeAuthorityTests
         var result = TelemetryEnvelopeAuthority.Apply(request, Participant(), SessionExercise);
 
         result.IsResolved.Should().BeTrue("{0} is a client event the participant surfaces emit", eventType);
+    }
+
+    [Fact]
+    public void TheServerOwnedSet_IsExactlyThePinnedList()
+    {
+        // This pins the whole shared list, so any change to it (a channel's type removed, renamed or added) fails here and
+        // has to be made on purpose. Evaluation-timeline story 07 added post_taken_down; direct-messages story 01 added dm.
+        ServerOwnedTelemetryEventTypes.All.Should().BeEquivalentTo(
+            [
+                // F04 content-publish funnel.
+                "content_published", "content_revised", "content_retracted", "content_schedule_failed", "content_scheduled",
+                "press_release",
+
+                // Other channel-foundation server emitters.
+                "content_share", "alert_issued", "alert_cleared", "outlet_action",
+
+                // E5 press (PC-5).
+                "press_draft_created", "press_embargo_set", "press_embargo_cancelled", "press_approval_requested",
+                "press_approval_approved", "press_approval_returned", "press_crosspost_outcome",
+
+                // E6 weather and E3 portal.
+                "weather_zone_changed", "portal_config_changed", "display_command", "display_session_started",
+
+                // Social moderation (evaluation-timeline 07).
+                "post_taken_down",
+
+                // F2.7 direct messages (direct-messages 01): only DmMessageWriter emits it.
+                "dm",
+            ],
+            "the shared server-owned list holds exactly these types");
+        ServerOwnedTelemetryEventTypes.Contains("steering_action").Should().BeFalse(
+            "the console's own takedown event stays client-writable (story 07 removes nothing)");
     }
 
     [Fact]

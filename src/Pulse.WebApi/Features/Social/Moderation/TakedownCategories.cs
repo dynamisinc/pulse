@@ -5,10 +5,10 @@ namespace Pulse.WebApi.Features.Social.Moderation;
 /// demo-polish DP-9).
 /// </summary>
 /// <remarks>
-/// The server validates the category and stores nothing. DP-9 puts the category only in the console's
-/// <c>steering_action</c> telemetry payload, so there is no schema column and no server-side event. Validation
-/// still runs so a console bug that sends a value outside the vocabulary fails loudly (400) instead of
-/// logging a category the analysts cannot read.
+/// The server validates the category and keeps it only in telemetry: the console's <c>steering_action</c> payload
+/// (DP-9) and, since evaluation-timeline story 07, the server's own <c>post_taken_down</c> payload. There is no schema
+/// column. Validation runs so a console bug that sends a value outside the vocabulary fails loudly (400) instead of
+/// recording a category the analysts cannot read.
 /// </remarks>
 public static class TakedownCategories
 {

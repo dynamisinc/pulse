@@ -312,6 +312,19 @@ public static class ExerciseReportBuilder
         DateTimeOffset deliveredAt,
         IReadOnlySet<Guid> injectPostIds,
         IReadOnlyCollection<string> authorHandles,
+        IEnumerable<ReportPostFact> posts) =>
+        Responses(deliveredAt, injectPostIds, authorHandles, posts).FirstOrDefault();
+
+    /// <summary>Every post the <see cref="FirstResponse"/> rule accepts, in the same order.</summary>
+    /// <param name="deliveredAt">The scenario instant of the inject's first post.</param>
+    /// <param name="injectPostIds">The inject's posts.</param>
+    /// <param name="authorHandles">The handles of the inject posts' authors (with or without <c>@</c>).</param>
+    /// <param name="posts">Every post in the exercise (non-participant posts are ignored).</param>
+    /// <returns>The responses, earliest first.</returns>
+    public static IEnumerable<ReportPostFact> Responses(
+        DateTimeOffset deliveredAt,
+        IReadOnlySet<Guid> injectPostIds,
+        IReadOnlyCollection<string> authorHandles,
         IEnumerable<ReportPostFact> posts)
     {
         ArgumentNullException.ThrowIfNull(injectPostIds);
@@ -335,8 +348,7 @@ public static class ExerciseReportBuilder
                     || handles.Any(handle => MentionsHandle(post.Body, handle))))
             .OrderBy(post => post.ScenarioTime)
             .ThenBy(post => post.WallClock)
-            .ThenBy(post => post.Id)
-            .FirstOrDefault();
+            .ThenBy(post => post.Id);
     }
 
     /// <summary>

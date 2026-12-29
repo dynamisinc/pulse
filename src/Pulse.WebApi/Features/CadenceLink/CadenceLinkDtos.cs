@@ -134,6 +134,9 @@ public static class CadenceFireRefusals
     /// <summary>Someone else was changing the item. Trying again can work.</summary>
     public const string Busy = "busy";
 
+    /// <summary>The Pulse exercise has ended, so nothing more is published into it (#640).</summary>
+    public const string Ended = "ended";
+
     /// <summary>A Pulse controller skipped the item.</summary>
     public const string Skipped = "skipped";
 
@@ -163,4 +166,119 @@ public sealed class CadenceSignOnCodeRequest
     /// <summary>The code.</summary>
     [JsonPropertyName("code")]
     public string? Code { get; init; }
+}
+
+/// <summary>How players answered the published Cadence injects.</summary>
+public sealed class CadenceResponsesDto
+{
+    /// <summary>An answer counts for this many scenario minutes after the inject's first post.</summary>
+    [JsonPropertyName("windowMinutes")]
+    public required int WindowMinutes { get; init; }
+
+    /// <summary>One entry per published inject, answered or not.</summary>
+    [JsonPropertyName("injects")]
+    public required IReadOnlyList<CadenceInjectResponseDto> Injects { get; init; }
+}
+
+/// <summary>How players answered one inject.</summary>
+public sealed class CadenceInjectResponseDto
+{
+    /// <summary>The Cadence inject.</summary>
+    [JsonPropertyName("injectId")]
+    public required Guid InjectId { get; init; }
+
+    /// <summary>How many player posts answered it.</summary>
+    [JsonPropertyName("count")]
+    public required int Count { get; init; }
+
+    /// <summary>The first answer, or null when nobody has answered.</summary>
+    [JsonPropertyName("first")]
+    public required CadenceFirstResponseDto? First { get; init; }
+}
+
+/// <summary>The first player post that answered an inject.</summary>
+public sealed class CadenceFirstResponseDto
+{
+    /// <summary>The account's display name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>The account's handle, without the @.</summary>
+    [JsonPropertyName("handle")]
+    public required string Handle { get; init; }
+
+    /// <summary>What it said, or null when the post was taken down since.</summary>
+    [JsonPropertyName("text")]
+    public required string? Text { get; init; }
+
+    /// <summary>Scenario minutes after the inject's first post.</summary>
+    [JsonPropertyName("minutes")]
+    public required double Minutes { get; init; }
+
+    /// <summary>The real time it was posted.</summary>
+    [JsonPropertyName("respondedAt")]
+    public required DateTimeOffset RespondedAt { get; init; }
+}
+
+/// <summary>One page of what happened in the exercise, newest first, for Cadence's replay and after-action report.</summary>
+public sealed class CadenceTimelineDto
+{
+    /// <summary>The rows, newest first.</summary>
+    [JsonPropertyName("items")]
+    public required IReadOnlyList<CadenceTimelineItemDto> Items { get; init; }
+
+    /// <summary>Pass this as <c>before</c> to read the next (older) page. Null on the last page.</summary>
+    [JsonPropertyName("nextBefore")]
+    public required string? NextBefore { get; init; }
+}
+
+/// <summary>
+/// One thing that happened. It names the account that players saw and never the person behind it (COR-018): Cadence's
+/// readers are not Pulse staff.
+/// </summary>
+public sealed class CadenceTimelineItemDto
+{
+    /// <summary>The stable row id.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>What happened (<see cref="Evaluation.TimelineVocabulary"/> kinds).</summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+
+    /// <summary><c>social</c>, <c>news</c>, <c>press</c>, <c>weather</c> or <c>system</c>.</summary>
+    [JsonPropertyName("channel")]
+    public required string Channel { get; init; }
+
+    /// <summary><c>participant</c>, <c>persona</c>, <c>inject</c> or <c>engine</c>.</summary>
+    [JsonPropertyName("origin")]
+    public required string Origin { get; init; }
+
+    /// <summary>The scenario time (COR-053), ISO 8601.</summary>
+    [JsonPropertyName("scenarioTime")]
+    public required string ScenarioTime { get; init; }
+
+    /// <summary>The real time, ISO 8601 UTC, or null where Pulse keeps none (takedowns, retractions and alerts).</summary>
+    [JsonPropertyName("wallClockTime")]
+    public required string? WallClockTime { get; init; }
+
+    /// <summary>The name players saw, or null when it is not known.</summary>
+    [JsonPropertyName("name")]
+    public required string? Name { get; init; }
+
+    /// <summary>The account's handle, without the @, or null when it is not an account.</summary>
+    [JsonPropertyName("handle")]
+    public required string? Handle { get; init; }
+
+    /// <summary>What it said, shortened, or null when it was taken down or retracted since.</summary>
+    [JsonPropertyName("text")]
+    public required string? Text { get; init; }
+
+    /// <summary>The post or item the row is about.</summary>
+    [JsonPropertyName("targetId")]
+    public required string TargetId { get; init; }
+
+    /// <summary>The post that a reply answers, or null.</summary>
+    [JsonPropertyName("parentId")]
+    public required string? ParentId { get; init; }
 }

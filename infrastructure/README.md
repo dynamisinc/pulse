@@ -5,6 +5,7 @@ Dynamis (Azure CAF) resource-naming scheme used by Cadence and C5.
 
 - **Account:** DynamisCobra (`tbull@dynamiscobra.com`)
 - **Subscription:** Shared SandBox (`2a127d53-c9bf-471a-8196-3155eae6cb1b`)
+  for UAT. Production has its own: see [`PRODUCTION-LAUNCH.md`](../docs/PRODUCTION-LAUNCH.md)
 - **Region:** `centralus`
 - **Resource group:** `rg-pulse-uat-centralus`
 

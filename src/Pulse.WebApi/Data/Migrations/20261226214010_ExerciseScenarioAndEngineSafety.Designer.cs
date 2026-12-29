@@ -12,8 +12,8 @@ using Pulse.WebApi.Data;
 namespace Pulse.WebApi.Data.Migrations
 {
     [DbContext(typeof(PulseDbContext))]
-    [Migration("20261226212710_DirectMessages")]
-    partial class DirectMessages
+    [Migration("20261226214010_ExerciseScenarioAndEngineSafety")]
+    partial class ExerciseScenarioAndEngineSafety
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -569,134 +569,6 @@ namespace Pulse.WebApi.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmConversation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CreatedScenarioTime")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("ExerciseId")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("LastMessageWallClock")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<long>("LastSequence")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid>("PersonaHighId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("PersonaLowId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExerciseId", "PersonaHighId");
-
-                    b.HasIndex("ExerciseId", "PersonaLowId", "PersonaHighId")
-                        .IsUnique();
-
-                    b.ToTable("DmConversations");
-                });
-
-            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmMessage", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("ActingHumanId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<string>("Body")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("ClientMessageId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<Guid>("ConversationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CreatedScenarioTime")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset>("CreatedWallClock")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<Guid>("ExerciseId")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Origin")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)");
-
-                    b.Property<Guid>("SenderPersonaId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<long>("Sequence")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ConversationId", "Sequence")
-                        .IsUnique();
-
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ConversationId", "Sequence"), new[] { "ExerciseId", "SenderPersonaId", "DeletedAt" });
-
-                    b.HasIndex("ExerciseId", "ConversationId");
-
-                    b.HasIndex("ConversationId", "SenderPersonaId", "ClientMessageId")
-                        .IsUnique();
-
-                    b.ToTable("DmMessages");
-                });
-
-            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmReadState", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ConversationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ExerciseId")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<long>("LastReadSequence")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid>("PersonaId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ConversationId", "PersonaId")
-                        .IsUnique();
-
-                    b.HasIndex("ExerciseId", "ConversationId");
-
-                    b.ToTable("DmReadStates");
-                });
-
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineReviewItemEntity", b =>
                 {
                     b.Property<Guid>("DraftId")
@@ -741,6 +613,32 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasIndex("ExerciseId");
 
                     b.ToTable("EngineReviewItems");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineSafetyState", b =>
+                {
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Clamped")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CutToFake")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("DegradedReason")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<bool>("GenerationStopped")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("ExerciseId");
+
+                    b.ToTable("EngineSafetyStates");
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Enrollment", b =>
@@ -1105,6 +1003,58 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasKey("ExerciseId");
 
                     b.ToTable("ExerciseRuntimeStates");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseScenario", b =>
+                {
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Concern")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("CurveName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Expectation")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("Hashtag")
+                        .HasMaxLength(41)
+                        .HasColumnType("nvarchar(41)");
+
+                    b.Property<bool>("IsStarter")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ResponseWindowMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Situation")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<Guid>("StorylineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StorylineStateJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ExerciseId");
+
+                    b.ToTable("ExerciseScenarios");
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Follow", b =>
@@ -2881,26 +2831,6 @@ namespace Pulse.WebApi.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmMessage", b =>
-                {
-                    b.HasOne("Pulse.WebApi.Data.Entities.DmConversation", null)
-                        .WithMany()
-                        .HasForeignKey("ExerciseId", "ConversationId")
-                        .HasPrincipalKey("ExerciseId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmReadState", b =>
-                {
-                    b.HasOne("Pulse.WebApi.Data.Entities.DmConversation", null)
-                        .WithMany()
-                        .HasForeignKey("ExerciseId", "ConversationId")
-                        .HasPrincipalKey("ExerciseId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineReviewItemEntity", b =>
                 {
                     b.OwnsMany("Pulse.WebApi.Data.Entities.EngineReviewDraftPost", "Posts", b1 =>
@@ -2936,6 +2866,15 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Navigation("Posts");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineSafetyState", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.Exercise", null)
+                        .WithOne()
+                        .HasForeignKey("Pulse.WebApi.Data.Entities.EngineSafetyState", "ExerciseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Enrollment", b =>
                 {
                     b.HasOne("Pulse.WebApi.Data.Entities.Person", null)
@@ -2949,6 +2888,15 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasOne("Pulse.WebApi.Data.Entities.Exercise", null)
                         .WithOne()
                         .HasForeignKey("Pulse.WebApi.Data.Entities.ExerciseRuntimeState", "ExerciseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseScenario", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.Exercise", null)
+                        .WithOne()
+                        .HasForeignKey("Pulse.WebApi.Data.Entities.ExerciseScenario", "ExerciseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

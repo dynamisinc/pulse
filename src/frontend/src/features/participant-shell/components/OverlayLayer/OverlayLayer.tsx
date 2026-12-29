@@ -86,6 +86,7 @@ import {
 import { SHELL_Z } from '../../mountContract'
 import { useChromeConfig } from '../../chromeConfig'
 import { alertPauseBridge, useAlertPauseBridge } from '../../alertPauseBridge'
+import { ConnectionNoticeMirror } from '../ConnectionNotice'
 import { useOverlayState } from './overlayState'
 import { useLeaveFullscreenWhileActive } from './useLeaveFullscreenWhileActive'
 import { useOverlayFocusTrap } from './useOverlayFocusTrap'
@@ -364,22 +365,25 @@ function usePausedAlertMirror(variant: 'pause' | 'endex') {
   const { alertSummary, alertSeverity } = useAlertPauseBridge()
   // Changes AFTER the dialog opened are announced through two always-mounted
   // regions with FIXED politeness (never flip role/aria-live on a mounted
-  // region); the value present at open is covered by aria-describedby.
+  // region); the value present at open is covered by aria-describedby. The alerts and
+  // the pause state are separate reads, so the first alert can also land just after the
+  // dialog opened: it is announced as active, because nothing changed.
   const seen = useRef(alertSummary)
   const [polite, setPolite] = useState('')
   const [assertive, setAssertive] = useState('')
   useEffect(() => {
     if (alertSummary === seen.current) return
+    const lead = seen.current === '' ? 'Active alert.' : 'Alert changed.'
     seen.current = alertSummary
     if (alertSummary === '') {
       setAssertive('')
       setPolite('Alert cleared.')
     } else if (alertSeverity === 'emergency') {
       setPolite('')
-      setAssertive(`Alert changed. ${alertSummary}`)
+      setAssertive(`${lead} ${alertSummary}`)
     } else {
       setAssertive('')
-      setPolite(`Alert changed. ${alertSummary}`)
+      setPolite(`${lead} ${alertSummary}`)
     }
   }, [alertSummary, alertSeverity])
   if (variant !== 'pause') return { describedBy: undefined, mirror: null }
@@ -477,6 +481,7 @@ function InFictionMaintenancePage({ containerRef, variant }: ControlPageProps) {
         <p style={inFictionBodyStyle}>{body}</p>
       </div>
       {mirror}
+      <ConnectionNoticeMirror />
       <ExerciseWatermarkSlot />
     </div>
   )
@@ -517,6 +522,7 @@ function OutOfFictionControlPage({ containerRef, variant }: ControlPageProps) {
         <p style={outOfFictionBodyStyle}>{body}</p>
       </div>
       {mirror}
+      <ConnectionNoticeMirror />
     </div>
   )
 }

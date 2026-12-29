@@ -47,6 +47,9 @@ param deployCommunication bool = false
 @description('Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint.')
 param deployAi bool = false
 
+@description('Also create the gpt-5.4 (Standard) deployment. Nothing uses it today: both tiers are served by gpt-5.4-mini (see generationStandardTierDeployment). Set false where the subscription has no gpt-5.4 quota.')
+param deployAiStandardModel bool = true
+
 @description('How the Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
 @allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
 param aiModelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
@@ -176,6 +179,10 @@ param appServicePlanSkuTier string = 'Basic'
 @description('Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes.')
 param sqlAutoPauseDelay int = 60
 
+@allowed([0, 50, 100, 200])
+@description('Fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. It never pauses, and the auto-pause and free-allowance settings do not apply. 0 = serverless.')
+param sqlDtus int = 0
+
 @description('Use the subscription\'s Azure SQL free monthly allowance for this database.')
 param sqlUseFreeLimit bool = true
 
@@ -209,6 +216,10 @@ param repositoryUrl string = 'https://github.com/dynamisinc/pulse'
 
 @description('Custom domain bound to the Static Web App (e.g. pulse-uat.cobrasoftware.com). Empty = none. Requires a registrar CNAME to the SWA default hostname (managed at the registrar, not here).')
 param staticWebAppCustomDomain string = ''
+
+@allowed(['Free', 'Standard'])
+@description('Site plan. Free allows two custom domains, so a third site address needs Standard ($9 a month).')
+param staticWebAppSku string = 'Free'
 
 // ============================================================================
 // Secrets (set via parameter file or --parameters on CLI)
@@ -301,7 +312,8 @@ var generationAmbientModelName = 'gpt-5.4-mini'
 // gpt-5.4 and cleared the same 10/10 InjectionRedTeam + voice-diversity gates (MEASURED-RESULTS.md).
 // REMOVE THIS ALIAS in autonomy-safety/05 — "Engine settings API (autonomy default + tier policy,
 // runtime-settable)", #353 — which adds the real per-exercise tier seam at IntentComposer.Compose. When
-// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier).
+// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier), and set
+// deployAiStandardModel = true everywhere first: production does not have that deployment.
 // Tracked as an open follow-up in docs/features/engine-runtime/feature.md.
 var generationStandardTierDeployment = generationAmbientDeploymentName
 var generationStandardTierModel = generationAmbientModelName
@@ -424,6 +436,7 @@ module database 'modules/database.bicep' = if (deployDatabase) {
     entraAdminLogin: sqlEntraAdminLogin
     entraAdminObjectId: sqlEntraAdminObjectId
     autoPauseDelay: sqlAutoPauseDelay
+    dtus: sqlDtus
     useFreeLimit: sqlUseFreeLimit
     backupStorageRedundancy: sqlBackupStorageRedundancy
     tags: tags
@@ -548,6 +561,7 @@ module staticWebApp 'modules/staticwebapp.bicep' = {
     staticWebAppName: staticWebAppName
     repositoryUrl: repositoryUrl
     customDomainName: staticWebAppCustomDomain
+    sku: staticWebAppSku
     tags: tags
   }
 }
@@ -604,6 +618,7 @@ module ai 'modules/ai.bicep' = if (deployAi) {
     backendPrincipalId: deployWebApp ? webApp.outputs.principalId! : ''
     // The same literals fed to webApp's Generation:* settings, so the deployed models and the app config
     // are provably identical (PROVIDER-GOVERNANCE.md §4 "verbatim").
+    deployStandard: deployAiStandardModel
     standardModel: generationStandardModelName
     ambientModel: generationAmbientModelName
     modelVersionUpgradeOption: aiModelVersionUpgradeOption
@@ -636,7 +651,7 @@ output functionAppName string = deployFunctions ? functionApp.outputs.name! : ''
 output staticWebAppName string = staticWebApp.outputs.name
 output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
 output staticWebAppCustomDomain string = staticWebApp.outputs.customDomain
-output staticWebAppDeploymentToken string = staticWebApp.outputs.deploymentToken
+// The site's deployment token is not an output: the deployment prints its outputs in the log. finish-setup.sh reads it from Azure.
 #disable-next-line BCP318
 output sqlServerFqdn string = deployDatabase ? database.outputs.serverFqdn! : ''
 #disable-next-line BCP318

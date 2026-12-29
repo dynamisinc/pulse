@@ -12,4 +12,10 @@ internal static class LiveFoundryEndpoint
         Environment.GetEnvironmentVariable("PULSE_LIVE_FOUNDRY_ENDPOINT") is { Length: > 0 } endpoint
             ? endpoint
             : UatEndpoint;
+
+    /// <summary>
+    /// <c>PULSE_LIVE_FOUNDRY_AMBIENT_ONLY=1</c>: the account has no <c>standard</c> deployment (production), so only
+    /// <c>ambient</c>, the one the engine uses, is tested.
+    /// </summary>
+    public static bool AmbientOnly => Environment.GetEnvironmentVariable("PULSE_LIVE_FOUNDRY_AMBIENT_ONLY") == "1";
 }

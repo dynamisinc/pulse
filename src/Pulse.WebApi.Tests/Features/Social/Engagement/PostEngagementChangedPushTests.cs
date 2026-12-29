@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.Social.Engagement;
@@ -259,6 +260,7 @@ public sealed class PostEngagementChangedPushTests
             exerciseContext,
             new OrganizationContext { CurrentOrganizationId = Organization.DefaultOrganizationId },
             new ExerciseClockService(TimeProvider.System),
+            new ExerciseFactsReader(context),
             broadcaster,
             logger,
             new PostEngagementReader(context, exerciseContext));

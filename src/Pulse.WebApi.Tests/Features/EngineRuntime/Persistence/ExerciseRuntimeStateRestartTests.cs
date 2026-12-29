@@ -504,6 +504,7 @@ public sealed class ExerciseRuntimeStateRestartTests
             services.AddEngineRuntimeSeams();
             services.AddReactionLoopHost();
             services.AddSingleton<EngineAutonomyRegistry>();
+            services.AddSingleton<Pulse.WebApi.Features.EngineRuntime.Scenario.ScenarioLoopStarter>();
             services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(null));
         }
 

@@ -157,7 +157,12 @@ public sealed class CadencePushService
         var current = await FindAsync(inject.InjectId, cancellationToken);
         return (current is null ? null : Settled(current))
             ?? CadenceFireOutcome.Refused(
-                fired.Message == InjectQueueService.FrozenMessage ? CadenceFireRefusals.Frozen : CadenceFireRefusals.Busy,
+                fired.Message switch
+                {
+                    InjectQueueService.FrozenMessage => CadenceFireRefusals.Frozen,
+                    InjectQueueService.EndedMessage => CadenceFireRefusals.Ended,
+                    _ => CadenceFireRefusals.Busy,
+                },
                 fired.Message ?? InjectQueueService.ImportConflictMessage);
     }
 
