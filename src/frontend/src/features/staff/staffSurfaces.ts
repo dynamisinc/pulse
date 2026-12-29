@@ -44,5 +44,7 @@ export const PersonaLibraryRoute = staffSurface(() =>
   import('@/features/personaLibrary').then(m => m.PersonaLibraryRoute))
 export const PlannerWorkspaceRoute = staffSurface(() =>
   import('@/features/planner').then(m => m.PlannerWorkspaceRoute))
+export const WeatherTimelineRoute = staffSurface(() =>
+  import('@/features/weather/staff/timeline').then(m => m.WeatherTimelineRoute))
 export const WeatherZoneAdminRoute = staffSurface(() =>
   import('@/features/weather/staff/zones').then(m => m.WeatherZoneAdminRoute))

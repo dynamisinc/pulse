@@ -54,6 +54,7 @@
 import {
   faAddressBook, // #574
   faClipboardCheck,
+  faClockRotateLeft, // weather 12
   faComments, // direct messages 05
   faFilePdf,
   faFolderOpen,
@@ -85,6 +86,7 @@ import {
   PortalSetupRoute,
   PressApprovalRoute,
   TopStoriesBoardRoute,
+  WeatherTimelineRoute, // weather 12
   WeatherZoneAdminRoute,
 } from './staffSurfaces'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
@@ -270,6 +272,17 @@ const REGISTRY_TABLE = [
     group: 'conduct',
     description: 'Add, rename, reorder and remove the zones weather products are issued for.',
   },
+  { // weather 12 (#763): read by any assigned staff role; only a controller sees write controls
+    id: 'weather-timeline',
+    path: '/staff/weather-timeline',
+    label: 'Weather timeline',
+    icon: faClockRotateLeft,
+    element: <WeatherTimelineRoute />,
+    preload: WeatherTimelineRoute.preload,
+    allowedRoles: ['controller', 'evaluator', 'planner'],
+    group: 'conduct',
+    description: 'See what weather plays out in each zone, and when.',
+  },
   {
     // SURFACE #10 (press-room 14, #750): the press approval-gate settings. Listed only while the
     // Press channel is offered (see `buildStaffRouteRegistry`). `allowedRoles` mirrors story 06's
@@ -363,6 +376,8 @@ const MOCK_ONLY_ROUTE_IDS: readonly string[] = []
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
 const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = {
   'press-approval': 'press',
+  'weather-zones': 'weather',
+  'weather-timeline': 'weather',
   'direct-messages': 'direct-messages',
 }
 

@@ -260,6 +260,8 @@ public sealed class ExerciseReadinessService
         var injectCount = injects?.Total ?? 0;
         var needsRepair = injects?.NeedsRepair ?? 0;
 
+        var state = ExerciseLifecycleStates.TryParse(exercise.Status, out var canonical) ? canonical : exercise.Status;
+
         var blocking = new List<ReadinessItem>
         {
             Check("controller-enrolled", "Controller enrolled", controllers > 0, "No controller is enrolled."),
@@ -282,7 +284,7 @@ public sealed class ExerciseReadinessService
                 "sign-in-methods",
                 "Participant sign-in methods",
                 "Pulse does not check this for you. Try one participant link before you start."),
-            ScheduleItem(exercise.ScheduledStartAt, exercise.TimeZone),
+            ScheduleItem(exercise.ScheduledStartAt, exercise.TimeZone, HasStarted(state)),
             Check(
                 "chrome-valid",
                 "Compliance chrome and watermark",
@@ -321,15 +323,21 @@ public sealed class ExerciseReadinessService
                 "No lead controller is set. Only a lead can let AI drafts post without review. Set one under Staff."),
         };
 
-        var state = ExerciseLifecycleStates.TryParse(exercise.Status, out var canonical) ? canonical : exercise.Status;
         return ExerciseReadinessResult.Ok(new ExerciseReadinessReport(exerciseId, state, blocking, warnings));
     }
 
-    /// <summary>Item 6: a scenario start time is set and the time zone is a valid IANA id (UTC counts).</summary>
-    private static ReadinessItem ScheduleItem(DateTimeOffset? scheduledStartAt, string? timeZone)
+    private static bool HasStarted(string? state) =>
+        state is ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused
+            or ExerciseLifecycleStates.Completed or ExerciseLifecycleStates.Archived;
+
+    /// <summary>
+    /// Item 6: a scenario start time is set and the time zone is a valid IANA id (UTC counts). The start time is a plan
+    /// for the start, so once the exercise <paramref name="hasStarted"/> a missing one is nothing to fix.
+    /// </summary>
+    private static ReadinessItem ScheduleItem(DateTimeOffset? scheduledStartAt, string? timeZone, bool hasStarted)
     {
         var zoneValid = ExerciseSettingsFieldRules.TryNormalizeTimeZone(timeZone, out _, out _);
-        string? detail = (scheduledStartAt is null, zoneValid) switch
+        string? detail = (scheduledStartAt is null && !hasStarted, zoneValid) switch
         {
             (true, false) => "No scenario start time is set, and the time zone is not a valid IANA zone.",
             (true, true) => "No scenario start time is set.",

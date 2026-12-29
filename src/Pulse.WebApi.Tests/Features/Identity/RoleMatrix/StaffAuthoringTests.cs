@@ -5,6 +5,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 
@@ -53,6 +55,32 @@ public sealed class StaffAuthoringTests
         {
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "{0} may not post as a persona in {1}", role, state);
         }
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("completed", MatrixRole.Controller)]
+    [InlineData("completed", MatrixRole.LeadController)]
+    [InlineData("archived", MatrixRole.Controller)]
+    public async Task StaffPostAsPersona_IsRefusedOnceTheExerciseHasEnded(string state, MatrixRole role)
+    {
+        var world = await RoleMatrixWorld.SeedAsync(_fixture, status: state);
+        using var host = new RoleMatrixHost(_fixture.ConnectionString!);
+        using var client = world.Client(host, await world.TokenForAsync(role));
+        var text = $"Too late {Guid.NewGuid()}";
+
+        using var response = await client.PostAsJsonAsync("/api/posts", new
+        {
+            origin = "controller-as-persona",
+            authorPersonaId = world.PersonaId.ToString(),
+            timeZone = "UTC",
+            scenarioTime = "2026-10-16T09:05:00Z",
+            text,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<string>()).Should().Be(PostIngestService.ExerciseEndedError);
+        await using var context = _fixture.CreateContext();
+        (await context.Posts.IgnoreQueryFilters().AnyAsync(p => p.Body == text)).Should().BeFalse("nothing is stored");
     }
 
     [RequiresDockerTheory]
