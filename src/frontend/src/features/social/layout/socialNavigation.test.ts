@@ -58,7 +58,7 @@ describe('reserved segments (COR-004)', () => {
   it('reserves exactly the routes the channel owns plus the app-level prefixes', () => {
     expect([...SOCIAL_RESERVED_SEGMENTS].sort()).toEqual(
       [
-        'alerts', 'explore', 'hashtag', 'home', 'i', 'join', 'login', 'notifications', 'staff',
+        'alerts', 'explore', 'hashtag', 'home', 'i', 'join', 'login', 'messages', 'notifications', 'staff',
         'portal', 'news', 'press', 'weather', 'display',
       ].sort(),
     )
@@ -142,5 +142,14 @@ describe('normalizeHashtagParam (the :tag URL segment)', () => {
 
   it('accepts exactly 100 characters', () => {
     expect(normalizeHashtagParam('x'.repeat(100))).toBe('x'.repeat(100))
+  })
+})
+
+describe('direct messages route', () => {
+  it('routes /messages, reserves the segment, and builds the conversation URL', () => {
+    expect(matchSocialRoute('/messages')).toBe('messages')
+    expect(isReservedSegment('Messages')).toBe(true)
+    expect(socialPaths.messages()).toBe('/messages')
+    expect(socialPaths.messages('persona-a b')).toBe('/messages?with=persona-a%20b')
   })
 })

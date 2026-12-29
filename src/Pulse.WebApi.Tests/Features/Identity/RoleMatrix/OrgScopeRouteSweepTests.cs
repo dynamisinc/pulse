@@ -70,6 +70,8 @@ public sealed class OrgScopeRouteSweepTests
         ["PATCH /api/org/exercises/{exerciseId:guid}"] = "org-admin exercise management, resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/exercises/{exerciseId:guid}/archive"] = "org-admin exercise archive, resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/people/{personId:guid}/password-reset"] = "org-admin password reset (#576; copy-link while email is off, email-only with a mailer, #895), OrgAdminOnly on an org-scope session, tenant-bound by the caller's organization (a foreign id is the bare 404)",
+        ["GET /api/org/live-ai"] = "the caller's OWN organization's live-AI switch (autonomy-safety/08): OrgAdminOnly, no id",
+        ["PUT /api/org/live-ai"] = "the caller's OWN organization's live-AI switch (autonomy-safety/08): OrgAdminOnly, no id",
         ["GET /api/org/people"] = "the org people directory (#574): OrgAdminOnly on an org-scope session, the caller's organization only (InOrganization)",
         ["GET /api/org/people/{personId:guid}"] = "one person in the org directory (#574): OrgAdminOnly, tenant-bound (a foreign id is the bare 404)",
         ["PATCH /api/org/people/{personId:guid}"] = "org-admin grant/revoke and disable/enable (#574): OrgAdminOnly, tenant-bound (a foreign id is the bare 404)",
@@ -136,8 +138,12 @@ public sealed class OrgScopeRouteSweepTests
         "GET /api/portal/resources/{id:guid}", // portal04 (#815): behind RequireChannelEnabled("portal")
     ];
 
-    /// <summary>The ANONYMOUS methodless endpoints: the platform health probes (no session, no exercise content).</summary>
-    private static readonly string[] AnonymousMethodlessPatterns = ["/health", "/health/ready"];
+    /// <summary>
+    /// The ANONYMOUS methodless endpoints (no session, no exercise content): the platform health probes, and the device
+    /// check's test hub, which only answers a ping (exercise-isolation/09).
+    /// </summary>
+    private static readonly string[] AnonymousMethodlessPatterns =
+        ["/health", "/health/ready", "/hubs/device-check", "/hubs/device-check/negotiate"];
 
     private readonly MsSqlContainerFixture _fixture;
 
@@ -173,7 +179,7 @@ public sealed class OrgScopeRouteSweepTests
             "the only session-gated endpoints the sweep cannot enumerate are the SignalR hub's (count and identity pinned)");
         methodless.Where(e => e.Anonymous).Select(e => e.Pattern).Should().BeEquivalentTo(
             AnonymousMethodlessPatterns,
-            "the only anonymous methodless endpoints are the health probes");
+            "the only anonymous methodless endpoints are the health probes and the device check hub");
     }
 
     [RequiresDockerFact]

@@ -37,6 +37,7 @@ import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { endSession } from '@/core/auth'
+import { confirmParticipantSignOut } from '@/core/auth/groupLinkGuest'
 import { LOGIN_PATH } from '@/features/app-shell/constants'
 import type { Persona } from '@/features/personas'
 import { Avatar } from '../components/Avatar'
@@ -55,6 +56,7 @@ export function AccountCard({ persona }: AccountCardProps) {
   const navigate = useNavigate()
 
   const handleSignOut = () => {
+    if (!confirmParticipantSignOut()) return
     // endSession() clears the token store AND the query cache synchronously
     // before it awaits the server notify, so navigate IMMEDIATELY -- the redirect
     // must never block on a slow request (same contract as the shell's control).

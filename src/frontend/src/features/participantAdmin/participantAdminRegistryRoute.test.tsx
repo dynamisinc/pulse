@@ -154,11 +154,10 @@ describe('/staff/participant-admin — a controller or planner reaches the compo
       primeSession(role)
       renderAt(PATH)
 
-      const frame = await screen.findByTestId('staff-shell-frame')
-      expect(within(frame).getByTestId('staff-shell-header')).toHaveTextContent('Participants')
-
-      // Story 10: the roster.
+      // Story 10: the roster. Waited for first: the surface's code loads behind a frame of its own.
       expect(await screen.findByTestId('roster-table')).toBeInTheDocument()
+      const frame = screen.getByTestId('staff-shell-frame')
+      expect(within(frame).getByTestId('staff-shell-header')).toHaveTextContent('Participants')
       // Story 11: the day-word panel, in the roster's dayWordSlot.
       expect(await screen.findByTestId('day-word-panel')).toBeInTheDocument()
       expect(screen.getByRole('heading', { name: "Today's word" })).toBeInTheDocument()

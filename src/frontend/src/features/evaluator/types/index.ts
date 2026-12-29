@@ -41,26 +41,6 @@ export type CoverageStatus = 'unconfirmed' | 'confirmed' | 'addressed'
 
 export type TimelineChannel = 'PULSE' | 'PORTAL' | 'WIRE' | 'STAFF' | 'OFF-PLATFORM'
 
-export type TimelineChannelFilter = 'All' | Exclude<TimelineChannel, 'STAFF'>
-
-export type TimelineOriginFilter =
-  | 'All'
-  | 'ENGINE'
-  | 'INJ'
-  | 'SIMCELL'
-  | 'PARTICIPANT'
-  | 'CONTROLLER'
-
-export type TimelineRangeFilter = 'All' | 'First 30m' | 'After advisory'
-
-export interface TimelineFilters {
-  channel: TimelineChannelFilter;
-  origin: TimelineOriginFilter;
-  storyline: string; // 'All' | a storyline name
-  range: TimelineRangeFilter;
-  actorQuery: string;
-}
-
 // ---------------------------------------------------------------------------
 // Severity — word + shape + color, never color-only (NFR-001)
 // ---------------------------------------------------------------------------

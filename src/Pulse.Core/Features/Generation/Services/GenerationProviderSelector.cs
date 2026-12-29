@@ -45,23 +45,28 @@ public sealed class GenerationProviderSelector : IGenerationProvider
     private readonly IGenerationProvider _configured;
     private readonly IGenerationProvider _fake;
     private readonly IGenerationProviderCutRegistry _cuts;
+    private readonly ILiveAiPolicy _liveAi;
 
     /// <summary>Creates the selector over the startup-configured provider, the Fake provider, and the cut registry.</summary>
     /// <param name="configuredProvider">The provider the <c>Generation:Provider</c> discriminator selected at startup.</param>
     /// <param name="fakeProvider">The offline provider a cut routes to (never egresses).</param>
     /// <param name="cutRegistry">The per-exercise cut state (COR-001).</param>
+    /// <param name="liveAi">The organization and exercise live-AI switches (story 08), read before every live call.</param>
     public GenerationProviderSelector(
         IGenerationProvider configuredProvider,
         IGenerationProvider fakeProvider,
-        IGenerationProviderCutRegistry cutRegistry)
+        IGenerationProviderCutRegistry cutRegistry,
+        ILiveAiPolicy liveAi)
     {
         ArgumentNullException.ThrowIfNull(configuredProvider);
         ArgumentNullException.ThrowIfNull(fakeProvider);
         ArgumentNullException.ThrowIfNull(cutRegistry);
+        ArgumentNullException.ThrowIfNull(liveAi);
 
         _configured = configuredProvider;
         _fake = fakeProvider;
         _cuts = cutRegistry;
+        _liveAi = liveAi;
     }
 
     /// <summary>The startup-configured provider a restore returns to — exposed so composition tests can assert what the selector wraps.</summary>
@@ -79,10 +84,31 @@ public sealed class GenerationProviderSelector : IGenerationProvider
     public GenerationGovernance Governance => _configured.Governance;
 
     /// <inheritdoc />
-    public Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Story 08: a call that would reach the live provider first reads the organization and exercise switches, on every
+    /// call (re-rolls included), so turning live AI off stops the next call. When it is off this throws
+    /// <see cref="LiveAiOffException"/> rather than serving canned text; when the switches cannot be read, the read's own
+    /// exception propagates. Neither path reaches the endpoint.
+    /// </remarks>
+    public async Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Resolve(request.ExerciseId).GenerateAsync(request, cancellationToken);
+
+        var provider = Resolve(request.ExerciseId);
+        if (provider is not FakeGenerationProvider
+            && !await _liveAi.IsGenerationAllowedAsync(request.ExerciseId, cancellationToken).ConfigureAwait(false))
+        {
+            throw new LiveAiOffException();
+        }
+
+        // A controller may have cut to Fake while the switches were being read: look again, with nothing awaited between
+        // this and the dispatch. Only ever down: a provider that resolved to Fake above stays Fake.
+        if (provider is not FakeGenerationProvider)
+        {
+            provider = Resolve(request.ExerciseId);
+        }
+
+        return await provider.GenerateAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -87,6 +87,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faChevronDown,
   faCirclePause,
   faMasksTheater,
   faPause,
@@ -122,6 +123,7 @@ import {
 } from '../confirm'
 // D5 dark operator-chrome tokens (matches `SwampedModeToggle`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkLinkButtonSx, darkSecondaryButtonSx } from '../../darkButtons'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { STAFF_TOOLSTRIP_WIDTH_PX } from '@/features/staffShell/staffShellTokens'
 import { useCanControl } from '../../access'
@@ -214,6 +216,10 @@ const TIER_DOT: Readonly<Record<PauseTier, string>> = {
  * `usePauseState()`; renders the active tier as dot + text and the D5 pause
  * popover (three radio tiers, guarded Freeze confirm, Resume while paused).
  */
+const radioSx = {
+  color: chrome.inkMuted, py: 0.4, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue },
+} as const
+
 export function PausePill() {
   const canControl = useCanControl()
   const {
@@ -354,6 +360,7 @@ export function PausePill() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Pause control — current state: ${label}`}
+        title={isPaused ? 'Resume, or change the pause' : 'Pause or freeze the exercise'}
         onClick={event => setAnchorEl(anchorEl ? null : event.currentTarget)}
         sx={{
           display: 'inline-flex',
@@ -396,6 +403,8 @@ export function PausePill() {
         <Typography component="span" sx={{ fontSize: 'inherit', fontWeight: 'inherit' }}>
           {label}
         </Typography>
+        {/* Says "this opens": the pill reads as a status, and it is the only way to pause. */}
+        <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" style={{ fontSize: 10 }} />
       </Box>
 
       {/*
@@ -449,7 +458,7 @@ export function PausePill() {
           <CobraLinkButton
             onClick={dismissRefusal}
             aria-label="Dismiss the refused pause notice"
-            sx={{ fontSize: 11, flexShrink: 0, ...touchSx }}
+            sx={{ ...darkLinkButtonSx, fontSize: 11, flexShrink: 0, ...touchSx }}
           >
             Dismiss
           </CobraLinkButton>
@@ -524,7 +533,7 @@ export function PausePill() {
                 <CobraSecondaryButton
                   data-testid="pause-freeze-back"
                   onClick={() => setConfirmingFreeze(false)}
-                  sx={touchSx}
+                  sx={{ ...darkSecondaryButtonSx, ...touchSx }}
                 >
                   Back
                 </CobraSecondaryButton>
@@ -560,7 +569,7 @@ export function PausePill() {
                     key={option.value}
                     value={option.value}
                     data-testid={`pause-tier-option-${option.value}`}
-                    control={<Radio size="small" sx={{ color: chrome.inkMuted, py: 0.4 }} />}
+                    control={<Radio size="small" sx={radioSx} />}
                     label={
                       <Stack sx={{ py: 0.2 }}>
                         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
@@ -626,7 +635,7 @@ export function PausePill() {
                       key={option.value}
                       value={option.value}
                       data-testid={`pause-register-option-${option.value}`}
-                      control={<Radio size="small" sx={{ color: chrome.inkMuted, py: 0.4 }} />}
+                      control={<Radio size="small" sx={radioSx} />}
                       label={
                         <Stack sx={{ py: 0.2 }}>
                           <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
@@ -659,27 +668,42 @@ export function PausePill() {
                 direction="row"
                 sx={{ gap: coarse ? 1.5 : 1, justifyContent: 'flex-end', alignItems: 'center' }}
               >
-                <CobraLinkButton data-testid="pause-cancel" onClick={closePopover} sx={touchSx}>
+                <CobraLinkButton
+                  data-testid="pause-cancel"
+                  onClick={closePopover}
+                  sx={{ ...darkLinkButtonSx, ...touchSx }}
+                >
                   Cancel
                 </CobraLinkButton>
-                {isPaused && (
-                  <CobraSecondaryButton
-                    data-testid="pause-resume"
-                    onClick={handleResume}
+                {isPaused ? (
+                  <>
+                    <CobraSecondaryButton
+                      data-testid="pause-apply"
+                      onClick={applyChoice}
+                      sx={{ ...darkSecondaryButtonSx, ...touchSx }}
+                    >
+                      Change
+                    </CobraSecondaryButton>
+                    {/* While paused, Resume is what the controller came for: the filled one. */}
+                    <CobraPrimaryButton
+                      data-testid="pause-resume"
+                      onClick={handleResume}
+                      sx={touchSx}
+                      startIcon={<FontAwesomeIcon icon={faPlay} />}
+                    >
+                      Resume
+                    </CobraPrimaryButton>
+                  </>
+                ) : (
+                  <CobraPrimaryButton
+                    data-testid="pause-apply"
+                    onClick={applyChoice}
                     sx={touchSx}
-                    startIcon={<FontAwesomeIcon icon={faPlay} />}
+                    startIcon={<FontAwesomeIcon icon={faPause} />}
                   >
-                    Resume
-                  </CobraSecondaryButton>
+                    Pause
+                  </CobraPrimaryButton>
                 )}
-                <CobraPrimaryButton
-                  data-testid="pause-apply"
-                  onClick={applyChoice}
-                  sx={touchSx}
-                  startIcon={<FontAwesomeIcon icon={faPause} />}
-                >
-                  Pause
-                </CobraPrimaryButton>
               </Stack>
             </Stack>
           )}

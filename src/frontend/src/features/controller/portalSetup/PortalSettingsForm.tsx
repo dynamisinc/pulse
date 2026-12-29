@@ -22,6 +22,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import type { PortalConfigStaffDto } from '@/features/portal/contract'
+import { useReportUnsavedInput } from '@/features/staffShell/previewUnsaved'
 import { ContentButton } from '../content/ContentButton'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 import { ImageField } from './ImageField'
@@ -95,6 +96,9 @@ export function PortalSettingsForm() {
       form.current?.querySelector<HTMLElement>('[data-testid="settings-reapply"]')?.focus()
     }
   }, [problem])
+
+  // "Preview as participant" shows saved settings; it says so while this form holds changes.
+  useReportUnsavedInput(editing !== null && isDirty(editing.draft, editing.base))
 
   if (editing === null) {
     return query.isError ? (

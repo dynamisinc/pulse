@@ -169,3 +169,27 @@ describe('NavRail — account card', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
   })
 })
+
+describe('NavRail: Messages (direct messages)', () => {
+  it('shows Messages between Explore and Profile, with the unread count as text and in the name', () => {
+    render(
+      <MemorySocialNavigationProvider initialEntries={['/messages']}>
+        <NavRail self={persona('dreyes_fh')} showAccount={false} messagesUnread={120} />
+      </MemorySocialNavigationProvider>,
+    )
+    const link = screen.getByRole('link', { name: 'Messages, 99+ unread' })
+    expect(link).toHaveAttribute('href', '/messages')
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('messages-badge')).toHaveTextContent('99+')
+  })
+
+  it('draws no badge at zero', () => {
+    render(
+      <MemorySocialNavigationProvider initialEntries={['/home']}>
+        <NavRail self={undefined} showAccount={false} messagesUnread={0} />
+      </MemorySocialNavigationProvider>,
+    )
+    expect(screen.getByRole('link', { name: 'Messages' })).toBeInTheDocument()
+    expect(screen.queryByTestId('messages-badge')).not.toBeInTheDocument()
+  })
+})

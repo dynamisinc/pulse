@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.RateLimits;
 
@@ -100,6 +101,7 @@ public static class SharedReadOnlyEndpoints
         // PRE-AUTH (identity-auth-roles/11, PreAuthAllowlist): establishes the view-only session, so it cannot
         // require one; fails closed on its own behind the shared-login rate-limiter + brute-force lockout.
         endpoints.MapPost("/api/auth/shared", SharedLoginAsync)
+            .RequireScopeLookup()
             .RequireRateLimiting(SharedLoginRateLimitPolicy)
             .WithLoginBodyLimit()
             .AllowAnonymousPreAuth();

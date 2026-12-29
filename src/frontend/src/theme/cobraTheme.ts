@@ -180,6 +180,9 @@ export const cobraBreakpoints = {
   },
 }
 
+/** Ink of a ticked checkbox, radio or switch on a light staff surface: the action cobalt. */
+const checkedInk = { color: '#0020c2' } as const
+
 export const cobraTheme = createTheme({
   breakpoints: cobraBreakpoints,
   cssStyling: {
@@ -316,6 +319,24 @@ export const cobraTheme = createTheme({
       styleOverrides: {
         root: {
           color: '#1a1a1a',
+        },
+      },
+    },
+    // A ticked box took `primary` (#c0c0c0): grey, 1.7:1, and it read as DISABLED next to an
+    // unticked one in dark ink. Dark console surfaces set their own colour in `sx`, which wins.
+    MuiCheckbox: {
+      styleOverrides: {
+        root: { '&.Mui-checked:not(.Mui-disabled), &.MuiCheckbox-indeterminate:not(.Mui-disabled)': checkedInk },
+      },
+    },
+    MuiRadio: {
+      styleOverrides: { root: { '&.Mui-checked:not(.Mui-disabled)': checkedInk } },
+    },
+    MuiSwitch: {
+      styleOverrides: {
+        switchBase: {
+          '&.Mui-checked:not(.Mui-disabled)': checkedInk,
+          '&.Mui-checked:not(.Mui-disabled) + .MuiSwitch-track': { backgroundColor: '#0020c2' },
         },
       },
     },

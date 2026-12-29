@@ -31,6 +31,8 @@
   max-width: 600px;
   /* Left-anchored (D1-013) — no auto side margins, sits at the content edge. */
   margin: 0;
+  /* Loading new posts scrolls the feed to the top: stop below the fixed banner and alert. */
+  scroll-margin-top: calc(var(--pulse-chrome-top, 0px) + var(--pulse-alert-height, 0px));
   background: var(--fd-bg);
   color: var(--fd-ink);
   font-family: 'Figtree', system-ui, sans-serif;

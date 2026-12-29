@@ -27,9 +27,13 @@ popover, `annoFlyOpen` flyout).
 ## Stories
 | # | Story | Requirement(s) | Design | Status | Issue |
 |---|---|---|---|---|---|
-| 01 | Live storyline board | EVL-022, NFR-001 | D6-001 (+ D5-019 heritage) | Not Started | — |
-| 02 | Live annotation capture (≤10s) | EVL-020 | D6-003 | Not Started | — |
-| 03 | Annotation push to Cadence | EVL-021 | D6-003 | Not Started | — |
+| 01 | Live storyline board | EVL-022, NFR-001 | D6-001 (+ D5-019 heritage) | In Progress: mock UI only | — |
+| 02 | Live annotation capture (≤10s) | EVL-020 | D6-003 | In Progress: mock UI only | — |
+| 03 | Annotation push to Cadence | EVL-021 | D6-003 | In Progress: mock buttons only | — |
+
+**Status (24 Dec 2026).** A mock UI exists for all three (`StorylineBoard`, `LiveStream`,
+`WorldView`, `AnnotationCapture`, `AnnotationsFlyout`; mock builds only). Annotations live in
+browser state and are lost on reload; "push to Cadence" only flips a local flag.
 
 ## Dependencies
 `evaluation-timeline` (tile-click → Timeline pre-filter deep link; the live stream shares its row

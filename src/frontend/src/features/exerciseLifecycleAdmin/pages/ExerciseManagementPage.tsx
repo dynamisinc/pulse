@@ -56,6 +56,7 @@ import { CreateExerciseForm } from '../components/CreateExerciseForm'
 import { OrgExerciseTable } from '../components/OrgExerciseTable'
 import { useOrgExercises } from '../hooks/useOrgExercises'
 import { usePermissions } from '@/core/auth'
+import { LiveAiPanel } from '@/features/liveAi'
 
 /** The first-run state. See the module header for why it is more than a shrug. */
 function EmptyState({ canCreate }: { readonly canCreate: boolean }) {
@@ -93,7 +94,8 @@ function EmptyState({ canCreate }: { readonly canCreate: boolean }) {
 export function ExerciseManagementPage() {
   const exercises = useOrgExercises()
   // Story 17: create is org-admin only; planners and controllers would get a 403, so no form.
-  const canCreate = usePermissions().can('createExercise')
+  const { can } = usePermissions()
+  const canCreate = can('createExercise')
 
   return (
     <Box
@@ -113,13 +115,15 @@ export function ExerciseManagementPage() {
           </Typography>
         </Stack>
         <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: 860 }}>
-          Every exercise your organization owns, and the place to create a new one. You only ever
-          see your own organization&rsquo;s exercises here.
+          {canCreate
+            ? 'Every exercise your organization owns, and the place to create a new one.'
+            : 'Every exercise your organization owns. An org admin creates new ones.'}
         </Typography>
         <Divider sx={{ mt: 2 }} />
       </Box>
 
       {canCreate ? <CreateExerciseForm /> : null}
+      {can('manageOrgLiveAi') ? <LiveAiPanel scope="organization" /> : null}
 
       <Box component="section" aria-labelledby="org-exercise-list-heading">
         <Typography

@@ -7,7 +7,7 @@
  *
  * The identity seams are mocked at the hook boundary (`useSession`/`useRole`/
  * `useExerciseContext`) to drive each case; the PURE role/expiry helpers
- * (`isParticipantRole`/`isStaffRole`/`isSessionExpired`) are kept REAL so the
+ * (`isParticipantRole`/`isStaffRole`/`isSessionOver`) are kept REAL so the
  * test exercises the real predicates, not a re-implementation.
  *
  * The two composed cross-story seams (`ParticipantLandingGuard` from
@@ -35,6 +35,7 @@ import { faClipboardCheck, faSliders } from '@fortawesome/free-solid-svg-icons'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useSession, useRole } from '@/core/auth'
 import type { ExerciseSession, Session, SessionRole } from '@/core/auth'
+import { clearTokens, setTokens } from '@/core/auth/tokenStore'
 import { withRole } from '@/core/auth/withRole.testUtils'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope } from '@/core/exerciseContext'
@@ -232,6 +233,19 @@ describe('RoleAwareEntry — fail closed', () => {
     expect(screen.getByTestId('login-sentinel')).toBeInTheDocument()
     expect(screen.queryByTestId('participant-guard')).not.toBeInTheDocument()
     expect(screen.queryByTestId('exercise-switcher')).not.toBeInTheDocument()
+  })
+
+  it('keeps a controller in the console past the first expiry while the sign-in can be renewed', () => {
+    setTokens({ token: 'renewed', refreshToken: 'refresh-2' })
+    try {
+      primeSession({ role: 'controller', expiresAt: new Date(Date.now() - 1000).toISOString() })
+      renderEntry()
+
+      expect(screen.queryByTestId('login-sentinel')).not.toBeInTheDocument()
+      expect(screen.getByTestId('staff-surface-controller')).toBeInTheDocument()
+    } finally {
+      clearTokens()
+    }
   })
 
   it('redirects an unsupported role (orgAdmin) to the login entry — never a default/cross-world surface', () => {

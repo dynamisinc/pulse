@@ -6,6 +6,7 @@
  * skin. Fiction-safe copy (no "error code", no exercise wording). World: participant.
  */
 
+import { useChannelTitle } from '@/features/channels/routing'
 import styles from './layout.module.css'
 
 export function WeatherError({ onRetry }: { readonly onRetry: () => void }) {
@@ -16,6 +17,17 @@ export function WeatherError({ onRetry }: { readonly onRetry: () => void }) {
       <button type="button" className={styles.retry} onClick={onRetry}>
         Try again
       </button>
+    </section>
+  )
+}
+
+/** The channel is on but has no weather site yet. Says nothing about set-up (fiction-safe). */
+export function WeatherEmpty() {
+  useChannelTitle('Weather')
+  return (
+    <section className={styles.status} data-testid="weather-empty">
+      <h1>Weather</h1>
+      <p>There are no forecasts or alerts just now. Check back soon.</p>
     </section>
   )
 }

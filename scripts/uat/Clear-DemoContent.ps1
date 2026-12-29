@@ -22,7 +22,7 @@
       1. ARCHIVES posts created (wall clock) before -Before (default: now) by setting Posts.DeletedAt. The
          participant feed, Following feed and threads already skip archived posts; nothing is deleted.
       2. VETOES drafts still Queued or Held (Disposition 0 or 2) that belong to any storyline other than
-         the current one, i.e. the storyline of the latest engine.content_seeded event, or -KeepStorylineId.
+         the current one, i.e. the storyline of the latest seed or saved scenario, or -KeepStorylineId.
          Drafts that are CountingDown are left alone and reported, because their timers live in the app's
          memory.
       3. ARCHIVES the run-sheet items an MSEL import created (InjectItems.ExternalRef holds their Inject #) that
@@ -359,9 +359,9 @@ try {
     }
 
     $current = if ($PSBoundParameters.ContainsKey('KeepStorylineId')) { $KeepStorylineId } else {
-        Invoke-Sql "SELECT TOP 1 JSON_VALUE(Payload, '$.storylineId') FROM TelemetryEvents WHERE ExerciseId = @ex AND EventType = 'engine.content_seeded' ORDER BY WallClockTime DESC" @{ '@ex' = $exerciseId } -Scalar
+        Invoke-Sql "SELECT TOP 1 JSON_VALUE(Payload, '$.storylineId') FROM TelemetryEvents WHERE ExerciseId = @ex AND EventType IN ('engine.content_seeded', 'exercise.scenario.updated') ORDER BY WallClockTime DESC" @{ '@ex' = $exerciseId } -Scalar
     }
-    if (-not $current) { throw 'No engine.content_seeded event found; pass -KeepStorylineId (or seed first).' }
+    if (-not $current) { throw 'No seed or saved scenario found; pass -KeepStorylineId (or seed first).' }
     $current = [Guid] $current
 
     $postCount = Invoke-Sql 'SELECT COUNT(*) FROM Posts WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before' @{ '@ex' = $exerciseId; '@before' = $Before } -Scalar

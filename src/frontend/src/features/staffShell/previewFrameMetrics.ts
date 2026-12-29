@@ -26,3 +26,9 @@ export const PREVIEW_FRAME_FULL_WIDTH_PX = 1184
 
 /** Frame width (px) of the two-column channel: nav rail + main (no sidebar). */
 export const PREVIEW_FRAME_NAV_WIDTH_PX = 840
+
+/**
+ * Viewport width (px) at which the portal lays out two columns (exercise-portal story 24): a
+ * copy of `PortalLayout.module.css`'s media query, pinned by the drift test.
+ */
+export const PREVIEW_FRAME_PORTAL_WIDTH_PX = 1024

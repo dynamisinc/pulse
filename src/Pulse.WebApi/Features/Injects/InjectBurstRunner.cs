@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
 /// The server-side burst pacer (IQ-4): a hosted service that publishes each <c>firing</c> item's next due post, so a
@@ -205,6 +206,10 @@ public sealed partial class InjectBurstRunner : BackgroundService
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(item => item.Status == InjectStatuses.Firing && item.DeletedAt == null)
+
+                // An ended exercise's burst never continues, and never keeps this sweep (and the database) awake (#640).
+                // org-scope-exempt(ResolvedScope): the item's own exercise, joined to drop rows; nothing of it is returned.
+                .Where(item => !dbContext.Exercises.Any(exercise => exercise.Id == item.ExerciseId && EndedStatuses.Contains(exercise.Status)))
                 .OrderBy(item => item.ExerciseId)
                 .ThenBy(item => item.Order)
                 .ThenBy(item => item.Id)
@@ -299,6 +304,10 @@ public sealed partial class InjectBurstRunner : BackgroundService
         Level = LogLevel.Information,
         Message = "Inject burst runner recovered after {FailedSweeps} failed sweeps.")]
     private partial void LogTickRecovered(int failedSweeps);
+
+    // Every stored literal of an ended run, the legacy one included.
+    private static readonly string[] EndedStatuses =
+        [ExerciseLifecycleStates.Completed, ExerciseLifecycleStates.LegacyComplete, ExerciseLifecycleStates.Archived];
 
     /// <summary>A firing item found by the discovery sweep — ids only.</summary>
     private sealed record FiringItem(Guid ExerciseId, Guid ItemId);

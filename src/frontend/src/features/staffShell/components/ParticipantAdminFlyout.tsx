@@ -151,7 +151,7 @@ interface StatusChipConfig {
 }
 
 const STATUS_CHIP_CONFIG: Record<ParticipantLoginStatus, StatusChipConfig> = {
-  'locked-out': { label: 'LOCKED OUT', icon: faLock, color: staffShellTokens.accent.cadenceRed },
+  'locked-out': { label: 'LOCKED OUT', icon: faLock, color: staffShellTokens.accent.alertText },
   'no-login-yet': { label: 'NO LOGIN YET', icon: faUserClock, color: '#8a5300' },
   active: { label: 'ACTIVE', icon: faCircleCheck, color: '#256b43' },
 }

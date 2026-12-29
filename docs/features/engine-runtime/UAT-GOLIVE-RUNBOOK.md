@@ -96,13 +96,14 @@ with the "100 people" values in [`docs/OPERATE.md`](../../OPERATE.md) (trusted p
 The app-setting change **restarts the App Service**. That clears the engine's in-memory state, including any per-exercise cut-to-Fake.
 
 > ⚠ **After ANY restart or deploy, re-check the engine state panel** (console ENGINE flyout) for every active exercise, and
-> **re-apply cut-to-Fake or the kill switch if it was set before.** Neither survives a restart today, so live output silently
-> comes back. This applies to every Deploy Infrastructure run and every backend deploy (any merge that touches `src/`),
-> not just this one. (Ambient chatter is the safe exception: it resets to Off.) Persisting this state is wave C3.
+> **confirm that cut-to-Fake or the kill switch is as you left it.** Both are stored and come back by themselves, and so does
+> the AI story of a live exercise: a deploy does not stop the AI. To stop it, pause or end the exercise, or switch live AI
+> off. Automatic sending, swamped mode and ambient chatter reset to off.
 
 ## 3. Re-register the engine loop
 
-The restart drops the in-memory reaction loop, so re-seed it. Use the demo exercise's hostname:
+A live exercise that already has a scenario needs nothing here: its story comes back by itself. For an exercise that has never
+been seeded, and has no scenario typed in Exercise Settings > Live AI, start the built-in sample:
 
 ```bash
 curl -sS -X POST "https://app-pulse-api-uat-dynamis.azurewebsites.net/api/ops/seed-engine-content" \
@@ -176,8 +177,7 @@ Prerequisites on `main`: #603, #607, and Session A's A1c with the ambient-policy
    `generationAmbientAutonomyAuthorized = true`. Nothing else changes.
 3. **Deploy Infrastructure**, what-if first. Expect **only** `Generation__Governance__AmbientAutonomyAuthorized`: `false` → `true`.
    Stop if anything else changes.
-4. Deploy for real. **This restarts the App Service:** re-run step 3 (re-seed), then re-check the engine state panel and
-   re-apply any cut-to-Fake or kill switch (see the warning under step 2).
+4. Deploy for real. **This restarts the App Service:** re-check the engine state panel (see the warning under step 2).
 5. Smoke check: in the ENGINE flyout's **Ambient chatter** section, **Autonomous** is no longer greyed out. As the **lead**
    controller, set it with small caps and two everyday topics, then confirm the warning step and save. Within a quiet period:
    - an ambient post appears in the feed with no review click;

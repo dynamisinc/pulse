@@ -134,6 +134,8 @@ function AttachmentRow({ item, tray, locked, onRemove }: AttachmentRowProps) {
       className={styles.row}
       data-testid="attachment"
       data-row-key={item.key}
+      // The persona dock asks before closing over one of these.
+      data-draft-attachment=""
       data-status={item.status}
       data-source={item.source}
     >

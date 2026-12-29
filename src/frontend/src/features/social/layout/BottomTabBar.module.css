@@ -104,6 +104,14 @@
   white-space: nowrap;
 }
 
+/* Six cells at 360px are 60px each: keep "Notifications" whole. */
+@media (max-width: 420px) {
+  .label {
+    font-size: 10px;
+    letter-spacing: -0.03em;
+  }
+}
+
 /* Unread count as TEXT over the bell's top-right corner (never a colour-only dot). */
 .badge {
   position: absolute;

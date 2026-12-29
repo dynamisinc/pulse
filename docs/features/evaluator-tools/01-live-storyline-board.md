@@ -1,6 +1,6 @@
 # Story: Live storyline board
 
-**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-022, NFR-001  ·  **Design decisions:** D6-001  ·  **Issue:** #234
 
 ## Context

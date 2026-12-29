@@ -49,7 +49,7 @@
 
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
-import { isParticipantRole, isSessionExpired, useRole, useSession } from '@/core/auth'
+import { isParticipantRole, isSessionOver, useRole, useSession } from '@/core/auth'
 import type { Session } from '@/core/auth'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope } from '@/core/exerciseContext'
@@ -98,12 +98,13 @@ export function ParticipantLandingGuard({ children }: ParticipantLandingGuardPro
   // intent. Route through `wallClockNowIso()` (`@/core/time/wallClock`), the
   // ONE documented real-wall-clock seam, rather than adding a second
   // lint-exception call site.
+  // An expired session that can still be renewed is not over (see `isSessionOver`).
   const wallClockNow = new Date(wallClockNowIso())
 
   const admitted =
     isParticipantRole(role) &&
     isScopeResolved(session, scope) &&
-    !isSessionExpired(session, wallClockNow)
+    !isSessionOver(session, wallClockNow)
 
   if (!admitted) {
     // Fail-closed (COR-004, XC-002): never the participant fiction, never a

@@ -8,11 +8,11 @@
  * reaches the zone selector, every alert link and a permalink.
  *
  * The spec sets its own widths, so it runs under ONE project (phone-390), not all three.
- * The mock has `weather` disabled: the `pulse.guideShots.weather` seam (serve.mjs) turns it on.
+ * The mock has `weather` disabled: the kit's `seedChannels` (`pulse.guideShots.channels`) turns it on.
  */
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { expectNoHorizontalScroll, expectNoWallClock, seedStorage, signInAs } from './kit'
+import { expectNoHorizontalScroll, expectNoWallClock, seedChannels, signInAs } from './kit'
 
 const AXE_PATH = fileURLToPath(new URL('../node_modules/axe-core/axe.min.js', import.meta.url))
 
@@ -59,7 +59,7 @@ async function seriousViolations(page: Page): Promise<string[]> {
 
 async function open(page: Page, path: string, ready: string): Promise<void> {
   await signInAs(page, 'participant')
-  await seedStorage(page, { 'pulse.guideShots.weather': 'on' })
+  await seedChannels(page)
   await page.goto(path)
   await expect(page.getByTestId(ready)).toBeVisible()
 }

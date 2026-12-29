@@ -226,8 +226,10 @@ const NO_REFRESH_RETRY_PATHS = new Set([
   '/auth/login',
   '/auth/staff/login',
   '/auth/staff/login/choose', // #835: an expired choice is a refused sign-in, never an expired session
+  '/auth/staff/cadence', // a one-time code from Cadence
   '/auth/shared',
   '/auth/join',
+  '/auth/guest', // easy-login 15: anonymous; a 401 is a refused link
   '/auth/word',
   '/auth/password/reset', // #576: pre-auth; body carries a one-time token + password
 ])

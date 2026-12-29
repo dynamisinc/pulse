@@ -1,0 +1,43 @@
+/* Sits above the phone tab bar (56px) and the bottom classification banner. Participant world only. */
+.region {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--pulse-chrome-bottom, 0px) + env(safe-area-inset-bottom, 0px) + 56px + 24px);
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #1f2933;
+  color: #f5f7fa;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 30%);
+  font-family: 'Figtree', system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+@media (min-width: 600px) {
+  .region {
+    bottom: calc(var(--pulse-chrome-bottom, 0px) + 24px);
+  }
+}
+
+/* Read by screen readers, never seen. */
+.mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

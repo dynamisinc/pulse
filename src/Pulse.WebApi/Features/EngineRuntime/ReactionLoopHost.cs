@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Pulse.Core.Features.Autonomy.Models;
 using Pulse.Core.Features.Autonomy.Services;
 using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.Generation.Services;
 using Pulse.Core.Features.ReactionLoop.Models;
 using Pulse.Core.Features.ReactionLoop.Services;
 using Pulse.Core.Features.ResponseReaction.Models;
@@ -25,8 +26,10 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Addressing;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Review;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.EngineRuntime.Telemetry;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
 /// The in-process reaction-loop host (E8 architecture §1.2, implementation.md open question (a) — DECIDED
@@ -67,6 +70,7 @@ public sealed class ReactionLoopHost : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly ReactionLoopHostOptions _options;
     private readonly ILogger<ReactionLoopHost> _logger;
+    private readonly ScenarioLoopStarter? _scenarios;
 
     /// <summary>Cached high-performance log delegate for a per-exercise tick fault (avoids CA1848 boxing).</summary>
     private static readonly Action<ILogger, Guid, Exception?> LogTickFailed =
@@ -83,6 +87,7 @@ public sealed class ReactionLoopHost : BackgroundService
     /// <param name="timeProvider">The wall-clock source for the scheduler heartbeat.</param>
     /// <param name="options">The loop cadence options.</param>
     /// <param name="logger">Diagnostics logger.</param>
+    /// <param name="scenarios">Stores how far the story has got (engine-runtime/07); null when nothing persists it.</param>
     public ReactionLoopHost(
         IServiceScopeFactory scopeFactory,
         IReactionLoopRegistry registry,
@@ -90,7 +95,8 @@ public sealed class ReactionLoopHost : BackgroundService
         IExerciseClock exerciseClock,
         TimeProvider timeProvider,
         ReactionLoopHostOptions options,
-        ILogger<ReactionLoopHost> logger)
+        ILogger<ReactionLoopHost> logger,
+        ScenarioLoopStarter? scenarios = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(registry);
@@ -107,6 +113,7 @@ public sealed class ReactionLoopHost : BackgroundService
         _timeProvider = timeProvider;
         _options = options;
         _logger = logger;
+        _scenarios = scenarios;
     }
 
     /// <inheritdoc />
@@ -162,6 +169,12 @@ public sealed class ReactionLoopHost : BackgroundService
             }
 
             await _driver.RunTickAsync(registration, scope.ServiceProvider, stoppingToken).ConfigureAwait(false);
+
+            // engine-runtime/07: the story survives a restart from where it is.
+            if (_scenarios is not null)
+            {
+                await _scenarios.SaveProgressAsync(registration, stoppingToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -689,7 +702,12 @@ public sealed partial class ReactionLoopDriver
         //     The cadence is re-based every held tick (HoldReactionCadence) so resuming does not fire one late,
         //     "long silence" burst per storyline on the first tick. Freeze is skipped whole by the host; it is
         //     listed here only as defense in depth, the same pair the ambient publish gate closes on.
-        var engineHeld = IsEngineHeld(registration.ExerciseId);
+        //     Live AI switched off for the organization or exercise (story 08) holds the loop the same way, and so does a
+        //     paused or ended exercise (#640).
+        var liveAiOff = await IsLiveAiOffAsync(scopedServices, registration.ExerciseId, cancellationToken).ConfigureAwait(false);
+        var engineHeld = liveAiOff
+            || IsEngineHeld(registration.ExerciseId)
+            || HoldsTheEngine(await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false));
         if (engineHeld)
         {
             HoldReactionCadence(registration.Storylines, scenarioMinute);
@@ -816,9 +834,19 @@ public sealed partial class ReactionLoopDriver
             var tier = _tierPolicy.ResolveTier(registration.ExerciseId, intent.Tier);
 
             var draftId = Guid.NewGuid();
-            var generateResult = await _generateStage
-                .GenerateAsync(BuildGenerateRequest(registration, storyline, intent, tier), cancellationToken)
-                .ConfigureAwait(false);
+            GenerateStageResult generateResult;
+            try
+            {
+                generateResult = await _generateStage
+                    .GenerateAsync(BuildGenerateRequest(registration, storyline, intent, tier), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (LiveAiOffException)
+            {
+                // Live AI was switched off mid-tick: no call was made. Keep what the tick has and stop its work.
+                liveAiOff = true;
+                break;
+            }
 
             // The engine.generated event is still recorded for a call that was already made: it carries the
             // provider spend, and dropping it would under-report usage.
@@ -826,7 +854,12 @@ public sealed partial class ReactionLoopDriver
 
             // ENGINE PAUSED arrived while this burst was being generated: discard it rather than enqueue a draft
             // after the pause took, and stop the remaining work.
-            if (IsEngineHeld(registration.ExerciseId))
+            // Live AI switched off meanwhile is treated the same.
+            // So is an exercise that was paused or ended meanwhile (#640).
+            liveAiOff = await IsLiveAiOffAsync(scopedServices, registration.ExerciseId, cancellationToken).ConfigureAwait(false);
+            if (liveAiOff
+                || IsEngineHeld(registration.ExerciseId)
+                || HoldsTheEngine(await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false)))
             {
                 break;
             }
@@ -860,11 +893,13 @@ public sealed partial class ReactionLoopDriver
 
         // 6. AMBIENT (ambient-chatter story 01) — the lowest-priority quiet-floor policy, AFTER all storyline work so it
         //    yields to any storyline intent this tick. A no-op unless a controller set a non-off ambient policy.
-        var ambientPublished = await RunAmbientAsync(
-            new AmbientTickInputs(registration, scopedServices, dbContext, context, tickState, scenarioMinute, scenarioInstant, storylineIntents),
-            pendingEvents,
-            reviewItems,
-            cancellationToken).ConfigureAwait(false);
+        var ambientPublished = liveAiOff
+            ? 0
+            : await RunAmbientAsync(
+                new AmbientTickInputs(registration, scopedServices, dbContext, context, tickState, scenarioMinute, scenarioInstant, storylineIntents),
+                pendingEvents,
+                reviewItems,
+                cancellationToken).ConfigureAwait(false);
 
         await PersistAsync(dbContext, reviewStore, pendingEvents, reviewItems, cancellationToken).ConfigureAwait(false);
 
@@ -897,6 +932,23 @@ public sealed partial class ReactionLoopDriver
     /// </summary>
     private bool IsEngineHeld(Guid exerciseId) =>
         _pauseTiers.GetTier(exerciseId) is PauseTier.Engine or PauseTier.Freeze;
+
+    /// <summary>Whether an exercise in <paramref name="status"/> raises no new AI work: paused, or ended.</summary>
+    /// <param name="status">The stored status; <c>null</c> (no row) holds nothing, as before.</param>
+    /// <returns><c>true</c> when it is held.</returns>
+    internal static bool HoldsTheEngine(string? status) =>
+        ExerciseLifecycleStates.HasEnded(status)
+        || (ExerciseLifecycleStates.TryParse(status, out var state) && state == ExerciseLifecycleStates.Paused);
+
+    /// <summary>
+    /// Whether the organization or exercise switch has live AI off (autonomy-safety story 08), read fresh so a change
+    /// applies on the next tick. A composition without the policy reads <c>false</c>; the live call itself is still
+    /// refused by <see cref="GenerationProviderSelector"/>, the egress boundary.
+    /// </summary>
+    private static async Task<bool> IsLiveAiOffAsync(
+        IServiceProvider scopedServices, Guid exerciseId, CancellationToken cancellationToken) =>
+        scopedServices.GetService<ILiveAiPolicy>() is { } policy
+        && !await policy.IsGenerationAllowedAsync(exerciseId, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Re-bases the reaction cadence (ADP-011) of every storyline that could raise an inaction trigger — unaddressed and

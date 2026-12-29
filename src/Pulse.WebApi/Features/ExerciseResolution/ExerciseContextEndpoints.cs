@@ -35,6 +35,7 @@ public static class ExerciseContextEndpoints
         // BEFORE a session exists — that is this endpoint's entire purpose (exercise-isolation/08). It reads
         // only the frozen public ExerciseScope, never exercise content.
         endpoints.MapGet("/api/exercise-context", GetExerciseContextAsync)
+            .RequireScopeLookup()
             .AllowAnonymousPreAuth();
 
         return endpoints;

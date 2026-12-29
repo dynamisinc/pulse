@@ -84,9 +84,15 @@ describe('completeSignIn - order and arguments', () => {
   })
 })
 
-describe('completeSignIn - the three pages all finish through it', () => {
+describe('completeSignIn - the sign-in pages all finish through it', () => {
   const pages = import.meta.glob(
-    ['./pages/JoinPage.tsx', './pages/ParticipantSignInPage.tsx', './pages/StaffSignInPage.tsx'],
+    [
+      './pages/GuestJoinPage.tsx',
+      './pages/JoinPage.tsx',
+      './pages/ParticipantSignInPage.tsx',
+      './pages/StaffCadenceSignOnPage.tsx',
+      './pages/StaffSignInPage.tsx',
+    ],
     { eager: true, query: '?raw', import: 'default' },
   ) as Record<string, string>
 
@@ -94,17 +100,21 @@ describe('completeSignIn - the three pages all finish through it', () => {
   const code = (source: string) =>
     source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 
-  it('scans all three pages (cannot pass vacuously)', () => {
+  it('scans every page (cannot pass vacuously)', () => {
     expect(Object.keys(pages).sort()).toEqual([
+      './pages/GuestJoinPage.tsx',
       './pages/JoinPage.tsx',
       './pages/ParticipantSignInPage.tsx',
+      './pages/StaffCadenceSignOnPage.tsx',
       './pages/StaffSignInPage.tsx',
     ])
   })
 
   it.each([
+    './pages/GuestJoinPage.tsx',
     './pages/JoinPage.tsx',
     './pages/ParticipantSignInPage.tsx',
+    './pages/StaffCadenceSignOnPage.tsx',
     './pages/StaffSignInPage.tsx',
   ])('%s calls completeSignIn and never stores tokens or resets by itself', path => {
     const source = code(pages[path] ?? '')
@@ -119,19 +129,22 @@ describe('completeSignIn - the three pages all finish through it', () => {
     const ownNavigations = Array.from(source.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim())
     expect(ownNavigations.filter(call => ![
       'forgotPath',
+      'SIGNED_IN_PATH, { replace: true }', // easy-login 15: "Continue as", already signed in
       'PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }',
     ].includes(call ?? ''))).toEqual([])
   })
 
-  it('the participant pages persist and the staff page does not (read from the call itself)', () => {
+  it('the participant pages persist and the staff pages do not (read from the call itself)', () => {
     // Anchored to the `completeSignIn(...)` call's own argument list, not the whole file: a page
     // that merely MENTIONS `persist: true` elsewhere (a constant, a sibling call) must not pass.
     const persistOf = (path: string): string | undefined =>
       /\bpersist:\s*(true|false)\b/.exec(callArguments(code(pages[path] ?? ''), 'completeSignIn'))?.[1]
 
+    expect(persistOf('./pages/GuestJoinPage.tsx')).toBe('true')
     expect(persistOf('./pages/JoinPage.tsx')).toBe('true')
     expect(persistOf('./pages/ParticipantSignInPage.tsx')).toBe('true')
     expect(persistOf('./pages/StaffSignInPage.tsx')).toBe('false')
+    expect(persistOf('./pages/StaffCadenceSignOnPage.tsx')).toBe('false')
   })
 
   it('the call-anchored scan is not fooled by a `persist` that sits outside the call', () => {

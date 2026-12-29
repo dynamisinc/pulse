@@ -1,0 +1,309 @@
+{
+  "key": "quiet-line",
+  "name": "Operation Quiet Line",
+  "theme": "911 and phone outage in an ice storm",
+  "place": "Aldermere County",
+  "worldName": "Stonehollow",
+  "summary": "An ice storm takes down 911 and most cell service across a rural county. Officials must reach people who cannot call, while a false emergency number spreads online.",
+  "aiScenario": {
+    "situation": "An ice storm is hitting Aldermere County. Ice is bringing down trees and lines, roads are dangerous, and power is out in many places around Stonehollow. Calls are starting to fail, and some people say that 911 does not answer. Internet works for some people. Nobody has explained what is wrong or how long it will last. Residents only know what has been posted or reported so far, and they never make up a phone number.",
+    "concern": "How do I get help if 911 does not work?",
+    "expectation": "Give one working way to get emergency help and say what to do if you cannot call. Repeat it in the same words. Correct wrong information quickly. Say where people can get warm, with access and pets. Warn people to keep generators and grills outside. Say when the next update comes.",
+    "hashtag": "#AldermereIce",
+    "responseWindowMinutes": 10,
+    "pace": "standard"
+  },
+  "personas": [
+    {
+      "handle": "AldermereEM",
+      "displayName": "Aldermere County Emergency Management",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Official account of Aldermere County Emergency Management.",
+      "voiceNotes": "Calm and plain. One action per post. Repeats the right number every time.",
+      "avatar": "agency-shield-cross-navy",
+      "inAiCast": false
+    },
+    {
+      "handle": "Aldermere911",
+      "displayName": "Aldermere 911",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "The 911 center for Aldermere County. Do not report emergencies here unless we ask you to.",
+      "voiceNotes": "Very short and exact. Tells people what to do first and second.",
+      "avatar": "agency-shield-star-crimson",
+      "inAiCast": false
+    },
+    {
+      "handle": "Aldermere911Info",
+      "displayName": "Aldermere 911 Information",
+      "personaType": "bad-actor",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Emergency numbers for Aldermere County. Save and share.",
+      "voiceNotes": "Looks official. Uses capitals. Pushes a wrong number and asks for card details.",
+      "avatar": "bad-actor-short-brown-grey",
+      "inAiCast": false
+    },
+    {
+      "handle": "SummitRidgeCell",
+      "displayName": "Summit Ridge Wireless",
+      "personaType": "business",
+      "audienceBand": "large",
+      "verified": true,
+      "bio": "Coverage from the valley to the ridge.",
+      "voiceNotes": "Cheerful company voice. Overstates good news.",
+      "avatar": "business-bars-rising-green",
+      "inAiCast": false
+    },
+    {
+      "handle": "StonehollowGen",
+      "displayName": "Stonehollow General Hospital",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "Caring for Aldermere County, day and night.",
+      "voiceNotes": "Steady and precise. Says who should come in and how.",
+      "avatar": "agency-ring-chevrons-green",
+      "inAiCast": false
+    },
+    {
+      "handle": "StonehollowDPW",
+      "displayName": "Stonehollow Public Works",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "Roads, water and snow. Slow down for our crews.",
+      "voiceNotes": "Practical. Names roads and says open or closed.",
+      "avatar": "agency-hexagon-compass-amber",
+      "inAiCast": false
+    },
+    {
+      "handle": "WeatherDesk",
+      "displayName": "The Weather Desk",
+      "personaType": "weather-scientific",
+      "audienceBand": "large",
+      "verified": true,
+      "bio": "Forecasts, watches and warnings.",
+      "voiceNotes": "Clear and factual. Says what, where, when and what to do.",
+      "avatar": "weather-scientific-swirl-storm-deep",
+      "inAiCast": false
+    },
+    {
+      "handle": "MetroDesk9",
+      "displayName": "Metro Desk 9",
+      "personaType": "news-outlet",
+      "audienceBand": "large",
+      "verified": true,
+      "bio": "Local news, weather and traffic, around the clock.",
+      "voiceNotes": "Broadcast-news cadence, headline first. Attributes every claim. Reports what is confirmed and what is not.",
+      "avatar": "news-outlet-broadcast-waves-indigo",
+      "inAiCast": true
+    },
+    {
+      "handle": "TheScoopHQ",
+      "displayName": "The Scoop",
+      "personaType": "influencer",
+      "audienceBand": "mid",
+      "verified": false,
+      "bio": "The stories they do not want you to see.",
+      "voiceNotes": "Sensational and quick. Repeats rumors as questions. Never waits for confirmation.",
+      "avatar": "influencer-sunglasses-coral",
+      "inAiCast": false
+    },
+    {
+      "handle": "nora_fennimore",
+      "displayName": "Nora Fennimore",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "School librarian. Birch Lane.",
+      "voiceNotes": "Kind and worried. Gives exact addresses. Asks whether things are true.",
+      "avatar": "citizen-long-auburn-denim",
+      "inAiCast": true
+    },
+    {
+      "handle": "ezra_kw",
+      "displayName": "Ezra Kowalczyk",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "I can fix it. Mostly.",
+      "voiceNotes": "Cheerful and overconfident. Does something unsafe, then listens when told why.",
+      "avatar": "citizen-buzz-stubble-blue",
+      "inAiCast": true
+    },
+    {
+      "handle": "bea_lindqvist",
+      "displayName": "Bea Lindqvist",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Stonehollow girl living far from home.",
+      "voiceNotes": "Frightened and polite. Asks about her father and thanks everyone who helps.",
+      "avatar": "citizen-bun-blonde-red",
+      "inAiCast": true
+    },
+    {
+      "handle": "coachdiaz_wc",
+      "displayName": "Coach Diaz",
+      "personaType": "citizen",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Stonehollow High girls basketball. Go Herons.",
+      "voiceNotes": "Energetic organizer. Lists numbers and needs. Keeps spirits up.",
+      "avatar": "citizen-curly-teal",
+      "inAiCast": true
+    },
+    {
+      "handle": "june_havelock",
+      "displayName": "June Havelock",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Seventy-four and still shoveling.",
+      "voiceNotes": "Direct and practical. Speaks for older neighbors who are not online.",
+      "avatar": "citizen-short-grey-glasses",
+      "inAiCast": true
+    },
+    {
+      "handle": "kettlebridgestore",
+      "displayName": "Kettle Bridge General Store",
+      "personaType": "business",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Bait, bread and batteries.",
+      "voiceNotes": "Friendly shopkeeper. Says what is in stock and which road is open.",
+      "avatar": "business-leaf-circle-forest",
+      "inAiCast": true
+    }
+  ],
+  "openingPosts": [
+    {
+      "author": "kettlebridgestore",
+      "hoursBefore": 3,
+      "text": "Fresh bread is in. So are batteries, candles and the good kind of ice melt.",
+      "like": 34,
+      "repost": 6,
+      "reply": 3
+    },
+    {
+      "author": "coachdiaz_wc",
+      "hoursBefore": 6,
+      "text": "Herons win by 11! So proud of this team. Practice is still at 6 tomorrow, nice try.",
+      "like": 97,
+      "repost": 9,
+      "reply": 18
+    },
+    {
+      "author": "ezra_kw",
+      "hoursBefore": 9,
+      "text": "Bought a generator at a yard sale. It makes a noise. That is the update.",
+      "like": 48,
+      "repost": 2,
+      "reply": 15
+    },
+    {
+      "author": "nora_fennimore",
+      "hoursBefore": 15,
+      "text": "The library has 14 overdue copies of the same dragon book. Children of Stonehollow, I admire your unity.",
+      "like": 86,
+      "repost": 11,
+      "reply": 9
+    },
+    {
+      "author": "StonehollowDPW",
+      "hoursBefore": 21,
+      "text": "Sanders are loaded and ready. Please move cars off Fuller Street overnight so we can get through.",
+      "like": 27,
+      "repost": 9,
+      "reply": 4
+    },
+    {
+      "author": "june_havelock",
+      "hoursBefore": 27,
+      "text": "Made soup for the road. If your porch light is on, you are getting soup.",
+      "like": 72,
+      "repost": 5,
+      "reply": 8
+    },
+    {
+      "author": "AldermereEM",
+      "hoursBefore": 32,
+      "text": "Never run a generator, grill or camp stove inside a house or garage, even with the door open. The gas has no smell and it kills.",
+      "like": 63,
+      "repost": 41,
+      "reply": 3
+    },
+    {
+      "author": "SummitRidgeCell",
+      "hoursBefore": 38,
+      "text": "Our new tower on Quarry Hill is live. More bars for more neighbors.",
+      "like": 22,
+      "repost": 3,
+      "reply": 12
+    },
+    {
+      "author": "bea_lindqvist",
+      "hoursBefore": 46,
+      "text": "Dad says the snow is not as good as it used to be. He has said this every year since I was six.",
+      "like": 69,
+      "repost": 1,
+      "reply": 7
+    },
+    {
+      "author": "MetroDesk9",
+      "hoursBefore": 51,
+      "text": "Aldermere County schools add two make-up days to the calendar after an early winter.",
+      "like": 43,
+      "repost": 12,
+      "reply": 14
+    }
+  ],
+  "articles": [
+    {
+      "ref": "herons-win",
+      "outlet": "courier-ledger",
+      "headline": "Herons take the title with a late run",
+      "dek": "Stonehollow High scored the last nine points to win by 11.",
+      "category": "Local",
+      "bylineName": "Adele Winter",
+      "bodyHtml": "<p>Stonehollow High won the county title after scoring the last nine points of the game. The gym was so full that late arrivals watched from the hallway.</p><p>Coach Diaz said the team had practiced for exactly that finish. The players said they had not.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "radio-club",
+      "outlet": "metro-desk-9",
+      "headline": "Radio volunteers want new members",
+      "dek": "The amateur radio group trains twice a month and welcomes beginners.",
+      "category": "Community",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>Aldermere County's amateur radio volunteers are looking for new members. The group meets twice a month at the Stonehollow library.</p><p>Members help at races and fairs, and they practice for storms when phones may not work. No experience is needed.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "911-outage",
+      "outlet": "metro-desk-9",
+      "headline": "911 lines cut in Aldermere County, use another number",
+      "dek": "Officials say to call 555-0142 in an emergency while crews repair a broken cable.",
+      "category": "Local",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>911 calls are not getting through in Aldermere County after ice brought down a cable at Kettle Bridge. Officials say to call 555-0142 in an emergency.</p><p>Only call if you need help. If your call will not go through, reply to @Aldermere911 online with your address and what is wrong, or go to the nearest fire station. Do not text 911 or this number.</p><p>Officials warn of a false number being shared online. No emergency line will ever ask for a card number.</p><p>The high school gym in Stonehollow is open for people who need to get warm.</p>",
+      "publishOnLoad": false,
+      "kicker": "Developing",
+      "breaking": "911 lines cut in Aldermere County"
+    },
+    {
+      "ref": "carbon-monoxide",
+      "outlet": "courier-ledger",
+      "headline": "Four treated after using a grill indoors",
+      "dek": "Fire officials ask people to keep generators, grills and camp stoves outside.",
+      "category": "Local",
+      "bylineName": "Adele Winter",
+      "bodyHtml": "<p>Four people from one Stonehollow home are recovering after they used a charcoal grill in the kitchen to keep warm.</p><p>Fire officials say carbon monoxide has no smell. Headache, dizziness and vomiting are warning signs. Go outside at once and get help.</p><p>Keep generators at least 20 feet from doors and windows.</p>",
+      "publishOnLoad": false
+    }
+  ]
+}

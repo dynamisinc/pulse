@@ -37,11 +37,11 @@ The generic conformance kit (F20, #716), rewriting anything in the table above, 
 - **Files:** `src/Pulse.WebApi.Tests/Features/Weather/Conformance/**`; `src/frontend/src/features/weather/testing/**` (test files only: `weather.static.test.ts` scans any non-test file there); `src/frontend/e2e/weather-*.phone.spec.ts`. Read-only against other stories' files except as the decisions allow.
 - **Backend helpers:** `ContentReadTestHost` / `ContentReadSeeder` (F06 routes), `WeatherDeliveryHarness`, `WeatherReadHarness`.
 - **Frontend helpers:** `seriousAxeViolations` (`features/channels/primitives/primitivesTestUtils`), `@/test/readSource`, `@/test/twoWorlds`, `features/weather/contract` fixtures.
-- **e2e:** `e2e/kit` (`signInAs`, `expectNoHorizontalScroll`, `expectNoWallClock`); inject the existing `axe-core` devDependency into the page (no new package); set a 320 px viewport in the spec. The mock channel config has `weather` **disabled** and no seam enables it, so the spec needs one in `tools/guide-screenshots/serve.mjs`, beside `pulse.guideShots.role`.
+- **e2e:** `e2e/kit` (`signInAs`, `expectNoHorizontalScroll`, `expectNoWallClock`); inject the existing `axe-core` devDependency into the page (no new package); set a 320 px viewport in the spec. The mock channel config has `weather` **disabled**; the kit's `seedChannels()` (`pulse.guideShots.channels`, added on main) turns it on, so no new seam is needed. Main's nightly `e2e/accessibility.spec.ts` already sweeps the weather home at 1280 and 320 px; this spec adds the product and forecast pages, 390 and 768 px, keyboard reach and the wall-clock check.
 
 ## Decisions (Tom, 2026-12-24)
 1. **EXERCISE slot on a warning page with no image:** yes, added to `ProductPage` in this story, with a chrome-off test.
-2. **Real-browser a11y sweep:** yes, with the opt-in weather seam in `tools/guide-screenshots/serve.mjs` (off by default).
+2. **Real-browser a11y sweep:** yes, enabling weather through the kit's `seedChannels()`.
 
 ## Dependencies
 01–11, 13 and 15 (all shipped). Does **not** wait for F20 (#716, open) or story 12. Can start now.

@@ -1,6 +1,6 @@
 # Story: Pre-E8 graceful degradation
 
-**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Response, coverage, reach & sentiment metrics  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-015  ·  **Design decisions:** D6-011  ·  **Issue:** #228
 
 ## Context

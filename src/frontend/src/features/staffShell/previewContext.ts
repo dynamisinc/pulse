@@ -59,9 +59,14 @@ import {
   useContext,
   useMemo,
   useState,
+  useEffect,
   type ReactNode,
 } from 'react'
+import { preloadPreviewChannels } from './previewChannels'
 import { scenarioNow } from '@/core/clock'
+
+/** A participant channel the preview can open on (exercise-portal story 24). */
+export type PreviewChannel = 'social' | 'portal'
 
 /** The four scenario moments the picker offers (AC2), in display order. */
 export type PreviewMoment = 'startex' | 'advisory' | 'burst' | 'now'
@@ -191,6 +196,9 @@ class PreviewFocusMemory {
  * `participant-shell/mountContract.ts`'s `ShellContextProvider`.
  */
 export function PreviewProvider({ children }: PreviewProviderProps) {
+  // Fetched ahead, so a preview opened after a deploy is less likely to find its files gone.
+  useEffect(() => preloadPreviewChannels(), [])
+
   const [active, setActive] = useState(false)
   const [moment, setMomentState] = useState<PreviewMoment>('now')
 

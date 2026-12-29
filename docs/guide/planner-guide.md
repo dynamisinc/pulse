@@ -8,6 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
+| **Portal Setup** | Planners and controllers |
 | **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
@@ -21,10 +22,14 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
+| Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
+| Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
+| Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
@@ -51,12 +56,15 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
+- [Live AI](#live-ai)
+- [Ready-made scenarios](#ready-made-scenarios)
 - [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
 - [Getting players signed in](#getting-players-signed-in)
 - [Managing personal links and access](#managing-personal-links-and-access)
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
+- [Portal setup](#portal-setup), including [starter stories](#starter-stories)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
 
@@ -300,6 +308,7 @@ opens on **Identity & schedule**.
 | **Theming & outlets** | The brand and colours players see, and the outlet names |
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
+| **Live AI** | Whether the engine can use live AI in this exercise (see [below](#live-ai)) |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
 | **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
@@ -325,7 +334,7 @@ the form with unsaved changes, the section list shows a notice.
      blank if the dates are not fixed. These are planning dates only. They do not start or end the
      exercise.
 2. Select **Channels**. Under **Enabled channels**, tick the channels players can use. At least one
-   must be on. *Only the social network is available today.*
+   must be on. *Social, Portal, News and Weather are available. The Press Room is not available yet.*
 3. Select **Theming & outlets** and set:
    - **Brand name**: the name players see across every channel.
    - **Primary color**, **Accent color**, **Surface color** and **On-surface color**: hex values such
@@ -354,6 +363,10 @@ material. These markings are the only exercise wording in the player world.
 
 This section saves on its own. Its **Revert changes** button only affects this section.
 
+The **Top banner text** is also the classification line in every staff header for this exercise, even
+with the banners turned off. Left blank, staff headers read `UNCLASSIFIED // FOUO`. Your own header
+changes when you save; other staff see the change within about 30 seconds.
+
 ---
 
 ## Practice mode
@@ -378,6 +391,87 @@ The panel shows the saved state in words:
 - **Real conduct**: "This exercise is not a rehearsal. Its data is included in evaluation exports."
 
 Players never see whether an exercise is in practice mode.
+
+---
+
+## Live AI
+
+Live AI drafts simulated posts in response to what players do. Two switches control it, and **both must
+be on**. A change takes effect straight away, with no save button.
+
+| Switch | Where | Who can change it | Starts |
+|---|---|---|---|
+| **Allow live AI in this organization** | **Exercise Management**, above the table | Organization administrator | Off |
+| **Use live AI in this exercise** | **Exercise Settings > Live AI** | Planner | On, so it follows the organization |
+
+An organization that already had exercises when these switches arrived starts with live AI allowed.
+
+While either switch is off:
+
+- The engine drafts nothing in that exercise.
+- A draft that was waiting on a countdown is held. A controller can still approve or veto it.
+- Injects, and posts written by people, work as usual.
+- The console's **ENGINE** panel tells controllers that live AI is off.
+- Drafting a persona's history with AI is unavailable.
+
+The text under each switch says what is happening. If it says live AI is not set up on this server, the
+engine is using built-in sample text and the switch has no effect yet. These switches cannot turn on live
+AI on a server that has not been approved for it.
+
+### To tell the AI your scenario
+
+The AI writes the public's posts about one situation. Until you describe yours, it has no story, or it plays the
+built-in sample about a water problem.
+
+1. Go to **Exercise Settings > Live AI** and find **Scenario for the AI**.
+2. In **What has happened**, type the facts the public would know.
+3. In **What the public is worried about**, type one worry in the public's own words.
+4. In **What officials should say**, type the answer that calms people. Players never see it.
+5. Add a **Hashtag** if you want one, and set how long officials have to answer and how fast worry grows.
+6. Select **Save scenario**.
+
+The line above the form says whether the AI is playing it. Before the exercise is live, it starts when the exercise
+goes live. In a live exercise it starts at once, and **AI drafts already waiting for review are still about the old
+story**, so check them before you approve any. If the line says nobody can post for the AI, switch on
+**Include in AI cast** for at least one persona, then save the scenario again.
+
+The scenario survives a server restart, and stops when the exercise ends.
+
+---
+
+## Ready-made scenarios
+
+Pulse and Cadence ship the same three complete, fictional exercises, each about 60 minutes long. Pulse holds the
+accounts, opening posts, news stories and AI scenario. Cadence holds the inject list, objectives and evaluation tasks.
+
+| Scenario | What happens |
+|---|---|
+| **Operation Dark Switch** | A cyberattack locks an electric cooperative's offices, and scammers target its customers. |
+| **Operation Red Signal** | A freight train derails beside a street fair and leaks ammonia. |
+| **Operation Quiet Line** | An ice storm knocks out 911 and most cell service. |
+
+To run one with both products:
+
+1. In Cadence, open **Exercises > Ready-made Scenarios** and create the exercise.
+2. In Pulse, use an exercise with nothing in it yet. Open **Exercise Settings > Ready-made scenarios**, select
+   **Load scenario** and confirm.
+3. On the run sheet, select **Connect Cadence** and make a key. Paste it into the Cadence exercise's settings, then select
+   **Send injects to Pulse** there.
+4. In Pulse, set the start time, add your players, and clear what **Readiness** still lists. The scenario fills in the
+   place name that participants see, unless you already set one.
+5. Start both exercises. Each social media inject is published when a controller fires it in Cadence.
+
+Good to know:
+
+- Load it **on the day of the exercise or the day before**. The opening posts are dated back from the moment you load.
+- You can only load while the exercise is being built or is staged, and one exercise holds one scenario.
+- Loading adds what is missing and leaves everything else as it is, so it is safe to load again if it was interrupted.
+  There is no undo.
+- Some stories stay **drafts**. A Cadence inject with the method **News Page (Pulse)** tells you when to publish each one.
+  Check the facts in a draft first: players may have decided something different.
+- The scenario fills in **Live AI > Scenario for the AI** unless you already typed your own. It does not turn live AI on.
+  The text covers only the first minutes, so that AI accounts do not give away what happens later.
+- Weather arrives as posts. The scenarios add nothing to the Weather site.
 
 ---
 
@@ -667,7 +761,7 @@ player. Each person on it has three things:
 - a **persona**, which is the account they post as;
 - a **personal link**, which signs them in when they tap it.
 
-![The Participants screen, with today's word panel above the roster table.](img/roster.png)
+![The Participants screen's roster table, with each person's link state and actions.](img/roster.png)
 
 The roster table shows **Name**, **Agency**, **Role**, **Sign-in name**, **Persona**, **Link**, **Last
 sign-in**, **Live sessions** and **Access**. **Role** is a job title such as "EOC Liaison". It is not
@@ -684,6 +778,30 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
 
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
+
+### To let people add themselves with one group link
+
+For a demo or an open session you may not know who is coming. If your server has it switched on, the
+**Group link** panel at the top of **Participants** gives you one link for everyone. Each guest opens
+it, types a name and is in, with a citizen persona.
+
+1. Select **Create group link**, then **Copy link**, and paste it in the meeting chat. **Show QR code**
+   gives you one to share on screen.
+2. Watch **12 of 60 joined** go up. To let in more people, change **Limit** (up to 200) and select
+   **Save limit**.
+3. When everyone is in, select **Close link**. Nobody new can join; people already in are not affected.
+   **Reopen link** lets latecomers in.
+
+- The link works only while the exercise is staged, live or paused. The panel shows when it expires.
+- If the link gets out, select **Replace link** and share the new one. The old one stops working.
+- To try it yourself, use a private window. In the same browser it signs you out of the staff pages.
+- Guests are on the roster, marked **Joined by group link**. You can **Disable** one, but while the link
+  is open that person could join again under another name, so close or replace it too.
+- **A guest who changes device, or comes back the next day, cannot reuse their name.** Select **Issue
+  link** on their row and send them that personal link. This signs them out where they are now, so they
+  use the new link on every device.
+
+No **Group link** panel? It is switched off on your server.
 
 ### To add one person
 
@@ -730,11 +848,12 @@ today's word, which are much easier for players.
 
 ## Getting players signed in
 
-Players can sign in three ways:
+Players can sign in four ways:
 
 | Way | How it works | Best for |
 |---|---|---|
 | **Personal link or QR code** | The player taps their own link or scans the QR code on their card, and is signed in. Nothing to type. | Everyone. This is the main way. |
+| **Group link** | One link for everyone, shared in the meeting chat or as a QR code. Each guest types a name and joins with a citizen persona. See [To let people add themselves with one group link](#to-let-people-add-themselves-with-one-group-link). | Demos and open sessions where you do not know in advance who is coming. Not for players who need an organization persona. |
 | **Today's word** | On the sign-in page, the player types their **Sign-in name** and **Today's word**. | Anyone who lost their card or link, or is on a new device. |
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 
@@ -847,10 +966,10 @@ Use the buttons in each row. Pulse asks you to confirm any action that signs som
 | **Revoke link** | Signs the person out everywhere and stops their link working. They can still sign in with today's word unless you also disable them. |
 | **Disable** | Signs the person out everywhere. Their link, today's word and password all stop working until you select **Enable**. |
 | **Enable** | Lets a disabled person sign in again. |
-| **Reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
+| **Password reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
 | **Temporary password** | Only for a person **with no email on file**. Creates a one-time password you give them directly (for example on their card). Pulse shows it once, with a **Copy password** button and when it expires. It works for **one sign-in only**: the person signs in with it, is asked to choose a new password, then signs in again. |
 
-If **Reset link** says "Reset links aren't available right now", this site's address is not set up:
+If **Password reset link** says "Reset links aren't available right now", this site's address is not set up:
 contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
 link** instead.
 
@@ -925,6 +1044,45 @@ hand. See [The run sheet](controller-guide.md#5-the-run-sheet).
 **Importing the same file again is safe.** Pulse matches each row to the item it created before by
 its **Inject #**. Rows that have not changed are reported as unchanged. A changed row updates its
 item if the item has not fired yet. An item that has already fired is left alone.
+
+---
+
+## Portal setup
+
+**Portal Setup** is in the screen menu in the top-left corner. It sets the news portal's masthead,
+modules and resources. Planners and controllers can open it.
+
+### Starter stories
+
+Starter stories fill the news pages with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty.
+
+1. Open **Portal Setup** and go to **Starter stories**.
+2. Select **Add starter stories**. The line under the button says how many stories were added.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart from your own stories. Participants see
+  ordinary news.
+
+Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
+if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
+
+**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+you add them, but they are published only while the exercise is live. Any scheduled story whose time
+passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
+about 10 hours of scenario time, the later stories never appear.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  Ask a controller to open **Channel content** from the screen menu, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet.
+
+Planners and controllers can add starter stories. Evaluators cannot.
 
 ---
 
@@ -1008,6 +1166,8 @@ Work through this list the day before the exercise and again on the morning.
       skipped.
 - [ ] **Today's word** is set for each exercise day, and written down somewhere safe.
 - [ ] Players have the [Participant guide](participant-guide.md) and know who to ask for help.
+- [ ] A week ahead, ask everyone to open `/check` on your Pulse address, on the device and network they will use
+      ([Network requirements](network-requirements.md)).
 - [ ] Test one card or link yourself in a **separate browser or private window**, not your staff
       browser.
 
@@ -1017,7 +1177,11 @@ Work through this list the day before the exercise and again on the morning.
       under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
 - [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
       controller is the **Lead**.
-- [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
+- [ ] If your exercise uses News, [starter stories](#starter-stories) are added shortly before StartEx.
+- [ ] Use **Preview as participant** in the staff header to see Social and, where available, the Portal as
+      players will see them. From **Portal Setup** and **Top Stories** it opens on the Portal. It shows saved
+      settings only, and links stay inside the preview (see the
+      [Controller guide](controller-guide.md#preview-as-participant)).
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is
       in fiction or out of fiction. See the [Controller guide](controller-guide.md).

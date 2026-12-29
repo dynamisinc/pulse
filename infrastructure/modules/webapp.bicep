@@ -18,8 +18,23 @@ param appOwnsCors bool = false
 @description('ExerciseAddresses:BaseDomain (#322, #679): the domain bare stored labels sit under. Empty = only full stored names match.')
 param exerciseBaseDomain string = ''
 
+@description('Authentication:EasyLogin:GroupLinkEnabled (easy-login 15): lets staff create a group join link, by which a guest makes their own participant account. An exception to COR-011, approved by Tom on 2026-12-26 for the 12 Jan demo. False by default. True alone opens nothing: no link exists until staff create one in an exercise.')
+param groupLinkEnabled bool = false
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
+
+@description('CadenceLink:Enabled (#529): whether controllers can make a Cadence key and Cadence can use it. False by default: every key is refused.')
+param cadenceLinkEnabled bool = false
+
+@description('CadenceSignOn:Enabled (#529): lets staff who are signed in to Cadence open their Pulse exercise without signing in again. Needs cadenceLinkEnabled and a public key. False by default.')
+param cadenceSignOnEnabled bool = false
+
+@description('CadenceSignOn:PublicKeys:0 (#529): the public half of the key Cadence signs with, as base64 or PEM. Not a secret, but whoever can change it can sign in as any staff member.')
+param cadenceSignOnPublicKey string = ''
+
+@description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
+param cadenceSignOnSecondPublicKey string = ''
 
 // Post media (demo-polish/01, story I1). KEYLESS: the API reaches the private container with its
 // system-assigned identity (below) through DefaultAzureCredential, which holds Storage Blob Data
@@ -339,8 +354,8 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
           value: '192.168.0.0/16'
         }
         // Per-IP sign-in limits, per minute, sized for 100 people behind one venue address (#934). Everyone behind one
-        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. UAT is the only
-        // environment this module deploys today; revisit per environment before production. The arithmetic, and why the
+        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. Every environment
+        // gets the same values, because the 12 Jan demo runs on production. The arithmetic, and why the
         // three guessable secrets (word, password, view-only code) get no more than 100, is in docs/OPERATE.md (trusted
         // proxy). StaffLoginPerMinute is deliberately NOT set: it stays at the default of 10.
         {
@@ -354,6 +369,11 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Authentication__EasyLogin__WordPermitPerMinute'
           value: '100'
+        }
+        {
+          // easy-login 15: allows the group join link. No link exists until staff create one.
+          name: 'Authentication__EasyLogin__GroupLinkEnabled'
+          value: groupLinkEnabled ? 'true' : 'false'
         }
         {
           name: 'Authentication__RateLimits__ParticipantLoginPerMinute'
@@ -387,6 +407,24 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Lifecycle__EndLockedExerciseIds'
           value: endLockedExerciseIds
+        }
+        // Cadence connection (#529). Kept here, not set by hand only, because a deployment replaces the whole
+        // app-settings list. Changing it restarts the app.
+        {
+          name: 'CadenceLink__Enabled'
+          value: cadenceLinkEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'CadenceSignOn__Enabled'
+          value: cadenceSignOnEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'CadenceSignOn__PublicKeys__0'
+          value: cadenceSignOnPublicKey
+        }
+        {
+          name: 'CadenceSignOn__PublicKeys__1'
+          value: cadenceSignOnSecondPublicKey
         }
         {
           name: 'Authentication__Jwt__AccessTokenMinutes'

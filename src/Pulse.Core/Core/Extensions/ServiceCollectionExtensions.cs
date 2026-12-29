@@ -56,6 +56,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IGenerationProviderCutRegistry, GenerationProviderCutRegistry>();
         services.TryAddSingleton<FakeGenerationProvider>();
 
+        // Story 08: fail closed until the host wires the real organization/exercise switches (AddLiveAiControls).
+        services.TryAddSingleton<ILiveAiPolicy, OfflineOnlyLiveAiPolicy>();
+
         switch (options.Provider.Trim())
         {
             case "" or "Fake":
@@ -95,7 +98,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IGenerationProvider>(serviceProvider => new GenerationProviderSelector(
             serviceProvider.GetRequiredService<TConfigured>(),
             serviceProvider.GetRequiredService<FakeGenerationProvider>(),
-            serviceProvider.GetRequiredService<IGenerationProviderCutRegistry>()));
+            serviceProvider.GetRequiredService<IGenerationProviderCutRegistry>(),
+            serviceProvider.GetRequiredService<ILiveAiPolicy>()));
 
     /// <summary>
     /// Registers an egressing (real) generation provider as its OWN typed client — the shared setup for every

@@ -226,7 +226,7 @@ describe('StaffSignInPage — exercise-bound path unchanged', () => {
     renderPage()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
 
     await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1))
@@ -351,10 +351,10 @@ describe('StaffSignInPage — which form is the default', () => {
     })
     const user = userEvent.setup()
     await user.click(
-      await screen.findByRole('button', { name: /use a username and secret instead/i }),
+      await screen.findByRole('button', { name: /use a username and password instead/i }),
     )
     await user.type(screen.getByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/isn't configured/i)
 
@@ -530,7 +530,7 @@ describe('StaffSignInPage — one request at a time', () => {
     mockPost.mockReturnValue(new Promise<PostResult>(resolve => { resolvePost = resolve }))
     const view = renderPage()
     const user = await signIn('pat@example.org', 'pw-correct-horse')
-    await user.click(screen.getByRole('button', { name: /use a username and secret instead/i }))
+    await user.click(screen.getByRole('button', { name: /use a username and password instead/i }))
     expect(screen.getByLabelText(/^password/i)).toBeInTheDocument() // still the email form
 
     view.unmount()
@@ -610,7 +610,7 @@ describe('StaffSignInPage — exercise-bound form guards', () => {
     renderPage()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     const form = screen.getByTestId('staff-sign-in-form')
     act(() => {
       fireEvent.submit(form)
@@ -625,11 +625,11 @@ describe('StaffSignInPage — exercise-bound form guards', () => {
     renderPage()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
     await screen.findByRole('alert')
-    expect(screen.getByLabelText(/secret/i)).toHaveValue('uat-secret')
-    expect(screen.getByLabelText(/secret/i)).toHaveFocus()
+    expect(screen.getByLabelText(/^password/i)).toHaveValue('uat-secret')
+    expect(screen.getByLabelText(/^password/i)).toHaveFocus()
   })
 })
 
@@ -733,7 +733,7 @@ describe('StaffSignInPage — where sign-out returns (#835)', () => {
     renderPage()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }))
     expect(staffSignOutPath()).toBe('/staff/login')
@@ -747,7 +747,7 @@ describe('StaffSignInPage — exercise-bound form never echoes server text (#835
     renderPage()
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText(/username/i), 'jpace')
-    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.type(screen.getByLabelText(/^password/i), 'uat-secret')
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
     return screen.findByRole('alert')
   }
