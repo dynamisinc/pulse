@@ -10,10 +10,9 @@
  * mutating control at all.
  *
  * OPENING THE DRAFT. This component reports the new draft through `onDraftCreated`; whoever hosts
- * it decides how to open it. The F17 shell has no seam for "open this item" yet, so inside the
- * shell the product editor passes none and the outcome line names the draft and where it is
- * (Channel content, status Draft). Story 12's timeline panel hosts this component (or the hook)
- * with its own opener: that is the entry point it needs.
+ * it decides how to open it. Inside the F17 shell the product editor passes none, and the outcome
+ * line names the draft and where it is (Channel content, status Draft). Story 12's timeline panel
+ * hosts this component with its own opener, which uses Channel content's `?item={id}` deep link.
  */
 
 import { useState } from 'react'

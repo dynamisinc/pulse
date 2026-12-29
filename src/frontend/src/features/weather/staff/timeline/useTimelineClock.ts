@@ -23,6 +23,12 @@ import { pausableExerciseClock } from '@/features/controller/services/pausableEx
 
 export const TIMELINE_CLOCK_TICK_MS = 5000
 
+/**
+ * Known gap (accepted): until the server clock's first sync it still mirrors wall time, so
+ * `isFrozen` reads false even if the server's clock is frozen; the timeline response carries no
+ * frozen bit to fall back on. The window is a few seconds after load, and the Now divider stays
+ * right meanwhile because it uses the response's `nowScenarioTime`.
+ */
 function isClockFrozen(): boolean {
   if (isServerClockInstalled()) return serverExerciseClock.isFrozen
   return getExerciseClock() === pausableExerciseClock && pausableExerciseClock.isFrozen
