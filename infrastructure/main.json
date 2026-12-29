@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "616905889523026601"
+      "templateHash": "3706799338453380703"
     }
   },
   "parameters": {
@@ -2251,7 +2251,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "1393659812453669783"
+              "templateHash": "5293663599500910906"
             }
           },
           "parameters": {
@@ -2337,10 +2337,6 @@
             "customDomain": {
               "type": "string",
               "value": "[parameters('customDomainName')]"
-            },
-            "deploymentToken": {
-              "type": "string",
-              "value": "[listSecrets(resourceId('Microsoft.Web/staticSites', parameters('staticWebAppName')), '2023-12-01').properties.apiKey]"
             }
           }
         }
@@ -3029,10 +3025,6 @@
     "staticWebAppCustomDomain": {
       "type": "string",
       "value": "[reference(resourceId('Microsoft.Resources/deployments', 'staticWebAppDeploy'), '2025-04-01').outputs.customDomain.value]"
-    },
-    "staticWebAppDeploymentToken": {
-      "type": "string",
-      "value": "[reference(resourceId('Microsoft.Resources/deployments', 'staticWebAppDeploy'), '2025-04-01').outputs.deploymentToken.value]"
     },
     "sqlServerFqdn": {
       "type": "string",

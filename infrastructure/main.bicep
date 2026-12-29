@@ -651,7 +651,7 @@ output functionAppName string = deployFunctions ? functionApp.outputs.name! : ''
 output staticWebAppName string = staticWebApp.outputs.name
 output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
 output staticWebAppCustomDomain string = staticWebApp.outputs.customDomain
-output staticWebAppDeploymentToken string = staticWebApp.outputs.deploymentToken
+// The site's deployment token is not an output: the deployment prints its outputs in the log. finish-setup.sh reads it from Azure.
 #disable-next-line BCP318
 output sqlServerFqdn string = deployDatabase ? database.outputs.serverFqdn! : ''
 #disable-next-line BCP318

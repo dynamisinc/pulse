@@ -45,4 +45,3 @@ resource customDomain 'Microsoft.Web/staticSites/customDomains@2023-12-01' = if 
 output name string = staticWebApp.name
 output defaultHostname string = staticWebApp.properties.defaultHostname
 output customDomain string = customDomainName
-output deploymentToken string = staticWebApp.listSecrets().properties.apiKey
