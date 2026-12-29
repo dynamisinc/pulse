@@ -6,7 +6,7 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 | Run | Server | Status |
 |---|---|---|
 | 1 | B1, one instance, build `a6186102` | Run on 24 December. [Failed on one limit](LOAD-TEST-REPORT.md#6-60-users-on-b1-24-december) |
-| 2, the retest | P1v3, one instance | Not run yet. Planned for Monday 28 December. See [Retest on P1v3](#retest-on-p1v3) |
+| 2, the retest | P1v3, one instance, build `81e62f63` | Run on 29 December. [Passed on every limit](LOAD-TEST-REPORT.md#7-60-users-on-p1v3-29-december) |
 
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
 The load, the steps and the limits are the same for both. Only the start time is chosen differently.

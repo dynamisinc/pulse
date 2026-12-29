@@ -30,7 +30,7 @@
 param(
     # Checked in the run (not Mandatory), so the Pester tests can dot-source the script.
     [string] $Step,
-    [string] $ExerciseHost = 'pulse-loadtest3-api.cobrasoftware.com',
+    [string] $ExerciseHost = 'pulse-loadtest4-api.cobrasoftware.com',
     # The real minute (0 to 4) of the CPU rise. Below 0: work it out from the last three hours.
     [ValidateRange(-1, 4)] [int] $Rise = -1
 )

@@ -27,7 +27,7 @@ on:
       exercise_host:
         description: "Test address (each one works for a single run)"
         required: true
-        default: "pulse-loadtest3-api.cobrasoftware.com"
+        default: "pulse-loadtest4-api.cobrasoftware.com"
         type: string
 
 # The same group as Deploy Backend for UAT: a backend deploy, which restarts the API, waits until the test has ended.
