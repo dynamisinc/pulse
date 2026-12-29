@@ -19,6 +19,7 @@ import { faCirclePause, faKeyboard, faPlus, faRotateRight } from '@fortawesome/f
 import { formatScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { isScheduledPublishOffered } from '@/core/config/offeredFeatures'
+import { offeredNewDraftKinds } from '@/features/controller/content/newDraftLink'
 import { useCanControl } from '@/features/controller/access'
 import { ContentButton } from '@/features/controller/content/ContentButton'
 import { CONTENT_AUTHORING_ROUTE } from '@/features/controller/content/routeMeta'
@@ -57,7 +58,7 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
   const headingId = useId()
   const [adding, setAdding] = useState(false)
   // "Add item at…" only leads to a Schedule time, so it goes when Schedule is switched off.
-  const canAdd = canControl && isScheduledPublishOffered()
+  const canAdd = canControl && isScheduledPublishOffered() && offeredNewDraftKinds().length > 0
 
   const items = timeline.data?.items ?? []
   // Zone names and order come from the zone read; if it fails, groups are named by slug.

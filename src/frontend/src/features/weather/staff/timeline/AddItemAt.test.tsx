@@ -15,7 +15,7 @@ import {
   FakeConnection,
   manualFrames,
 } from '@/features/channels/data/dataTestUtils'
-import { resetOfferedFeatures, setScheduledPublishOffered } from '@/test/offeredFeatures'
+import { hideChannels, resetOfferedFeatures, setScheduledPublishOffered } from '@/test/offeredFeatures'
 import type { WeatherTimelineItemDto } from '../../contract/timeline'
 import { fetchWeatherTimeline } from './weatherTimelineService'
 import { WeatherTimelinePanel } from './WeatherTimelinePanel'
@@ -132,6 +132,15 @@ describe('Add item at…: who is offered it', () => {
   })
 })
 
+describe('Add item at…: no kind to open', () => {
+  it('offers nothing when the weather kinds are not offered', async () => {
+    hideChannels('weather')
+    renderPanel()
+    await harbor()
+    expect(screen.queryByTestId('timeline-add')).not.toBeInTheDocument()
+  })
+})
+
 describe('Add item at…: the dialog and the link', () => {
   it('starts ten minutes ahead, carries kind and scenario time, and opens that draft', async () => {
     renderPanel()
@@ -180,6 +189,16 @@ describe('Add item at…: the dialog and the link', () => {
     expect(screen.queryByTestId('add-item-time-now')).not.toBeInTheDocument()
   })
 
+  it('promises no fallback while the clock only mirrors the wall clock', async () => {
+    setExerciseClock({ scenarioNow: () => new Date(NOW), mirrorsWallClock: true })
+    renderPanel()
+    await openFrom()
+    fireEvent.change(screen.getByTestId('add-item-time'), { target: { value: '2001-01-01T00:00' } })
+    const note = screen.getByTestId('add-item-past')
+    expect(note).toHaveTextContent('already passed. Schedule may refuse it.')
+    expect(note).not.toHaveTextContent('usual time')
+  })
+
   it('needs a time, says so when it has passed, and Cancel goes nowhere', async () => {
     renderPanel()
     await openFrom()
@@ -190,7 +209,7 @@ describe('Add item at…: the dialog and the link', () => {
     expect(note).toBeEmptyDOMElement()
     fireEvent.change(screen.getByTestId('add-item-time'), { target: { value: '2001-01-01T00:00' } })
     expect(screen.getByTestId('add-item-past')).toBe(note)
-    expect(screen.getByTestId('add-item-past')).toHaveTextContent('already passed')
+    expect(screen.getByTestId('add-item-past')).toHaveTextContent('will offer its usual time')
     fireEvent.click(screen.getByTestId('add-item-dialog-cancel'))
     expect(screen.queryByTestId('add-item-dialog')).not.toBeInTheDocument()
     expect(screen.getByTestId('where').textContent).toBe('/staff/weather-timeline')

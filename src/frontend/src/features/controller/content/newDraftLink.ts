@@ -27,15 +27,20 @@ export interface NewDraftRequest {
 /** A usable request, a link that cannot be used, or no link at all. */
 export type NewDraftLink = NewDraftRequest | 'invalid' | null
 
+/** The kinds a link can open now: offered, and with an editor registered. */
+export function offeredNewDraftKinds(): NewDraftLinkKind[] {
+  return NEW_DRAFT_LINK_KINDS.filter(
+    kind => isContentKindOffered(kind) && hasContentKindEditor(kind),
+  )
+}
+
 export function newDraftHref({ kind, at }: NewDraftRequest): string {
   return `${CONTENT_AUTHORING_ROUTE.path}?new=${kind}&at=${encodeURIComponent(at)}`
 }
 
 export function readNewDraftLink(newParam: string | null, atParam: string | null): NewDraftLink {
   if (newParam === null && atParam === null) return null
-  const kind = NEW_DRAFT_LINK_KINDS.find(candidate => candidate === newParam)
+  const kind = offeredNewDraftKinds().find(candidate => candidate === newParam)
   if (kind === undefined || !isIsoScenarioTime(atParam)) return 'invalid'
-  return isContentKindOffered(kind) && hasContentKindEditor(kind)
-    ? { kind, at: atParam }
-    : 'invalid'
+  return { kind, at: atParam }
 }

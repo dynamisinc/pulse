@@ -247,6 +247,46 @@ describe('Channel content: the bare URL after a deep link', () => {
   })
 })
 
+describe('Channel content: the same link again after the bare URL', () => {
+  const headline = () => screen.getByLabelText<HTMLInputElement>('Test headline').value
+  const go = async (router: ReturnType<typeof renderAt>, url: string) => {
+    const before = router.state.location.key
+    await act(() => router.navigate(url))
+    // A dirty draft is saved before the navigation is let through.
+    await waitFor(() => expect(router.state.location.key).not.toBe(before))
+  }
+
+  it('?new= keeps the editor on the bare URL, then starts a fresh draft', async () => {
+    const link = `/staff/content?new=forecast&at=${LATER}`
+    const router = renderAt(link)
+    await typeHeadline('First draft')
+    const editor = screen.getByTestId('content-editor-view')
+
+    await go(router, '/staff/content')
+    expect(screen.getByTestId('content-editor-view')).toBe(editor)
+    expect(headline()).toBe('First draft')
+
+    await go(router, link)
+    await waitFor(() => expect(headline()).toBe(''))
+    expect(screen.getByTestId('editor-title')).toHaveTextContent('New forecast')
+    await typeHeadline('Second draft')
+    expect(await openSchedule()).toBe(local(LATER))
+  })
+
+  it('?item= reopens the item', async () => {
+    const link = `/staff/content?item=${DRAFT_ID}`
+    const router = renderAt(link)
+    await screen.findByTestId('content-editor-view')
+
+    await go(router, '/staff/content')
+    fireEvent.click(screen.getByTestId('editor-back'))
+    await screen.findByTestId('new-group')
+
+    await go(router, link)
+    await waitFor(() => expect(screen.getByTestId('editor-title')).toHaveTextContent('Edit'))
+  })
+})
+
 describe('ScheduleDialog: the asked time under a wall-mirroring clock, and the note', () => {
   const renderDialog = (asked: string) => renderRunSheet(
     <ScheduleDialog

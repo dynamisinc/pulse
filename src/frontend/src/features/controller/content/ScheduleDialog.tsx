@@ -152,7 +152,11 @@ export function ScheduleDialog({
         now.
       </Box>
       {initial.missed !== null ? (
-        <Box id={noteId} data-testid="schedule-missed-note" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
+        <Box
+          id={noteId}
+          data-testid="schedule-missed-note"
+          sx={{ display: 'flex', gap: 1, fontSize: 13 }}
+        >
           <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
           <span>
             The time you chose ({formatScenarioTime(initial.missed, timeZone)}) has already passed,

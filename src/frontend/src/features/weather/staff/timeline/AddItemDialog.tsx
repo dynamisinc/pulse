@@ -6,7 +6,8 @@
  * time is only what that draft's first Schedule dialog will offer. STAFF world (COBRA).
  *
  * The field starts ten minutes ahead of the panel's scenario "now" (empty if the clock has not
- * started). A time already past is allowed but said so, because Schedule will not offer it.
+ * started). A time already past is allowed but said so: Schedule will not offer it, unless the
+ * clock only mirrors the wall clock, when it keeps it and the server decides.
  */
 
 import { useState } from 'react'
@@ -14,16 +15,13 @@ import { useNavigate } from 'react-router-dom'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faPlus } from '@fortawesome/free-solid-svg-icons'
+import { isWallMirroringExerciseClock } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { ContentDialog } from '@/features/controller/content/ContentDialog'
+import { KIND_LABELS } from '@/features/controller/content/contentVocabulary'
 import {
-  KIND_LABELS,
-  isContentKindOffered,
-} from '@/features/controller/content/contentVocabulary'
-import { hasContentKindEditor } from '@/features/controller/content/kindEditors'
-import {
-  NEW_DRAFT_LINK_KINDS,
   newDraftHref,
+  offeredNewDraftKinds,
   type NewDraftLinkKind,
 } from '@/features/controller/content/newDraftLink'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
@@ -47,14 +45,12 @@ function startingValue(now: Date | null, timeZone: string): string {
 export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
   const { timeZone } = useExerciseContext()
   const navigate = useNavigate()
-  const [kind, setKind] = useState<NewDraftLinkKind>('weather_product')
+  // Not empty: the panel offers this dialog only when there is a kind to open.
+  const kinds = offeredNewDraftKinds()
+  const [kind, setKind] = useState<NewDraftLinkKind>(() => kinds[0] ?? 'weather_product')
   const [local, setLocal] = useState(() => startingValue(now, timeZone))
   const instant = local === '' ? null : zonedLocalToInstant(local, timeZone)
   const past = instant !== null && now !== null && instant.getTime() < now.getTime()
-  // The same test `readNewDraftLink` applies on arrival.
-  const kinds = NEW_DRAFT_LINK_KINDS.filter(
-    value => isContentKindOffered(value) && hasContentKindEditor(value),
-  )
 
   return (
     <ContentDialog
@@ -77,7 +73,7 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
         label="Kind"
         value={kind}
         options={kinds.map(value => ({ value, label: KIND_LABELS[value] }))}
-        onChange={value => setKind(NEW_DRAFT_LINK_KINDS.find(k => k === value) ?? kind)}
+        onChange={value => setKind(kinds.find(k => k === value) ?? kind)}
         testId="add-item-kind"
       />
       <ScenarioTimeField
@@ -95,7 +91,11 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
         {past ? (
           <>
             <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
-            <span>That time has already passed. Schedule will offer its usual time instead.</span>
+            <span>
+              {isWallMirroringExerciseClock()
+                ? 'This time has already passed. Schedule may refuse it.'
+                : 'That time has already passed. Schedule will offer its usual time instead.'}
+            </span>
           </>
         ) : null}
       </Box>
