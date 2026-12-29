@@ -284,6 +284,15 @@ public class PulseDbContext : DbContext
     /// <summary>The press approval routing, at most one live row per exercise (press-room story 06, M2). Exercise-scoped, soft-deleted.</summary>
     public DbSet<PressApprovalSettings> PressApprovalSettings => Set<PressApprovalSettings>();
 
+    /// <summary>1:1 direct-message conversations, one per persona pair (direct-messages story 01). Exercise-scoped.</summary>
+    public DbSet<DmConversation> DmConversations => Set<DmConversation>();
+
+    /// <summary>Direct messages (direct-messages story 01). Exercise-scoped, soft-deleted.</summary>
+    public DbSet<DmMessage> DmMessages => Set<DmMessage>();
+
+    /// <summary>Per-member read markers on a conversation (direct-messages story 01). Exercise-scoped.</summary>
+    public DbSet<DmReadState> DmReadStates => Set<DmReadState>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1334,6 +1343,7 @@ public class PulseDbContext : DbContext
 
         ConfigureChannels(modelBuilder);
         ConfigurePress(modelBuilder);
+        ConfigureDirectMessages(modelBuilder);
 
         // ------------------------------------------------------------------------------------------
         // READ-SIDE GLOBAL QUERY FILTER — exercise-isolation/01 (#44): the always-Critical read half of
@@ -1728,6 +1738,80 @@ public class PulseDbContext : DbContext
             // At most one LIVE row per exercise (a soft-deleted row keeps its history). EF emits the filtered CREATE INDEX
             // inside EXEC(N'...') in the idempotent script (#413).
             entity.HasIndex(e => e.ExerciseId).IsUnique().HasFilter("[DeletedAt] IS NULL");
+        });
+    }
+
+    /// <summary>
+    /// direct-messages/01 — the <c>DirectMessages</c> migration: conversations, messages and read markers. All three are
+    /// <see cref="IExerciseScoped"/> (and <see cref="DmMessage"/> is <see cref="ISoftDeletable"/>), so the reflection loops in
+    /// <see cref="OnModelCreating"/> give them the central filter and <see cref="GuardExerciseScope"/> covers their writes.
+    /// As in M1, <c>ExerciseId</c> is a concurrency token that never changes after insert, and every reference to a
+    /// conversation is a same-exercise composite foreign key (Restrict), so the database itself refuses a message or read
+    /// marker pointing into another exercise's conversation. Persona ids are logical references (house style, Follow).
+    /// </summary>
+    private static void ConfigureDirectMessages(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DmConversation>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+            entity.HasAlternateKey(e => new { e.ExerciseId, e.Id });
+
+            // The writer takes the next sequence with an atomic in-place increment under the row lock (DmMessageWriter);
+            // the token is a backstop should any tracked update ever write this row.
+            entity.Property(e => e.LastSequence).IsConcurrencyToken();
+
+            // One conversation per persona pair per exercise (stored ordered, low then high); scope leads (COR-001).
+            entity.HasIndex(e => new { e.ExerciseId, e.PersonaLowId, e.PersonaHighId }).IsUnique();
+
+            // The other member's side of the list read (the unique index above serves the low side).
+            entity.HasIndex(e => new { e.ExerciseId, e.PersonaHighId });
+        });
+
+        modelBuilder.Entity<DmMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+
+            entity.Property(e => e.Body).IsRequired().HasMaxLength(DmMessage.MaxBodyStorageLength);
+            entity.Property(e => e.ClientMessageId).IsRequired().HasMaxLength(DmMessage.MaxClientMessageIdLength);
+            entity.Property(e => e.Origin).IsRequired().HasMaxLength(DmMessage.MaxOriginLength);
+            entity.Property(e => e.ActingHumanId).IsRequired().HasMaxLength(ContentItem.MaxActingHumanIdLength);
+
+            // A conversation's messages in order; unique, so the database is the last word on the sequence. It also serves
+            // the polled conversation list (DmReadService): the latest live message is a backward seek here and unread is
+            // a range seek above the read marker. The included columns are exactly what those two filter on (the scope,
+            // the sender, the soft delete), so both stay inside this index with no lookup per message.
+            entity.HasIndex(e => new { e.ConversationId, e.Sequence })
+                .IsUnique()
+                .IncludeProperties(e => new { e.ExerciseId, e.SenderPersonaId, e.DeletedAt });
+
+            // A client retry of the same send is the same row (soft-deleted rows included).
+            entity.HasIndex(e => new { e.ConversationId, e.SenderPersonaId, e.ClientMessageId }).IsUnique();
+
+            entity.HasOne<DmConversation>()
+                .WithMany()
+                .HasForeignKey(e => new { e.ExerciseId, e.ConversationId })
+                .HasPrincipalKey(e => new { e.ExerciseId, e.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DmReadState>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+
+            // One marker per member per conversation.
+            entity.HasIndex(e => new { e.ConversationId, e.PersonaId }).IsUnique();
+
+            entity.HasOne<DmConversation>()
+                .WithMany()
+                .HasForeignKey(e => new { e.ExerciseId, e.ConversationId })
+                .HasPrincipalKey(e => new { e.ExerciseId, e.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 

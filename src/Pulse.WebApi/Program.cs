@@ -3,6 +3,7 @@ using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Diagnostics;
+using Pulse.WebApi.Features.DirectMessages;     // direct-messages 01
 using Pulse.WebApi.Features.DeviceCheck;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -333,6 +334,7 @@ builder.Services.AddPortalResources();          // exercise-portal 04: Resources
 builder.Services.AddPress();                    // press-room (E5): release kind, seam defaults, org newsrooms (01)
 builder.Services.AddNewsChannel();              // news-network (E4): article kind descriptor + article-rich body profile (01)
 builder.Services.AddPortal();                   // exercise-portal 03: portal config service (04 resources keep AddPortalResources above)
+builder.Services.AddDirectMessages();           // direct-messages 01: DM slice (02/03 fill its staff stubs); dark until DirectMessages:Enabled
 
 // CORS: allow exactly the configured frontend origin (Authentication__FrontendBaseUrl — the same app
 // setting infrastructure/modules/webapp.bicep provisions for the Static Web App's URL). Fail closed
@@ -607,6 +609,7 @@ app.MapChannels();             // channels-foundation 03+ (/api/outlets*, 10: /a
 app.MapWeather();              // weather-source 02+ (/api/weather/zones*; later weather stories add routes inside MapWeather)
 app.MapPress();                // press-room 04 (/api/press/orgs, /api/press/releases*, /api/press/documents)
 app.MapPortal();               // exercise-portal 03: /api/portal, /api/portal/config (04's /api/portal/resources* is MapPortalResources above)
+app.MapDirectMessages();       // direct-messages 01: /api/dms* (participant), /api/staff/dms* (02/03); gates inside; 404 while off
 
 // Demo feedback cut (#496), seam S-2. Each slice carries its own gates inside its Map extension (staff filter, plus
 // the controller-role filter on every mutation). MapPostPins() stays at TOP LEVEL on purpose: a view-only session

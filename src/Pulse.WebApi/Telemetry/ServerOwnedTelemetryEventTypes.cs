@@ -4,6 +4,7 @@ using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.DirectMessages;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Social.Moderation;
 
@@ -30,7 +31,8 @@ using Pulse.WebApi.Features.Social.Moderation;
 /// vocabulary lists (<c>KNOWN_TELEMETRY_EVENT_TYPES</c>, the wire-contract JSON, and the press and portal contract
 /// shape tables, which mark each one <c>emitter: 'server'</c> or <c>'funnel'</c>). Social moderation adds one:
 /// <c>post_taken_down</c> (<see cref="PostTakedownService.TakenDownEventType"/>, evaluation-timeline story 07), which
-/// the evaluator timeline reads to name who took a post down; no browser code emits it either.
+/// the evaluator timeline reads to name who took a post down; no browser code emits it either. Direct messages add
+/// <c>dm</c> (<see cref="DmTelemetry.EventType"/>, direct-messages story 01), which only <c>DmMessageWriter</c> emits.
 /// </para>
 /// <para>
 /// <b>Matching is case-insensitive and ignores surrounding whitespace.</b> The database collation is
@@ -78,6 +80,9 @@ public static partial class ServerOwnedTelemetryEventTypes
         ChannelTelemetryEventTypes.PortalConfigChanged,
         ChannelTelemetryEventTypes.DisplayCommand,
         ChannelTelemetryEventTypes.DisplaySessionStarted,
+
+        // F2.7 direct messages (story 01): only DmMessageWriter emits a dm event.
+        DmTelemetry.EventType,
 
         // Social moderation: the takedown record the evaluator timeline names the human from (evaluation-timeline 07).
         PostTakedownService.TakenDownEventType,
