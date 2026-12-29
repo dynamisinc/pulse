@@ -27,7 +27,7 @@ param aiModelVersionUpgradeOption = 'NoAutoUpgrade'
 
 // --- Size -----------------------------------------------------------------------
 // P1v3 is the size the load-test plan prepares for (#1022). Confirm it against the 28 December result. It needs App
-// Service quota in this subscription and region. One instance only: the engine keeps its state in memory.
+// Service quota in the production subscription, which starts without any (docs/PRODUCTION-LAUNCH.md step 1). One instance only: the engine keeps its state in memory.
 param appServicePlanSkuName = 'P1v3'
 param appServicePlanSkuTier = 'PremiumV3'
 // Never pause: the first person in after a quiet hour would otherwise meet an error.
@@ -69,8 +69,10 @@ param cadenceSignOnPublicKey = ''
 // --- SQL --------------------------------------------------------------------------
 param sqlAdminLogin = 'sqladmin'
 param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')
-param sqlEntraAdminLogin = 'tbull@dynamiscobra.com'
-param sqlEntraAdminObjectId = '2b210ee5-c558-4eef-92ce-79186cae6595'
+// The person who can open the database with their own Azure sign-in, which the demo reset does. The account must be in the
+// production subscription's tenant, which is not UAT's, so UAT's values do not work here.
+param sqlEntraAdminLogin = readEnvironmentVariable('SQL_ENTRA_ADMIN_LOGIN', '')
+param sqlEntraAdminObjectId = readEnvironmentVariable('SQL_ENTRA_ADMIN_OBJECT_ID', '')
 
 // --- Secrets ----------------------------------------------------------------------
 param jwtSecretKey = readEnvironmentVariable('JWT_SECRET_KEY', '')

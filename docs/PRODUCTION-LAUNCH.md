@@ -19,23 +19,63 @@ the GitHub environment named `production`.
 
 ## 1. Prepare Azure and GitHub
 
-1. **Raise the App Service quota.** Production goes in Shared SandBox, beside UAT, which the scripts already use by default. In
-   Central US the P1v3 limit there is 1 ([load test report](demo/LOAD-TEST-REPORT.md)) and UAT uses it, so ask for 2. Check
-   that the B1 limit leaves room for one more, for Cadence. UAT and production need separate service principals, each with
-   roles on its own resource groups only.
+Production has **its own subscription**, so that its costs are separate. UAT stays in Shared SandBox. The deployments refuse
+to put production there.
 
-   Check the AI quota too, because the first deployment creates the AI models and fails without it. It needs 50 for `gpt-5.4`
-   and 100 for `gpt-5.4-mini` (thousands of tokens a minute, Data Zone Standard), on top of what UAT uses:
+1. **Check the subscription.** You need **Owner** on it. Every command below uses `$sub`. Keep the id out of this repository,
+   which is public.
+   ```powershell
+   az login --tenant <production tenant>
+   $sub = '<production subscription id>'
+   az account set --subscription $sub
+   az rest --method get --url "https://management.azure.com/subscriptions/${sub}?api-version=2022-12-01" --query subscriptionPolicies.quotaId -o tsv
+   ```
+   The last command prints the offer. `EnterpriseAgreement` or pay-as-you-go is fine. `MSDNDevTest` is for development and
+   testing only. Credit offers (`MSDN`, `MPN`, `FreeTrial`, `AzurePass`, `Sponsored`) are not suitable: most cannot raise their
+   AI limits. With `CSP`, only the partner can ask for a higher AI limit.
+2. **Turn on the Azure services** the servers need. The deployment accounts cannot, because they only have rights on the
+   resource groups. Wait until all say `Registered`, usually a few minutes.
+   ```powershell
+   $services = 'Web','Sql','Storage','OperationalInsights','Insights','AlertsManagement','Communication','CognitiveServices'
+   $services | ForEach-Object { az provider register --namespace "Microsoft.$_" }
+   $services | ForEach-Object { "$_ " + (az provider show --namespace "Microsoft.$_" --query registrationState -o tsv) }
+   ```
+3. **Ask Microsoft for capacity, first thing.** Quotas do not come over from Shared SandBox, whose App Service limit was zero
+   for every size above B1 until Microsoft approved a request ([load test report](demo/LOAD-TEST-REPORT.md)). Nothing can be
+   deployed until this is approved. Some requests are approved within minutes; the rest become a support ticket.
+
+   | What | Where | Needed |
+   |---|---|---|
+   | Pulse server | portal, **Quotas**, **App Service**, Central US | **P1v3**: 1 |
+   | A larger Pulse server, if the load needs it | same | **P2v3**: 1 |
+   | Cadence server | same | **B1**: 1 |
+   | AI models | [Foundry portal](https://ai.azure.com), **Manage**, **Quota** | Data Zone Standard, thousands of tokens a minute: **50** for `gpt-5.4`, **100** for `gpt-5.4-mini` |
+
+   Add what the subscription already uses. Give the new limit, not the increase, and only ask where the limit is lower. To see
+   the AI limits:
    ```powershell
    az cognitiveservices usage list -l centralus --query "[?contains(name.value, 'DataZoneStandard') && contains(name.value, '5.4')].{name:name.value, used:currentValue, limit:limit}" -o table
    ```
-2. **Create both resource groups** and give the deployment service principal **Contributor** and **User Access Administrator**
-   on the Pulse one, and **Contributor** on the Cadence one. Without the second role on Pulse the whole deployment fails.
+   The first deployment creates the AI models, so it fails without that quota even while live AI is off. Also check that the
+   subscription may create databases in Central US. This must list some sizes:
+   ```powershell
+   az sql db list-editions -l centralus --edition GeneralPurpose -o table
+   ```
+4. **Create both resource groups and one deployment account for each.** Do not reuse UAT's accounts. Without the second role on
+   Pulse the whole deployment fails.
    ```powershell
    az group create -n rg-pulse-prod-centralus -l centralus --tags Environment=prod Application=pulse ManagedBy=Bicep
    az group create -n rg-cadence-prod-centralus -l centralus --tags Environment=prod Application=cadence ManagedBy=Bicep
+   $rgs = "/subscriptions/$sub/resourceGroups"
+   az ad sp create-for-rbac -n sp-pulse-prod --role Contributor --scopes "$rgs/rg-pulse-prod-centralus" --json-auth
+   az ad sp create-for-rbac -n sp-cadence-prod --role Contributor --scopes "$rgs/rg-cadence-prod-centralus" --json-auth
+   $pulse = az ad sp list --display-name sp-pulse-prod --query "[0].id" -o tsv
+   az role assignment create --assignee-object-id $pulse --assignee-principal-type ServicePrincipal --role "User Access Administrator" --scope "$rgs/rg-pulse-prod-centralus"
    ```
-3. **Create the `production` environment** in both GitHub repositories. Add yourself as a required reviewer and allow only
+   The two `create-for-rbac` commands each print JSON with a password. Paste it straight into that repository's
+   `AZURE_CREDENTIALS` secret in the next step, and nowhere else. It expires after a year. If the
+   commands are refused, the tenant does not let you register applications: ask its administrator to create the two accounts.
+5. **Create the `production` environment** in both GitHub repositories. Add yourself as a required reviewer and allow only
    `main`. Then add its secrets. Use new values: never copy UAT's.
 
    | Secret | Pulse | Cadence |
@@ -44,13 +84,22 @@ the GitHub environment named `production`.
    | `SQL_ADMIN_PASSWORD` | yes | yes |
    | `JWT_SECRET_KEY` (32 characters or more) | yes | yes |
    | `GUEST_SIGNING_KEY` (32 or more, not the JWT key) | | yes |
-   | `EMAIL_CONNECTION_STRING` | no, Pulse email needs no key | yes |
+   | `SQL_ENTRA_ADMIN_LOGIN`, `SQL_ENTRA_ADMIN_OBJECT_ID` (below) | yes | no, they are in `prod.bicepparam` |
    | `BOOTSTRAP_SECRET` | yes | |
    | `STAFF_IDENTITY_ACCOUNTS_JSON`, with `controller1`, `planner1` and `orgadmin1` | yes | |
    | `AZURE_SQL_CONNECTION_STRING` | after step 2 | after step 2 |
    | `AZURE_STATIC_WEB_APPS_API_TOKEN` | after step 2 | after step 2 |
 
    No variables are needed: the production addresses are in the workflows.
+
+   The two `SQL_ENTRA_ADMIN` values name the person who may open the database with their own Azure sign-in. Production's
+   tenant is not UAT's, so UAT's values do not work. Print them while signed in to the production tenant, and check that
+   Cadence's `prod.bicepparam` has the same ones:
+   ```powershell
+   az ad signed-in-user show --query "{login:userPrincipalName, objectId:id}"
+   ```
+6. **Set a budget** on the subscription, with an email alert: see [Costs](#costs). A new subscription can take up to 48 hours
+   before budgets work.
 
 ## 2. Create the servers
 
@@ -92,7 +141,7 @@ record.
    `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself, and step 6 needs one.
 2. Put its id in `endLockedExerciseIds` in `prod.bicepparam` and run **Deploy Infrastructure**. This restarts the API.
 3. Add a firewall rule for your computer on `sql-pulse-prod-dynamis`.
-4. Load the demo: `pwsh scripts/prod/Invoke-DemoReset.ps1 -ExerciseId <id> -WhatIf`, then without `-WhatIf`.
+4. Load the demo: `pwsh scripts/prod/Invoke-DemoReset.ps1 -Subscription $sub -ExerciseId <id> -WhatIf`, then without `-WhatIf`.
 5. In Pulse, open the run sheet, choose **Connect Cadence** and make a key. Paste it into the exercise's settings in
    production Cadence. Fire one test inject, then reset **both** apps.
 
@@ -138,9 +187,27 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
 - A staff member and a player can sign in to Pulse, and a post appears live on a second screen.
 - In Cadence, the conduct page says it is connected, and a fired inject shows in a second window without a refresh.
 - A social inject fired in Cadence appears in Pulse once.
-- An invitation email arrives. Pulse and Cadence use Azure's shared senders, limited to 5 emails a minute and 10 an hour per
-  subscription and **shared with UAT**. Give players sign-in cards, not emails, until a verified sending domain is set up.
+- An invitation email arrives from each app. Both use Azure's shared sender, limited to 5 emails a minute and 10 an hour for the
+  **whole subscription**, so Pulse and Cadence share those 10. UAT has its own. The limit cannot be raised; a verified sending
+  domain starts at 30 a minute and 100 an hour. Until there is one, give players sign-in cards, not emails.
 - A photo upload works in both apps.
+
+## Costs
+
+- **Per app:** in the portal, open the production subscription, **Cost analysis**, and group by **Resource group name** or by
+  the tag **Application** (`pulse` or `cadence`). Costs appear within 8 to 24 hours.
+- **Alerts:** in the subscription, **Budgets**, **Add**. Add one on each resource group for a separate limit per app. A budget
+  sends email; it does not stop anything.
+- **Per customer:** Azure cannot show this, because customers are organizations inside the same servers and database. The
+  servers cost the same however many customers use them, so split that cost by a rule, such as exercises held. A customer who
+  needs an exact bill needs their own servers in their own resource group.
+
+## Email has an end date
+
+Microsoft retires the email service both apps use on **2028-09-30**. New ones can still be created, but
+[Microsoft says](https://learn.microsoft.com/azure/communication-services/acs-retirement-and-breaking-changes-guide) that can
+change at any time, so create production's soon. If step 2 is refused on it, set `deployCommunication = false` in that app's
+`prod.bicepparam`: everything except email then works.
 
 ## Later deployments
 

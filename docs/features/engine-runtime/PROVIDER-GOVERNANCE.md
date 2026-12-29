@@ -402,7 +402,7 @@ before participants see it.
 
 | | Approved | Not approved |
 |---|---|---|
-| **Where** | `app-pulse-api-prod-dynamis` calling `aif-pulse-prod-dynamis`, in the Shared SandBox subscription beside UAT | Any other environment or provider |
+| **Where** | `app-pulse-api-prod-dynamis` calling `aif-pulse-prod-dynamis`, in production's own subscription | Any other environment or provider |
 | **Model** | `gpt-5.4-mini` `2026-03-17`, version pinned (`NoAutoUpgrade`) | Another model or version without new test results |
 | **Who posts** | Suggest: a controller approves, edits or rejects each draft. Delayed-auto may be used, but an undecided draft is always held | Swamped mode (auto-send) and autonomous ambient posts. Both stay `false`, and the server refuses them |
 | **What is sent** | Fixed instructions, the scenario brief, persona profiles and the storyline's state, all written by staff | Participant posts, names, emails or messages. The code has a slot for recent posts, and nothing fills it today. Filling it needs a new approval |

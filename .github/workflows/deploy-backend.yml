@@ -140,6 +140,16 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
+      # Production has its own subscription, so that its costs are separate. UAT stays in Shared SandBox.
+      - name: Check this is not the UAT subscription
+        if: github.event.inputs.environment == 'production'
+        run: |
+          SUBSCRIPTION=$(az account show --query id -o tsv)
+          if [ -z "$SUBSCRIPTION" ] || [ "$SUBSCRIPTION" = "2a127d53-c9bf-471a-8196-3155eae6cb1b" ]; then
+            echo "::error::AZURE_CREDENTIALS on the production environment must sign in to the production subscription, not Shared SandBox. Nothing was deployed."
+            exit 1
+          fi
+
       # Azure SQL has no public firewall path for the GitHub runner (database.bicep's AllowAzureServices
       # rule covers Azure-hosted callers, not a GitHub-hosted runner). Open a transient rule for this
       # run's public IP, apply the migration, then always remove it.

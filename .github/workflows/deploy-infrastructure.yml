@@ -69,11 +69,15 @@ jobs:
         env:
           SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          SQL_ENTRA_ADMIN_LOGIN: ${{ secrets.SQL_ENTRA_ADMIN_LOGIN }}
+          SQL_ENTRA_ADMIN_OBJECT_ID: ${{ secrets.SQL_ENTRA_ADMIN_OBJECT_ID }}
           STAFF_IDENTITY_ACCOUNTS_JSON: ${{ secrets.STAFF_IDENTITY_ACCOUNTS_JSON }}
         run: |
           MISSING=0
           [ -n "$SQL_ADMIN_PASSWORD" ] || { echo "::error::SQL_ADMIN_PASSWORD is not set on the production environment"; MISSING=1; }
           [ "${#JWT_SECRET_KEY}" -ge 32 ] || { echo "::error::JWT_SECRET_KEY is not set on the production environment, or is shorter than 32 characters"; MISSING=1; }
+          [ -n "$SQL_ENTRA_ADMIN_LOGIN" ] || { echo "::error::SQL_ENTRA_ADMIN_LOGIN is not set on the production environment"; MISSING=1; }
+          [[ "$SQL_ENTRA_ADMIN_OBJECT_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || { echo "::error::SQL_ENTRA_ADMIN_OBJECT_ID is not set on the production environment, or is not an object id"; MISSING=1; }
           # jq's own message can quote the input, so it is discarded.
           printf '%s' "$STAFF_IDENTITY_ACCOUNTS_JSON" | jq -se 'length == 1 and (.[0] | type == "array" and length > 0)' >/dev/null 2>&1 \
             || { echo "::error::STAFF_IDENTITY_ACCOUNTS_JSON is not set on the production environment, or is not a JSON array with at least one account"; MISSING=1; }
@@ -84,6 +88,16 @@ jobs:
         uses: azure/login@v3
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      # Production has its own subscription, so that its costs are separate. UAT stays in Shared SandBox.
+      - name: Check this is not the UAT subscription
+        if: github.event.inputs.environment == 'prod'
+        run: |
+          SUBSCRIPTION=$(az account show --query id -o tsv)
+          if [ -z "$SUBSCRIPTION" ] || [ "$SUBSCRIPTION" = "2a127d53-c9bf-471a-8196-3155eae6cb1b" ]; then
+            echo "::error::AZURE_CREDENTIALS on the production environment must sign in to the production subscription, not Shared SandBox. Nothing was deployed."
+            exit 1
+          fi
 
       # GitHub auto-masks the exact secret VALUES, but the per-account Secret substrings inside the
       # STAFF_IDENTITY_ACCOUNTS_JSON blob are not registered secrets on their own — so register each (plus the
@@ -119,6 +133,8 @@ jobs:
         env:
           SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          SQL_ENTRA_ADMIN_LOGIN: ${{ secrets.SQL_ENTRA_ADMIN_LOGIN }}
+          SQL_ENTRA_ADMIN_OBJECT_ID: ${{ secrets.SQL_ENTRA_ADMIN_OBJECT_ID }}
           # Login/06 go-live secrets — see docs/features/login/06-uat-goLive-config-runbook.md.
           # Both fail closed when unset: no BOOTSTRAP_SECRET disables the seed endpoint; no allowlist
           # lets no staff sign in.
@@ -149,6 +165,8 @@ jobs:
         env:
           SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          SQL_ENTRA_ADMIN_LOGIN: ${{ secrets.SQL_ENTRA_ADMIN_LOGIN }}
+          SQL_ENTRA_ADMIN_OBJECT_ID: ${{ secrets.SQL_ENTRA_ADMIN_OBJECT_ID }}
           # Login/06 go-live secrets — see docs/features/login/06-uat-goLive-config-runbook.md.
           # Both fail closed when unset: no BOOTSTRAP_SECRET disables the seed endpoint; no allowlist
           # lets no staff sign in.
