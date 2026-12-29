@@ -326,6 +326,14 @@ function Invoke-Teardown {
     if (-not $binding -or $binding['properties']['sslState'] -ne 'SniEnabled') { Write-LoadLine INFO "$HostName is not in use: nothing to tear down."; return 0 }
     $target = Get-ExerciseContext -BaseUrl "https://$HostName"
     if (-not $target.Id -and $target.HttpStatus -eq 404) { Write-LoadLine INFO 'No exercise on this address: nothing to tear down.'; return 0 }
+    if ($target.Id -and -not $target.Name) {
+        # Setup was cut off before it named the exercise for participants, and teardown refuses an unnamed one. -Resume checks
+        # the internal name and that it isn't the demo exercise, then finishes the setup, so that teardown can end it.
+        Write-LoadLine WARN 'Setup was cut off on this address. Finishing it first, so that it can be taken down.'
+        Import-RunSecrets -Bootstrap
+        & "$PSScriptRoot/New-LoadTestExercise.ps1" -ExerciseHost $HostName -Participants 1 -NpcCount 1 -NoisePoolSize 1 -BurstItems 0 -Resume | Out-Host
+        Clear-RunSecrets
+    }
     Import-RunSecrets
     & "$PSScriptRoot/Remove-LoadTestExercise.ps1" -ExerciseHost $HostName | Out-Host
     return [int] $LASTEXITCODE

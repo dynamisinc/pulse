@@ -31,9 +31,11 @@ on:
         type: string
 
 # The same group as Deploy Backend for UAT: a backend deploy, which restarts the API, waits until the test has ended.
+# "queue: max" makes this run wait behind a deploy that is already waiting; the default would cancel that deploy.
 concurrency:
   group: deploy-backend-uat
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
