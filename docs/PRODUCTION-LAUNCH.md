@@ -185,6 +185,8 @@ the site opens the setup exercise, which is how `orgadmin1` gets in.
    or the day before, because its opening posts are dated back from the load.
 6. **Connect Cadence**, once per exercise: open the run sheet in Pulse, choose **Connect Cadence**, make a key and paste it into
    the settings of the matching exercise in production Cadence.
+7. **On the day:** a planner stages the exercise, which lets players in to wait, and the controller running it starts it.
+   Neither happens before then: a started exercise never goes back to build.
 
 **Never run `Invoke-DemoReset.ps1` on any of them.** It loads an older story, and it cannot undo a rehearsal. Another rehearsal
 needs a new exercise with its own address.
@@ -223,8 +225,9 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
    You start in the exercise, as a planner: check that **Exercise Settings > Live AI** is on. Then select the exercise badge in
    the header, choose **Back to organization**, open **Exercise Management** and turn on **Allow live AI in this
    organization**. It can start off, and until it is on the engine drafts nothing.
-7. **Check it in the rehearsal exercise**, once its scenario is loaded: approve one AI draft in the console and check that it
-   appears in the feed.
+7. **Check it at the start of the first rehearsal.** The engine drafts nothing until the exercise is live. With the scenario
+   loaded, a planner stages the exercise, then `controller1` starts it, approves one AI draft in the console and checks that it
+   appears in the feed. Only a controller can approve, not `orgadmin1`. Starting cannot be undone, so do not test in the demo.
 
 ## Check before anyone relies on it
 
