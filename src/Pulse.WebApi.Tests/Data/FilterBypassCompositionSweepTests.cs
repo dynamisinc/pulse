@@ -33,8 +33,8 @@ using Xunit;
 /// </para>
 /// <para>
 /// <b>False alarms:</b> this reads text up to the next <c>;</c>, so it can flag a bypass in an <c>if</c> or <c>foreach</c> header
-/// together with the block's first statement, or in-memory data whose property is named like a DbSet (<c>request.Posts</c>). Move
-/// the bypass's result, or that data, into a local of its own, or vet the statement as "not one composed query".
+/// together with the block's first statement: await the bypass into a local of its own first. It can also flag in-memory data
+/// whose property is named like a DbSet (<c>request.Posts</c>), even through a local: vet that as "not one composed query".
 /// </para>
 /// </remarks>
 public sealed class FilterBypassCompositionSweepTests
