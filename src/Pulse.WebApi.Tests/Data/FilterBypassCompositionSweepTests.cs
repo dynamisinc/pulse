@@ -26,73 +26,92 @@ using Xunit;
 /// with the reason.
 /// </para>
 /// <para>
-/// <b>Not covered:</b> a single-table <c>IgnoreQueryFilters()</c> with no exercise predicate, and a bypass composed with a query
-/// that a helper method returns or a parameter carries. Review still has to catch those. A query held in a local variable is
-/// matched by name within the file, so a second local of that name can be flagged for nothing: rename it.
+/// <b>Not covered:</b> a single-table <c>IgnoreQueryFilters()</c> with no exercise predicate; a bypass composed with a query that
+/// a helper method returns or a parameter carries (<c>ReleaseEvaluationService.Releases()</c>, say); a predicate removed from a
+/// vetted statement, or a table swapped for one of the same name. Review still has to catch those. This reads text, not syntax:
+/// a <c>;</c> inside a string literal ends the statement early.
 /// </para>
 /// </remarks>
 public sealed class FilterBypassCompositionSweepTests
 {
     private const string OrgJoin = "joined only to Exercises / StaffUsers, which have no global filter and are bound by InOrganization";
     private const string SweepIds = "a trusted background sweep that returns ids only; each exercise is then worked in its own scope";
-    private const string OwnFilterOnly = "a single-table query (its exercise predicate is on it), only ever executed on its own";
+    private const string OneTable = "a single-table query that carries its own exercise predicate and is only ever run on its own";
+    private const string OwnEnrollment = "the account is bound by ExerciseId, and its enrollment is created with it in the same exercise";
 
-    /// <summary>Every audited statement: file (under <c>src/Pulse.WebApi</c>), how many it holds, and why it is safe.</summary>
-    private static readonly (string Path, int Count, string Why)[] Vetted =
+    /// <summary>
+    /// Every audited statement: file (under <c>src/Pulse.WebApi</c>), the tables it names (so a table added to a vetted statement
+    /// fails too), and why it is safe.
+    /// </summary>
+    private static readonly (string Path, string Tables, string Why)[] Vetted =
     [
-        ("Data/PulseDbContext.cs", 2, "the definition of IncludingSoftDeleted itself (its signature and its body)"),
-        ("Features/CadenceLink/CadenceLinkMiddleware.cs", 1, "People has no global filter; the row is found by a unique secret hash"),
-        ("Features/CadenceLink/CadenceSignOnService.cs", 1, OrgJoin),
-        ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", 1, OrgJoin),
-        ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", 1, OrgJoin),
-        ("Features/Identity/Credentials/CredentialTokenService.cs", 1, OrgJoin),
-        ("Features/Identity/Credentials/PasswordResetService.Account.cs", 1, OrgJoin),
-        ("Features/Identity/Credentials/PasswordResetService.cs", 1, OrgJoin),
-        ("Features/Identity/Enrollments/EnrollmentService.cs", 2, OrgJoin),
-        ("Features/Identity/Staff/OrgStaffLoginService.cs", 1, OrgJoin),
-        ("Features/Identity/Staff/StaffAssignmentService.cs", 1, OrgJoin),
-        ("Features/Injects/InjectBurstRunner.cs", 1, SweepIds),
-        ("Features/Ops/Bootstrap/BootstrapService.cs", 1, "the account is bound by ExerciseId; its enrollment is created with it, in the same exercise"),
-        ("Features/Ops/Bootstrap/ParticipantPersonaBindingService.cs", 1, "the account is bound by ExerciseId; its enrollment is created with it, in the same exercise"),
-        ("Features/Org/PeopleDirectory/OrgPeopleService.cs", 1, OrgJoin),
-        ("Features/Portal/Seed/FillerSeedService.cs", 1, OwnFilterOnly),
-        ("Features/Press/Approval/PressApprovalSettingsService.cs", 1, "the subquery restates ExerciseId and DeletedAt"),
-        ("Features/Press/Evaluation/ReleaseEvaluationService.cs", 1, OwnFilterOnly),
-        ("Features/Social/PersonaAdmin/PersonaAdminQueries.cs", 1, "separate awaited queries chained with ||, not one composed query"),
-        ("Features/Social/PersonaLibrary/PersonaLibraryAccess.cs", 1, OrgJoin),
-        ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", 2, SweepIds),
-        ("Features/Weather/Kinds/WeatherSupersessionPublishGate.cs", 1, "both sides of the join are IncludingSoftDeleted, so both restate the exercise"),
-        ("Features/Weather/Zones/WeatherZoneCatalog.cs", 1, OwnFilterOnly),
-        ("Features/WhiteNoise/WhiteNoisePacer.cs", 1, SweepIds),
+        ("Data/PulseDbContext.cs", "TEntity", "the definition of IncludingSoftDeleted: its signature"),
+        ("Data/PulseDbContext.cs", "TEntity", "the definition of IncludingSoftDeleted: its body, which restates the exercise"),
+        ("Features/CadenceLink/CadenceLinkMiddleware.cs", "CadenceLinkKeys+People", "People has no global filter; the key row is found by a unique secret hash"),
+        ("Features/CadenceLink/CadenceSignOnService.cs", "Enrollments+StaffUsers", OrgJoin),
+        ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", "Enrollments+Exercises+StaffUsers", OrgJoin),
+        ("Features/Identity/Credentials/CredentialTokenService.cs", "Accounts+Exercises", OrgJoin),
+        ("Features/Identity/Credentials/PasswordResetService.Account.cs", "Accounts+Exercises", OrgJoin),
+        ("Features/Identity/Credentials/PasswordResetService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Identity/Enrollments/EnrollmentService.cs", "Enrollments", "held in a local, used only by the organization-bound join below it"),
+        ("Features/Identity/Enrollments/EnrollmentService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Identity/Enrollments/EnrollmentService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Identity/Staff/OrgStaffLoginService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Identity/Staff/StaffAssignmentService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Injects/InjectBurstRunner.cs", "Exercises+InjectItems", SweepIds),
+        ("Features/Ops/Bootstrap/BootstrapService.cs", "Accounts+Enrollment+Include", OwnEnrollment),
+        ("Features/Ops/Bootstrap/ParticipantPersonaBindingService.cs", "Accounts+Enrollment+Include", OwnEnrollment),
+        ("Features/Org/PeopleDirectory/OrgPeopleService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Portal/Seed/FillerSeedService.cs", "ContentItem", OneTable),
+        ("Features/Press/Approval/PressApprovalSettingsService.cs", "PressReleaseEvent+PressReleaseEvents", "the subquery restates ExerciseId and DeletedAt"),
+        ("Features/Press/Evaluation/ReleaseEvaluationService.cs", "ContentItem", OneTable),
+        ("Features/Social/PersonaAdmin/PersonaAdminQueries.cs", "ContentItem+Enrollments+Follows+InjectItemPosts+NoisePosts+Outlet+Personas+PostReactions+Posts+Sessions", "separate awaited queries chained with ||, not one composed query"),
+        ("Features/Social/PersonaLibrary/PersonaLibraryAccess.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", "ContentItems", SweepIds),
+        ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", "ChannelAlerts", SweepIds),
+        ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", "ChannelAlerts+ContentItems", SweepIds),
+        ("Features/Weather/Kinds/WeatherSupersessionPublishGate.cs", "ContentItem+Outlet", "both sides of the join are IncludingSoftDeleted, so both restate the exercise"),
+        ("Features/Weather/Zones/WeatherZoneCatalog.cs", "WeatherZone+WeatherZones", "either the bypassed set or the filtered one, never both in one query"),
+        ("Features/Weather/Zones/WeatherZoneCatalog.cs", "WeatherZone+WeatherZones", "the lookup that runs that one set on its own"),
+        ("Features/WhiteNoise/WhiteNoisePacer.cs", "Exercises+NoisePosts", SweepIds),
     ];
 
     private static readonly Regex Bypass = new(
-        @"\bIgnoreQueryFilters\s*\(\s*\)|\bIncludingSoftDeleted\s*<", RegexOptions.CultureInvariant);
+        @"\bIgnoreQueryFilters\s*\(|\bIncludingSoftDeleted\s*<", RegexOptions.CultureInvariant);
 
-    /// <summary>A table reached by the statement: a DbSet property, <c>Set&lt;T&gt;()</c>, the soft-delete reader, or an included navigation.</summary>
+    /// <summary>
+    /// A table the statement names: a DbSet property, <c>Set&lt;T&gt;()</c>, the soft-delete reader, an <c>Include</c>, or the
+    /// <c>Account.Enrollment</c> navigation (the one navigation between exercise-scoped tables not named like a DbSet).
+    /// </summary>
     private static readonly Regex Source = new(
-        @"\.(?:" + string.Join('|', DbSetNames()) + @")\b|\bIncludingSoftDeleted\s*<|\bSet\s*<|\.(?:Then)?Include\s*\(",
+        @"\.(?<table>" + string.Join('|', DbSetNames()) + @"|Enrollment)\b|\b(?:IncludingSoftDeleted|Set)\s*<\s*(?<table>\w+)|\.(?<table>(?:Then)?Include)\s*\(",
         RegexOptions.CultureInvariant);
 
-    /// <summary>A call that runs the query here (every EF Core async operator, and the synchronous ones production could use).</summary>
-    private static readonly Regex Executes = new(
-        @"\b(?:\w+Async|ToList|ToArray|ToDictionary|ExecuteUpdate|ExecuteDelete)\s*(?:<[^<>]*>)?\s*\(", RegexOptions.CultureInvariant);
+    /// <summary>A call that runs the query here. Production runs queries asynchronously; a synchronous one is flagged.</summary>
+    private static readonly Regex Executes = new(@"\b\w+Async\s*(?:<[^<>]*>)?\s*\(", RegexOptions.CultureInvariant);
 
-    /// <summary>A local holding a value: its name, and the expression assigned to it.</summary>
-    private static readonly Regex Local = new(
-        @"\b(?:var|IQueryable<[^;=]*>)\s+(?<name>\w+)\s*=(?!=)(?<value>[^;]*);", RegexOptions.CultureInvariant);
+    /// <summary>A local being declared or assigned; <c>name</c> is the local.</summary>
+    private static readonly Regex Assignment = new(
+        @"(?:\b(?:var|\w*Queryable<[^=]*>)\s+|(?:^|[{}])\s*)(?<name>\w+)\s*=(?![=>])", RegexOptions.CultureInvariant);
+
+    /// <summary>The start of a type member.</summary>
+    private static readonly Regex Member = new(@"\b(?:public|private|protected|internal)\s", RegexOptions.CultureInvariant);
+
+    /// <summary>An identifier that is not a member access, so it can be a local.</summary>
+    private static readonly Regex Word = new(@"(?<![.\w])[A-Za-z_]\w*", RegexOptions.CultureInvariant);
 
     [Fact]
     public void EveryFilterBypassComposedWithAnotherQuery_IsVetted()
     {
         var found = ProductionSource()
-            .SelectMany(file => ComposedBypasses(file.Text).Select(line => (file.Path, Line: line)))
-            .ToLookup(site => site.Path, site => site.Line, StringComparer.Ordinal);
-        var vetted = Vetted.ToDictionary(entry => entry.Path, entry => entry.Count, StringComparer.Ordinal);
+            .SelectMany(file => ComposedBypasses(file.Text).Select(site => (Key: $"{file.Path}: {site.Tables}", site.Line)))
+            .ToLookup(site => site.Key, site => site.Line, StringComparer.Ordinal);
+        var vetted = Vetted.ToLookup(entry => $"{entry.Path}: {entry.Tables}", StringComparer.Ordinal);
 
-        var problems = found.Select(group => group.Key).Union(vetted.Keys, StringComparer.Ordinal)
-            .Where(path => found[path].Count() != vetted.GetValueOrDefault(path))
-            .Select(path => $"{path}: vetted {vetted.GetValueOrDefault(path)}, found {found[path].Count()} (line {string.Join(", ", found[path])})")
+        var problems = found.Select(group => group.Key).Union(vetted.Select(group => group.Key), StringComparer.Ordinal)
+            .Where(key => found[key].Count() != vetted[key].Count())
+            .Select(key => $"{key} (vetted {vetted[key].Count()}, found {found[key].Count()} at line {string.Join(", ", found[key])})")
             .ToList();
 
         problems.Should().BeEmpty(
@@ -110,40 +129,69 @@ public sealed class FilterBypassCompositionSweepTests
     [InlineData("var ids = _db.ContentItems.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", true)]
     [InlineData("var ids = await _db.ContentItems.Select(i => i.OutletId).ToListAsync(ct);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", false)]
     [InlineData("var outlets = _db.IncludingSoftDeleted<Outlet>().Select(o => o.Id);", true)]
+    [InlineData("var x = await _db.Accounts.IgnoreQueryFilters().Select(a => a.Enrollment.PersonaId).ToListAsync(ct);", true)]
+    [InlineData("var a = _db.ContentItems.Where(i => w.ToList().Contains(i.Id));\nvar b = a.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => b.Contains(o.Id)).ToListAsync(ct);", true)]
+    [InlineData("IQueryable<Guid> ids;\nids = _db.ContentItems.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", true)]
     [InlineData("// _db.ContentItems with IncludingSoftDeleted<Outlet>()\nvar x = 1;", false)]
     public void TheSweep_SeesAComposedOrUnexecutedBypass_AndNotAStandaloneOne(string code, bool flagged) =>
         ComposedBypasses(code).Any().Should().Be(flagged);
 
-    /// <summary>The 1-based line of each statement in <paramref name="text"/> that composes a bypass, or leaves it unexecuted.</summary>
-    private static List<int> ComposedBypasses(string text)
+    [Fact]
+    public void TheSweep_NamesEveryTable_IncludingThoseOfABypassHeldInALocal() =>
+        ComposedBypasses("var deleted = _db.IncludingSoftDeleted<Outlet>().Select(o => o.Id);\n"
+                + "var x = await _db.ContentItems.Where(i => deleted.Contains(i.OutletId)).ToListAsync(ct);")
+            .Should().Equal((1, "Outlet"), (2, "ContentItems+Outlet"));
+
+    /// <summary>
+    /// The 1-based line, and the tables, of each statement in <paramref name="text"/> that composes a bypass or leaves it
+    /// unexecuted. Statements are read in order, so a local means what it was last assigned.
+    /// </summary>
+    private static List<(int Line, string Tables)> ComposedBypasses(string text)
     {
-        var code = Regex.Replace(text, @"//[^\r\n]*", string.Empty, RegexOptions.CultureInvariant);
-        var heldQueries = Local.Matches(code)
-            .Where(local => Source.IsMatch(local.Groups["value"].Value) && !Executes.IsMatch(local.Groups["value"].Value))
-            .Select(local => local.Groups["name"].Value)
-            .ToHashSet(StringComparer.Ordinal);
-        var lines = new List<int>();
-        var statementEnd = -1;
-        foreach (Match bypass in Bypass.Matches(code))
+        var code = Regex.Replace(text, @"(?<!:)//[^\r\n]*", string.Empty, RegexOptions.CultureInvariant);
+        var held = new Dictionary<string, (string[] Tables, bool Bypassed)>(StringComparer.Ordinal);
+        var sites = new List<(int Line, string Tables)>();
+        for (int start = 0, end; start < code.Length; start = end + 1)
         {
-            if (bypass.Index < statementEnd)
+            end = code.IndexOf(';', start);
+            end = end < 0 ? code.Length : end;
+            var statement = code[start..end];
+            if (Member.IsMatch(statement))
             {
-                continue; // the same statement, already judged.
+                held.Clear(); // a new member: the previous one's locals are gone.
             }
 
-            var start = code.LastIndexOf(';', bypass.Index) + 1;
-            var end = code.IndexOf(';', bypass.Index);
-            statementEnd = end < 0 ? code.Length : end;
-            var statement = code[start..statementEnd];
-            if (Source.Matches(statement).Count > 1
-                || !Executes.IsMatch(code[bypass.Index..statementEnd])
-                || Regex.Matches(statement, @"(?<!\.)\b\w+\b", RegexOptions.CultureInvariant).Any(word => heldQueries.Contains(word.Value)))
+            var target = Assignment.Match(statement).Groups["name"];
+
+            var bypass = Bypass.Match(statement);
+            var bypassAt = bypass.Success ? bypass.Index : -1;
+            var tables = Source.Matches(statement).Select(source => source.Groups["table"].Value).ToList();
+            foreach (var word in Word.Matches(statement).Where(word => !target.Success || word.Index != target.Index))
             {
-                lines.Add(code[..bypass.Index].Count(c => c == '\n') + 1);
+                if (held.TryGetValue(word.Value, out var query))
+                {
+                    tables.AddRange(query.Tables);
+                    bypassAt = bypassAt < 0 && query.Bypassed ? word.Index : bypassAt;
+                }
+            }
+
+            if (bypassAt >= 0 && (tables.Count > 1 || !Executes.IsMatch(statement[bypassAt..])))
+            {
+                var names = string.Join('+', tables.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                sites.Add((code[..(start + bypassAt)].Count(c => c == '\n') + 1, names));
+            }
+
+            if (target.Success)
+            {
+                held.Remove(target.Value);
+                if (tables.Count > 0 && !Executes.IsMatch(statement[target.Index..]))
+                {
+                    held[target.Value] = ([.. tables], bypassAt >= 0);
+                }
             }
         }
 
-        return lines;
+        return sites;
     }
 
     private static IEnumerable<string> DbSetNames() => typeof(PulseDbContext).GetProperties()
