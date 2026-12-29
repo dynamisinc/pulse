@@ -68,10 +68,14 @@ if [ "$MODE" = check ]; then
   base=$(setting "$CADENCE_APP" "$CADENCE_RG" Pulse__BaseUrl)
   same "${base%/}" "https://$PULSE_HOST" 'Cadence points at this Pulse'
   [ -n "$half" ] && [ "$half" = "$key" ]; verdict $? 'both apps hold halves of the same key'
-  saved=$(gh api "repos/$PULSE_REPO/environments/$ENVIRONMENT/variables/CADENCE_SIGN_ON_PUBLIC_KEY" --jq .value 2>/dev/null)
+  variable="repos/$PULSE_REPO/environments/$ENVIRONMENT/variables/CADENCE_SIGN_ON_PUBLIC_KEY"
+  saved=$(gh api "$variable" --jq .value 2>/dev/null)
   [ -n "$key" ] && [ "$saved" = "$key" ]; verdict $? 'GitHub has the same public key for the next Deploy Infrastructure of Pulse'
-  names=$(names_in "$CADENCE_REPO" secrets 2>/dev/null)
-  grep -qx PULSE_SIGN_ON_PRIVATE_KEY <<<"$names"; verdict $? 'GitHub has a private key for the next Deploy Infrastructure of Cadence'
+  # GitHub never shows a secret, so its time stands in for it: this script saves the private key first, then the public one.
+  public_at=$(gh api "$variable" --jq .updated_at 2>/dev/null)
+  private_at=$(gh api "repos/$CADENCE_REPO/environments/$ENVIRONMENT/secrets/PULSE_SIGN_ON_PRIVATE_KEY" --jq .updated_at 2>/dev/null)
+  [ -n "$private_at" ] && [ -n "$public_at" ] && [[ ! "$private_at" > "$public_at" ]]
+  verdict $? 'GitHub has a private key saved no later than that public key, for the next Deploy Infrastructure of Cadence'
   same "$(setting "$CADENCE_APP" "$CADENCE_RG" Email__Provider)" AzureCommunicationServices 'Cadence can email people to confirm their address'
   for address in "https://$PULSE_HOST/health" "https://$CADENCE_HOST/api/health/live"; do
     [ "$(curl -s -o /dev/null -m 30 -w '%{http_code}' "$address")" = 200 ]; verdict $? "$address answers"
@@ -94,21 +98,39 @@ read -r -p 'Type yes to continue: ' answer
 [ "$answer" = yes ] || stop 'Nothing was changed.'
 
 WORK=$(mktemp -d) || stop 'Could not make a temporary folder.'
-trap 'rm -rf "$WORK"' EXIT
+DOWN=()
+finish() {
+  rm -rf "$WORK"
+  # Interrupted between stopping and starting an API: start it.
+  [ "${#DOWN[@]}" = 0 ] || az webapp start -n "${DOWN[0]}" -g "${DOWN[1]}" -o none --only-show-errors
+}
+trap finish EXIT
 
 # The values go through a file, so that the private key is never on a command line or in the output.
 apply() { # web-app resource-group file
   az webapp config appsettings set -n "$1" -g "$2" --settings "@$3" -o none --only-show-errors || return 1
   echo "  $1: set"
 }
-wait_for() { # address
-  printf '  Waiting for %s' "$1"
-  sleep "${FIRST_WAIT_SECONDS:-30}" # the old process still answers at first
-  for _ in $(seq 60); do
-    if [ "$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$1")" = 200 ]; then echo ' ready'; return; fi
+answers() { [ "$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$1")" = 200 ]; }
+# Stop, then start: after a plain restart the old process, with the old key, can keep answering for minutes.
+restart() { # web-app resource-group health-address
+  local gone=0
+  printf '  %s: stopping' "$1"
+  DOWN=("$1" "$2")
+  az webapp stop -n "$1" -g "$2" -o none --only-show-errors || stop "Could not stop $1, so it may still use its old settings. Restart it in the Azure portal."
+  for _ in $(seq 30); do
+    if ! answers "$3"; then gone=1; break; fi
     printf '.'; sleep "${POLL_SECONDS:-10}"
   done
-  echo; stop "$1 did not answer within 10 minutes. Look at the web app in the Azure portal."
+  az webapp start -n "$1" -g "$2" -o none --only-show-errors || stop "Could not start $1. IT IS DOWN: start it in the Azure portal."
+  DOWN=()
+  [ "$gone" = 1 ] || stop "$1 kept answering while it was stopped, so it may still use its old settings. Run this again."
+  printf ', starting'
+  for _ in $(seq 60); do
+    if answers "$3"; then echo ', ready'; return; fi
+    printf '.'; sleep "${POLL_SECONDS:-10}"
+  done
+  echo; stop "$1 did not answer within 10 minutes. Look at it in the Azure portal."
 }
 
 if [ "$MODE" = off ]; then
@@ -116,6 +138,7 @@ if [ "$MODE" = off ]; then
   echo '{"CadenceSignOn__Enabled":"false","CadenceSignOn__PublicKeys__0":"","CadenceSignOn__PublicKeys__1":""}' > "$WORK/pulse.json"
   echo '{"Pulse__SignOn__Enabled":"false","Pulse__SignOn__PrivateKey":""}' > "$WORK/cadence.json"
   apply "$PULSE_APP" "$PULSE_RG" "$WORK/pulse.json" || stop 'Could not change Pulse. Open in Pulse is STILL ON.'
+  restart "$PULSE_APP" "$PULSE_RG" "https://$PULSE_HOST/health"
   LEFT=0
   apply "$CADENCE_APP" "$CADENCE_RG" "$WORK/cadence.json" || LEFT=1
   # Gone already is fine; still there is not, because Deploy Infrastructure would turn it on again.
@@ -124,8 +147,7 @@ if [ "$MODE" = off ]; then
   names=$(names_in "$PULSE_REPO" variables) || LEFT=1
   names+=$'\n'$(names_in "$CADENCE_REPO" secrets) || LEFT=1
   ! grep -qxE 'CADENCE_SIGN_ON_PUBLIC_KEY|PULSE_SIGN_ON_PRIVATE_KEY' <<<"$names" || LEFT=1
-  wait_for "https://$PULSE_HOST/health"
-  wait_for "https://$CADENCE_HOST/api/health/live"
+  restart "$CADENCE_APP" "$CADENCE_RG" "https://$CADENCE_HOST/api/health/live"
   [ "$LEFT" = 0 ] || stop 'Pulse refuses new sign-ins from Cadence now, but not everything was cleaned up. Run this again.'
   printf '\nDone. Open in Pulse is off. Sessions that are already open last until they end.\n'
   exit 0
@@ -136,7 +158,7 @@ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/key.p
   && openssl pkey -in "$WORK/key.pem" -pubout -outform DER -out "$WORK/public.der" \
   && base64 -w0 < "$WORK/private.der" > "$WORK/private" && base64 -w0 < "$WORK/public.der" > "$WORK/public" \
   && [ -s "$WORK/private" ] && [ -s "$WORK/public" ] || stop 'Could not make the key pair. Nothing was changed.'
-jq -n --rawfile key "$WORK/public" '{CadenceSignOn__Enabled: "true", CadenceSignOn__PublicKeys__0: $key}' > "$WORK/pulse.json" \
+jq -n --rawfile key "$WORK/public" '{CadenceSignOn__Enabled: "true", CadenceSignOn__PublicKeys__0: $key, CadenceSignOn__PublicKeys__1: ""}' > "$WORK/pulse.json" \
   && jq -n --rawfile key "$WORK/private" '{Pulse__SignOn__Enabled: "true", Pulse__SignOn__PrivateKey: $key}' > "$WORK/cadence.json" \
   || stop 'Could not prepare the settings. Nothing was changed.'
 
@@ -146,8 +168,8 @@ gh variable set CADENCE_SIGN_ON_PUBLIC_KEY --repo "$PULSE_REPO" --env "$ENVIRONM
 echo '  GitHub: both keys saved'
 apply "$PULSE_APP" "$PULSE_RG" "$WORK/pulse.json" || stop "Could not change Pulse. $again"
 apply "$CADENCE_APP" "$CADENCE_RG" "$WORK/cadence.json" || stop "Could not change Cadence. $again"
-wait_for "https://$PULSE_HOST/health"
-wait_for "https://$CADENCE_HOST/api/health/live"
+restart "$PULSE_APP" "$PULSE_RG" "https://$PULSE_HOST/health"
+restart "$CADENCE_APP" "$CADENCE_RG" "https://$CADENCE_HOST/api/health/live"
 
 printf '\nDone. Open in Pulse is on in %s.\n' "$ENVIRONMENT"
 [ "${email,,}" = azurecommunicationservices ] \

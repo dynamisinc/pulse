@@ -389,9 +389,10 @@ and changes nothing.
   account, which Cadence must have verified. Their role is the one they hold in Pulse. No account is ever created.
 - **What the session can do:** everything their role allows in that one exercise. It cannot switch exercise or manage the
   organization, its exercise list or its persona library; for that, sign in to Pulse directly. It ends after 12 hours at most.
-- **Replace the key:** run the script again. For a minute or two, while both APIs restart, opening Pulse from Cadence fails.
-- **If the private key may have leaked:** run the script with `off` at the end. Pulse stops accepting it at once. Run it again
-  without `off` for a new key.
+- **Replace the key:** run the script again. Both APIs are stopped and started, one after the other, so that no
+  old process keeps the old key.
+- **If the private key may have leaked:** run the script with `off` at the end. It stops and starts Pulse first, and
+  from then on the key is refused. Run it again without `off` for a new key.
   Sessions already open continue until they end; disable a person to end theirs.
 - **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
 - **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
