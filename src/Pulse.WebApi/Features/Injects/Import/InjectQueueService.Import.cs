@@ -177,7 +177,7 @@ public sealed partial class InjectQueueService
                 continue;
             }
 
-            reports.Add(PlanUpdate(row, candidate, item, baseFacts, dryRun, time.WallClock));
+            reports.Add(PlanUpdate(row, candidate, item, baseFacts, dryRun, caller, time));
         }
 
         var result = InjectImportResultDto.From(dryRun, plan.SocialRows, reports);
@@ -249,7 +249,8 @@ public sealed partial class InjectQueueService
         InjectItem item,
         InjectReferenceFacts baseFacts,
         bool dryRun,
-        DateTimeOffset now)
+        Caller caller,
+        InjectEventTime time)
     {
         var request = ImportRequests.ForUpdate(candidate, item);
         var parse = InjectItemValidator.Parse(request);
@@ -291,10 +292,15 @@ public sealed partial class InjectQueueService
 
         if (!dryRun)
         {
+            var wasReserve = item.IsReserve;
             ApplyItemFields(item, draft);
-            ApplyChildren(item, draft, now);
+            ApplyChildren(item, draft, time.WallClock);
             item.Version++;
-            item.UpdatedAt = now;
+            item.UpdatedAt = time.WallClock;
+            if (item.IsReserve != wasReserve)
+            {
+                _dbContext.TelemetryEvents.Add(InjectTelemetry.ForReserveChanged(item, caller.StaffUserId, time));
+            }
         }
 
         return row.ToReport(InjectImportRowStatuses.Updated, "changed: " + string.Join(", ", changes));

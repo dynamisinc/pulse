@@ -327,7 +327,8 @@ public sealed partial class ExerciseReportService
                     : TimeZoneInfo.ConvertTime(scoped.Min(post => post.CreatedScenarioTime), zone).ToString(DateFormat, CultureInfo.InvariantCulture),
                 PreparedAt = FormatAt(now, zone),
                 LatestDay = LatestDay(posts, zone),
-                SpansMultipleDays = SpansMultipleDays(scoped, listed, injects.RespondedAt, zone),
+                SpansMultipleDays = SpansMultipleDays(
+                    scoped, listed, injects.RespondedAt.Concat(ReserveFiredAt(lookups, filter, zone)), zone),
                 ScenarioNow = ExerciseReportBuilder.ScenarioNow(
                         _exerciseClock?.CurrentScenarioTime(exerciseId) ?? facts.StoredScenarioTime,
                         posts.Count == 0 ? null : posts.Max(post => post.CreatedScenarioTime)) is { } scenarioNow
@@ -423,13 +424,13 @@ public sealed partial class ExerciseReportService
 
     /// <summary>
     /// Whether the printed times fall on more than one exercise-zone date: in-scope post times, inject first-response
-    /// times and the listed posts' takedown and last-edit times (inject delivery times are in-scope post times).
+    /// times, the times reserve injects were fired (one marked as fired has no post) and the listed posts' takedown and last-edit times (inject delivery times are in-scope post times).
     /// </summary>
     private static bool SpansMultipleDays(
-        List<PostRow> scoped, List<PostRow> listed, IEnumerable<DateTimeOffset> respondedAt, TimeZoneInfo zone)
+        List<PostRow> scoped, List<PostRow> listed, IEnumerable<DateTimeOffset> injectTimes, TimeZoneInfo zone)
     {
         var instants = scoped.Select(post => post.CreatedScenarioTime)
-            .Concat(respondedAt)
+            .Concat(injectTimes)
             .Concat(listed.Select(post => post.DeletedAt).OfType<DateTimeOffset>())
             .Concat(listed.Where(post => post.EditCount > 0).Select(post => post.LastEditedScenarioTime).OfType<DateTimeOffset>());
 
@@ -569,6 +570,14 @@ public sealed partial class ExerciseReportService
                 FiredAt = item.FiredAt is { } at ? FormatAt(at, zone) : null,
             })
             .ToList();
+
+    private static IEnumerable<DateTimeOffset> ReserveFiredAt(
+        ReportLookups lookups, ExerciseReportFilter filter, TimeZoneInfo zone) =>
+        lookups.Injects.Values
+            .Where(item => item.InReserve)
+            .Select(item => item.FiredAt)
+            .OfType<DateTimeOffset>()
+            .Where(at => filter.InWindow(at, zone));
 
     private static ReportLookalikeDto ToLookalike(ReportAccountDto verified, ReportAccountDto lookalike, bool named) => new()
     {

@@ -273,6 +273,12 @@ public sealed class ExerciseReportScopeEndpointTests
         using var window = await GetJsonAsync(host, token, "?from=2033-09-04%2013:30&to=2033-09-04%2014:00");
         window.RootElement.GetProperty("reserveInjects").EnumerateArray().Select(row => row.GetProperty("title").GetString())
             .Should().Equal("Used late", "From Cadence", "Never used");
+        window.RootElement.GetProperty("exercise").GetProperty("spansMultipleDays").GetBoolean().Should().BeFalse();
+
+        // Marked as fired the next day, so no post carries the date.
+        await _report.InjectAsync(exerciseId, "Used the next day", firedMinute: 45 + (24 * 60), reserve: true);
+        using var twoDays = await GetJsonAsync(host, token, string.Empty);
+        twoDays.RootElement.GetProperty("exercise").GetProperty("spansMultipleDays").GetBoolean().Should().BeTrue();
     }
 
     // ---- latestDay / spansMultipleDays -----------------------------------------------------------------------------

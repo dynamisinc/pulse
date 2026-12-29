@@ -255,12 +255,26 @@ describe('ExerciseReportPage', () => {
       ...MOCK_REPORT,
       exercise: { ...MOCK_REPORT.exercise, latestDay: null },
       summary: { ...MOCK_REPORT.summary, posts: 0 },
+      reserveInjects: [],
       posts: [],
       omittedNoiseCount: 0,
     }))
     renderPage()
     expect(screen.getByText('Building the report…')).toBeInTheDocument()
     expect(await screen.findByTestId('report-empty')).toHaveTextContent('nothing to report')
+  })
+
+  it('shows the report for reserve injects even when no posts were published', async () => {
+    stubApi(() => ({
+      ...MOCK_REPORT,
+      exercise: { ...MOCK_REPORT.exercise, latestDay: null },
+      summary: { ...MOCK_REPORT.summary, posts: 0 },
+      posts: [],
+      omittedNoiseCount: 0,
+    }))
+    renderPage()
+    expect(await screen.findByTestId('report-sheet')).toHaveTextContent('Rumor of a second main break')
+    expect(screen.queryByTestId('report-empty')).not.toBeInTheDocument()
   })
 
   it.each([

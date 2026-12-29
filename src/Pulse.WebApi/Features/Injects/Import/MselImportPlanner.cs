@@ -935,16 +935,16 @@ public sealed class PlannedImportRow
         new(rowNumber, injectNumber, title, personaHandle, plannedMinute, null, null, candidate, warnings);
 
     /// <summary>
-    /// This row as another product sent it rather than a file (#529): with the planned minute it was sent with, and
-    /// keeping the attachments a controller added in the console. A skipped or failed row is returned as it is.
+    /// This row as another product sent it rather than a file (#529): with the planned minute and Reserve flag it was
+    /// sent with, and keeping the attachments a controller added in the console. A skipped or failed row is returned as it is.
     /// </summary>
-    /// <param name="plannedMinute">The planned minute.</param>
+    /// <param name="sent">What was sent with the row.</param>
     /// <returns>The row.</returns>
-    public PlannedImportRow AsSent(int? plannedMinute) => Candidate is null
+    public PlannedImportRow AsSent(SentRowValues sent) => Candidate is null
         ? this
         : new(
-            RowNumber, InjectNumber, Title, PersonaHandle, plannedMinute, FinalStatus, Message,
-            Candidate with { PlannedMinute = plannedMinute, KeepExistingMedia = true }, Warnings);
+            RowNumber, InjectNumber, Title, PersonaHandle, sent.PlannedMinute, FinalStatus, Message,
+            Candidate with { PlannedMinute = sent.PlannedMinute, IsReserve = sent.IsReserve, KeepExistingMedia = true }, Warnings);
 
     /// <summary>The report row for this plan with <paramref name="status"/> and the given extra message.</summary>
     /// <param name="status">The status.</param>
@@ -1011,3 +1011,8 @@ public sealed class MselImportPlan
     /// <returns>The plan.</returns>
     public static MselImportPlan Refused(string error) => new([], 0, error);
 }
+
+/// <summary>What another product sends with a row that a file's cells cannot say (#529).</summary>
+/// <param name="PlannedMinute">The planned minute, or <c>null</c> for an unplanned one.</param>
+/// <param name="IsReserve">Whether it is held in Reserve (PDF-13), or <c>null</c> when it does not say: the item then stays where it is.</param>
+public sealed record SentRowValues(int? PlannedMinute, bool? IsReserve);
