@@ -51,8 +51,8 @@ It is safe to run twice in a row.
    the channels.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
-3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, and weather products and alerts
-   archived, stale drafts vetoed).
+3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, weather products and alerts,
+   and direct messages archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
@@ -76,6 +76,13 @@ step 6 gets `-SkipNews`.
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
   would fail if fired. The API's sample storm (`POST /api/weather/seed-sample-timeline`) cannot be seeded again in
   this exercise once it is cleared; only the undo brings it back. Alerts raised by another channel or by hand are not cleared; check 14 names them.
+- **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
+  (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
+  message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
+  undo command brings them back. DMs are archived only once the DirectMessages migration is on the target: without
+  the `DmMessages` table the clear reports 0 direct messages and says why, and a restore skips them with a warning.
+  That restore still ends with exit code 0, because everything else it holds is restored and committed (unlike a
+  refused news restore, which ends with 2).
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
@@ -421,7 +428,7 @@ correction or update needs a note; a retracted article cannot be featured. No he
 
 ```powershell
 pwsh scripts/uat/Clear-DemoContent.ps1 -WhatIf      # counts: "News articles to archive (channel news, any status): N", by status
-pwsh scripts/uat/Clear-DemoContent.ps1              # archives posts, imported run-sheet items AND news; prints the undo command
+pwsh scripts/uat/Clear-DemoContent.ps1              # archives posts, imported run-sheet items, news, weather AND DMs; prints the undo command
 pwsh scripts/uat/Seed-DemoNews.ps1                  # seeds fresh copies
 pwsh scripts/uat/Clear-DemoContent.ps1 -KeepNews    # the old behaviour: news is not read or written
 ```

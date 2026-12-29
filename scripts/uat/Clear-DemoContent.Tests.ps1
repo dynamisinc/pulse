@@ -21,6 +21,7 @@
       - the summary lists the imported items, the ones mid-publish, and a stuck claim (older than the lease);
         -WhatIf writes nothing;
       - the manifest records the database, and the drafts and items the UPDATEs changed (their OUTPUT);
+      - -RestoreManifest with -WhatIf is refused before connecting (no read, no transaction, no write);
       - -RestoreManifest refuses another database, restores the items, warns about a restored firing item, skips
         and reports an item whose Inject # a live item holds (or that is no longer archived by that run), and an
         older manifest still restores posts and drafts;
@@ -33,7 +34,13 @@
         refuses the news part when any is live, leaving the rest of the restore as it is, unless
         -RestoreNewsOverLive;
       - weather (the third Describe, #945): products and weather alerts, scoped to this exercise and the weather
-        channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement.
+        channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement;
+      - direct messages (the fourth Describe, direct-messages story 11): the preview counts them; the archive is one
+        pinned soft-delete UPDATE on DmMessages, scoped to this exercise, in the posts' transaction and with their
+        stamp; DmConversations and DmReadStates are never read or written; the manifest records the count; -WhatIf
+        writes nothing; a restore un-archives only this exercise's rows of that run's stamp; a database without the
+        DmMessages table (no DirectMessages migration) reports 0 and runs no DM statement, and a restore there warns
+        and skips the messages.
 
 .EXAMPLE
     Invoke-Pester scripts/uat/Clear-DemoContent.Tests.ps1 -Output Detailed
@@ -50,6 +57,8 @@ BeforeAll {
     $script:LiveB = [guid] 'dddddddd-0000-4000-8000-000000000004'
     $script:DraftQueued = [guid] 'eeeeeeee-0000-4000-8000-000000000005'
     $script:DraftHeld = [guid] 'ffffffff-0000-4000-8000-000000000006'
+    # The script's DM table check, exactly. Tests that set it aside compare with this (case-sensitive, whole string).
+    $script:DmTableCheckSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
     # Stand-ins for the script's own functions, so that Pester can mock them.
     function Open-DemoDatabase { }
@@ -95,6 +104,12 @@ BeforeAll {
             WeatherActive = 0        # ... of them not cleared yet
             WeatherBack   = @()      # the restore UPDATE's OUTPUT rows { Status }
             AlertsBack    = 0
+            # Direct messages (story 11): none by default, for the same reason.
+            DmMessages    = 0        # live messages created before -Before (the preview's count and the archive's rows)
+            DmConversations = 0      # ... in this many conversations
+            DmKept        = 0        # live messages created since -Before
+            DmBack        = 0        # rows the DM restore UPDATE reports
+            DmTable       = $true    # whether the DmMessages table exists (the DirectMessages migration is applied)
             Restore       = @{}      # item id -> the status the restore UPDATE outputs (absent: it changes nothing)
             TakenBy       = @{}      # item id -> the live item holding its Inject #
             Fail          = $null    # a regex: the statement that throws
@@ -159,6 +174,12 @@ BeforeAll {
             '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
+            '^SELECT CASE WHEN OBJECT_ID\(N''dbo\.DmMessages''\) IS NULL THEN 0 ELSE 1 END$' { return $(if ($fake.DmTable) { 1 } else { 0 }) }
+            # Without the table, SQL Server fails any statement on it; so does the fake.
+            '\b(FROM|UPDATE) DmMessages\b' { if (-not $fake.DmTable) { throw "Invalid object name 'DmMessages'." } }
+            '\bFROM DmMessages\b' { return [pscustomobject]@{ Messages = $fake.DmMessages; Conversations = $fake.DmConversations; Kept = $fake.DmKept } }
+            '^UPDATE DmMessages SET DeletedAt = @stamp' { return $fake.DmMessages }
+            '^UPDATE DmMessages SET DeletedAt = NULL' { return $fake.DmBack }
             default { throw "Unexpected SQL: $Sql" }
         }
     }
@@ -189,7 +210,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -200,6 +221,7 @@ BeforeAll {
         if ($News -ge 0) { $manifest['newsArchived'] = $News }
         if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
         if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
+        if ($Dm -ge 0) { $manifest['dmMessagesArchived'] = $Dm }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path
         return $path
     }
@@ -534,6 +556,19 @@ WHERE i.Id = @id AND i.ExerciseId = @ex AND i.DeletedAt = @stamp AND i.ExternalR
 
             "$($run.Error)" | Should -Match 'That manifest is for exercise'
             $global:ClearFake.Log | Should -Not -Contain 'begin'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        }
+
+        It '-WhatIf with -RestoreManifest is refused before connecting: no UPDATE, no begin, no commit' {
+            $global:ClearFake.DmBack = 7
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3 -Dm 7); WhatIf = $true } -AllowError
+
+            "$($run.Error)" | Should -Match '-WhatIf is not supported with -RestoreManifest; nothing was changed\.'
+            Should -Invoke Open-DemoDatabase -Times 0 -Exactly
+            $global:ClearFake.Calls | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'begin'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
             Get-Call '^UPDATE' | Should -BeNullOrEmpty
         }
     }
@@ -955,7 +990,8 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         Invoke-Clear | Out-Null
         Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3) } | Out-Null
 
-        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' }) {
+        # The DM table check (a catalog read, no rows) is the one other statement that names no exercise.
+        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' -and $_.Sql -cne $script:DmTableCheckSql }) {
             $call.Sql | Should -Match 'ExerciseId = @ex' -Because $call.Sql
             $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
         }
@@ -1007,5 +1043,198 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) } | Out-Null
 
         @($global:ClearFake.Calls | Where-Object { $_.Parameters['@channel'] -ceq 'weather' }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: direct messages (story 11)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        $global:ClearFake.DmMessages = 7
+        $global:ClearFake.DmConversations = 3
+        $global:ClearFake.DmKept = 2
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll { Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue }
+
+    It '-WhatIf reports the count, the conversations and the ones kept, and changes nothing' {
+        $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+        $run.Text | Should -Match 'Direct messages to archive:\s+7\s+\(in 3 conversation\(s\); kept, created since: 2\)'
+        $run.Text | Should -Match 'WhatIf: nothing changed\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Not -Contain 'begin'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'the preview is one pinned read of this exercise''s live messages, split at -Before' {
+        Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+        $preview = @(Get-Call '\bFROM DmMessages\b')
+        $preview.Count | Should -Be 1
+        Format-Sql $preview[0].Sql | Should -BeExactly (Format-Sql @'
+SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Messages,
+       COUNT(DISTINCT CASE WHEN CreatedWallClock < @before THEN ConversationId END) AS Conversations,
+       COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept
+FROM DmMessages
+WHERE ExerciseId = @ex AND DeletedAt IS NULL
+'@)
+        $preview[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $preview[0].Parameters['@before'] | Should -Be $script:Before
+    }
+
+    It 'soft-deletes the messages with a pinned UPDATE, in the posts'' transaction and with their stamp, before the commit' {
+        $run = Invoke-Clear
+
+        $fake = $global:ClearFake
+        $archive = @(Get-Call '^UPDATE DmMessages')
+        $archive.Count | Should -Be 1
+        Format-Sql $archive[0].Sql | Should -BeExactly 'UPDATE DmMessages SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+        $archive[0].NonQuery | Should -BeTrue -Because 'the count is the statement''s own rows affected'
+        $archive[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $archive[0].Parameters['@before'] | Should -Be $script:Before
+        $archive[0].Parameters['@stamp'] | Should -Be (Get-Call '^UPDATE Posts SET DeletedAt = @stamp')[0].Parameters['@stamp']
+        [object]::ReferenceEquals($archive[0].Transaction, $fake.Transaction) | Should -BeTrue
+        $log = @($fake.Log)
+        [array]::IndexOf($log, ($log | Where-Object { $_ -match '^UPDATE DmMessages' })) | Should -BeLessThan ([array]::IndexOf($log, 'commit'))
+
+        $manifest = Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json
+        $manifest.dmMessagesArchived | Should -Be 7
+        $run.Text | Should -Match 'Archived 7 direct message\(s\)\.'
+    }
+
+    It 'only DmMessages of this exercise is touched: no conversation or read-marker statement, and no DELETE' {
+        Invoke-Clear | Out-Null
+        $global:ClearFake.DmBack = 7
+        Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -Dm 7) } | Out-Null
+
+        # The table check (a catalog read, pinned in its own test) aside.
+        $onDm = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bDm\w+' -and $_.Sql -cne $script:DmTableCheckSql })
+        $onDm.Count | Should -Be 3      # preview, archive; then the restore
+        foreach ($call in $onDm) {
+            $call.Sql | Should -Match '\bDmMessages\b' -Because $call.Sql
+            $call.Sql | Should -Match 'WHERE ExerciseId = @ex AND' -Because $call.Sql
+            $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
+        }
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\b(DmConversations|DmReadStates)\b') | Should -BeNullOrEmpty
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty
+    }
+
+    It 'direct messages alone are enough to clear, and a second run then finds nothing' {
+        $fake = $global:ClearFake
+        $fake.OldPosts = 0; $fake.Drafts = @(); $fake.VetoedDrafts = @(); $fake.ImportedItems = @(); $fake.ArchivedItems = @()
+
+        (Invoke-Clear).Text | Should -Match 'Archived 7 direct message\(s\)\.'
+        $fake.DmMessages = 0; $fake.DmConversations = 0; $fake.Calls.Clear()
+        (Invoke-Clear).Text | Should -Match 'Nothing to clear\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+    }
+
+    It 'no messages to archive: no UPDATE on DmMessages, and the manifest records 0' {
+        $global:ClearFake.DmMessages = 0
+        $global:ClearFake.DmConversations = 0
+
+        (Invoke-Clear).Text | Should -Match 'Archived 0 direct message\(s\)\.'
+        Get-Call '^UPDATE DmMessages' | Should -BeNullOrEmpty
+        (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).dmMessagesArchived | Should -Be 0
+    }
+
+    It 'a failing message archive rolls the whole clear back and leaves no manifest' {
+        $global:ClearFake.Fail = '^UPDATE DmMessages SET DeletedAt = @stamp'
+
+        (Invoke-Clear -AllowError).Error | Should -Not -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Contain 'rollback'
+        $global:ClearFake.Log | Should -Not -Contain 'commit'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'a restore un-archives this exercise''s messages of that run''s stamp, inside the restore''s transaction' {
+        $global:ClearFake.DmBack = 7
+
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 7) }
+
+        $restore = @(Get-Call '^UPDATE DmMessages SET DeletedAt = NULL')
+        $restore.Count | Should -Be 1
+        Format-Sql $restore[0].Sql | Should -BeExactly 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+        $restore[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $restore[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+        [object]::ReferenceEquals($restore[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        $global:ClearFake.Log | Should -Contain 'commit'
+        $run.Text | Should -Match 'Restored 7 of 7 direct message\(s\)\.'
+    }
+
+    It 'says so when fewer messages come back than the run archived' {
+        $global:ClearFake.DmBack = 5
+
+        (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 7) }).Text | Should -Match 'Restored 5 of 7 direct message\(s\)\.'
+    }
+
+    It 'a manifest without dmMessagesArchived (an older one), or with 0, runs no DM statement' -ForEach @(@{ Dm = -1 }, @{ Dm = 0 }) {
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm $Dm) }
+
+        Get-Call '\bDmMessages\b' | Should -BeNullOrEmpty
+        $run.Text | Should -Not -Match 'direct message'
+    }
+
+    Context 'No DmMessages table (the DirectMessages migration is not applied)' {
+        BeforeEach { $global:ClearFake.DmTable = $false }
+
+        It 'the clear first asks for the table with a pinned catalog read, outside the transaction' {
+            Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+            $check = @(Get-Call 'OBJECT_ID')
+            $check.Count | Should -Be 1
+            $check[0].Sql | Should -BeExactly $script:DmTableCheckSql
+            $check[0].Scalar | Should -BeTrue
+        }
+
+        It '-WhatIf reports 0 direct messages and says why, runs no DM statement, and still previews the rest' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'Direct messages to archive:\s+0\s+\(no DmMessages table visible to this login: the DirectMessages migration may not be applied\)'
+            $run.Text | Should -Match 'Posts to archive'
+            $run.Text | Should -Match 'WhatIf: nothing changed\.'
+            Get-Call '\bDmMessages\b' | Where-Object Sql -CNE $script:DmTableCheckSql | Should -BeNullOrEmpty
+        }
+
+        It 'a clear archives the rest, commits, runs no DM statement and records 0 in the manifest' {
+            $run = Invoke-Clear
+
+            Get-Call '\bDmMessages\b' | Where-Object Sql -CNE $script:DmTableCheckSql | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'commit'
+            (Get-Call '^UPDATE Posts SET DeletedAt = @stamp').Count | Should -Be 1
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).dmMessagesArchived | Should -Be 0
+            $run.Text | Should -Match 'Archived 0 direct message\(s\)\.'
+        }
+
+        It 'a restore whose manifest archived messages warns and skips them, and restores and commits the rest (exit 0)' {
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 7) }
+
+            $run.Error | Should -BeNullOrEmpty
+            $run.Code | Should -Be 0
+            $check = @(Get-Call 'OBJECT_ID')
+            $check.Count | Should -Be 1
+            [object]::ReferenceEquals($check[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            Get-Call '^UPDATE DmMessages' | Should -BeNullOrEmpty
+            (Get-Call '^UPDATE Posts SET DeletedAt = NULL').Count | Should -Be 1
+            $global:ClearFake.Log | Should -Contain 'commit'
+            $global:ClearFake.Log | Should -Not -Contain 'rollback'
+            $run.Text | Should -Match 'Direct messages: NOT restored\. The manifest archived 7 message\(s\), but no DmMessages table is visible to this login \(the DirectMessages migration may not be applied\)\. Skipped; the rest of the restore is done\.'
+            $run.Text | Should -Not -Match 'Restored \d+ of 7 direct message'
+        }
+
+        It 'a restore whose manifest archived no messages does not even ask for the table' {
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 0) } | Out-Null
+
+            Get-Call 'OBJECT_ID' | Should -BeNullOrEmpty
+        }
     }
 }

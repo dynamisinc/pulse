@@ -5,7 +5,7 @@
 import axios from 'axios'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '@/core/services/api'
-import { page } from '../timeline.testKit'
+import { page, row } from '../timeline.testKit'
 import { fetchTimeline, TIMELINE_URL } from './timelineService'
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
@@ -35,5 +35,33 @@ describe('fetchTimeline', () => {
     expect(query.get('from')).toBe('2031-03-05T15:00:00.000Z')
     expect(query.get('includeNoise')).toBe('true')
     expect(query.get('q')).toHaveLength(100)
+  })
+  it.each(['inappropriate', 'pii', 'real-world-reference', 'other'])(
+    'keeps the takedown category %s',
+    async category => {
+      vi.mocked(api.get).mockResolvedValue({
+        data: { ...page([]), items: [{ ...row('t', 1), takedownCategory: category }] },
+      })
+
+      const result = await fetchTimeline({ channel: [], origin: [], includeNoise: false })
+
+      expect(result.items[0]?.takedownCategory).toBe(category)
+    },
+  )
+
+  it.each<[string, object]>([
+    ['unknown', { takedownCategory: '<b>spam</b>' }],
+    ['wrongly cased', { takedownCategory: 'PII' }],
+    ['null', { takedownCategory: null }],
+    ['missing', {}],
+  ])('drops a takedown category that is %s', async (_name, extra) => {
+    vi.mocked(api.get).mockResolvedValue({
+      data: { ...page([]), items: [{ ...row('t', 1), ...extra }] },
+    })
+
+    const result = await fetchTimeline({ channel: [], origin: [], includeNoise: false })
+
+    expect(result.items).toEqual([row('t', 1)])
+    expect(result.items[0]).not.toHaveProperty('takedownCategory')
   })
 })

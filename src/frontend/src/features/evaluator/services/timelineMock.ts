@@ -105,6 +105,8 @@ function buildRows(): TimelineRow[] {
       scenarioTime: scenarioIso(24),
       wallClockTime: null,
       mediaCount: null,
+      actingHumanName: 'K. Ward',
+      takedownCategory: 'real-world-reference',
       mock: { storyline: 'Millbrook Rumor', t: 24, replayChannel: 'pulse' },
     })
   }
@@ -132,6 +134,19 @@ function buildRows(): TimelineRow[] {
     }),
     extra('post:mock-noise', 12, { text: 'Anyone else see the line at the coffee place?', origin: 'noise' }),
   )
+  // An older takedown, with no server record: no acting human and no category (story 07).
+  const unrecorded = extra('post:mock-unrecorded', 18, {
+    text: 'My neighbour at 14 Alder Lane works at the plant, go and ask him.',
+    flags: { ...NO_FLAGS, takenDown: true },
+  })
+  rows.push(unrecorded, {
+    ...unrecorded,
+    id: `takedown:${unrecorded.id}`,
+    kind: 'takedown',
+    scenarioTime: scenarioIso(22),
+    wallClockTime: null,
+    mediaCount: null,
+  })
   // Rows as the server writes them: no handle, no media count; alerts have no wall time.
   const other = (
     kind: TimelineRow['kind'],

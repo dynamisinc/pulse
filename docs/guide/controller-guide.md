@@ -1107,6 +1107,27 @@ The report is marked **EXERCISE** at the top and contains:
 All times in the report are scenario time. It is a staff document: it shows who really posted each item, so do not
 hand it to players during the exercise.
 
+## Direct messages
+
+**Direct messages** is in the surface menu only when the feature is turned on for your Pulse. Until then it is not
+listed. Participants are told that exercise staff can read their messages.
+
+- **Read.** Conversations marked **Needs reply** (a participant wrote last to a persona no participant holds) are
+  listed first among those loaded. **Needs reply only** and **Persona** narrow the list; **Load older
+  conversations** goes further back. The list and the open conversation refresh about every 10 seconds.
+- **Who sent it.** Each message is labelled **Participant** or **Controller as persona**, with its scenario time
+  and wall-clock time. A persona marked **Participant-held** belongs to a player.
+- **Reply (controllers).** Open a conversation, check the persona's voice notes, type and select **Send**
+  (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>). You cannot send as a participant-held persona. Messages are text only, up
+  to 1,000 characters.
+- **Start one (controllers).** **New message** > choose **From** and **To** > type > **Send**.
+- **If a send fails** your text is kept and the reason is shown. If Pulse could not confirm the send, select
+  **Send** again: the message is not duplicated.
+
+Evaluators see the same page to read only. Planners do not see it.
+
+---
+
 ## Weather authoring
 
 Weather is written by controllers only: there is no participant weather composer. Open **Channel content**,
@@ -1324,7 +1345,7 @@ it (a device check is pending), and the console cancels the browser's own action
 ### Not yet available
 
 - Timed auto-release of injects: every inject is fired by a controller.
-- Direct messages between personas and participants.
+- Direct messages between personas and participants, unless turned on (see [Direct messages](#direct-messages)).
 - A director-only "break fiction" broadcast; use **Freeze world** with the out-of-fiction page.
 - Undoing a takedown or a **Mark fired**.
 - Undoing EndEx: an ended exercise cannot be reopened.
