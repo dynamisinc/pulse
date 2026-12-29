@@ -296,7 +296,9 @@ public sealed partial class PauseTierRegistry
     /// <summary>
     /// Follows a pause or resume in Cadence. A pause freezes the world and remembers the tier it interrupted; a resume goes
     /// back to that tier, so an engine that a controller had paused stays paused. A freeze that staff made is left alone in
-    /// both directions, as is a world that staff have resumed since. Repeating either changes nothing.
+    /// both directions. Repeating either changes nothing, but saves it again in case that failed. One exception: a pause that
+    /// Cadence repeats because it never got the answer freezes again even if staff resumed in between. A freeze too many shows
+    /// at once and is easily lifted; one too few would leave players posting through a pause.
     /// </summary>
     /// <param name="exerciseId">The server-resolved exercise (COR-001); must not be <see cref="Guid.Empty"/>.</param>
     /// <param name="paused">Whether Cadence is paused.</param>
@@ -312,7 +314,8 @@ public sealed partial class PauseTierRegistry
                 : (GetCadenceHold(exerciseId) ?? from, null),
             actingHumanId,
             clockStart,
-            OverlayStateWire.OutOfFiction);
+            OverlayStateWire.OutOfFiction,
+            alwaysPersist: true);
 
     // choose: from the current tier, the tier to enter and the Cadence hold to leave behind.
     private async Task<PauseTierResult> ApplyAsync(
@@ -320,7 +323,8 @@ public sealed partial class PauseTierRegistry
         Func<PauseTier, (PauseTier To, PauseTier? CadenceHold)> choose,
         string actingHumanId,
         PauseClockStart? clockStart,
-        string? overlayRegister)
+        string? overlayRegister,
+        bool alwaysPersist = false)
     {
         if (exerciseId == Guid.Empty)
         {
@@ -334,7 +338,7 @@ public sealed partial class PauseTierRegistry
         {
             var from = GetTier(exerciseId);
             var (tier, cadenceHold) = choose(from);
-            if (from == tier && cadenceHold == GetCadenceHold(exerciseId))
+            if (from == tier && cadenceHold == GetCadenceHold(exerciseId) && !alwaysPersist)
             {
                 return new PauseTierResult(PauseTierOutcome.Unchanged, null);
             }
@@ -362,7 +366,8 @@ public sealed partial class PauseTierRegistry
 
         if (transition is null)
         {
-            // Staff chose the freeze that Cadence was holding: the world stays as it is, but it is theirs to lift now.
+            // The world stays as it is. Either staff chose the freeze that Cadence was holding, so it is theirs to lift now, or
+            // Cadence repeated itself.
             var holdPersisted = await _persister.PersistAsync(exerciseId, CancellationToken.None).ConfigureAwait(false);
             return new PauseTierResult(PauseTierOutcome.Unchanged, null, Persisted: holdPersisted);
         }

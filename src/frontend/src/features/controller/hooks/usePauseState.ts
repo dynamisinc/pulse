@@ -500,6 +500,7 @@ let supersedeSequence = 0
 export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
   if (USE_MOCK_DATA) return Promise.resolve()
   const startedAt = supersedeSequence
+  noteServerFreeze()
   const freezeChangesAtStart = freezeChanges
   return fetchPauseTier()
     .then(server => {
@@ -549,6 +550,9 @@ export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
 /** Pause-tier POSTs of this console that the server has not answered yet. */
 let pendingTierPosts = 0
 
+/** Raised when a session ends, so that its late answers leave the next one's bookkeeping alone. */
+let sessionGeneration = 0
+
 /** More than one surface mounts the hook; one read is enough for all of them. */
 let followInFlight = false
 
@@ -574,8 +578,9 @@ function followServerFreeze(exerciseId: string): void {
   if (!isServerClockInstalled() || !serverExerciseClock.isSynced) return
   if (serverExerciseClock.isFrozen === (storeState.tier === 'freeze')) return
   followInFlight = true
+  const generation = sessionGeneration
   void refreshPauseTierFromServer(exerciseId).finally(() => {
-    followInFlight = false
+    if (generation === sessionGeneration) followInFlight = false
   })
 }
 
@@ -612,6 +617,10 @@ function resetPauseStateForSession(): void {
   storeState = { tier: 'running', overlayRegister: 'out-of-fiction', refusal: null }
   resyncStarted = false
   engineModeBeforePause = null
+  sessionGeneration++
+  pendingTierPosts = 0
+  followInFlight = false
+  lastFrozen = null
   transitionSequence++
   supersedeSequence++
   emitStoreChange()
@@ -741,8 +750,10 @@ export function usePauseState(): PauseState {
         // resumes. Nothing changes on screen, so the server only has to be told.
         if (next === 'freeze' && !USE_MOCK_DATA) {
           setRefusal(null)
+          const sequence = transitionSequence
           setPauseTier(next, { actingHumanId, timeZone, overlayRegister: currentOverlayRegister() })
             .catch((error: unknown) => {
+              if (!isLatest(sequence)) return
               const refusal = asPauseTierRefusal(error)
               setRefusal({
                 tier: next,
@@ -806,6 +817,7 @@ export function usePauseState(): PauseState {
       // publisher pushes THIS register to participants, so the controller's choice
       // between the in-fiction and out-of-fiction holding page actually takes.
       pendingTierPosts++
+      const generation = sessionGeneration
       setPauseTier(next, { actingHumanId, timeZone, overlayRegister: currentOverlayRegister() })
         .then(server => {
           if (!isLatest(sequence)) return
@@ -829,6 +841,7 @@ export function usePauseState(): PauseState {
           reconcileAfterFailure(transition, sequence)
         })
         .finally(() => {
+          if (generation !== sessionGeneration) return
           pendingTierPosts--
           followServerFreeze(exerciseId)
         })

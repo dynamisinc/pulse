@@ -83,9 +83,16 @@ public sealed class CadencePauseService
             {
                 await RecordAsync(transition, exercise.ClockStart, staffUserId);
             }
+
+            // The world has changed, but a restart would forget it. Cadence asks again, which saves it again.
+            if (!result.Persisted)
+            {
+                return CadencePauseOutcome.Refused(CadenceFireRefusals.Busy, "Pulse could not save the change.");
+            }
         }
 
-        var heldForCadence = _pauseTiers.GetCadenceHold(exerciseId) is not null;
+        // While Pulse staff have paused the exercise as well, a resume in Cadence cannot lift that.
+        var heldForCadence = !heldByLifecycle && _pauseTiers.GetCadenceHold(exerciseId) is not null;
         var frozen = heldByLifecycle || _pauseTiers.GetTier(exerciseId) == PauseTier.Freeze;
         return CadencePauseOutcome.Done(new CadencePauseStateDto
         {

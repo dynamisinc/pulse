@@ -445,6 +445,17 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task PulsePausingTheExerciseDuringThePause_IsPulsesToLift()
+    {
+        await using var scene = await SceneAsync();
+        (await scene.PauseAsync(true)).Should().Be((true, "cadence"));
+        await scene.SetStatusAsync("paused");
+
+        (await scene.PauseAsync(true)).Should().Be((true, "pulse"));
+        (await scene.PauseAsync(false)).Should().Be((true, "pulse"));
+    }
+
+    [RequiresDockerFact]
     public async Task Pausing_NeedsTheKeyOfAController_AndStaysInItsExercise()
     {
         await using var scene = await SceneAsync();

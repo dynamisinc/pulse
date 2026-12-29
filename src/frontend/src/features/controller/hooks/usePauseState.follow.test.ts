@@ -7,6 +7,7 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetClientSession } from '@/core/auth/endSession'
 import { resetExerciseClock, serverExerciseClock, setExerciseClock } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
@@ -103,6 +104,50 @@ describe('usePauseState follows a freeze made elsewhere', () => {
     expect(setPauseTier).toHaveBeenCalledTimes(1)
     expect(result.current.tier).toBe('freeze')
     expect(result.current.refusal?.reason).toMatch(/could not be reached/)
+  })
+
+  it('does not believe the first read either when the world resumes meanwhile', async () => {
+    await pushClock(true)
+    let answerStale: (server: PauseTierServerState) => void = () => {}
+    vi.mocked(fetchPauseTier)
+      .mockReturnValueOnce(new Promise(resolve => { answerStale = resolve }))
+    const { result } = renderHook(() => usePauseState())
+    await pushClock(false)
+
+    await act(async () => answerStale(state('freeze')))
+
+    expect(result.current.tier).toBe('running')
+  })
+
+  it('drops the refusal of a repeated freeze once the controller has resumed', async () => {
+    const { result } = renderHook(() => usePauseState())
+    vi.mocked(fetchPauseTier).mockResolvedValue(state('freeze'))
+    await pushClock(false)
+    await pushClock(true)
+    await waitFor(() => expect(result.current.tier).toBe('freeze'))
+    let refuse: (error: Error) => void = () => {}
+    vi.mocked(setPauseTier)
+      .mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }))
+      .mockResolvedValueOnce(state('running'))
+
+    act(() => result.current.setTier('freeze'))
+    await act(async () => result.current.setTier('running'))
+    await act(async () => refuse(new Error('offline')))
+
+    expect(result.current.refusal).toBeNull()
+  })
+
+  it('still follows in the next session when an earlier one left a click unanswered', async () => {
+    const { result } = renderHook(() => usePauseState())
+    await pushClock(false)
+    vi.mocked(setPauseTier).mockReturnValueOnce(new Promise(() => {}))
+    act(() => result.current.setTier('engine'))
+    act(() => resetClientSession())
+    await pushClock(false)
+
+    vi.mocked(fetchPauseTier).mockResolvedValue(state('freeze'))
+    await pushClock(true)
+    await waitFor(() => expect(result.current.tier).toBe('freeze'))
   })
 
   it('does not let the push for an earlier click undo a later one still on its way', async () => {
