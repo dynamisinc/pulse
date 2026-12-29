@@ -109,7 +109,7 @@ straight to GitHub without showing them, deploys nothing, and can be run again. 
    ```powershell
    az ad signed-in-user show --query "{login:userPrincipalName, objectId:id}"
    ```
-6. **Set a budget** on the subscription, with an email alert: see [Costs](#costs). A new subscription can take up to 48 hours
+6. **Set a budget** for the production resource groups, with an email alert: see [Costs](#costs). A new subscription can take up to 48 hours
    before budgets work.
 
 ## 2. Create the servers
@@ -209,10 +209,20 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
 
 ## Costs
 
+- **Budget:** $500 a month for both apps. Azure's list prices for Central US on 2026-12-29, for a 730-hour month:
+
+  | | Pulse | Cadence |
+  |---|---|---|
+  | Server | P1v3, $124 | B1, $13 |
+  | Database | S3, $147 | S2, $74 |
+
+  That is **$358**. AI use, email, logs and file storage come on top. AI measured about $0.61 for each hour of exercise.
+- **Changing a database's size:** `sqlDtus` in `prod.bicepparam` (50 = S2, 100 = S3, 200 = S4 at $294), then **Deploy
+  Infrastructure**. Connections drop for a moment at the end, so never during an exercise.
 - **Per app:** in the portal, open the production subscription, **Cost analysis**, and group by **Resource group name** or by
   the tag **Application** (`pulse` or `cadence`). Costs appear within 8 to 24 hours.
-- **Alerts:** in the subscription, **Budgets**, **Add**. Add one on each resource group for a separate limit per app. A budget
-  sends email; it does not stop anything.
+- **Alert:** `bash scripts/prod/spending-alert.sh <subscription id> 500` emails you when both apps together reach 80% of that
+  amount, and when Azure expects the month to end above it. It does not stop anything.
 - **Per customer:** Azure cannot show this, because customers are organizations inside the same servers and database. The
   servers cost the same however many customers use them, so split that cost by a rule, such as exercises held. A customer who
   needs an exact bill needs their own servers in their own resource group.
