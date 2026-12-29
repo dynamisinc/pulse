@@ -358,7 +358,8 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
   back to how it was, so AI carries on, or stays paused if a controller had chosen **Pause engine**. It works one way: a
   freeze made here never pauses Cadence.
   - A freeze chosen by a controller here is not lifted from Cadence. Resume it here.
-  - Any pause or resume chosen here while Cadence holds the freeze takes over from Cadence.
+  - Any pause or resume chosen here while Cadence holds the freeze takes over from Cadence. Choosing **Freeze world** again
+    keeps it frozen when Cadence resumes.
   - It is refused until the exercise is live and after it has ended.
   - Completing the exercise in Cadence while it is paused leaves this one frozen: resume or end it here.
 - **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.

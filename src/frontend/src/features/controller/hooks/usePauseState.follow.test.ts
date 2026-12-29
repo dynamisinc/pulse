@@ -75,6 +75,36 @@ describe('usePauseState follows a freeze made elsewhere', () => {
     expect(getEmittedTelemetryEvents()).toHaveLength(0)
   })
 
+  it('asks again when the world resumes while it is reading the freeze', async () => {
+    const { result } = renderHook(() => usePauseState())
+    await pushClock(false)
+    let answerStale: (server: PauseTierServerState) => void = () => {}
+    vi.mocked(fetchPauseTier)
+      .mockReturnValueOnce(new Promise(resolve => { answerStale = resolve }))
+    await pushClock(true)
+    await pushClock(false)
+
+    await act(async () => answerStale(state('freeze')))
+
+    expect(result.current.tier).toBe('running')
+    expect(serverExerciseClock.isFrozen).toBe(false)
+  })
+
+  it('tells the server when the controller chooses a freeze that is already in place', async () => {
+    const { result } = renderHook(() => usePauseState())
+    vi.mocked(fetchPauseTier).mockResolvedValue(state('freeze'))
+    await pushClock(false)
+    await pushClock(true)
+    await waitFor(() => expect(result.current.tier).toBe('freeze'))
+
+    vi.mocked(setPauseTier).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => result.current.setTier('freeze'))
+
+    expect(setPauseTier).toHaveBeenCalledTimes(1)
+    expect(result.current.tier).toBe('freeze')
+    expect(result.current.refusal?.reason).toMatch(/could not be reached/)
+  })
+
   it('does not let the push for an earlier click undo a later one still on its way', async () => {
     const { result } = renderHook(() => usePauseState())
     await pushClock(false)

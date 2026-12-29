@@ -376,6 +376,7 @@ export function ControllerConsole(
   // the composer inside still gates posting by build-versus-conduct, reply-as stays controller.
   const canPersonas = useCanEditContent()
   const { exerciseId, timeZone, status } = useExerciseContext()
+  const ended = ENDED_STATUSES.includes(status)
   const { isActive, toggleTool } = useToolstrip()
   // The console's root element: the reference point for "is some OTHER modal on top of
   // the console?" (see the ⌘K handler below).
@@ -658,6 +659,7 @@ export function ControllerConsole(
       >
         {consoleLayout.layout !== null ? (
           <ConsoleTabletFrame
+            ended={ended}
             band={consoleLayout.band}
             layout={consoleLayout.layout}
             hasLiveWorld={Boolean(liveWorldSlot)}
@@ -746,7 +748,7 @@ export function ControllerConsole(
                         data-testid="world-steering-row"
                         sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}
                       >
-                        <PausePill ended={ENDED_STATUSES.includes(status)} />
+                        <PausePill ended={ended} />
                         <NoiseControl />
                       </Stack>
                     </Stack>

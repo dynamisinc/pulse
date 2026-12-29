@@ -259,8 +259,8 @@ public sealed partial class PauseTierRegistry
     /// Applies the Freeze/Unfreeze clock effect, records <paramref name="tier"/> for exercise
     /// <paramref name="exerciseId"/>, and publishes the transition to <see cref="IPauseOverlayPublisher"/>.
     /// Setting the already-active tier is a no-op (<see cref="PauseTierOutcome.Unchanged"/>): no clock call, no
-    /// publish. A Freeze whose clock effect cannot be applied and verified records NOTHING and returns
-    /// <see cref="PauseTierOutcome.ClockUnavailable"/> — never a success for a world that kept moving (CR-001).
+    /// publish; it only ends a hold that Cadence had. A Freeze whose clock effect cannot be applied and verified records
+    /// NOTHING and returns <see cref="PauseTierOutcome.ClockUnavailable"/> — never a success for a world that kept moving (CR-001).
     /// </summary>
     /// <param name="exerciseId">The server-resolved exercise (COR-001); must not be <see cref="Guid.Empty"/>.</param>
     /// <param name="tier">The tier to enter.</param>
@@ -308,7 +308,7 @@ public sealed partial class PauseTierRegistry
         ApplyAsync(
             exerciseId,
             from => paused
-                ? (PauseTier.Freeze, from)
+                ? (PauseTier.Freeze, from == PauseTier.Freeze ? GetCadenceHold(exerciseId) : from)
                 : (GetCadenceHold(exerciseId) ?? from, null),
             actingHumanId,
             clockStart,
@@ -329,12 +329,12 @@ public sealed partial class PauseTierRegistry
 
         ArgumentException.ThrowIfNullOrWhiteSpace(actingHumanId);
 
-        PauseTierTransition transition;
+        PauseTierTransition? transition = null;
         lock (_gate)
         {
             var from = GetTier(exerciseId);
             var (tier, cadenceHold) = choose(from);
-            if (from == tier)
+            if (from == tier && cadenceHold == GetCadenceHold(exerciseId))
             {
                 return new PauseTierResult(PauseTierOutcome.Unchanged, null);
             }
@@ -342,7 +342,7 @@ public sealed partial class PauseTierRegistry
             // SG-002 + CR-001: the clock effect happens FIRST and must succeed. A refused or unverifiable
             // freeze/unfreeze leaves NO recorded tier behind, so the console can never render a pause state the
             // server did not apply.
-            if (!TryApplyClockEffect(exerciseId, from, tier, clockStart))
+            if (from != tier && !TryApplyClockEffect(exerciseId, from, tier, clockStart))
             {
                 return new PauseTierResult(PauseTierOutcome.ClockUnavailable, null);
             }
@@ -353,8 +353,18 @@ public sealed partial class PauseTierRegistry
             // The register is CLIENT-SUPPLIED presentation (like tier/actingHumanId, unlike the scope) — validated
             // to one of the two contract literals HERE, the single place a transition is constructed, so every
             // downstream reader (the participant overlay publisher) is guaranteed a legal, fiction-safe value.
-            transition = new PauseTierTransition(
-                exerciseId, from, tier, actingHumanId, OverlayStateWire.CoerceRegister(overlayRegister));
+            if (from != tier)
+            {
+                transition = new PauseTierTransition(
+                    exerciseId, from, tier, actingHumanId, OverlayStateWire.CoerceRegister(overlayRegister));
+            }
+        }
+
+        if (transition is null)
+        {
+            // Staff chose the freeze that Cadence was holding: the world stays as it is, but it is theirs to lift now.
+            var holdPersisted = await _persister.PersistAsync(exerciseId, CancellationToken.None).ConfigureAwait(false);
+            return new PauseTierResult(PauseTierOutcome.Unchanged, null, Persisted: holdPersisted);
         }
 
         LogTierChanged(transition.ExerciseId, transition.From, transition.To, transition.ActingHumanId);

@@ -375,6 +375,21 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task ChoosingFreezeDuringThePause_MakesItTheStaffsOwn_AlsoAfterARestart()
+    {
+        await using var before = await SceneAsync();
+        await before.PauseAsync(true);
+        (await before.PauseAsync(true)).Should().Be((true, "cadence"), "a repeated pause does not take it over");
+        await before.SetTierAsStaffAsync("freeze");
+
+        (await before.PauseAsync(false)).Should().Be((true, "pulse"));
+
+        await using var after = await SceneAsync(world: before.World);
+        (await after.PauseAsync(false)).Should().Be((true, "pulse"));
+        after.Services.GetRequiredService<PauseTierRegistry>().GetTier(before.World.ExerciseId).Should().Be(PauseTier.Freeze);
+    }
+
+    [RequiresDockerFact]
     public async Task Resuming_GoesBackToThePausedEngine_SoTheAiDoesNotStartByItself()
     {
         await using var scene = await SceneAsync();
