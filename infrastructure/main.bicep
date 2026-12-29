@@ -47,6 +47,9 @@ param deployCommunication bool = false
 @description('Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint.')
 param deployAi bool = false
 
+@description('Also create the gpt-5.4 (Standard) deployment. Nothing uses it today: both tiers are served by gpt-5.4-mini (see generationStandardTierDeployment). Set false where the subscription has no gpt-5.4 quota.')
+param deployAiStandardModel bool = true
+
 @description('How the Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
 @allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
 param aiModelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
@@ -301,7 +304,8 @@ var generationAmbientModelName = 'gpt-5.4-mini'
 // gpt-5.4 and cleared the same 10/10 InjectionRedTeam + voice-diversity gates (MEASURED-RESULTS.md).
 // REMOVE THIS ALIAS in autonomy-safety/05 — "Engine settings API (autonomy default + tier policy,
 // runtime-settable)", #353 — which adds the real per-exercise tier seam at IntentComposer.Compose. When
-// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier).
+// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier), and set
+// deployAiStandardModel = true everywhere first: production does not have that deployment.
 // Tracked as an open follow-up in docs/features/engine-runtime/feature.md.
 var generationStandardTierDeployment = generationAmbientDeploymentName
 var generationStandardTierModel = generationAmbientModelName
@@ -604,6 +608,7 @@ module ai 'modules/ai.bicep' = if (deployAi) {
     backendPrincipalId: deployWebApp ? webApp.outputs.principalId! : ''
     // The same literals fed to webApp's Generation:* settings, so the deployed models and the app config
     // are provably identical (PROVIDER-GOVERNANCE.md §4 "verbatim").
+    deployStandard: deployAiStandardModel
     standardModel: generationStandardModelName
     ambientModel: generationAmbientModelName
     modelVersionUpgradeOption: aiModelVersionUpgradeOption
