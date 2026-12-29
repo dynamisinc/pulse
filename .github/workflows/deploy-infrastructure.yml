@@ -71,6 +71,7 @@ jobs:
       - name: Check the production secrets are set
         if: github.event.inputs.environment == 'prod'
         env:
+          DEPLOY_DEFENDER: ${{ github.event.inputs.deploy_defender }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
@@ -81,6 +82,8 @@ jobs:
           STAFF_IDENTITY_ACCOUNTS_JSON: ${{ secrets.STAFF_IDENTITY_ACCOUNTS_JSON }}
         run: |
           MISSING=0
+          # Production's deployment account only has rights on its resource group. Defender is set for the whole subscription.
+          [ "$DEPLOY_DEFENDER" != 'true' ] || { echo "::error::Turn deploy_defender off for prod. A subscription owner deploys infrastructure/modules/defender.bicep by hand."; MISSING=1; }
           [ -n "$SQL_ADMIN_PASSWORD" ] || { echo "::error::SQL_ADMIN_PASSWORD is not set on the production environment"; MISSING=1; }
           [ "${#JWT_SECRET_KEY}" -ge 32 ] || { echo "::error::JWT_SECRET_KEY is not set on the production environment, or is shorter than 32 characters"; MISSING=1; }
           [ -n "$SQL_ENTRA_ADMIN_LOGIN" ] || { echo "::error::SQL_ENTRA_ADMIN_LOGIN is not set on the production environment"; MISSING=1; }
@@ -95,11 +98,12 @@ jobs:
       - name: Azure Login
         uses: azure/login@v3
         with:
-          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository). UAT has only AZURE_CREDENTIALS.
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository), UAT with
+          # AZURE_CREDENTIALS. Only one kind is passed: the action ignores AZURE_CREDENTIALS if it gets any of the three ids.
+          client-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_CLIENT_ID || '' }}
+          tenant-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_TENANT_ID || '' }}
+          subscription-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_SUBSCRIPTION_ID || '' }}
+          creds: ${{ github.event.inputs.environment != 'prod' && secrets.AZURE_CREDENTIALS || '' }}
 
       # Production has its own subscription, so that its costs are separate. UAT stays in Shared SandBox.
       - name: Check this is not the UAT subscription
@@ -229,11 +233,12 @@ jobs:
       - name: Azure Login
         uses: azure/login@v3
         with:
-          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository). UAT has only AZURE_CREDENTIALS.
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          # Production signs in without a password (scripts/prod/setup-azure.sh in the Pulse repository), UAT with
+          # AZURE_CREDENTIALS. Only one kind is passed: the action ignores AZURE_CREDENTIALS if it gets any of the three ids.
+          client-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_CLIENT_ID || '' }}
+          tenant-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_TENANT_ID || '' }}
+          subscription-id: ${{ github.event.inputs.environment == 'prod' && secrets.AZURE_SUBSCRIPTION_ID || '' }}
+          creds: ${{ github.event.inputs.environment != 'prod' && secrets.AZURE_CREDENTIALS || '' }}
 
       - name: Get Log Analytics Workspace ID
         id: workspace
