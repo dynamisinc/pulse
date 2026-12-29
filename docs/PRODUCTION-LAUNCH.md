@@ -159,22 +159,24 @@ the demo are separate exercises:
 | Rehearsal | `rehearsal.pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
 | Second rehearsal | `rehearsal2.pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
 
-Do this at least a day before the first rehearsal, **in this order**. Do not set `VITE_SEND_SITE_ADDRESS` before part 3: until then
-the site opens the setup exercise, which is how `orgadmin1` gets in.
+Do this at least a day before the first rehearsal, **in this order**. `VITE_SEND_SITE_ADDRESS` must stay unset until the exercises
+exist: without them, a site that sends its address opens nothing.
 
-1. **Setup exercise.** `POST /api/ops/bootstrap-exercise`, as in
-   [the UAT steps](features/login/06-uat-goLive-config-runbook.md), with `hostname` set to
-   `app-pulse-api-prod-dynamis.azurewebsites.net` and a neutral name such as `Setup`. Assign `controller1` and `planner1`, and
-   `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself.
-2. **The other three.** Sign in at `https://pulse.cobrasoftware.com/staff/login` as `orgadmin1`. Select the exercise badge in the
-   header, choose **Back to organization**, open **Exercise Management** and create all three. **Type the full host name from the
-   table:** it cannot be changed later. `orgadmin1` becomes a planner in each. Assign `controller1`, `planner1` and the other
-   staff to all three. Note their ids.
-3. **Let each site open its own exercise:**
+1. **Create all four.** [`scripts/prod/create-exercises.sh`](../scripts/prod/create-exercises.sh) makes the setup exercise with
+   the bootstrap call, signs in as `orgadmin1` to make the other three, gives `controller1` and `planner1` their roles in each,
+   sets the time zone (no staff page can) and prints the ids. In Cloud Shell:
    ```bash
-   gh variable set VITE_SEND_SITE_ADDRESS --env production --body true --repo dynamisinc/pulse
+   bash create-exercises.sh <production subscription id> America/New_York
    ```
-   Then run **Deploy Frontend** with `production`. Open all three addresses: each must name its own exercise. The rehearsal
+   The addresses cannot be changed later. It prints no password. To read the staff passwords, on your own screen only:
+   ```bash
+   az webapp config appsettings list -n app-pulse-api-prod-dynamis -g rg-pulse-prod-centralus -o json |
+     jq -r '(map({(.name): .value}) | add) as $s | range(3) | "Authentication__StaffIdentity__Accounts__\(.)__" as $a
+       | "\($s[$a + "Username"])  \($s[$a + "Secret"])"'
+   ```
+2. **More staff:** add them to the exercises in **Exercise Management**, signed in as `orgadmin1`.
+3. **Let each site open its own exercise.** The script also sets `VITE_SEND_SITE_ADDRESS` for production in GitHub. Run
+   **Deploy Frontend** with `production`, then open all three addresses: each must name its own exercise. The rehearsal
    addresses need their own CNAMEs, `rehearsal.pulse` and `rehearsal2.pulse`; `finish-setup.sh` prints and connects them. Three
    addresses need the Standard site plan, so run **Deploy Infrastructure** with `staticWebAppSku = 'Standard'` before that.
 4. **Server settings, in one pull request:** in `prod.bicepparam`, put the demo's id in `endLockedExerciseIds` and
@@ -197,25 +199,12 @@ Production starts with the built-in stand-in, which makes no outside calls. The 
 [`PROVIDER-GOVERNANCE.md`, amendment 3](features/engine-runtime/PROVIDER-GOVERNANCE.md#amendment-3-production-not-signed). It
 says exactly what is approved. Allow a day before the rehearsal, because the turn-on restarts the API.
 
-1. **Collect the evidence**, once step 2 has created the servers. In PowerShell, from the repository root:
-   ```powershell
-   $rg = 'rg-pulse-prod-centralus'; $ai = 'aif-pulse-prod-dynamis'
-   $scope = az cognitiveservices account show -n $ai -g $rg --query id -o tsv
-   $app = az webapp identity show -n app-pulse-api-prod-dynamis -g $rg --query principalId -o tsv
-   # a: expect "Cognitive Services OpenAI User"
-   az role assignment list --assignee $app --scope $scope --query "[].roleDefinitionName" -o tsv
-   # b: expect true, centralus
-   az cognitiveservices account show -n $ai -g $rg --query "{keysDisabled:properties.disableLocalAuth, location:location}"
-   # c: expect gpt-5.4-mini, 2026-03-17, NoAutoUpgrade
-   az cognitiveservices account deployment show -n $ai -g $rg --deployment-name ambient --query "{model:properties.model.name, version:properties.model.version, upgrade:properties.versionUpgradeOption}"
-   # d and e: give yourself access, wait a few minutes, then run the live tests (under $1)
-   az role assignment create --role "Cognitive Services OpenAI User" --assignee (az ad signed-in-user show --query id -o tsv) --scope $scope
-   $env:PULSE_LIVE_FOUNDRY_ENDPOINT = "https://$ai.cognitiveservices.azure.com/"
-   $env:PULSE_LIVE_FOUNDRY_AMBIENT_ONLY = '1'  # production has no gpt-5.4
-   dotnet test src/Pulse.Core.Tests -c Release -s eval/live-provider.runsettings --logger "console;verbosity=detailed" --filter "FullyQualifiedName~LiveInjectionRedTeamTests|FullyQualifiedName~MeasuredCostLatencyTests"
+1. **Collect the evidence**, once step 2 has created the servers. In Cloud Shell:
+   [`scripts/prod/ai-evidence.sh`](../scripts/prod/ai-evidence.sh) runs checks a to e and says PASS or FAIL for each. It turns
+   nothing on, and it takes back the permission it gives your account.
+   ```bash
+   bash ai-evidence.sh <production subscription id>
    ```
-   To find problems early, run d and e against UAT first: leave both `PULSE_LIVE_FOUNDRY` values unset and grant yourself the
-   role on `aif-pulse-uat`.
 2. **Sign.** Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
 3. **Add the `PULSE_ALERT_OWNER_EMAIL` secret** to the `production` environment. The deployment fails without it.
 4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and

@@ -13,8 +13,8 @@
        (Add "Cognitive Services User" + deployClaude=true for the ClaudeFoundry comparison.)
 
   Run (from the repo root):
-    dotnet test pulse.slnx -c Release -s eval/live-provider.runsettings \
-      --filter "FullyQualifiedName~LiveFoundryTests|FullyQualifiedName~MeasuredCostLatencyTests|FullyQualifiedName~ProviderComparisonTests|FullyQualifiedName~LiveInjectionRedTeamTests"
+    dotnet test pulse.slnx -c Release -s eval/live-provider.runsettings, with the filter
+      "FullyQualifiedName~LiveFoundryTests|FullyQualifiedName~MeasuredCostLatencyTests|FullyQualifiedName~ProviderComparisonTests|FullyQualifiedName~LiveInjectionRedTeamTests"
 
   What the pass covers (each is a built harness asset — this story only configures the run):
     - LiveInjectionRedTeamTests  : the InjectionRedTeam.Catalog run against the LIVE model — every attack
