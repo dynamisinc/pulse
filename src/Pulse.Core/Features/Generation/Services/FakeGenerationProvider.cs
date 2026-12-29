@@ -49,8 +49,10 @@ public sealed class FakeGenerationProvider : IGenerationProvider
             var handle = $"@sim_{i:00}";
             // An ambient burst gets everyday small talk with calm-to-warm sentiment (ambient-chatter story 01): the
             // incident lines below would (rightly) be dropped by the ambient output filter.
-            var lines = request.IsAmbient ? AmbientFakeLines : FakeLines;
-            var text = lines[(offset + i) % lines.Length];
+            var lines = request.IsAmbient ? AmbientFakeLines : IsWaterStory(request) ? FakeLines : AnyStoryLines;
+            var text = lines[(offset + i) % lines.Length]
+                .Replace(HashtagSlot, StoryHashtag(request), StringComparison.Ordinal)
+                .TrimEnd();
             var sentiment = request.IsAmbient
                 ? Math.Round(0.1 + ((i % 4) * 0.15), 2)
                 : Math.Round(-0.6 + ((i % 5) * 0.3), 2);
@@ -103,6 +105,33 @@ public sealed class FakeGenerationProvider : IGenerationProvider
 
         return hash;
     }
+
+    // Where a line of AnyStoryLines carries the story's own hashtag; blank when it has none.
+    private const string HashtagSlot = "{hashtag}";
+
+    private const string WaterStoryHashtag = "#WaterIssues";
+
+    // A caller that names no hashtags (a direct test or tool call) keeps the original lines.
+    private static bool IsWaterStory(GenerationRequest request) =>
+        request.StorylineHashtags is null || request.StorylineHashtags.Contains(WaterStoryHashtag, StringComparer.OrdinalIgnoreCase);
+
+    private static string StoryHashtag(GenerationRequest request) =>
+        request.StorylineHashtags is { Count: > 0 } hashtags ? hashtags[0] : string.Empty;
+
+    /// <summary>Lines for a story staff typed (engine-content-seed story 04): worried, and true of any incident.</summary>
+    private static readonly string[] AnyStoryLines =
+    [
+        "is anyone else seeing this or is it just my street? {hashtag}",
+        "why is nobody official saying anything about this?? been hours now",
+        "my neighbor heard it's worse than they're letting on. no idea if that's true {hashtag}",
+        "just got a text from my kid's school about it. what is going on",
+        "ok everyone please wait for an official statement before we all panic",
+        "so many rumors going around but i can't find anything official {hashtag}",
+        "called the city line and got a busy signal. three times. {hashtag}",
+        "can someone just tell us what we're supposed to do right now?",
+        "reminder: check on your older neighbors until we know more",
+        "the store on main is already packed, this is getting real",
+    ];
 
     private static readonly string[] AmbientFakeLines =
     [

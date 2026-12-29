@@ -49,6 +49,7 @@ const EVALUATOR_CONTENT = {
 
 const SCREENS: readonly Screen[] = [
   { name: 'sign in', role: 'participant', path: '/login', ready: headings(/^sign in to/i) },
+  { name: 'device check', role: 'participant', path: '/check', ready: headings(/check this device/i) },
   { name: 'join', role: 'participant', path: '/join', ready: headings(/coastal surge/i) },
   {
     name: 'feed',

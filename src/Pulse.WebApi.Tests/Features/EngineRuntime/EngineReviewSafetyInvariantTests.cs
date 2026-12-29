@@ -126,6 +126,25 @@ public sealed class EngineReviewSafetyInvariantTests
         Action((await harness.ReviewedEventsAsync(item.DraftId)).Should().ContainSingle().Subject).Should().Be("auto-send");
     }
 
+    [Theory]
+    [InlineData("completed")]
+    [InlineData("archived")]
+    public async Task AutoHold_AfterTheExerciseEnded_HoldsEvenUnderSwampedMode(string status)
+    {
+        var exerciseId = Guid.NewGuid();
+        var item = Countdown(exerciseId, started: 0, minutes: 3);
+        using var harness = new Harness(exerciseId, [item], status: status);
+        var state = harness.Registry.GetOrCreate(exerciseId);
+        state.SetStorylineOverride(item.StorylineId, AutonomyLevel.DelayedAuto, "lead-1", 0);
+        state.SetSwampedMode(enabled: true, "lead-1", 0);
+        harness.Advance(minutes: 4);
+
+        await harness.Service.EvaluateAutoHoldAsync();
+
+        harness.Publisher.Bursts.Should().BeEmpty("nothing is published after the exercise ends (#640)");
+        item.Disposition.Should().NotBe(DraftDisposition.Published);
+    }
+
     [Fact]
     public async Task AutoHold_SwampedModeButEffectiveOnlySuggest_Holds_NeverSends()
     {
@@ -896,7 +915,8 @@ public sealed class EngineReviewSafetyInvariantTests
             EngineReviewItemEntity[] items,
             GenerationProviderCutRegistry? providerCut = null,
             bool timeoutAutoSendAuthorized = true,
-            ILiveAiPolicy? liveAi = null)
+            ILiveAiPolicy? liveAi = null,
+            string status = "live")
         {
             _exerciseId = exerciseId;
             var context = new ExerciseContext { CurrentExerciseId = exerciseId };
@@ -905,6 +925,9 @@ public sealed class EngineReviewSafetyInvariantTests
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .Options;
             Db = new HookedPulseDbContext(options, context);
+            Db.Exercises.Add(new Exercise { Id = exerciseId, OrganizationId = Organization.DefaultOrganizationId, Name = "Safety", Hostname = "safety.example.com", TimeZone = "UTC", Status = status });
+            Db.SaveChanges();
+            Db.ChangeTracker.Clear();
 
             _time = new ManualTimeProvider(ScenarioStart);
             var clock = new ExerciseClockService(_time);

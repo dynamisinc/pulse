@@ -196,7 +196,7 @@ public sealed class PairedPostLifecycleObserverTests
     public async Task AStaffSession_IsTheActor()
     {
         var staffUserId = Guid.NewGuid();
-        using var harness = Create(out _, services => services.AddScoped<ICurrentStaffSessionAccessor>(_ => new FixedStaffSession(staffUserId)));
+        using var harness = Create(out var takedowns, services => services.AddScoped<ICurrentStaffSessionAccessor>(_ => new FixedStaffSession(staffUserId)));
         var (itemId, _) = await PublishPairedAsync(harness);
 
         using (var scope = harness.InA())
@@ -207,6 +207,33 @@ public sealed class PairedPostLifecycleObserverTests
         var hide = (await SteeringActionsAsync(harness)).Should().ContainSingle().Which;
         hide.Actor.Kind.Should().Be("system");
         hide.Actor.ActingHumanId.Should().Be(staffUserId.ToString(), "a staff request is attributed to its staff user");
+        takedowns.StaffUserIds.Should().ContainSingle().Which.Should().Be(
+            staffUserId, "the takedown record names the staff user whose session retracted the item (story 07)");
+    }
+
+    [Fact]
+    public async Task WithNoStaffSession_TheTakedownRecordNamesNobody_NeverThePublisher()
+    {
+        // Evaluation-timeline story 07 (cold review): an automated retract has no staff session. The steering_action keeps
+        // the item's provenance, but the post_taken_down record must not name the publisher as the person who took the
+        // post down, even when the item's acting human is a GUID that looks like a staff user id.
+        var publisher = Guid.NewGuid();
+        using var harness = Create(out var takedowns);
+        var (itemId, _) = await PublishPairedAsync(harness);
+        using (var scope = harness.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(candidate => candidate.Id == itemId);
+            item.ActingHumanId = publisher.ToString();
+            await scope.Db.SaveChangesAsync();
+        }
+
+        using (var scope = harness.InA())
+        {
+            (await scope.Funnel.RetractAsync(itemId, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        takedowns.StaffUserIds.Should().ContainSingle().Which.Should().BeNull(
+            "no staff session made the change, so the takedown record names nobody");
     }
 
     [Fact]
@@ -336,6 +363,9 @@ internal sealed class TakedownRecorder
 {
     public List<Guid> Calls { get; } = [];
 
+    /// <summary>The staff user id each call recorded as the person who took the post down (story 07).</summary>
+    public List<Guid?> StaffUserIds { get; } = [];
+
     public bool Throw { get; set; }
 }
 
@@ -350,6 +380,7 @@ internal sealed class InMemoryPairedPostTakedown(
     public async Task<PostTakedownResult> TakeDownAsync(Guid postId, Guid? staffUserId, CancellationToken cancellationToken = default)
     {
         recorder.Calls.Add(postId);
+        recorder.StaffUserIds.Add(staffUserId);
         if (recorder.Throw)
         {
             throw new InvalidOperationException("takedown down");

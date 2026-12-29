@@ -9,8 +9,8 @@ using System.Text.Json.Serialization;
 /// </summary>
 /// <remarks>
 /// The post id is the ONLY member, on purpose (XC-002). The event must not carry the post's text, author, the
-/// takedown category (which goes only in the console's <c>steering_action</c> telemetry, DP-9), who took it
-/// down, or any wall-clock instant.
+/// takedown category (which goes only in staff-side telemetry: the console's <c>steering_action</c> and the server's
+/// <c>post_taken_down</c>), who took it down, or any wall-clock instant.
 /// </remarks>
 /// <param name="PostId">The taken-down post's id, as a GUID string (the same form <c>ParticipantPostDto.Id</c> uses).</param>
 public sealed record PostRemovedDto([property: JsonPropertyName("postId")] string PostId)

@@ -18,7 +18,7 @@
  *   - the staff-tab case: a refused staff refresh must redirect even though a participant's
  *     pair sits in `localStorage` (the sticky store, W-6).
  */
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import axios, { type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
@@ -182,6 +182,30 @@ describe('page load with a valid stored pair whose access token has expired', ()
     expect(refreshes).toHaveLength(2)
     expect(getAccessToken()).toBe('access-2')
     expect(localStorage.getItem('pulse.auth.refreshToken')).toBe('refresh-2')
+  })
+
+  it('a try the page makes by itself leaves the cool-down alone', async () => {
+    setTokens({ token: 'expired-access', refreshToken: 'refresh-1' }, { persist: true })
+    let sessionReads = 0
+    let refreshes = 0
+    api.defaults.adapter = config => {
+      if (config.url === '/auth/refresh') {
+        refreshes += 1
+        return noAnswer(config)
+      }
+      sessionReads += 1
+      return reject(config, 401)
+    }
+
+    renderApp()
+    await screen.findByRole('heading', { name: 'Reconnecting…' })
+    const readsBefore = sessionReads
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+
+    await waitFor(() => expect(sessionReads).toBeGreaterThan(readsBefore))
+    expect(refreshes).toBe(1)
   })
 
   it('Try again while the server is STILL down stays on the screen, with the pair intact', async () => {

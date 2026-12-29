@@ -128,6 +128,7 @@ import {
 import { useShellState } from './shellState'
 import { ComplianceChrome } from './components/ComplianceChrome'
 import { AlertBar } from './components/AlertBar/AlertBar'
+import { ConnectionNotice } from './components/ConnectionNotice'
 import { ChannelNav } from './components/ChannelNav'
 import { ParticipantSignOutControl } from './components/ParticipantSignOutControl'
 import { OverlayLayer, useExerciseEnded } from './components/OverlayLayer'
@@ -309,6 +310,10 @@ export function ShellLayout({ children }: ShellLayoutProps) {
             Persists across every channel; renders a zero-height empty live
             region when there are no active alerts. */}
         <AlertBar expandStack={isKiosk} />
+
+        {/* Tells a participant that new posts have stopped arriving. Not in kiosk: nobody at the
+            display could act on it. */}
+        {!isKiosk && <ConnectionNotice />}
 
         {/* Shell-owned channel nav: desktop strip + mobile tab bar. A SIBLING of
             the content region (never inside its reset boundary) — it is shell

@@ -44,4 +44,11 @@ public sealed class PostAttribution
     /// event rather than emitting <c>""</c>. Every HTTP-reachable origin requires a non-empty value.
     /// </summary>
     public required string ActingHumanId { get; init; }
+
+    /// <summary>
+    /// Whether the post is refused once the exercise has ended (#640). Set by the two writers that publish on their own
+    /// time, injects and the AI: ingest re-reads the status right before the save, so what they checked earlier cannot go
+    /// stale while a burst goes out.
+    /// </summary>
+    public bool RefusedAfterEnd { get; init; }
 }

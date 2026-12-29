@@ -138,8 +138,12 @@ public sealed class OrgScopeRouteSweepTests
         "GET /api/portal/resources/{id:guid}", // portal04 (#815): behind RequireChannelEnabled("portal")
     ];
 
-    /// <summary>The ANONYMOUS methodless endpoints: the platform health probes (no session, no exercise content).</summary>
-    private static readonly string[] AnonymousMethodlessPatterns = ["/health", "/health/ready"];
+    /// <summary>
+    /// The ANONYMOUS methodless endpoints (no session, no exercise content): the platform health probes, and the device
+    /// check's test hub, which only answers a ping (exercise-isolation/09).
+    /// </summary>
+    private static readonly string[] AnonymousMethodlessPatterns =
+        ["/health", "/health/ready", "/hubs/device-check", "/hubs/device-check/negotiate"];
 
     private readonly MsSqlContainerFixture _fixture;
 
@@ -175,7 +179,7 @@ public sealed class OrgScopeRouteSweepTests
             "the only session-gated endpoints the sweep cannot enumerate are the SignalR hub's (count and identity pinned)");
         methodless.Where(e => e.Anonymous).Select(e => e.Pattern).Should().BeEquivalentTo(
             AnonymousMethodlessPatterns,
-            "the only anonymous methodless endpoints are the health probes");
+            "the only anonymous methodless endpoints are the health probes and the device check hub");
     }
 
     [RequiresDockerFact]
