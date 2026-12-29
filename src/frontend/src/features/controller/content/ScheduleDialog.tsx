@@ -14,14 +14,16 @@
  * This dialog IS the single explicit confirmation. Scheduling publishes nothing now.
  *
  * `defaultScenarioTime` (the weather timeline's "Add item at…") replaces the offered default. If it
- * has passed by the time the dialog opens, the usual default is offered and a note says so.
+ * has passed by the time the dialog opens, the usual default is offered and a note says so. While
+ * the clock only mirrors the wall clock (not started, or not yet synced) "passed" cannot be judged:
+ * the asked time is kept, unjudged here until edited; the server still decides.
  */
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCalendarCheck, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
-import { formatScenarioTime, scenarioNow } from '@/core/clock'
+import { formatScenarioTime, isWallMirroringExerciseClock, scenarioNow } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { CobraTextField } from '@/theme/styledComponents'
 import type { ChannelContentStaffDto } from '@/features/channels/contract'
@@ -64,7 +66,7 @@ function defaultLocal(timeZone: string): string {
 function initialTime(
   asked: string | null,
   timeZone: string,
-): { readonly local: string, readonly missed: Date | null } {
+): { readonly local: string, readonly missed: Date | null, readonly unjudged?: boolean } {
   const wanted = asked === null ? null : new Date(asked)
   if (wanted === null || Number.isNaN(wanted.getTime())) {
     return { local: defaultLocal(timeZone), missed: null }
@@ -74,6 +76,8 @@ function initialTime(
   const held = zonedLocalToInstant(local, timeZone)
   // A time the field cannot hold says nothing about being past: fall back without a note.
   if (held === null) return { local: defaultLocal(timeZone), missed: null }
+  // Scenario dates before today are normal for an exercise that has not started.
+  if (isWallMirroringExerciseClock()) return { local, missed: null, unjudged: true }
   return held.getTime() >= scenarioNow().getTime()
     ? { local, missed: null }
     : { local: defaultLocal(timeZone), missed: wanted }
@@ -101,7 +105,11 @@ export function ScheduleDialog({
   const [errors, setErrors] = useState<readonly string[]>([])
 
   const instant = useMemo(() => zonedLocalToInstant(local, timeZone), [local, timeZone])
-  const past = instant !== null && instant.getTime() < scenarioNow().getTime()
+  const unjudged = initial.unjudged === true && local === initial.local
+    && isWallMirroringExerciseClock()
+  const past = !unjudged && instant !== null && instant.getTime() < scenarioNow().getTime()
+  const fieldId = useId()
+  const noteId = `${fieldId}-missed`
   const timeError = instant === null
     ? 'Choose a scenario date and time.'
     : past ? 'That scenario time has already passed. Choose a time in the future.' : null
@@ -144,7 +152,7 @@ export function ScheduleDialog({
         now.
       </Box>
       {initial.missed !== null ? (
-        <Box data-testid="schedule-missed-note" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
+        <Box id={noteId} data-testid="schedule-missed-note" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
           <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
           <span>
             The time you chose ({formatScenarioTime(initial.missed, timeZone)}) has already passed,
@@ -153,6 +161,7 @@ export function ScheduleDialog({
         </Box>
       ) : null}
       <CobraTextField
+        id={fieldId}
         type="datetime-local"
         size="small"
         label={`Publish at (scenario time, ${timeZone})`}
@@ -160,7 +169,16 @@ export function ScheduleDialog({
         onChange={event => setLocal(event.target.value)}
         error={timeError !== null}
         helperText={timeError ?? undefined}
-        slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'data-testid': 'schedule-time' } }}
+        slotProps={{
+          inputLabel: { shrink: true },
+          htmlInput: {
+            'data-testid': 'schedule-time',
+            // Only with a note; the field's own error text stays in the description.
+            ...(initial.missed !== null
+              ? { 'aria-describedby': timeError ? `${noteId} ${fieldId}-helper-text` : noteId }
+              : {}),
+          },
+        }}
       />
       {instant !== null && !past ? (
         <Box data-testid="schedule-pair">

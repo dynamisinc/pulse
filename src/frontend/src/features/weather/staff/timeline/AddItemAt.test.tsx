@@ -158,6 +158,28 @@ describe('Add item at…: the dialog and the link', () => {
     expect(await screen.findByTestId('product-editor')).toBeInTheDocument()
   })
 
+  it('"Now" fills the panel\'s scenario now, not a wall-mirroring clock', async () => {
+    setExerciseClock({
+      scenarioNow: () => new Date('2030-01-01T00:00:00Z'),
+      mirrorsWallClock: true,
+    })
+    renderPanel()
+    await openFrom()
+    fireEvent.click(screen.getByTestId('add-item-time-now'))
+    expect(screen.getByTestId<HTMLInputElement>('add-item-time').value)
+      .toBe(instantToZonedLocal(new Date(NOW), zoneOfField()))
+  })
+
+  it('has no "Now" before the clock starts', async () => {
+    read.mockResolvedValue({
+      nowScenarioTime: null, nowWallClock: NOW, truncated: false, items: [ITEM],
+    })
+    renderPanel()
+    await openFrom()
+    expect(screen.getByTestId<HTMLInputElement>('add-item-time').value).toBe('')
+    expect(screen.queryByTestId('add-item-time-now')).not.toBeInTheDocument()
+  })
+
   it('needs a time, says so when it has passed, and Cancel goes nowhere', async () => {
     renderPanel()
     await openFrom()

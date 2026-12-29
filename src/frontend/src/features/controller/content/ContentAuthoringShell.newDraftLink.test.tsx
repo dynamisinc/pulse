@@ -231,6 +231,57 @@ describe('Channel content is not restarted while the parameters it reads are unc
   })
 })
 
+describe('Channel content: the bare URL after a deep link', () => {
+  it('keeps the filter and the preview, and the same link again reopens', async () => {
+    const router = renderAt(`/staff/content?preview=${DRAFT_ID}`)
+    await screen.findByTestId('content-preview-pane')
+    fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'draft' } })
+
+    await act(() => router.navigate('/staff/content'))
+    expect(screen.getByTestId('filter-status')).toHaveValue('draft')
+    expect(screen.getByTestId('content-preview-pane')).toBeInTheDocument()
+
+    await act(() => router.navigate(`/staff/content?preview=${DRAFT_ID}`))
+    await waitFor(() => expect(screen.getByTestId('filter-status')).toHaveValue(''))
+    expect(await screen.findByTestId('content-preview-pane')).toBeInTheDocument()
+  })
+})
+
+describe('ScheduleDialog: the asked time under a wall-mirroring clock, and the note', () => {
+  const renderDialog = (asked: string) => renderRunSheet(
+    <ScheduleDialog
+      item={serverItem(DRAFT_ID)}
+      ownsDeliveryOptions={false}
+      suggestedSeverity={null}
+      outletHandle={null}
+      defaultScenarioTime={asked}
+      onClose={() => undefined}
+      onDone={() => undefined}
+    />,
+  )
+
+  it('keeps an earlier date when the exercise has not started', async () => {
+    setExerciseClock({ scenarioNow: () => new Date(now), mirrorsWallClock: true })
+    renderDialog(EARLIER)
+    const field = await screen.findByTestId<HTMLInputElement>('schedule-time')
+    expect(field.value).toBe(local(EARLIER))
+    expect(screen.queryByTestId('schedule-missed-note')).not.toBeInTheDocument()
+    expect(screen.getByTestId('schedule-dialog-confirm')).toBeEnabled()
+    // Another past time typed by hand is still refused, as before.
+    fireEvent.change(field, { target: { value: '2001-01-01T00:00' } })
+    expect(screen.getByTestId('schedule-dialog-confirm')).toBeDisabled()
+  })
+
+  it('describes the field with the note, and with its own error too', async () => {
+    renderDialog(EARLIER)
+    const field = await screen.findByTestId('schedule-time')
+    expect(screen.getByTestId('schedule-missed-note')).toBeVisible()
+    expect(field).toHaveAccessibleDescription(/has already passed, so the usual time/)
+    fireEvent.change(field, { target: { value: '' } })
+    expect(field).toHaveAccessibleDescription(/usual time.*Choose a scenario date and time/)
+  })
+})
+
 describe('Channel content follows a parameter change on the same route', () => {
   it('list to item, item to new draft, to another time, and back', async () => {
     const router = renderAt('/staff/content')

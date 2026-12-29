@@ -19,10 +19,11 @@
  * `?new={kind}&at={scenario ISO}` (the weather timeline's "Add item at…") opens a new draft.
  *
  * The shell reads these once, when it mounts, so it is KEYED on them: a link or Back / Forward that
- * changes them while this route is showing starts it afresh. Its own state changes leave the URL,
- * and so the key, alone.
+ * brings a different request while this route is showing starts it afresh. Going to the bare URL
+ * is no request, so the shell is kept. Its own state changes leave the URL, and so the key, alone.
  */
 
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { StaffShellFrame } from '@/features/staffShell/StaffShellFrame'
 import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
@@ -39,6 +40,13 @@ export function ContentAuthoringRoute() {
   const item = params.get('item')
   const newKind = params.get('new')
   const at = params.get('at')
+  const requested = [preview, item, newKind, at]
+  const request = requested.every(value => value === null) ? null : JSON.stringify(requested)
+  // The key moves only when a request ARRIVES (adjusted during render, so no stale frame).
+  const [seen, setSeen] = useState({ request, key: 0 })
+  if (seen.request !== request) {
+    setSeen({ request, key: request === null ? seen.key : seen.key + 1 })
+  }
   return (
     <ToolstripProvider>
       <StaffShellFrame
@@ -46,7 +54,7 @@ export function ContentAuthoringRoute() {
         toolstrip={<Toolstrip />}
       >
         <ContentAuthoringShell
-          key={JSON.stringify([preview, item, newKind, at])}
+          key={seen.key}
           initialPreviewId={preview}
           initialItemId={item}
           initialNewDraft={readNewDraftLink(newKind, at)}

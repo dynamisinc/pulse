@@ -86,6 +86,8 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
         timeZone={timeZone}
         readOnly={false}
         testId="add-item-time"
+        // The panel's now, never a wall-mirroring clock's; none before the clock starts.
+        now={now}
         onChange={setLocal}
       />
       {/* Always mounted, so the text is announced when it appears. */}
