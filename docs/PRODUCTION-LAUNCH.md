@@ -111,7 +111,8 @@ Pulse first, then Cadence, whose settings point at Pulse.
 
 1. Run **Deploy Infrastructure** with `prod` and **what_if** on. Everything should be a create.
 2. Run it again with what_if off.
-3. Add the last two secrets. The connection string is in the web app's settings
+3. Add the last two secrets. [`scripts/prod/finish-setup.sh`](../scripts/prod/finish-setup.sh) does it for both apps, in Cloud
+   Shell. By hand: the connection string is in the web app's settings
    (`ConnectionStrings__DefaultConnection`); the token comes from:
    ```powershell
    az staticwebapp secrets list -n stapp-pulse-prod -g rg-pulse-prod-centralus --query properties.apiKey -o tsv
@@ -130,6 +131,8 @@ Pulse first, then Cadence, whose settings point at Pulse.
 
 `cadence.cobrasoftware.com` points at the **UAT** site today and shows a certificate error. `pulse.cobrasoftware.com` has no
 record.
+
+Run `scripts/prod/finish-setup.sh` again: it prints the records to set and, once they are right, does part 3. By hand:
 
 1. Get each site's host name: `az staticwebapp show -n <static web app> -g <resource group> --query defaultHostname -o tsv`
 2. At the DNS provider, change the `cadence` CNAME and add a `pulse` CNAME.
