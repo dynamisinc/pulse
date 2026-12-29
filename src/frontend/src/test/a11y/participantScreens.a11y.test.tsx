@@ -15,6 +15,7 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock } from '@/core/clock'
 import { resetTelemetryBuffer } from '@/core/telemetry'
+import { DeviceCheckPage } from '@/features/deviceCheck/DeviceCheckPage'
 import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
@@ -50,6 +51,12 @@ describe('participant screens: no serious or critical axe violation', () => {
   it('sign in', async () => {
     renderPage('/sign-in', '/sign-in', <ParticipantSignInPage />)
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('device check', async () => {
+    renderPage('/check', '/check', <DeviceCheckPage />)
+    expect(await screen.findByRole('button', { name: 'Copy results' })).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

@@ -297,7 +297,7 @@ public sealed class RoleMatrixWorld
     }
 
     /// <summary>A client on the exercise's host presenting <paramref name="token"/> (none when null).</summary>
-    public HttpClient Client(RoleMatrixHost host, string? token)
+    public HttpClient Client(WebApplicationFactory<Program> host, string? token)
     {
         ArgumentNullException.ThrowIfNull(host);
         var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"http://{Hostname}/") });

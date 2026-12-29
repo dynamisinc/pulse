@@ -110,6 +110,29 @@ describe('terminal close that is not a sign-out', () => {
     expect(transport.connection.state).toBe(HubConnectionState.Connected)
   })
 
+  it('reads as lost from the drop until it is back or deliberately stopped, never before', async () => {
+    let refuse = false
+    const transport = createFakeTransport(fake => {
+      if (refuse) fake.startImpl = () => Promise.reject(new Error('503'))
+    })
+    expect(transport.connection.lost).toBe(false)
+    await transport.connection.start()
+    expect(transport.connection.lost).toBe(false)
+
+    transport.latest().triggerClose() // rebuilt at once
+    await flush()
+    expect(transport.connection.lost).toBe(false)
+
+    refuse = true
+    transport.latest().triggerClose()
+    await flush()
+    expect(transport.connection.lost).toBe(true)
+
+    void transport.connection.stop()
+    await flush()
+    expect(transport.connection.lost).toBe(false)
+  })
+
   it('a hub that keeps refusing gets one rebuild, then the loss is announced (no storm)', async () => {
     const transport = createFakeTransport((fake, index) => {
       if (index >= 1) fake.startImpl = () => Promise.reject(new Error('403'))

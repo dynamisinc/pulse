@@ -94,6 +94,8 @@ public static class EngineContentSeedEndpoints
         services.TryAddSingleton<Pulse.WebApi.Features.EngineRuntime.Addressing.IAddressingInbox,
             Pulse.WebApi.Features.EngineRuntime.Addressing.AddressingInbox>();
 
+        services.TryAddSingleton<Pulse.WebApi.Features.EngineRuntime.Scenario.ScenarioLoopStarter>();
+
         // Scoped to match the PulseDbContext unit of work the persona writes + the single audit event commit
         // through together.
         services.AddScoped<PersonaCastSeeder>();

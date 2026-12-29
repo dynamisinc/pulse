@@ -37,6 +37,7 @@
  * end-to-end, with a controllable wall-clock source substituted underneath.
  */
 import { act, renderHook } from '@testing-library/react'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getExerciseClock, resetExerciseClock, scenarioNow } from '@/core/clock'
 import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
@@ -907,6 +908,31 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     expect(result.current.pause.label).toBe('RUNNING')
     expect(engineControlStore.getSnapshot('ex-mock-0001').mode).toBe('live')
   })
+
+  it.each(['running', 'injects'] as const)(
+    'a controller who is not the lead can leave a freeze for %s: the engine stays stopped (403)',
+    async next => {
+      const { result } = renderBothSurfaces()
+      await act(async () => {
+        result.current.pause.setTier('engine')
+        result.current.pause.setTier('freeze')
+        await flushMicrotasks()
+      })
+      mockedLiveEngineSetMode.mockRejectedValue(
+        new AxiosError('Forbidden', undefined, undefined, undefined, { status: 403 } as AxiosResponse),
+      )
+      mockedSetPauseTier.mockClear()
+
+      await act(async () => {
+        result.current.pause.setTier(next)
+        await flushMicrotasks()
+      })
+
+      expect(result.current.pause.tier).toBe(next)
+      expect(result.current.engine.mode).toBe('stop')
+      expect(mockedSetPauseTier.mock.calls.map(([tier]) => tier)).toEqual([next])
+    },
+  )
 
   it('does NOT revert a kill-switch failure once a newer transition has superseded it', async () => {
     let rejectKillSwitch: ((reason: Error) => void) | undefined

@@ -350,7 +350,8 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
 
 - **To connect:** a controller opens the run sheet, chooses **Connect Cadence**, makes a key and pastes it into the
   exercise's settings in Cadence. The key is shown once; Pulse stores only its SHA-256.
-- **What a key can do:** send and fire injects in that one exercise. Its actions are recorded under the controller who made
+- **What a key can do:** send and fire injects in that one exercise, and read who answered them and what was posted. It never
+  gets withdrawn text or which member of staff posted as a persona. Its actions are recorded under the controller who made
   it. It stops working if that person is disabled or is no longer a controller there, or when someone chooses
   **Disconnect** or makes a new key.
 - **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
@@ -443,8 +444,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | `Authentication__RateLimits__StaffLoginPerMinute` | `POST /api/auth/staff/login`, staff forgot-password, password reset | 10 | 10 (not set) |
 
   A missing, non-integer or non-positive value keeps the default, so a typo never disables a limiter. Changing an
-  app setting restarts the App Service worker, which also drops the engine's in-memory state for every exercise. Do
-  it at least 30 minutes before StartEx, never during play.
+  app setting restarts the App Service worker, which interrupts every exercise for a moment and turns off automatic
+  sending, swamped mode and ambient chatter. Do it at least 30 minutes before StartEx, never during play.
 
   **Where the numbers come from.** Two minutes is two windows, so a limit admits twice its value in that time.
   - *Sign-in:* one request per person on every route. 100 a minute admits everyone in the first window if nobody

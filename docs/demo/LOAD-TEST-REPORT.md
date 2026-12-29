@@ -15,8 +15,9 @@ test on it first.
 with 60 users had no failed requests and no lost tracked updates, but one slow spell of about 5 seconds missed a limit set
 beforehand. That makes it a **fail**: by the plan's rule, B1 is not enough for 60. See [section 6](#6-60-users-on-b1-24-december).
 
-**UAT is now on P1v3,** since 24 December 21:35 UTC and until after the 12 January demo. Every number in this report was measured
-on B1. The same 60-user test will be repeated on P1v3: see [the plan](LOAD-TEST-60-PLAN.md#retest-on-p1v3).
+**Update, 29 December: the same 60-user test on P1v3 passed on every limit.** UAT has been on P1v3, one instance, since 24 December
+21:35 UTC, and stays there until after the 12 January demo. See [section 7](#7-60-users-on-p1v3-29-december). Sections 1 to 6 were
+measured on B1.
 
 ## 1. Setup
 
@@ -191,6 +192,53 @@ size has been load-tested. This run does not prove two hours.
 
 **Since this was written:** Tom approved the scale-up, and UAT moved to P1v3 later the same day.
 
+## 7. 60 users on P1v3, 29 December
+
+The [retest](LOAD-TEST-60-PLAN.md#retest-on-p1v3) for [#1022](https://github.com/dynamisinc/pulse/issues/1022), 15:59 to 17:00 UTC, on
+build `81e62f63`. P1v3 (2 vCPU, 8 GB), one instance, AI engine on. The load and the limits are those of section 6. It ran unattended, from the
+[Load test (UAT) workflow](https://github.com/dynamisinc/pulse/actions/runs/52556803016).
+
+**Verdict: pass.** The run was valid, and every user limit and every server check was met.
+
+| Measure | Limit | First 30 minutes | Second 30 minutes |
+|---|---|---|---|
+| Joined and connected | 60 | 60 | 60 |
+| Failed requests | 0.1% | 0 of 6,183 | 0 of 6,210 |
+| Posting p95, all posts | 1,000 ms | 53 ms | 55 ms |
+| Posting p95, burst posts | 1,500 ms | 42 ms | 42 ms |
+| Feed read p95 | 1,000 ms | 62 ms | 63 ms |
+| Worst 10 seconds: requests over 3 s | 10% | 0% | 0% |
+| Post to someone else's screen, p95 | 2,000 ms | 43 ms | 42 ms |
+| Live updates lost (posts the harness sent itself) | 0 | 0 of 35,707 | 0 of 35,640 |
+| Reconnects, closed or failed connections | 0 | 0 | 0 |
+| App Service CPU, average | 70% | 11% | 11% |
+| App Service memory | 90% | 40% | 40% |
+| Thread pool wait, worst | 1 s | 1 ms | 2 ms |
+| SQL connections, most (new ones after the first burst) | 80 (0) | 53 (0) | 53 (0) |
+| HTTP 5xx | 0 | 0 | 0 |
+
+19 AI drafts were published. 61 sign-in sessions were renewed without an error.
+
+**Don't read the times as a straight comparison with section 6.** Three things changed: the server, the build, and where the load came
+from. This run's load came from a GitHub-hosted machine in a data center, so its network is quicker than a home connection. The server's own
+figures (CPU, memory, no slow requests) don't depend on that.
+
+**#1039, by the rules set before the run** (`feed`, `reaction`, `post` and `reply`, 11,589 requests):
+
+- **The slow spell was not seen in this hour.** No request took over 1.5 s. The slowest took 0.29 s. One clean hour does not prove it is gone.
+- **The 5-minute slowdown was not seen by the rule.** The highest slot's median is 1.04 times the overall 45 ms (the rule says 1.5), and no slot had a
+  request over 0.6 s.
+- **What probably causes it is still running.** In all 12 blocks, the busiest second of the server's CPU between 2:10 and
+  2:20 was 78% to 83% (typical reading: 17%). That is the very slot that was slow on B1. More than 1.5 of P1v3's 2 cores are busy for that
+  second, and B1 has only one, which fits the slowdown there. What runs then is still unknown; no job on that schedule was found in Pulse's code. The other busy slot,
+  0:30 to 0:40 (56% to 92%), had no counterpart on B1.
+- **Azure withheld no CPU** (`pulse.server.steal_worst_second_pct` was 0 in every reading).
+- Requests in minute 3 of each 5-minute block, which both bursts covered, were as fast as the rest (p95 62 ms against 61 ms).
+
+**Recommendation.** P1v3 with one instance is enough for the 12 January demo's 40 to 50 people. Nothing here calls for P2v3.
+
+**Not covered:** two hours, more than 60 people, real browsers and phones, home networks, and Cadence.
+
 ## Appendix: run artefacts
 
 - Test output: `loadtest-results/run-20261223-142147/` (40) and `run-20261223-144036/` (100 and 200), kept out of git.
@@ -202,3 +250,6 @@ size has been load-tested. This run does not prove two hours.
 - 24 December run: `loadtest-results/run-20261224-145421/`, with its metrics in `metrics.csv`, kept out of git. The exercise is
   archived, its sign-in links are deleted, and the test address and certificate are removed. UAT was still B1 with one
   instance when the test ended. `Test-DemoReady.ps1` was not run; the demo exercise was checked only for being live and reachable.
+- 29 December run: artifact `load-test-results` of the workflow run above (kept for 90 days). The exercise is archived, its sign-in links are
+  deleted, and the test address and certificate are removed. The API was healthy and the demo exercise live afterwards. No
+  deploy or restart happened during the run. `Test-DemoReady.ps1` was not run.

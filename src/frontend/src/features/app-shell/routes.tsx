@@ -84,6 +84,7 @@ import { ServerClockSync } from '@/core/clock/ServerClockMount'
 import { RoleAwareEntry, type RoleAwareEntryProps } from './RoleAwareEntry'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { DeviceCheckPage } from '@/features/deviceCheck/DeviceCheckPage'
 import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import { StaffCadenceSignOnPage } from '@/features/login/pages/StaffCadenceSignOnPage'
@@ -95,6 +96,7 @@ import { StaffForgotPasswordPage } from '@/features/staffPasswordReset/pages/Sta
 import { ParticipantForgotPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantForgotPasswordPage' // #576
 import { ParticipantResetPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantResetPasswordPage' // #576
 import {
+  DEVICE_CHECK_PATH,
   GUEST_JOIN_PATH,
   JOIN_PATH,
   LOGIN_PATH,
@@ -136,6 +138,7 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
     // `guest` segment outranks `/join/:token` below.
     { path: `${GUEST_JOIN_PATH}/:token`, element: <GuestJoinPage /> },
     { path: GUEST_JOIN_PATH, element: <GuestJoinPage /> },
+    { path: DEVICE_CHECK_PATH, element: <DeviceCheckPage /> }, // exercise-isolation 09, no sign-in
     // Personal-link sign-in (easy-login 08). Pre-auth like the two above. The bare
     // path is the scrubbed address after a reload (the token is gone by then).
     {

@@ -81,6 +81,10 @@
  * engine stopped and carries the debt forward — a stronger pause must never
  * restart generation.
  *
+ * Only the lead controller may start the engine again. When another controller resumes, the server
+ * refuses that half with a `403`: the tier change stands, and the engine stays stopped until the
+ * lead re-arms it on the engine bar.
+ *
  * KNOWN GAP (accepted): `freeze` entered directly from `running`/`injects` does
  * not itself stop the engine via the kill switch — the world freeze halts the
  * reaction loop through the scenario clock instead (`IsFrozen`), which is the
@@ -176,6 +180,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { isAxiosError } from 'axios'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { isServerClockInstalled, serverExerciseClock, setExerciseClock } from '@/core/clock'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
@@ -391,6 +396,11 @@ function currentOverlayRegister(): OverlayRegister {
  */
 let engineModeBeforePause: EngineMode | null = null
 
+/** The server answered, and this controller may not do it (`403`). */
+function isForbidden(reason: unknown): boolean {
+  return isAxiosError(reason) && reason.response?.status === 403
+}
+
 /**
  * The engine-tier -> kill-switch mapping (the #337 unification). Entering the
  * `engine` tier STOPS the engine (remembering the displaced position); leaving it
@@ -403,7 +413,7 @@ function applyEngineTierMode(
   exerciseId: string,
   transition: PauseTransition,
   setEngineMode: (mode: EngineMode, options?: SetEngineModeOptions) => void,
-  onRejected?: () => void,
+  onRejected?: (reason: unknown) => void,
 ): void {
   if (transition.to === 'engine') {
     engineModeBeforePause ??= engineControlStore.getSnapshot(exerciseId).mode
@@ -707,7 +717,11 @@ export function usePauseState(): PauseState {
       // longer the tier's only enforcement; but a bar that snapped back to LIVE
       // under a pill still reading ENGINE PAUSED is exactly the contradiction AC3
       // forbids, so the two must still move together.
-      applyEngineTierMode(exerciseId, transition, setEngineMode, () => {
+      applyEngineTierMode(exerciseId, transition, setEngineMode, reason => {
+        // Only the lead may start the engine again. Anyone else's Resume still stands, with the
+        // engine left stopped: taking the tier back would freeze the world again under everybody.
+        if (transition.to !== 'engine' && isForbidden(reason)) return
+
         const reverted = revertLocally(transition, sequence)
         if (!reverted || USE_MOCK_DATA) return
 

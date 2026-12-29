@@ -24,6 +24,10 @@
  *  - a real `<a>` "Sign in again" to `/login`: an exit, so nobody is stranded on a
  *    server that keeps failing the same way.
  *
+ *  - it also tries by itself, so a page opened during a drop comes back when the network does.
+ *    Those tries are SILENT: the text and icon change only for a try the person asked for, or
+ *    the live region would speak every few seconds.
+ *
  * ## Accessibility (NFR-001)
  * One `<main>`, one `<h1>`. The message box is `role="status"` / `aria-live="polite"`
  * and takes focus when the screen first appears (so it is read out), and its text
@@ -40,19 +44,29 @@
  * scenario-time rule (COR-053) has nothing to say here.
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleNotch, faWifi } from '@fortawesome/free-solid-svg-icons'
 import styles from './ReconnectingState.module.css'
+
+/** Waits before each automatic try; after these, {@link LONGEST_AUTO_RETRY_DELAY_MS}. */
+const AUTO_RETRY_DELAYS_MS = [3_000, 5_000, 10_000]
+const LONGEST_AUTO_RETRY_DELAY_MS = 15_000
+
+/** A try with no answer in this long is replaced: the requests have no time limit of their own. */
+const STUCK_AFTER_MS = 20_000
 
 export interface ReconnectingStateProps {
   /** `true` while a user-initiated retry is in flight. */
   readonly retrying: boolean
   /** How many retries have already failed (0 on the first appearance). */
   readonly failedRetries: number
-  /** Called when the person presses "Try again". Ignored while `retrying`. */
-  readonly onRetry: () => void
+  /**
+   * Called for each try. `asked` is true when the person pressed "Try again". It can come while
+   * `retrying`: the new try replaces the one under way, which may be stuck on a dead network.
+   */
+  readonly onRetry: (asked: boolean) => void
   /** Where "Sign in again" goes (the login entry). */
   readonly signInPath: string
 }
@@ -81,6 +95,39 @@ export function ReconnectingState({
     regionRef.current?.focus()
   }, [])
 
+  // Only a try the person asked for shows as one.
+  const [askedTo, setAskedTo] = useState(false)
+  const [everAsked, setEverAsked] = useState(false)
+  const showRetrying = retrying && askedTo
+
+  // The timer must not restart because the parent passed a new function.
+  const onRetryRef = useRef(onRetry)
+  useEffect(() => {
+    onRetryRef.current = onRetry
+  }, [onRetry])
+
+  // Counts the page's own tries. One that replaces a stuck try changes neither prop, so without
+  // this the timer would not start again and a second stuck try would end the automatic tries.
+  const [ownTries, setOwnTries] = useState(0)
+
+  useEffect(() => {
+    const tryNow = () => {
+      setAskedTo(false)
+      setOwnTries(count => count + 1)
+      onRetryRef.current(false)
+    }
+    const wait = retrying
+      ? STUCK_AFTER_MS
+      : AUTO_RETRY_DELAYS_MS[failedRetries] ?? LONGEST_AUTO_RETRY_DELAY_MS
+    // The random part keeps a room full of people from trying in step after a restart.
+    const timer = setTimeout(tryNow, wait * (0.8 + Math.random() * 0.4))
+    window.addEventListener('online', tryNow)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', tryNow)
+    }
+  }, [retrying, failedRetries, ownTries])
+
   return (
     <main className={styles.page}>
       <div className={styles.card}>
@@ -95,19 +142,24 @@ export function ReconnectingState({
           data-testid="session-reconnecting-status"
         >
           <FontAwesomeIcon
-            icon={retrying ? faCircleNotch : faWifi}
+            icon={showRetrying ? faCircleNotch : faWifi}
             aria-hidden
-            className={`${styles.regionIcon} ${retrying ? styles.spinner : ''}`}
+            className={`${styles.regionIcon} ${showRetrying ? styles.spinner : ''}`}
           />
-          <p className={styles.message}>{messageFor(retrying, failedRetries)}</p>
+          <p className={styles.message}>
+            {messageFor(showRetrying, everAsked ? failedRetries : 0)}
+          </p>
         </div>
 
         <button
           type="button"
           className={styles.action}
-          aria-disabled={retrying}
+          aria-disabled={showRetrying}
           onClick={() => {
-            if (!retrying) onRetry()
+            if (showRetrying) return
+            setAskedTo(true)
+            setEverAsked(true)
+            onRetry(true)
           }}
         >
           Try again

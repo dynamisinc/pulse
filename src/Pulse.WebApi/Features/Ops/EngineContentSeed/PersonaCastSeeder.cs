@@ -285,7 +285,7 @@ public sealed class PersonaCastSeeder
             Band: MicroBand,
             Bio: "Fairhaven east side. Mom, nurse, neighbor.",
             Type: PersonaType.Resident,
-            VoiceNotes: "Concerned resident who asks practical questions (is the water safe for my kids?). "
+            VoiceNotes: "Concerned resident who asks practical questions (is it safe for my kids?). "
                 + "Shares official posts; occasionally rattled by the rumor mill.",
             Style: new PersonaStyle { AvgLength = 90, EmojiRate = 0.3, HashtagRate = 0.4, CapsConvention = "normal" },
             DossierAudience: 400,
@@ -651,6 +651,51 @@ public sealed class PersonaCastSeeder
             .Select(persona => PersonaRowDossier.TryBuild(persona) is { } dossier ? new EnginePersona(persona.Id, dossier) : null)
             .OfType<EnginePersona>()
             .ToList();
+    }
+
+    /// <summary>
+    /// The exercise's whole AI cast as its rows stand now, creating and changing nothing: every castable, unarchived persona
+    /// no participant posts as. A catalog persona keeps its catalog voice and style (its own voice notes win), any other is
+    /// built from its row. Catalog personas first, then the rest by handle.
+    /// </summary>
+    /// <param name="exerciseId">The server-resolved exercise.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The cast; empty when staff have put nobody in it.</returns>
+    public async Task<IReadOnlyList<EnginePersona>> ReadCastAsync(Guid exerciseId, CancellationToken cancellationToken = default)
+    {
+        var boundPersonaIds = await BoundPersonaIdsAsync(exerciseId, cancellationToken);
+        var rows = await _dbContext.Personas
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(persona => persona.ExerciseId == exerciseId && persona.Castable && persona.ArchivedAt == null)
+            .ToListAsync(cancellationToken);
+        var rowsByHandle = rows
+            .Where(persona => !boundPersonaIds.Contains(persona.Id))
+            .GroupBy(persona => persona.Handle, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        var cast = new List<EnginePersona>(rowsByHandle.Count);
+        foreach (var spec in Catalog)
+        {
+            if (rowsByHandle.Remove(spec.Handle, out var row))
+            {
+                cast.Add(new EnginePersona(row.Id, new PersonaDossier
+                {
+                    Handle = row.Handle,
+                    DisplayName = row.DisplayName,
+                    Type = spec.Type,
+                    VoiceNotes = ResolveVoiceNotes(row.VoiceNotes, FitVoiceNotes(PostSanitizer.Sanitize(spec.VoiceNotes))),
+                    Style = spec.Style,
+                    AudienceBand = spec.DossierAudience,
+                }));
+            }
+        }
+
+        cast.AddRange(rowsByHandle.Values
+            .OrderBy(persona => persona.Handle, StringComparer.OrdinalIgnoreCase)
+            .Select(persona => PersonaRowDossier.TryBuild(persona) is { } dossier ? new EnginePersona(persona.Id, dossier) : null)
+            .OfType<EnginePersona>());
+        return cast;
     }
 
     /// <summary>
