@@ -37,6 +37,12 @@ public sealed class GenerateStage
     /// <summary>The default bounded re-roll budget before a failing burst is dropped rather than surfaced (§5.2).</summary>
     public const int DefaultMaxAttempts = BurstAcceptancePolicy.DefaultMaxAttempts;
 
+    /// <summary>The failing check of a burst whose prompt the provider's content filter refused.</summary>
+    public const string PromptFilteredCheck = "provider-filter:prompt";
+
+    /// <summary>The failing check of a burst whose output the provider's content filter withheld.</summary>
+    public const string OutputFilteredCheck = "provider-filter:output";
+
     private readonly IGenerationProvider _provider;
     private readonly IPromptAssembler _promptAssembler;
 
@@ -107,6 +113,19 @@ public sealed class GenerateStage
                 // Live AI was switched off between attempts. An earlier paid call was made, so report the burst as
                 // dropped (never surfaced) rather than throw, which would lose that call from the usage report.
                 return GenerateStageResult.Dropped(lastResult, attempt - 1, lastFailingChecks);
+            }
+            catch (GenerationContentFilteredException ex)
+            {
+                // Dropped like a guard failure, so the tick keeps its other work. The same prompt would be refused again, and
+                // repeated refusals count against the account in the provider's abuse monitoring, so that is not re-rolled.
+                lastResult = ex.Generation ?? lastResult;
+                lastFailingChecks = [ex.PromptRefused ? PromptFilteredCheck : OutputFilteredCheck];
+                if (ex.PromptRefused)
+                {
+                    return GenerateStageResult.Dropped(lastResult, attempt, lastFailingChecks);
+                }
+
+                continue;
             }
 
             lastResult = result;
