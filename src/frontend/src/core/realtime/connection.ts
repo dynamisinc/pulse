@@ -54,7 +54,7 @@
  * rebuild is made and is refilled only after a connection has stayed Connected for
  * `STABLE_CONNECTION_MS` (a reconnecting episode cancels that timer), so a hub that accepts and
  * then drops us cannot make a loop: at most one IMMEDIATE rebuild per window, then the paced
- * tries below. No rebuild when no token is stored (signed out: fail closed), none for a
+ * tries below. No rebuild unless THIS page's sign-in is the stored one (fail closed), none for a
  * connection a deliberate `stop()` abandoned, and a failed rebuild announces the loss only if it
  * is still the current connection. The dead connection and its start memo are dropped BEFORE
  * listeners hear the close, so a listener that calls `start()` straight away builds a fresh
@@ -66,9 +66,9 @@
  * recovery driver of their own (a page without the social feed has none, and its alert bar stayed
  * frozen until a reload). It tries only while THIS page's sign-in is the stored one (another tab
  * may have replaced it: COR-001) and somebody is subscribed, never after `stop()` or during an
- * exercise switch. Every try is an ordinary `start()`, so one a
- * consumer makes meanwhile joins it: there is never a second attempt or connection. A failed try
- * is not announced; listeners heard the loss and hear `Connected` when it ends.
+ * exercise switch. Every try is an ordinary `start()`, so one a consumer makes meanwhile joins it:
+ * there is never a second attempt or connection. A failed try is not announced: listeners hear
+ * `Connected` when it ends.
  *
  * A staff EXERCISE SWITCH does not keep this connection alive across the switch: the console
  * reloads the page (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope
@@ -348,6 +348,11 @@ async function closeQuietly(
   }
 }
 
+/** A session is stored, and it is this page's own: another tab may have replaced it (COR-001). */
+function isSignedIn(): boolean {
+  return getAccessToken() !== null && isPageIdentityCurrent()
+}
+
 /**
  * The single shared connection. The underlying `HubConnection` is built lazily
  * on the first `subscribe`/`start` — importing this module (or the singleton
@@ -539,7 +544,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
 
   /** Signed out, replaced by another tab's sign-in, or nobody listening: do not try. */
   private mayRetry(): boolean {
-    return getAccessToken() !== null && isPageIdentityCurrent() && this.subscriptions.size > 0
+    return isSignedIn() && this.subscriptions.size > 0
   }
 
   private readonly retryNow = (): void => {
@@ -575,7 +580,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     this.clearStableTimer()
     this.startPromise = null
     const stopsBefore = this.stopCount
-    const rebuild = !this.rebuildSpent && getAccessToken() !== null
+    const rebuild = !this.rebuildSpent && isSignedIn()
     if (rebuild) {
       this.rebuildSpent = true
       this.connection = null
@@ -597,7 +602,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     // A listener (or a stop()) already moved on: the restart is theirs. Re-checked AFTER the
     // emit: a listener may have stopped the connection or signed the session out meanwhile.
     if (this.connection !== null) return
-    if (this.stopCount !== stopsBefore || getAccessToken() === null) return
+    if (this.stopCount !== stopsBefore || !isSignedIn()) return
     const attempt = this.start()
     const rebuilt = this.connection
     attempt.catch(() => {

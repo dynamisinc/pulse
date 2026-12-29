@@ -140,6 +140,64 @@ describe('useAlerts: an outage of several minutes', () => {
   })
 })
 
+describe('useAlerts: the /alerts page under the bar', () => {
+  const barAndPage = () => renderHook(
+    () => ({ bar: useAlerts(), page: useAlertsHistory() }),
+    { wrapper: makeWrapper(makeQueryClient()) },
+  )
+
+  it('recovers with the bar when the reads after the reconnect fail', async () => {
+    const { result } = barAndPage()
+    await pass(0)
+    await cutOff()
+    server.alerts = [wireAlert({ id: 'raised-meanwhile', severity: 'emergency' })]
+    server.hubUp = true // back a moment before the API answers
+    await pass(10_000)
+    expect(result.current.page.isError).toBe(true)
+
+    server.apiUp = true
+    await pass(ONE_READ_MS)
+    expect(ids(result.current.bar)).toEqual(['raised-meanwhile'])
+    expect(ids(result.current.page.alerts)).toEqual(['raised-meanwhile'])
+  })
+
+  it('recovers too when the set did not change', async () => {
+    server.alerts = [wireAlert({ id: 'warning', severity: 'emergency' })]
+    const { result } = barAndPage()
+    await pass(0)
+    await cutOff()
+    server.hubUp = true
+    await pass(10_000)
+    expect(result.current.page.isError).toBe(true)
+
+    server.apiUp = true
+    await pass(ONE_READ_MS)
+    expect(ids(result.current.page.alerts)).toEqual(['warning'])
+  })
+
+  it('is not left on the older answer of a first read the bar overtook', async () => {
+    server.hubUp = false
+    let answerFirst = (): void => {}
+    let historyReads = 0
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      const answer = ok({ alerts: server.alerts })
+      const read = !url.includes('history') || historyReads++ > 0
+        ? Promise.resolve(answer)
+        : new Promise<typeof answer>(resolve => { answerFirst = () => resolve(answer) })
+      return read as ReturnType<typeof api.get>
+    })
+    const { result } = barAndPage()
+    await pass(0)
+    server.alerts = [wireAlert({ id: 'raised-meanwhile', severity: 'emergency' })]
+    await pass(ONE_READ_MS)
+    expect(ids(result.current.bar)).toEqual(['raised-meanwhile'])
+
+    answerFirst() // "none", from before the alert
+    await pass(0)
+    expect(ids(result.current.page.alerts)).toEqual(['raised-meanwhile'])
+  })
+})
+
 describe('useAlerts: only the hub is down', () => {
   it('is not left reading on a timer by an old start that fails after a newer one connected', async () => {
     const holds: ReturnType<FakeTransport['fakes'][number]['holdStart']>[] = []

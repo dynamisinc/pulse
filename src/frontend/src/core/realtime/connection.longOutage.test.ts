@@ -279,6 +279,17 @@ describe('when it must not try', () => {
     expect(attempts(transport)).toBe(before)
   })
 
+  it('not even the one immediate rebuild, once another tab has signed in as someone else', async () => {
+    const { transport } = world()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    sessionStorage.setItem(SESSION_MARKER_KEY, 'another-sign-in')
+    transport.latest().triggerClose()
+    await pass(MINUTE)
+    expect(attempts(transport)).toBe(1)
+    expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
+  })
+
   it('once nobody is subscribed', async () => {
     const { network, transport, unsubscribe } = await cutOff()
     network.up = true

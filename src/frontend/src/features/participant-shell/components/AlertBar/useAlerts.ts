@@ -30,10 +30,11 @@
  * a read that failed, the set is read about every {@link ALERTS_FALLBACK_READ_MS}
  * while a session is signed in. Without it one failed resync read left a cancelled
  * alert up until the next push, and the bar could disagree with a weather page,
- * which does re-read. When such a read changes the set, the `/alerts` history is
- * marked stale too, as a push does, so the page under the bar follows it. A failed
- * read keeps the last known set: hiding a warning because the network dropped would
- * be the worse mistake, and the shell's notice says when a live connection was lost.
+ * which does re-read. When such a read changes the set, or is the first to succeed
+ * after a failure, the `/alerts` history is read again too, so the page under the
+ * bar follows it. A failed read keeps the last known set: hiding a warning because
+ * the network dropped would be the worse mistake, and the shell's notice says when a
+ * live connection was lost.
  *
  * ORDER. The returned set is sorted severity-then-recency
  * (`sortAlertsBySeverityThenRecency`) whatever order the server or a push
@@ -94,7 +95,7 @@ export function useAlerts(): readonly Alert[] {
   // Differs per client: a hub restart cuts a whole room off in the same instant.
   const [fallbackMs] = useState(() => ALERTS_FALLBACK_READ_MS * (0.8 + Math.random() * 0.4))
 
-  const { data } = useQuery({
+  const { data, isError, isSuccess } = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchAlerts(signal),
     select: selectSortedAlerts,
@@ -104,15 +105,22 @@ export function useAlerts(): readonly Alert[] {
     },
   })
 
-  // A push and a resync mark the history stale themselves; a fallback read does it here.
+  // A push and a resync refresh the history themselves; a fallback read does it here. A failed
+  // read means the history's own may have failed with it, so the recovery refreshes it as well.
   const alerts = data ?? NO_ALERTS
   const previousRef = useRef(alerts)
+  const failedRef = useRef(false)
   useEffect(() => {
-    if (previousRef.current === alerts) return
+    const changed = previousRef.current !== alerts
     previousRef.current = alerts
-    if (!pushDown) return
-    void queryClient.invalidateQueries({ queryKey: alertsHistoryQueryKey(exerciseId), exact: true })
-  }, [alerts, pushDown, queryClient, exerciseId])
+    const recovered = isSuccess && failedRef.current
+    if (isError) failedRef.current = true
+    else if (isSuccess) failedRef.current = false
+    if (!recovered && !(changed && pushDown)) return
+    // Cancelled first, for the reason given at `cancel` below.
+    const history = { queryKey: alertsHistoryQueryKey(exerciseId), exact: true }
+    void queryClient.cancelQueries(history).then(() => queryClient.invalidateQueries(history))
+  }, [alerts, isError, isSuccess, pushDown, queryClient, exerciseId])
 
   useEffect(() => {
     if (USE_MOCK_ALERTS) return undefined
