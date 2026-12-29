@@ -54,6 +54,7 @@ public sealed class FilterBypassCompositionSweepTests
         ("Data/PulseDbContext.cs", "TEntity", "the definition of IncludingSoftDeleted: its body, which restates the exercise"),
         ("Features/CadenceLink/CadenceLinkMiddleware.cs", "CadenceLinkKeys+People", "People has no global filter; the key row is found by a unique secret hash"),
         ("Features/CadenceLink/CadenceSignOnService.cs", "Enrollments+StaffUsers", OrgJoin),
+        ("Features/DirectMessages/Staff/StaffDmSendService.cs", "DmConversations+DmMessage", "the conversation subquery restates ExerciseId"),
         ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", "Enrollments+Exercises", OrgJoin),
         ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", "Enrollments+Exercises+StaffUsers", OrgJoin),
         ("Features/Identity/Credentials/CredentialTokenService.cs", "Accounts+Exercises", OrgJoin),
