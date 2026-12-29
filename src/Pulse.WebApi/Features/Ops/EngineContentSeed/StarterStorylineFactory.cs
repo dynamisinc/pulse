@@ -136,7 +136,7 @@ public static class StarterStorylineFactory
     }
 
     /// <summary>Orders the supplied handles citizens-first by <see cref="CitizensFirstRank"/>; unknown handles keep their supplied order at the end (stable).</summary>
-    private static List<string> OrderCitizensFirst(IReadOnlyList<string> personaHandles) =>
+    internal static List<string> OrderCitizensFirst(IReadOnlyList<string> personaHandles) =>
         personaHandles
             .Select((handle, index) => (handle, index))
             .OrderBy(pair => CitizensFirstRank.TryGetValue(pair.handle, out var rank) ? rank : int.MaxValue)

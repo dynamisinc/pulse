@@ -438,10 +438,10 @@ export function ExerciseContextProvider({ children }: ExerciseContextProviderPro
   // `resolve`, so consumers' effects do not re-run.
   const refresh = useCallback(() => resolve('refresh'), [resolve])
 
-  // "Try again" on the Reconnecting screen: the same MOUNT resolution, started by a person, so
-  // it may call the token refresh again even inside the cool-down a no-answer refresh started.
-  const retry = useCallback(() => {
-    endRefreshCooldown()
+  // A retry from the Reconnecting screen: the same MOUNT resolution. Only one a person asked for
+  // may call the token refresh again inside the cool-down a no-answer refresh started.
+  const retry = useCallback((asked: boolean) => {
+    if (asked) endRefreshCooldown()
     setState(previous =>
       previous.kind === 'reconnecting' ? { ...previous, retrying: true } : previous,
     )

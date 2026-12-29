@@ -330,6 +330,7 @@ public sealed class TimelineService
                 Text = row.Revision.Note,
                 FallbackText = row.Item.Headline,
                 ContentItemId = row.Item.Id,
+                Retracted = row.Item.Status == ChannelVocabulary.StatusRetracted,
             }),
             query);
 

@@ -8,8 +8,9 @@
  * default/expired session). The un-mocked shipped path is covered separately in
  * `sessionResolver.default.test.ts` (Wave-0 precedent 19).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { resolveSession, isSessionExpired, type Session } from './sessionResolver'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { resolveSession, isSessionExpired, isSessionOver, type Session } from './sessionResolver'
+import { clearTokens, setTokens } from './tokenStore'
 import { SessionExpiredError } from './sessionExpiredError'
 import { api } from '../services/api'
 
@@ -253,5 +254,29 @@ describe('isSessionExpired', () => {
   it('treats an unparseable expiry as expired (fail-closed)', () => {
     const bad = { ...base, expiresAt: 'not-a-date' }
     expect(isSessionExpired(bad, new Date())).toBe(true)
+  })
+})
+
+describe('isSessionOver', () => {
+  const at = (ms: number) => ({ expiresAt: new Date(ms).toISOString() }) as Session
+  afterEach(() => clearTokens())
+
+  it('is not over before its expiry, with or without a refresh token', () => {
+    expect(isSessionOver(at(2000), new Date(1000))).toBe(false)
+  })
+
+  it('is over past its expiry when nothing is stored to renew it', () => {
+    expect(isSessionOver(at(1000), new Date(2000))).toBe(true)
+  })
+
+  it('is not over past its expiry while a refresh token is stored', () => {
+    setTokens({ token: 'a', refreshToken: 'r' })
+    expect(isSessionOver(at(1000), new Date(2000))).toBe(false)
+  })
+
+  it('is over once a refused renewal has cleared the pair', () => {
+    setTokens({ token: 'a', refreshToken: 'r' })
+    clearTokens()
+    expect(isSessionOver(at(1000), new Date(2000))).toBe(true)
   })
 })

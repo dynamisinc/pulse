@@ -22,6 +22,7 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
@@ -56,6 +57,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
 - [Live AI](#live-ai)
+- [Ready-made scenarios](#ready-made-scenarios)
 - [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
@@ -361,6 +363,10 @@ material. These markings are the only exercise wording in the player world.
 
 This section saves on its own. Its **Revert changes** button only affects this section.
 
+The **Top banner text** is also the classification line in every staff header for this exercise, even
+with the banners turned off. Left blank, staff headers read `UNCLASSIFIED // FOUO`. Your own header
+changes when you save; other staff see the change within about 30 seconds.
+
 ---
 
 ## Practice mode
@@ -411,6 +417,61 @@ While either switch is off:
 The text under each switch says what is happening. If it says live AI is not set up on this server, the
 engine is using built-in sample text and the switch has no effect yet. These switches cannot turn on live
 AI on a server that has not been approved for it.
+
+### To tell the AI your scenario
+
+The AI writes the public's posts about one situation. Until you describe yours, it has no story, or it plays the
+built-in sample about a water problem.
+
+1. Go to **Exercise Settings > Live AI** and find **Scenario for the AI**.
+2. In **What has happened**, type the facts the public would know.
+3. In **What the public is worried about**, type one worry in the public's own words.
+4. In **What officials should say**, type the answer that calms people. Players never see it.
+5. Add a **Hashtag** if you want one, and set how long officials have to answer and how fast worry grows.
+6. Select **Save scenario**.
+
+The line above the form says whether the AI is playing it. Before the exercise is live, it starts when the exercise
+goes live. In a live exercise it starts at once, and **AI drafts already waiting for review are still about the old
+story**, so check them before you approve any. If the line says nobody can post for the AI, switch on
+**Include in AI cast** for at least one persona, then save the scenario again.
+
+The scenario survives a server restart, and stops when the exercise ends.
+
+---
+
+## Ready-made scenarios
+
+Pulse and Cadence ship the same three complete, fictional exercises, each about 60 minutes long. Pulse holds the
+accounts, opening posts, news stories and AI scenario. Cadence holds the inject list, objectives and evaluation tasks.
+
+| Scenario | What happens |
+|---|---|
+| **Operation Dark Switch** | A cyberattack locks an electric cooperative's offices, and scammers target its customers. |
+| **Operation Red Signal** | A freight train derails beside a street fair and leaks ammonia. |
+| **Operation Quiet Line** | An ice storm knocks out 911 and most cell service. |
+
+To run one with both products:
+
+1. In Cadence, open **Exercises > Ready-made Scenarios** and create the exercise.
+2. In Pulse, use an exercise with nothing in it yet. Open **Exercise Settings > Ready-made scenarios**, select
+   **Load scenario** and confirm.
+3. On the run sheet, select **Connect Cadence** and make a key. Paste it into the Cadence exercise's settings, then select
+   **Send injects to Pulse** there.
+4. In Pulse, set the start time, add your players, and clear what **Readiness** still lists. The scenario fills in the
+   place name that participants see, unless you already set one.
+5. Start both exercises. Each social media inject is published when a controller fires it in Cadence.
+
+Good to know:
+
+- Load it **on the day of the exercise or the day before**. The opening posts are dated back from the moment you load.
+- You can only load while the exercise is being built or is staged, and one exercise holds one scenario.
+- Loading adds what is missing and leaves everything else as it is, so it is safe to load again if it was interrupted.
+  There is no undo.
+- Some stories stay **drafts**. A Cadence inject with the method **News Page (Pulse)** tells you when to publish each one.
+  Check the facts in a draft first: players may have decided something different.
+- The scenario fills in **Live AI > Scenario for the AI** unless you already typed your own. It does not turn live AI on.
+  The text covers only the first minutes, so that AI accounts do not give away what happens later.
+- Weather arrives as posts. The scenarios add nothing to the Weather site.
 
 ---
 
@@ -700,7 +761,7 @@ player. Each person on it has three things:
 - a **persona**, which is the account they post as;
 - a **personal link**, which signs them in when they tap it.
 
-![The Participants screen, with today's word panel above the roster table.](img/roster.png)
+![The Participants screen's roster table, with each person's link state and actions.](img/roster.png)
 
 The roster table shows **Name**, **Agency**, **Role**, **Sign-in name**, **Persona**, **Link**, **Last
 sign-in**, **Live sessions** and **Access**. **Role** is a job title such as "EOC Liaison". It is not
@@ -787,11 +848,12 @@ today's word, which are much easier for players.
 
 ## Getting players signed in
 
-Players can sign in three ways:
+Players can sign in four ways:
 
 | Way | How it works | Best for |
 |---|---|---|
 | **Personal link or QR code** | The player taps their own link or scans the QR code on their card, and is signed in. Nothing to type. | Everyone. This is the main way. |
+| **Group link** | One link for everyone, shared in the meeting chat or as a QR code. Each guest types a name and joins with a citizen persona. See [To let people add themselves with one group link](#to-let-people-add-themselves-with-one-group-link). | Demos and open sessions where you do not know in advance who is coming. Not for players who need an organization persona. |
 | **Today's word** | On the sign-in page, the player types their **Sign-in name** and **Today's word**. | Anyone who lost their card or link, or is on a new device. |
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 
@@ -1104,6 +1166,8 @@ Work through this list the day before the exercise and again on the morning.
       skipped.
 - [ ] **Today's word** is set for each exercise day, and written down somewhere safe.
 - [ ] Players have the [Participant guide](participant-guide.md) and know who to ask for help.
+- [ ] A week ahead, ask everyone to open `/check` on your Pulse address, on the device and network they will use
+      ([Network requirements](network-requirements.md)).
 - [ ] Test one card or link yourself in a **separate browser or private window**, not your staff
       browser.
 

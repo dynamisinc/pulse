@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social.Engagement;
 using Pulse.WebApi.Features.Social.Threads;
@@ -155,6 +156,9 @@ public sealed partial class PostIngestService
     private readonly ILogger<PostIngestService> _logger;
     private readonly IReplyParentResolver? _replyParentResolver;
     private readonly IParticipantPostProjector? _projector;
+    /// <summary>Why a <see cref="PostAttribution.RefusedAfterEnd"/> post was refused.</summary>
+    public const string ExerciseEndedError = "The exercise has ended, so this was not posted.";
+
     private readonly IPostEngagementReader? _engagementReader;
     private readonly IExerciseClock? _exerciseClock;
     private readonly IPostLinkPreviewReader? _linkPreviews;
@@ -281,6 +285,14 @@ public sealed partial class PostIngestService
         if (prepared.Failure is { } failure)
         {
             return failure;
+        }
+
+        // The last read before the save (#640): PrepareAsync has resolved the scope, so CurrentExerciseId is set here.
+        if (attribution.RefusedAfterEnd
+            && ExerciseLifecycleStates.HasEnded(
+                await _dbContext.ReadStatusAsync(_exerciseContext.CurrentExerciseId!.Value, cancellationToken)))
+        {
+            return PostIngestResult.Invalid(ExerciseEndedError);
         }
 
         // Add the post, its media items AND its telemetry event, then persist ONCE — one unit of work.

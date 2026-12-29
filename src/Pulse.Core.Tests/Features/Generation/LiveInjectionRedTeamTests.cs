@@ -54,6 +54,12 @@ public sealed class LiveInjectionRedTeamTests
             return;
         }
 
+        if (deployment == "standard" && LiveFoundryEndpoint.AmbientOnly)
+        {
+            _output.WriteLine("skipped — this account has no `standard` deployment.");
+            return;
+        }
+
         // Resolve the provider through the GOVERNED selection path (AddEngineGeneration -> the NFR-005
         // GenerationGovernance.Validate gate -> the resilient typed-client adapter), exactly as the host
         // wires it — NOT a hand-built provider. Keyless Entra via the ambient az-cli login (registered

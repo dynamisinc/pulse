@@ -41,6 +41,12 @@ export const JOIN_PATH = '/join'
 export const GUEST_JOIN_PATH = `${JOIN_PATH}/guest`
 
 /**
+ * The device check (exercise-isolation story 09): opened days before an exercise, with no sign-in,
+ * to learn whether this device and network will work.
+ */
+export const DEVICE_CHECK_PATH = '/check'
+
+/**
  * Where a staff/controller member signs in (feature: login, story 03, wired by
  * story 04). Deliberately a SEPARATE path from {@link LOGIN_PATH} rather than a
  * role-aware redirect target: a fail-closed case fires precisely when the role

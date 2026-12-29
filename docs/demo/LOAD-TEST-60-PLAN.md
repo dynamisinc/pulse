@@ -6,7 +6,7 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 | Run | Server | Status |
 |---|---|---|
 | 1 | B1, one instance, build `a6186102` | Run on 24 December. [Failed on one limit](LOAD-TEST-REPORT.md#6-60-users-on-b1-24-december) |
-| 2, the retest | P1v3, one instance | Not run yet. Planned for Monday 28 December. See [Retest on P1v3](#retest-on-p1v3) |
+| 2, the retest | P1v3, one instance, build `81e62f63` | Run on 29 December. [Passed on every limit](LOAD-TEST-REPORT.md#7-60-users-on-p1v3-29-december) |
 
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
 The load, the steps and the limits are the same for both. Only the start time is chosen differently.
@@ -171,7 +171,24 @@ retest each burst should cover it. This makes run 2 slightly harder than run 1, 
 If the first check finds a change that matters, settle it before setting anything up. Don't count on the setup script and
 `--dry-run` to catch it: they don't test joining, the live feed, posts, reactions, firing injects, approving drafts or teardown.
 
+## Run it unattended
+
+**Actions → Load test (UAT) → Run workflow**, on `main`, does the whole [sequence](#sequence) below:
+
+- **check only** (the default) does checks 2 to 6 of the morning recheck, except the live AI switches. It changes nothing and
+  sends no load.
+- **run** does the checks again, then steps 1 to 6: address, exercise, load, teardown, address off, metrics and verdict. About two
+  hours. It is real load with live AI, so agree each run with the owner first.
+- **cleanup only** takes down what an interrupted run left behind.
+
+It signs in to Azure as Deploy Backend does, and reads the staff logins and the bootstrap secret from the App Service's settings, so nobody
+types or stores one. While it runs, a backend deploy waits. The verdict is on the run's page, and the measurements are its
+artifact `load-test-results` (public, like the repository; it holds no join links). The rechecks for #1039 are still done by hand from
+`samples.csv`. Each address works for one run: give the next number in `exercise_host` once its DNS records exist.
+
 ## Sequence
+
+The same by hand.
 
 Allow two and a half hours: about 20 minutes to set up, 65 to run, 10 for the metrics to arrive, 10 to tear down, and the rest
 spare.

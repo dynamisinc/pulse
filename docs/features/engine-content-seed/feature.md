@@ -64,6 +64,7 @@ load-bearing correctness point).
 | 01 | Persona cast seed — the engine's minimum viable cast `[backend]` | E8 arch §5/§14 (narrow, engine-scoped; not COR-020/021) | Complete | #325 |
 | 02 | Starter storyline factory — one canned, in-memory storyline `[backend]` | E8 arch §1.1/§6.1 | Complete | #326 |
 | 03 | Loop-registration seed endpoint — `POST /api/ops/seed-engine-content` `[backend]` `[TIER-2]` | E8 arch §1.2/§2/§14, NFR-009 (COR-001, XC-004) | Complete | #327 |
+| 04 | [Staff type the scenario the AI plays](04-type-your-own-scenario.md) `[backend]` `[frontend]` | ADP-011, ADP-020, CTL-034 (COR-001, XC-004) | Complete | — |
 
 ## Dependencies
 **Delivered, reused unchanged:** `engine-runtime` (Complete — `ReactionLoopHost`,
@@ -105,7 +106,8 @@ loop would be reading a *different* object. Story 03 must resolve `Autonomy` fro
 called out explicitly in story 03's ACs and is the single most important correctness detail in this
 feature.
 
-**Storyline persistence — deliberately deferred (Tier-2, flagged).** `Storyline` has no `DbSet` and no
+**Storyline persistence — deliberately deferred (Tier-2, flagged).** _Closed by story 04: the scenario and the story's
+progress are stored per exercise and come back after a restart._ `Storyline` has no `DbSet` and no
 authoring endpoint; this feature does not add either. Story 02 constructs one canned storyline
 **in memory**, fresh, every time the seed endpoint runs. Accepted Phase-1 limitation: a host restart
 (the registry is in-memory) or a deliberate re-seed call discards whatever intensity/phase progress had

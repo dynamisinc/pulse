@@ -35,7 +35,8 @@ What this means for you:
   role label appear only in the console.
 - **Never show the console to participants.** If you need to see what they see, use **Preview as participant**
   (below), or keep a separate participant device signed in.
-- **The console header has a classification line** (`UNCLASSIFIED // FOUO`) and the words **Controller Console**.
+- **The console header has a classification line** (the exercise's top banner text, or `UNCLASSIFIED // FOUO`
+  when none is set) and the words **Controller Console**.
   If you can see those, you are looking at the staff world.
 
 ### Scenario time and wall-clock time
@@ -50,6 +51,15 @@ The console shows both, Cadence-style:
 - When you compose a post, the panel shows **SCENARIO**, **WALL·UTC** and **OPERATOR** (your role). Only the
   scenario time is stamped on the post.
 - The run sheet and Live world show scenario times (Live world names the time zone: **SCENARIO TIME · …**).
+
+How **SCENARIO** compares with real time in the exercise's time zone:
+
+- **Before the clock starts**, it shows real time. It is not counting scenario time yet.
+- **When the clock starts**, it starts at the current date and time. You cannot set a fictional scenario date,
+  and there is no control to set the clock or jump it forward.
+- **After a Freeze**, it is behind real time by the length of the freeze, because frozen time does not count.
+- **LOCAL** uses your own device's time zone, so it can differ from **SCENARIO** by whole hours. That gap is
+  expected.
 
 > **Tip:** When you brief a time to players or evaluators, use the scenario clock in the header, never your
 > watch.
@@ -185,6 +195,7 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | Media the injects need (photos, videos) is in the library | Composer → **From library** |
 | ☐ | **White noise** is at the level you want for the opening (often **Off** until StartEx) | Steering row |
 | ☐ | The pause tier is what you expect. Many teams rest at **ENGINE PAUSED** before StartEx; it must **never** be **WORLD FROZEN** when players arrive | **Pause** pill |
+| ☐ | **SCENARIO** and **LOCAL** match, allowing for the time zone. If the clock is already running and well behind, tell Dynamis support before StartEx | Staff header ([Scenario time](#scenario-time-and-wall-clock-time)) |
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
 | ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
@@ -254,7 +265,8 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   PAUSED**) and select **Resume**. Do not select **Change**: that applies a pause tier again. Then check that the
 >   engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set a white noise level if you want
 >   background chatter.
-> - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
+> - **End exercise** is greyed out with a lock and "End is turned off for this exercise." If it has no lock, do
+>   not press it, and tell Dynamis support (see [Ending the exercise](#ending-the-exercise-endex)).
 
 Next to **Start exercise** a short line shows the planner's readiness check, for example "Readiness: all
 blocking items done" or "Readiness: 2 blocking items open — starting is still allowed". It is information
@@ -265,12 +277,21 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 
 ### Ending the exercise (EndEx)
 
-> **Warning: never press End exercise in the shared demo exercise.** EndEx cannot be undone, and the demo reset
-> does not restore an ended exercise: it puts back the content, the clock and the pause state, but not the
-> exercise state. An ended demo stays ended for everyone who uses it afterwards. To finish a demo or a training
-> session, select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to **Off**. If you
-> froze the world during the session, **Resume** before you leave: the scenario clock does not advance while the
-> world is frozen.
+> **In the shared demo exercise, End is turned off.** EndEx cannot be undone, and the demo reset does not restore
+> an ended exercise: it puts back the content, the clock and the pause state, but not the exercise state. So
+> Dynamis operations protect the demo exercise: **End exercise** is greyed out with a lock icon, and the line
+> beside it reads "End is turned off for this exercise." Pressing it does nothing, and the server refuses End
+> however it is asked. Everything else in the console works as normal.
+>
+> **Finishing a demo session.** EndEx is spoken, not pressed: the exercise director announces it, and the
+> exercise stays **LIVE** (players see no ended banner and can still post). Then either **Freeze world** to hold
+> the screens still, or select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to
+> **Off**. If you froze the world, **Resume** before you leave: the scenario clock does not advance while the
+> world is frozen. Tell Dynamis staff the session is over, so they can reset the demo before the next one.
+>
+> **If End has no lock in the demo exercise**, the protection is not active there. Do not press it, and tell
+> Dynamis support. Any other exercise used for a demo or rehearsal is protected only if Dynamis operations
+> have listed it.
 
 1. Select **End exercise**.
 2. In **End the exercise?**, read the exercise name, then type `END` in **Type END to confirm**.
@@ -288,19 +309,16 @@ write. Anyone who opens or reloads Pulse after EndEx sees the same read-only vie
 what happened. On the staff side, white noise stops (its status line reads **Stopped: the exercise has ended**),
 ambient chatter stops, and a Freeze is refused.
 
-**What EndEx does not stop.** EndEx closes the exercise to players. It does not stop the staff side or the AI
-engine:
+**What stops with it.** Once the exercise ends, Pulse publishes no more injects and no more AI posts:
 
-- The scenario clock keeps running.
-- A burst that is still firing keeps posting its remaining posts.
-- **Fire**, **Fire next** and **Retry** on the run sheet still publish.
-- **Post as a persona** still publishes.
-- The AI engine keeps drafting. **Approve** still publishes, and while **Swamped mode** is on, an undecided burst
-  still posts when its countdown ends.
+- A burst that is still firing stops where it is.
+- **Fire**, **Fire next** and **Retry** are refused, with the reason. That includes an inject fired from Cadence.
+- The AI stops drafting. A draft whose countdown ends is held, and **Approve** is refused.
 
-A post made after EndEx is not pushed into a page a player already has open, but it is saved in the exercise, so a
-player who reloads or opens Pulse afterwards can see it. Close out by hand before you end (the steps are in the
-**Important** box below), and stop firing and posting once the pill reads **ENDEX**.
+**What EndEx does not stop.** The scenario clock keeps running, and **Post as a persona** still publishes. Stop posting
+as a persona once the pill reads **ENDEX**: a player who reloads or opens Pulse afterwards can see it.
+
+The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has ended.
 
 #### On a tablet
 
@@ -312,18 +330,13 @@ once, so a double tap or a stray touch cannot end the exercise. The typed `END`,
 log entry are the same as on a desktop. **Cancel** (or Esc on a hardware keyboard) closes the dialog and puts you
 back on **End exercise**.
 
-> **Important: EndEx does not stop injects or the AI engine on its own.** A burst that is still firing, an inject
-> you fire late, a burst you approve late, or one Swamped mode auto-sends is still published after EndEx. The
-> exceptions are **white noise** and **ambient chatter**: both stop at EndEx ([section 10](#ambient-chatter)).
+> **Important: let your last burst finish first.** EndEx cuts off a burst that is still **Firing**.
 >
-> Close out by hand, in this order:
+> Close out in this order:
 >
 > 1. Let any burst that is still **Firing** finish, or **Hold** it ([section 5](#5-the-run-sheet)).
-> 2. Set **white noise** to **Off** ([section 8](#8-white-noise-background-chatter)).
-> 3. Stop the engine: **Pause engine** ([section 9](#9-pausing-and-freezing)) and set the engine switch to
->    **ENGINE · STOPPED** ([section 10](#10-the-ai-engine)). Turn **Swamped mode** off. Do this before EndEx.
-> 4. Select **End exercise** as above.
-> 5. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
+> 2. Select **End exercise** as above.
+> 3. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
 >    read-only view with the "exercise has ended" banner.
 
 ### Who can start and end
@@ -749,8 +762,8 @@ frozen time does not count.
 - **A server restart does not undo a pause.** If Pulse restarts mid-exercise, the pause tier, the scenario clock and
   the holding page come back exactly as they were. A running clock counts the downtime as elapsed scenario time; a
   frozen clock stays at its frozen minute.
-- **The engine settings do not survive a restart.** After a restart, check the engine switch and autonomy
-  ([section 10](#10-the-ai-engine)).
+- **A restart never makes the AI bolder.** A stopped engine stays stopped and a switch to the offline generator stays in
+  place. Automatic sending, Swamped mode and ambient chatter go back to off ([section 10](#10-the-ai-engine)).
 - A director-only "break fiction" broadcast to all participants is not yet available. Use **Freeze world** with
   the out-of-fiction page instead.
 
@@ -921,8 +934,9 @@ The escalation dial in the steering row shows each storyline's actual intensity 
 arrow keys on the track to set a **TARGET**; the engine moves the storyline toward it while it is in the Escalating
 or Peak phase.
 
-> **Note:** The engine settings, the engine switch and Swamped mode reset if the Pulse server restarts. After any
-> restart, check the engine bar before you carry on.
+> **Note:** If the Pulse server restarts, the AI carries on with the same story. A stopped engine stays stopped, and a
+> switch to the offline generator stays in place. Everything that lets the AI post without you (automatic sending,
+> Swamped mode, ambient chatter) goes back to off. After any restart, check the engine bar before you carry on.
 
 ## 11. Personas
 
@@ -1202,7 +1216,7 @@ queue is docked below them.*
 - **Always visible in the header:** the exercise name and your role (for example **CONTROLLER**), the
   **SCENARIO** clock, the state
   pill (**LIVE**, **INJECTS PAUSED**, **ENGINE PAUSED**, **WORLD FROZEN**; it always has a dot and
-  words, never colour alone) and `UNCLASSIFIED // FOUO`. On a narrow portrait screen the state pill
+  words, never colour alone) and the classification line. On a narrow portrait screen the state pill
   and the marking stack in one cell.
 - **The ⋯ (More header options) button:** below 1280 px the **LOCAL** wall clock, the staff presence
   avatars (with their names listed) and **Preview as participant** live behind this button. While a

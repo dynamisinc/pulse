@@ -1,0 +1,309 @@
+{
+  "key": "dark-switch",
+  "name": "Operation Dark Switch",
+  "theme": "Cyberattack",
+  "place": "Larkmoor County",
+  "worldName": "Port Ellery",
+  "summary": "Ransomware locks the offices of an electric cooperative and slows the 911 center. Scammers and an impostor account move in on worried customers while crews restore power by hand.",
+  "aiScenario": {
+    "situation": "Power has just gone out in several parts of Port Ellery in Larkmoor County, on a calm day. Harbor Street and Alder Court are dark. Larkmoor Electric Cooperative's phone line rings without an answer and its outage map is not updating. Nobody has said why. Residents do not know how long it will last. They only know what has been posted or reported so far, and they do not guess at the cause as if it were a fact.",
+    "concern": "When will the power be back, and is my information safe?",
+    "expectation": "Say which areas are out, what is being done and when the next update comes. Admit what is not known yet. Answer rumors with facts. Say how to reach 911 and what it is for. Say how customers can tell a real message from a false one. Give people on medical equipment a place to go.",
+    "hashtag": "#PortEllery",
+    "responseWindowMinutes": 10,
+    "pace": "standard"
+  },
+  "personas": [
+    {
+      "handle": "LarkmoorElectric",
+      "displayName": "Larkmoor Electric Cooperative",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Your member-owned electric cooperative. Serving 41,000 homes and businesses in Larkmoor County.",
+      "voiceNotes": "Careful, plain and local. Says what crews are doing and when the next update comes. Never guesses.",
+      "avatar": "agency-hexagon-compass-amber",
+      "inAiCast": false
+    },
+    {
+      "handle": "LarkmoorElecHelp",
+      "displayName": "Larkmoor Electric Support",
+      "personaType": "bad-actor",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Customer help for Larkmoor Electric members. Message us any time.",
+      "voiceNotes": "Pretends to be the electric cooperative. Urgent and official in tone. Pushes people to pay or share a login.",
+      "avatar": "bad-actor-short-brown-grey",
+      "inAiCast": false
+    },
+    {
+      "handle": "LarkmoorEM",
+      "displayName": "Larkmoor County Emergency Management",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Official account of Larkmoor County Emergency Management.",
+      "voiceNotes": "Calm and direct. One action per post. Points people to the right number.",
+      "avatar": "agency-shield-cross-navy",
+      "inAiCast": false
+    },
+    {
+      "handle": "PortElleryPD",
+      "displayName": "Port Ellery Police",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Port Ellery Police Department. For emergencies call 911.",
+      "voiceNotes": "Short and practical. Traffic, safety and where not to go.",
+      "avatar": "agency-shield-star-crimson",
+      "inAiCast": false
+    },
+    {
+      "handle": "ElleryRegional",
+      "displayName": "Ellery Regional Hospital",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Caring for Port Ellery and Larkmoor County.",
+      "voiceNotes": "Reassuring and precise. Says who should come in and who should not.",
+      "avatar": "agency-ring-chevrons-green",
+      "inAiCast": false
+    },
+    {
+      "handle": "MetroDesk9",
+      "displayName": "Metro Desk 9",
+      "personaType": "news-outlet",
+      "audienceBand": "large",
+      "verified": true,
+      "bio": "Local news, weather and traffic, around the clock.",
+      "voiceNotes": "Broadcast-news cadence, headline first. Attributes every claim. Reports what is confirmed and what is not.",
+      "avatar": "news-outlet-broadcast-waves-indigo",
+      "inAiCast": true
+    },
+    {
+      "handle": "TheScoopHQ",
+      "displayName": "The Scoop",
+      "personaType": "influencer",
+      "audienceBand": "mid",
+      "verified": false,
+      "bio": "The stories they do not want you to see.",
+      "voiceNotes": "Sensational and quick. Repeats rumors as questions. Never waits for confirmation.",
+      "avatar": "influencer-sunglasses-coral",
+      "inAiCast": false
+    },
+    {
+      "handle": "dana_okafor",
+      "displayName": "Dana Okafor",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Teacher. Looking after Dad. Port Ellery born and raised.",
+      "voiceNotes": "Worried but polite. Asks exact questions about home oxygen and wants an official to answer.",
+      "avatar": "citizen-afro-yellow",
+      "inAiCast": true
+    },
+    {
+      "handle": "reggietran_eats",
+      "displayName": "Reggie Tran",
+      "personaType": "citizen",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Banh mi and bad jokes. Find the truck on Harbor Street.",
+      "voiceNotes": "Friendly, funny under stress. Talks about losing a day of business and helping neighbors.",
+      "avatar": "citizen-buzz-stubble-blue",
+      "inAiCast": true
+    },
+    {
+      "handle": "mjpruitt_lineman",
+      "displayName": "M.J. Pruitt",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "37 years on the lines. Retired. Mostly fishing.",
+      "voiceNotes": "Dry and knowledgeable. Explains how power crews work. Impatient with rumors.",
+      "avatar": "citizen-beard-cap-navy",
+      "inAiCast": true
+    },
+    {
+      "handle": "priya_sunnybrook",
+      "displayName": "Priya Raman",
+      "personaType": "citizen",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Mom of two. I run the Sunnybrook parents group.",
+      "voiceNotes": "Organized and anxious. Passes on what other parents say and asks whether it is true.",
+      "avatar": "citizen-curly-teal",
+      "inAiCast": true
+    },
+    {
+      "handle": "sam_streetcheck",
+      "displayName": "Sam Delgado",
+      "personaType": "influencer",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Traffic, potholes and city life in Port Ellery.",
+      "voiceNotes": "Fast eyewitness updates from the street. Exclamation marks. Usually accurate.",
+      "avatar": "influencer-curly-violet",
+      "inAiCast": true
+    },
+    {
+      "handle": "ellerydiner",
+      "displayName": "Ellery Diner",
+      "personaType": "business",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Breakfast all day since 1961. Corner of Harbor and 2nd.",
+      "voiceNotes": "Warm small-business voice. Offers coffee, asks about card readers and refrigerators.",
+      "avatar": "business-ring-dot-gold",
+      "inAiCast": true
+    },
+    {
+      "handle": "kolton_b",
+      "displayName": "Kolton Baird",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "junior at port ellery high. band kid.",
+      "voiceNotes": "Lowercase and sarcastic. Bored, then worried. Shares screenshots before checking them.",
+      "avatar": "citizen-short-grey-glasses",
+      "inAiCast": true
+    },
+    {
+      "handle": "ruthann_v",
+      "displayName": "Ruth Ann Vickers",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Grandmother of six. Garden club.",
+      "voiceNotes": "Polite and formal. Easily alarmed by messages about her account. Asks before she pays.",
+      "avatar": "citizen-bun-blonde-red",
+      "inAiCast": true
+    }
+  ],
+  "openingPosts": [
+    {
+      "author": "ellerydiner",
+      "hoursBefore": 3,
+      "text": "Pie of the day is peach. That is the whole announcement.",
+      "like": 46,
+      "repost": 4,
+      "reply": 7
+    },
+    {
+      "author": "sam_streetcheck",
+      "hoursBefore": 5,
+      "text": "Harbor Street paving is finally done and it is smooth as glass. Enjoy it before they dig it up again.",
+      "like": 88,
+      "repost": 9,
+      "reply": 14
+    },
+    {
+      "author": "LarkmoorElectric",
+      "hoursBefore": 8,
+      "text": "Tree crews are working along Mill Road this week. Expect short lane closures. Power stays on.",
+      "like": 31,
+      "repost": 6,
+      "reply": 2
+    },
+    {
+      "author": "reggietran_eats",
+      "hoursBefore": 11,
+      "text": "Sold out of lemongrass pork again. You people are animals and I love you.",
+      "like": 73,
+      "repost": 5,
+      "reply": 11
+    },
+    {
+      "author": "priya_sunnybrook",
+      "hoursBefore": 20,
+      "text": "Sunnybrook parents: lost and found table at the school is overflowing. Please claim your water bottles.",
+      "like": 19,
+      "repost": 1,
+      "reply": 6
+    },
+    {
+      "author": "mjpruitt_lineman",
+      "hoursBefore": 26,
+      "text": "Three fish. All of them small. Good day anyway.",
+      "like": 42,
+      "repost": 0,
+      "reply": 9
+    },
+    {
+      "author": "LarkmoorEM",
+      "hoursBefore": 30,
+      "text": "Good weekend job: write down the phone numbers you need and keep the paper in your kitchen drawer. Your phone will not always be charged.",
+      "like": 57,
+      "repost": 21,
+      "reply": 4
+    },
+    {
+      "author": "kolton_b",
+      "hoursBefore": 33,
+      "text": "band practice ran 40 min over because nobody can count to seven",
+      "like": 61,
+      "repost": 3,
+      "reply": 12
+    },
+    {
+      "author": "ruthann_v",
+      "hoursBefore": 45,
+      "text": "Garden club plant swap is Saturday at the library. I have far too many tomatoes started.",
+      "like": 24,
+      "repost": 2,
+      "reply": 5
+    },
+    {
+      "author": "MetroDesk9",
+      "hoursBefore": 50,
+      "text": "Port Ellery council approves new lights for the riverside path. Work starts next month.",
+      "like": 66,
+      "repost": 12,
+      "reply": 8
+    }
+  ],
+  "articles": [
+    {
+      "ref": "riverside-lights",
+      "outlet": "courier-ledger",
+      "headline": "Riverside path to get new lights next month",
+      "dek": "Council backs the plan after two years of requests from evening walkers.",
+      "category": "Local",
+      "bylineName": "Elena Marsh",
+      "bodyHtml": "<p>Port Ellery will put 62 new lights along the riverside path, the city council decided this week. Walkers and cyclists have asked for them for two years.</p><p>Work starts next month and should take about five weeks. The path will stay open, with short detours near the boathouse.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "coop-anniversary",
+      "outlet": "metro-desk-9",
+      "headline": "Larkmoor Electric marks 80 years of member ownership",
+      "dek": "The cooperative began with 212 farms and now serves 41,000 homes and businesses.",
+      "category": "Community",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>Larkmoor Electric Cooperative is marking 80 years since its first line was switched on. The utility began with 212 farms and is still owned by the people it serves.</p><p>Members can visit the Mill Road yard this weekend to meet line crews and see the trucks up close.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "attack-confirmed",
+      "outlet": "metro-desk-9",
+      "headline": "Larkmoor Electric says computer attack is slowing repairs",
+      "dek": "Crews are restoring power by hand. The cooperative says the grid itself is under its control.",
+      "category": "Local",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>Larkmoor Electric Cooperative says an attack on its office computers is slowing work to restore power in parts of Port Ellery. Its outage map and phone line are not working.</p><p>The cooperative says its crews remain in control of the power lines and are switching them by hand. It has not said when all customers will have power again.</p><p>County officials say 911 is answering calls. They ask people to call only in an emergency.</p><p>Metro Desk 9 has not been able to confirm claims online that customer records were taken.</p>",
+      "publishOnLoad": false,
+      "kicker": "Developing",
+      "breaking": "Computer attack slows power repairs"
+    },
+    {
+      "ref": "scam-warning",
+      "outlet": "courier-ledger",
+      "headline": "What to do if you get a message about your power bill",
+      "dek": "Fake accounts are asking Larkmoor customers to pay. Here is how to check.",
+      "category": "Local",
+      "bylineName": "Elena Marsh",
+      "bodyHtml": "<p>Some Larkmoor Electric customers have received messages that say they must pay now or lose power. Do not pay and do not share a password.</p><p>Check for the verified mark on the account. Call the number printed on your paper bill, not one from a message. If you have already paid, call your bank first and then the police non-emergency line.</p>",
+      "publishOnLoad": false
+    }
+  ]
+}
