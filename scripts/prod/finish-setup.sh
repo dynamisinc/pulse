@@ -50,7 +50,7 @@ finish() { # app repo web-app address...
 
   for address in "${@:4}"; do connect "$site" "$rg" "$host" "$address"; done
 }
-finish pulse dynamisinc/pulse app-pulse-api-prod-dynamis pulse.cobrasoftware.com rehearsal.pulse.cobrasoftware.com
+finish pulse dynamisinc/pulse app-pulse-api-prod-dynamis pulse.cobrasoftware.com rehearsal.pulse.cobrasoftware.com rehearsal2.pulse.cobrasoftware.com
 finish cadence dynamisinc/cadence app-cadence-api-prod cadence.cobrasoftware.com
 
 if [ "$LEFT" = 0 ]; then printf '\nDone.\n'; else printf '\nNot finished yet: see above.\n'; exit 1; fi

@@ -3,7 +3,7 @@
 **Status:** Written 2026-12-25. **Not run yet.** Correct this file as you go.
 
 Production runs one server, and [each exercise has its own site address](features/exercise-isolation/EXERCISE-ADDRESS-HOSTING-OPTIONS.md).
-Step 5 sets up three exercises: one that only holds the staff accounts, the rehearsal, and the demo.
+Step 5 sets up four exercises: one that only holds the staff accounts, two rehearsals, and the demo.
 
 | | Pulse | Cadence |
 |---|---|---|
@@ -149,43 +149,45 @@ Run `scripts/prod/finish-setup.sh` again: it prints the records to set and, once
 
 ## 5. Set up the exercises
 
-A ready-made scenario loads only while an exercise is in **build**, and no exercise goes back to build. So the rehearsal and the
-demo are separate exercises:
+A ready-made scenario loads only while an exercise is in **build**, and no exercise goes back to build. So each rehearsal and
+the demo are separate exercises:
 
 | Exercise | Address | Made by |
 |---|---|---|
 | Setup: staff accounts only, players never see it | `app-pulse-api-prod-dynamis.azurewebsites.net` | the bootstrap call; it is live at once |
 | Demo | `pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
 | Rehearsal | `rehearsal.pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
+| Second rehearsal | `rehearsal2.pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
 
-Do this at least a day before the rehearsal, **in this order**. Do not set `VITE_SEND_SITE_ADDRESS` before part 3: until then
+Do this at least a day before the first rehearsal, **in this order**. Do not set `VITE_SEND_SITE_ADDRESS` before part 3: until then
 the site opens the setup exercise, which is how `orgadmin1` gets in.
 
 1. **Setup exercise.** `POST /api/ops/bootstrap-exercise`, as in
    [the UAT steps](features/login/06-uat-goLive-config-runbook.md), with `hostname` set to
    `app-pulse-api-prod-dynamis.azurewebsites.net` and a neutral name such as `Setup`. Assign `controller1` and `planner1`, and
    `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself.
-2. **The other two.** Sign in at `https://pulse.cobrasoftware.com/staff/login` as `orgadmin1`. Select the exercise badge in the
-   header, choose **Back to organization**, open **Exercise Management** and create both. **Type the full host name from the
+2. **The other three.** Sign in at `https://pulse.cobrasoftware.com/staff/login` as `orgadmin1`. Select the exercise badge in the
+   header, choose **Back to organization**, open **Exercise Management** and create all three. **Type the full host name from the
    table:** it cannot be changed later. `orgadmin1` becomes a planner in each. Assign `controller1`, `planner1` and the other
-   staff to both. Note both ids.
+   staff to all three. Note their ids.
 3. **Let each site open its own exercise:**
    ```bash
    gh variable set VITE_SEND_SITE_ADDRESS --env production --body true --repo dynamisinc/pulse
    ```
-   Then run **Deploy Frontend** with `production`. Open both addresses: each must name its own exercise. The rehearsal address
-   needs its own CNAME, `rehearsal.pulse`; `finish-setup.sh` prints it and connects it. The free site plan allows two addresses,
-   and these are the two.
+   Then run **Deploy Frontend** with `production`. Open all three addresses: each must name its own exercise. The rehearsal
+   addresses need their own CNAMEs, `rehearsal.pulse` and `rehearsal2.pulse`; `finish-setup.sh` prints and connects them. Three
+   addresses need the Standard site plan, so run **Deploy Infrastructure** with `staticWebAppSku = 'Standard'` before that.
 4. **Server settings, in one pull request:** in `prod.bicepparam`, put the demo's id in `endLockedExerciseIds` and
-   `<rehearsal id>=https://rehearsal.pulse.cobrasoftware.com` in `exerciseSites`. Run **Deploy Infrastructure**. This restarts
-   the API. Without the second value the rehearsal's join links open the demo.
+   `<rehearsal id>=https://rehearsal.pulse.cobrasoftware.com,<second id>=https://rehearsal2.pulse.cobrasoftware.com` in
+   `exerciseSites`. Run **Deploy Infrastructure**. This restarts the API. Without the second value the rehearsals' join links
+   open the demo.
 5. **Load the scenario** in each, while it is in build: **Exercise Settings > Ready-made scenarios**. Load the demo's on the day
    or the day before, because its opening posts are dated back from the load.
 6. **Connect Cadence**, once per exercise: open the run sheet in Pulse, choose **Connect Cadence**, make a key and paste it into
    the settings of the matching exercise in production Cadence.
 
-**Never run `Invoke-DemoReset.ps1` on either one.** It loads an older story, and it cannot undo a rehearsal. A second rehearsal
-needs a new exercise with its own address, and a third address needs the Standard site plan, $9 a month.
+**Never run `Invoke-DemoReset.ps1` on any of them.** It loads an older story, and it cannot undo a rehearsal. Another rehearsal
+needs a new exercise with its own address.
 
 ## 6. Turn on the AI
 
@@ -243,8 +245,9 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
   |---|---|---|
   | Server | P1v3, $124 | B1, $13 |
   | Database | S3, $147 | S2, $74 |
+  | Site | Standard, $9 (three addresses) | Free |
 
-  That is **$358**. AI use, email, logs and file storage come on top. AI measured about $0.61 for each hour of exercise.
+  That is **$367**. AI use, email, logs and file storage come on top. AI measured about $0.61 for each hour of exercise.
 - **Changing a database's size:** `sqlDtus` in `prod.bicepparam` (50 = S2, 100 = S3, 200 = S4 at $294), then **Deploy
   Infrastructure**. Connections drop for a moment at the end, so never during an exercise.
 - **Per app:** in the portal, open the production subscription, **Cost analysis**, and group by **Resource group name** or by
