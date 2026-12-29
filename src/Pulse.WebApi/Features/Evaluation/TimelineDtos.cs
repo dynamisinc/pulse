@@ -57,9 +57,22 @@ public sealed class TimelineItemDto
     [JsonPropertyName("origin")]
     public required string Origin { get; init; }
 
-    /// <summary>The human behind the row (COR-018, staff-only); <c>null</c> when unknown, and always for engine and noise.</summary>
+    /// <summary>
+    /// The human behind the row's action (COR-018, staff-only); <c>null</c> when unknown. Engine and noise content never
+    /// names one, except on its own staff actions: a visible revision, and a <c>takedown</c> row, which names the staff user
+    /// from the server's <c>post_taken_down</c> record (evaluation-timeline story 07; <c>null</c> for older takedowns).
+    /// </summary>
     [JsonPropertyName("actingHumanName")]
     public required string? ActingHumanName { get; init; }
+
+    /// <summary>
+    /// On a <c>takedown</c> row with a server <c>post_taken_down</c> record (evaluation-timeline story 07): the takedown
+    /// category, one of <c>inappropriate</c>, <c>pii</c>, <c>real-world-reference</c> or <c>other</c>. Omitted from the
+    /// JSON on every other row, and on takedowns with no record (older ones). Additive and optional.
+    /// </summary>
+    [JsonPropertyName("takedownCategory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TakedownCategory { get; init; }
 
     /// <summary>A plain-text excerpt, at most 500 characters.</summary>
     [JsonPropertyName("text")]

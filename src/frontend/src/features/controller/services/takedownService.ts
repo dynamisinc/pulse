@@ -49,23 +49,18 @@ import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { postStore } from '@/features/social/services/postStore'
 import { removedPosts } from '@/features/social/services/removedPosts'
+import {
+  isTakedownCategory,
+  TAKEDOWN_CATEGORIES,
+  type TakedownCategory,
+} from './takedownCategories'
 
-/** The four incident categories the endpoint accepts (exact, lower-case). */
-export type TakedownCategory = 'inappropriate' | 'pii' | 'real-world-reference' | 'other'
-
-/** One category as the picker offers it: the wire value and its controller-facing label. */
-export interface TakedownCategoryOption {
-  readonly value: TakedownCategory
-  readonly label: string
-}
-
-/** The picker's options, in the order the story lists them. */
-export const TAKEDOWN_CATEGORIES: readonly TakedownCategoryOption[] = [
-  { value: 'inappropriate', label: 'Inappropriate' },
-  { value: 'pii', label: 'PII' },
-  { value: 'real-world-reference', label: 'Real-world reference' },
-  { value: 'other', label: 'Other' },
-]
+export {
+  isTakedownCategory,
+  TAKEDOWN_CATEGORIES,
+  type TakedownCategory,
+  type TakedownCategoryOption,
+} from './takedownCategories'
 
 /** The category pre-selected in the picker, and the server's own default for an absent one. */
 export const DEFAULT_TAKEDOWN_CATEGORY: TakedownCategory = 'other'
@@ -81,11 +76,6 @@ export const REQUEST_TIMEOUT_MS = 10_000
  */
 export function isPostRemoved(postId: string): boolean {
   return removedPosts.has(postId)
-}
-
-/** True when `value` is one of the four wire categories (a runtime check for untyped input). */
-export function isTakedownCategory(value: unknown): value is TakedownCategory {
-  return TAKEDOWN_CATEGORIES.some(option => option.value === value)
 }
 
 /** A failed takedown. `message` is plain text meant to be shown to the controller as-is. */

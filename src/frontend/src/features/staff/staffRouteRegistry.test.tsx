@@ -38,13 +38,14 @@ const PORTAL_GATED_IDS: readonly string[] = ['portal-setup', 'top-stories-board'
 // its own tests offer it.
 vi.mock('@/core/config/offeredFeatures', async () => {
   const stub = await import('@/test/offeredFeatures')
-  stub.hideChannels('press')
+  // Direct messages has its own entry tests (features/controller/directMessages).
+  stub.hideChannels('press', 'direct-messages')
   return stub.offeredFeaturesMock()
 })
 
 beforeEach(() => {
   resetOfferedFeatures()
-  hideChannels('press')
+  hideChannels('press', 'direct-messages')
 })
 
 describe('STAFF_ROUTE_REGISTRY — shape', () => {

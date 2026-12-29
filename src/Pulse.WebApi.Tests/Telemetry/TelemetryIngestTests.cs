@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Helpers;
 
 /// <summary>
@@ -158,6 +159,40 @@ public class TelemetryIngestTests
         var accepted = await client.PostAsync(TelemetryUri, JsonContent(view));
 
         accepted.StatusCode.Should().Be(HttpStatusCode.Accepted, "article_view is the participant surfaces' view event");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("participant")]
+    [InlineData("staff")]
+    [InlineData("readonly")]
+    public async Task PostTakenDown_IsRefusedWith400_ForEverySessionKind_AndPersistsNothing(string kind)
+    {
+        // Evaluation-timeline story 07: the evaluator timeline names who took a post down from this type, so no session,
+        // staff included, may write it over HTTP; only PostTakedownService does. Case and spacing variants are refused too.
+        var exerciseId = Guid.NewGuid();
+        await using var factory = CreateFactory(exerciseId, kind: kind);
+        using var client = factory.CreateClient();
+
+        foreach (var forged in new[] { "post_taken_down", "POST_TAKEN_DOWN", "post_taken_down " })
+        {
+            var eventId = Guid.NewGuid().ToString();
+            var refused = await client.PostAsync(TelemetryUri, JsonContent(TakedownShapedEnvelope(eventId, exerciseId, forged)));
+
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a {0} session must not write '{1}'", kind, forged);
+            await AssertNotPersisted(eventId);
+        }
+
+        if (kind == "staff")
+        {
+            // Control: the same envelope as the console's own steering_action is accepted, so the 400 above is the type.
+            var controlId = Guid.NewGuid().ToString();
+            var control = TakedownShapedEnvelope(controlId, exerciseId, "steering_action");
+            control["channel"] = "system";
+
+            var accepted = await client.PostAsync(TelemetryUri, JsonContent(control));
+
+            accepted.StatusCode.Should().Be(HttpStatusCode.Accepted, "the console's takedown steering_action stays client-writable");
+        }
     }
 
     [RequiresDockerFact]
@@ -485,6 +520,18 @@ public class TelemetryIngestTests
 
     private static StringContent JsonContent(object body)
         => new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+    /// <summary>A takedown-shaped envelope (system actor naming a human, post target, category payload) of <paramref name="eventType"/>.</summary>
+    private static Dictionary<string, object?> TakedownShapedEnvelope(string eventId, Guid exerciseId, string eventType)
+    {
+        var envelope = ValidEnvelope(eventId, exerciseId.ToString());
+        envelope["eventType"] = eventType;
+        envelope["actor"] = new Dictionary<string, object?> { ["kind"] = "system", ["actingHumanId"] = "someone-else" };
+        envelope.Remove("origin");
+        envelope["target"] = new Dictionary<string, object?> { ["entityType"] = "post", ["entityId"] = Guid.NewGuid().ToString() };
+        envelope["payload"] = new Dictionary<string, object?> { ["category"] = "pii" };
+        return envelope;
+    }
 
     private static Dictionary<string, object?> ValidEnvelope(string eventId, string exerciseId) => new()
     {
