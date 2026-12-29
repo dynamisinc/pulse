@@ -259,9 +259,10 @@ const REGISTRY_TABLE = [
   { // weather 12 (#763): read by any assigned staff role; only a controller sees write controls
     id: 'weather-timeline',
     path: '/staff/weather-timeline',
-    label: 'Weather Timeline',
+    label: 'Weather timeline',
     icon: faClockRotateLeft,
     element: <WeatherTimelineRoute />,
+    preload: WeatherTimelineRoute.preload,
     allowedRoles: ['controller', 'evaluator', 'planner'],
     group: 'conduct',
     description: 'See what weather plays out in each zone, and when.',

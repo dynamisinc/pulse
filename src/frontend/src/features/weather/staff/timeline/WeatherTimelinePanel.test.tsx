@@ -5,14 +5,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { HubConnectionState } from '@/core/realtime/connection'
 import {
   resetExerciseClock,
   serverExerciseClock,
   setExerciseClock,
 } from '@/core/clock'
-import { FakeConnection, manualFrames, summary } from '@/features/channels/data/dataTestUtils'
+import {
+  FakeConnection,
+  manualFrames,
+  retractedFrame,
+  revisedFrame,
+  summary,
+} from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { contentMockControls, resetContentMock } from '@/features/controller/content/contentMock'
+import { CONTENT_POLL_MS } from '@/features/controller/content/useContentData'
+import { pausableExerciseClock } from '@/features/controller/services/pausableExerciseClock'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
 import type { WeatherTimelineDto, WeatherTimelineItemDto } from '../../contract/timeline'
 import { fetchWeatherTimeline } from './weatherTimelineService'
@@ -113,6 +122,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  pausableExerciseClock.resume()
   serverExerciseClock.reset()
   resetExerciseClock()
 })
@@ -207,6 +217,64 @@ describe('WeatherTimelinePanel: clock', () => {
     })
     expect(listOrder('Northern Kestrel County')).toEqual(['Item 1', 'Item 2', 'Item 3', 'NOW'])
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(before))
+  })
+})
+
+describe('WeatherTimelinePanel: clock sources', () => {
+  it('uses the response\'s scenario now, never a wall-mirroring clock', async () => {
+    setExerciseClock({
+      scenarioNow: () => new Date('2030-01-01T00:00:00Z'),
+      mirrorsWallClock: true,
+    })
+    renderPanel()
+    await screen.findByRole('region', { name: 'Harbor Point' })
+    expect(listOrder('Northern Kestrel County')).toEqual(['Item 1', 'Item 2', 'NOW', 'Item 3'])
+    expect(screen.getAllByTestId('timeline-now')[0]).not.toHaveTextContent('2030')
+  })
+
+  it('says "Clock frozen" under the mock pausable clock', async () => {
+    setExerciseClock(pausableExerciseClock)
+    renderPanel()
+    await screen.findByRole('region', { name: 'Harbor Point' })
+    expect(screen.queryByTestId('timeline-frozen')).not.toBeInTheDocument()
+    act(() => pausableExerciseClock.freeze())
+    expect(screen.getByTestId('timeline-frozen')).toHaveTextContent('Clock frozen')
+  })
+})
+
+describe('WeatherTimelinePanel: refresh', () => {
+  const item = { id: uuid(1), channelId: 'weather', permalink: '/weather/weather-desk/a' } as const
+
+  it.each([
+    ['a revise', () => connection.emit('ContentRevised', revisedFrame(item))],
+    ['a retraction', () => connection.emit('ContentRetracted', retractedFrame(item))],
+    ['a hub resync', () => {
+      connection.setState(HubConnectionState.Reconnecting)
+      connection.setState(HubConnectionState.Connected)
+    }],
+  ])('re-reads after %s', async (_name, happen) => {
+    renderPanel()
+    await screen.findByRole('region', { name: 'Harbor Point' })
+    const before = read.mock.calls.length
+    act(() => {
+      happen()
+      frames.tick()
+    })
+    // Well inside one poll, so it is the stream that re-read.
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(before), {
+      timeout: CONTENT_POLL_MS / 2,
+    })
+  })
+
+  it('picks up a change that sends no frame within one poll', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderPanel()
+    await screen.findByRole('region', { name: 'Harbor Point' })
+    read.mockResolvedValue(timeline({ items: [...ITEMS, row(9, { status: 'draft', state: null })] }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONTENT_POLL_MS)
+    })
+    expect(await screen.findAllByText('Item 9')).not.toHaveLength(0)
   })
 })
 

@@ -1161,9 +1161,19 @@ temperature or a high and low, with a condition icon and its words). Add a **Dis
 **Uncertainty note**. **Start from the current forecast** copies the zone's published forecast so you only change
 what moves. A later forecast may say something different from an earlier one; that is allowed.
 
+### Keyboard
+
+Everything is reachable with <kbd>Tab</kbd>. <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> shows or hides the
+preview. In the alt text box, <kbd>Enter</kbd> adds the image. A viewer without the controller role sees the
+content and preview but no editing controls.
+
+<!-- Screenshots to capture (docs/guide/img/): weather-product-editor.png (form and live preview, warning),
+     weather-delivery-options.png (locked alert, link card), weather-follow-up.png (published watch),
+     weather-forecast-editor.png (periods and clone button). -->
+
 ### Weather timeline
 
-**Weather Timeline** (under **Conduct** in the surface launcher) lists what weather plays out in each zone, and
+**Weather timeline** (under **Conduct** in the surface launcher) lists what weather plays out in each zone, and
 when. Controllers, evaluators and planners can open it.
 
 - Items are grouped by zone, in your zone order, earliest first; drafts with no time are last. A product for
@@ -1181,16 +1191,6 @@ when. Controllers, evaluators and planners can open it.
   **Open draft**.
 - Evaluators and planners see **Preview** instead, which shows the item as participants read it.
 - Keyboard: <kbd>Up</kbd> and <kbd>Down</kbd> move between rows, <kbd>Enter</kbd> opens the focused row.
-
-### Keyboard
-
-Everything is reachable with <kbd>Tab</kbd>. <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> shows or hides the
-preview. In the alt text box, <kbd>Enter</kbd> adds the image. A viewer without the controller role sees the
-content and preview but no editing controls.
-
-<!-- Screenshots to capture (docs/guide/img/): weather-product-editor.png (form and live preview, warning),
-     weather-delivery-options.png (locked alert, link card), weather-follow-up.png (published watch),
-     weather-forecast-editor.png (periods and clone button). -->
 
 ## Using a tablet
 

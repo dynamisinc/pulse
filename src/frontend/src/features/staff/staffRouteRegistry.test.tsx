@@ -360,7 +360,7 @@ describe('STAFF_ROUTE_REGISTRY: the weather surfaces (weather 12 and 13)', () =>
   it('declares the timeline under Conduct for any assigned staff role, nobody\'s home page', () => {
     const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'weather-timeline')
     expect(entry?.path).toBe('/staff/weather-timeline')
-    expect(entry?.label).toBe('Weather Timeline')
+    expect(entry?.label).toBe('Weather timeline')
     expect(entry?.group).toBe('conduct')
     expect(entry?.isDefaultFor).toBeUndefined()
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
