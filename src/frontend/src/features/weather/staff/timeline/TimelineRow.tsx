@@ -72,6 +72,7 @@ function FollowUp({ id, onOpen, onChanged }: Pick<TimelineRowProps, 'onOpen' | '
       <FollowUpActions
         item={query.data}
         readOnly={false}
+        nextStep="Select Open draft, then publish it."
         onDraftCreated={created => {
           setDraft(created)
           onChanged()

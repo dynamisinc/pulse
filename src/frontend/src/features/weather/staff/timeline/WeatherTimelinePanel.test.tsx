@@ -24,6 +24,7 @@ import { CONTENT_POLL_MS } from '@/features/controller/content/useContentData'
 import { pausableExerciseClock } from '@/features/controller/services/pausableExerciseClock'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
 import type { WeatherTimelineDto, WeatherTimelineItemDto } from '../../contract/timeline'
+import * as staffZones from '../services/staffZones'
 import { fetchWeatherTimeline } from './weatherTimelineService'
 import { MOCK_TIMELINE_WARNING_ID, readMockWeatherTimeline } from './weatherTimelineMock'
 import { WeatherTimelinePanel } from './WeatherTimelinePanel'
@@ -266,6 +267,27 @@ describe('WeatherTimelinePanel: refresh', () => {
     })
   })
 
+  it('keeps the list and focus while a failed zone read is retried', async () => {
+    const zoneRead = vi.spyOn(staffZones, 'fetchStaffZones').mockRejectedValue(new Error('down'))
+    const { queryClient } = renderPanel()
+    // Zones unread: the groups are named by slug.
+    const north = await screen.findByRole('region', { name: 'kestrel-county-north' })
+    const focused = within(north).getAllByTestId('timeline-row')[1] as HTMLElement
+    focused.focus()
+    zoneRead.mockReturnValue(new Promise(() => {}))
+    const calls = zoneRead.mock.calls.length
+    await act(async () => {
+      void queryClient.refetchQueries({
+        predicate: query => query.queryKey.includes('staff-zones'),
+      })
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+    expect(zoneRead.mock.calls.length).toBeGreaterThan(calls)
+    expect(screen.queryByText('Loading zones…')).not.toBeInTheDocument()
+    expect(focused).toHaveFocus()
+    zoneRead.mockRestore()
+  })
+
   it('picks up a change that sends no frame within one poll', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     renderPanel()
@@ -314,6 +336,10 @@ describe('WeatherTimelinePanel: open, follow up and roles', () => {
     const region = await screen.findByRole('region', { name: 'Harbor Point' })
     fireEvent.click(within(region).getByTestId('timeline-follow-up'))
     fireEvent.click(await within(region).findByTestId('follow-up-cancel'))
+    // The timeline's own next step, not the editor's "Back to list".
+    await waitFor(() => expect(within(region).getByTestId('weather-follow-up-status'))
+      .toHaveTextContent('Select Open draft, then publish it.'))
+    expect(region).not.toHaveTextContent('Back to list')
     fireEvent.click(await within(region).findByTestId('timeline-open-draft'))
     const draft = contentMockControls.snapshot()
       .find(item => item.payload.supersedesContentId === MOCK_TIMELINE_WARNING_ID)

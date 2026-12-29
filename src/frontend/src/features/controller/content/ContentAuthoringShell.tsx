@@ -63,6 +63,13 @@ type View =
     readonly item: ChannelContentStaffDto | null
   }
 
+const isNotFound = (error: unknown): boolean =>
+  error instanceof ContentApiError && error.kind === 'notFound'
+
+/** A 404 is final: say "not found" at once. Anything else gets the usual single retry. */
+const retryLinkedRead = (failureCount: number, error: Error): boolean =>
+  !isNotFound(error) && failureCount < 1
+
 const KEY_SX = { fontSize: 11, border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.75 } as const
 
 export function ContentAuthoringShell({
@@ -76,7 +83,7 @@ export function ContentAuthoringShell({
   const [notice, setNotice] = useState('')
   // The `?item=` id still to be opened; cleared once opened, or once the user opens something else.
   const [linkedId, setLinkedId] = useState<string | null>(initialItemId || null)
-  const linked = useContentItem(linkedId)
+  const linked = useContentItem(linkedId, { retry: retryLinkedRead })
   const list = useContentList(filters)
   const outlets = useContentOutlets()
   const { me, nameOf } = useInjectAssignees()
@@ -101,7 +108,7 @@ export function ContentAuthoringShell({
     if (canControl) setView({ name: 'editor', kind: linkedItem.kind, item: linkedItem })
     else setPreviewId(linkedItem.id)
   }, [linkedItem, canControl])
-  const linkedMissing = linked.error instanceof ContentApiError && linked.error.kind === 'notFound'
+  const linkedMissing = isNotFound(linked.error)
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!canControl || view.name !== 'list') return

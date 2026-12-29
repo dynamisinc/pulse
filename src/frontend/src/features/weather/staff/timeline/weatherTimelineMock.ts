@@ -8,6 +8,8 @@
  * the next read. The first read also adds a few demo items (a live warning, a scheduled forecast,
  * a draft whose scheduled publish was refused), timed around scenario now; the add is additive and
  * idempotent, so the content mock's own seed is unchanged for everyone who never opens the panel.
+ * The same items are registered as a by-id source (loaded with the weather editors, `../register`),
+ * so a reload or bookmark of `/staff/content?item={id}` finds them before any timeline read.
  *
  * The state / supersession / flag rules below imitate the server's for demo purposes only; the
  * panel never derives them itself.
@@ -19,7 +21,11 @@ import {
   type ChannelContentStaffDto,
 } from '@/features/channels/contract'
 import { MOCK_STAFF_CONTENT } from '@/features/channels/mocks'
-import { contentMock, mockAddItems } from '@/features/controller/content/contentMock'
+import {
+  contentMock,
+  mockAddItems,
+  registerMockItemSource,
+} from '@/features/controller/content/contentMock'
 import { WEATHER_FORECAST_FIXTURE } from '../../contract/fixtures'
 import {
   isWeatherTimelineItemDto,
@@ -115,6 +121,8 @@ function demoItems(): ChannelContentStaffDto[] {
     }),
   ]
 }
+
+registerMockItemSource(demoItems)
 
 const textOf = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 

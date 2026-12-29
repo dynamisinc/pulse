@@ -42,9 +42,18 @@ export interface FollowUpActionsProps {
   readonly readOnly: boolean
   /** Called with the new draft (pre-filled, unpublished). */
   readonly onDraftCreated?: (draft: ChannelContentStaffDto) => void
+  /** What to do next with the new draft, in the host's own words. Defaults to the editor's. */
+  readonly nextStep?: string
 }
 
-export function FollowUpActions({ item, readOnly, onDraftCreated }: FollowUpActionsProps) {
+const EDITOR_NEXT_STEP = 'Select Back to list, open the draft and publish it.'
+
+export function FollowUpActions({
+  item,
+  readOnly,
+  onDraftCreated,
+  nextStep = EDITOR_NEXT_STEP,
+}: FollowUpActionsProps) {
   const issue = useIssueUpdate()
   const [created, setCreated] = useState<ChannelContentStaffDto | null>(null)
   if (readOnly) return null
@@ -89,7 +98,7 @@ export function FollowUpActions({ item, readOnly, onDraftCreated }: FollowUpActi
       <Box role="status" aria-live="polite" data-testid="weather-follow-up-status" sx={{ fontSize: 13 }}>
         {issue.pending ? 'Creating the draft' : ''}
         {created !== null
-          ? `Draft created: ${created.headline}. Participants see no change yet: nothing has been published. Select Back to list, open the draft and publish it.`
+          ? `Draft created: ${created.headline}. Participants see no change yet: nothing has been published. ${nextStep}`
           : ''}
       </Box>
       {issue.error !== null ? (

@@ -10,7 +10,7 @@
  * coalesced. READ-ONLY roles get no mutating control (`useCanControl()`; the server enforces).
  */
 
-import { useId, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -55,7 +55,10 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
 
   const items = timeline.data?.items ?? []
   // Zone names and order come from the zone read; if it fails, groups are named by slug.
-  const zonesSettled = zones.status !== 'loading'
+  // Latched: a failed zone read that is retried (window focus) goes back to "loading", and must
+  // not swap the list out from under the reader (focus, scroll, an open follow-up).
+  const [zonesSettled, setZonesSettled] = useState(false)
+  if (!zonesSettled && zones.status !== 'loading') setZonesSettled(true)
   const groups = zonesSettled ? groupByZone(items, zones.zones ?? []) : []
   const open = (id: string): void => {
     const param = canControl ? 'item' : 'preview'

@@ -5,11 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { renderRunSheet } from '../runSheet/runSheetTestHarness'
+import { makeQueryClient, renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { ContentAuthoringShell } from './ContentAuthoringShell'
 import { ContentAuthoringRoute } from './ContentAuthoringRoute'
 import { contentMock, resetContentMock } from './contentMock'
 import { DRAFT_ID } from './contentTestKit'
+import { MOCK_TIMELINE_WARNING_ID } from '@/features/weather/staff/timeline/weatherTimelineMock'
 
 vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
@@ -48,6 +49,34 @@ describe('ContentAuthoringShell: ?item=', () => {
       .toHaveTextContent('not found in this exercise')
     expect(screen.queryByTestId('content-editor-view')).not.toBeInTheDocument()
     expect(screen.queryByTestId('content-preview-pane')).not.toBeInTheDocument()
+  })
+
+  it('says "not found" without retrying, even where the client retries', async () => {
+    const client = makeQueryClient()
+    // A retry here would be a minute away, so only a no-retry 404 can pass.
+    client.setDefaultOptions({ queries: { retry: 1, retryDelay: 60_000 } })
+    const get = vi.spyOn(contentMock, 'get')
+    renderRunSheet(<ContentAuthoringShell initialItemId={UNKNOWN_ID} />, client)
+    expect(await screen.findByTestId('content-linked-error')).toHaveTextContent('not found')
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('finds a timeline demo item on a fresh load, before any timeline read', async () => {
+    const ids = async () => (await contentMock.list({
+      channel: '', outletId: '', status: '', kind: '',
+    })).map(item => item.id)
+    const before = await ids()
+    expect(before).not.toContain(MOCK_TIMELINE_WARNING_ID)
+    access.canControl = false
+    renderRunSheet(
+      <MemoryRouter initialEntries={[`/staff/content?item=${MOCK_TIMELINE_WARNING_ID}`]}>
+        <ContentAuthoringRoute />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTestId('content-preview-pane')).toBeInTheDocument()
+    expect(screen.queryByTestId('content-linked-error')).not.toBeInTheDocument()
+    // The earlier rows keep their order; the demo items come after them.
+    expect((await ids()).slice(0, before.length)).toEqual(before)
   })
 
   it('gives a read-only role the preview, never the editor', async () => {
