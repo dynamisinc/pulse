@@ -285,7 +285,9 @@ public sealed class TimelineEndpointSqlTests
         var takedown = page.Row($"takedown:{world.TakenDownPostId:D}");
         Instant(takedown.GetProperty("scenarioTime")).Should().Be(TimelineWorld.ScenarioStart.AddMinutes(5), "at DeletedAt");
         takedown.GetProperty("wallClockTime").ValueKind.Should().Be(JsonValueKind.Null);
-        takedown.GetProperty("actingHumanName").ValueKind.Should().Be(JsonValueKind.Null, "no who until story 07");
+        takedown.GetProperty("actingHumanName").ValueKind.Should().Be(
+            JsonValueKind.Null, "a takedown with no server post_taken_down record (story 07) names nobody");
+        takedown.TryGetProperty("takedownCategory", out _).Should().BeFalse("and carries no category");
         takedown.GetProperty("target").GetProperty("id").GetString().Should().Be(world.TakenDownPostId.ToString("D"));
 
         var retracted = page.Row($"content_published:{world.RetractedItemId:D}");
