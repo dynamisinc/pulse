@@ -364,10 +364,19 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
 
 ### Opening Pulse from Cadence without signing in again
 
-Staff can choose **Open in Pulse** on a connected exercise in Cadence and arrive signed in. It is **off** until these are set,
-on top of `CadenceLink__Enabled`. Set them in `infrastructure/parameters/<environment>.bicepparam` (`cadenceSignOnEnabled`,
-`cadenceSignOnPublicKey`, `cadenceSignOnSecondPublicKey`) and run **Deploy Infrastructure**. A value set only by hand in Azure
-is lost at the next infrastructure deployment. Changing them restarts the API, so do it at a quiet time:
+Staff can choose **Open in Pulse** on a connected exercise in Cadence and arrive signed in. It needs `CadenceLink__Enabled`.
+Turn it on in Azure Cloud Shell (Bash) with [`scripts/open-in-pulse.sh`](../scripts/open-in-pulse.sh). It restarts both APIs, so
+do it at a quiet time, never during an exercise:
+
+```bash
+bash open-in-pulse.sh uat
+bash open-in-pulse.sh production <production subscription id>
+```
+
+It makes a key pair, a separate one for each environment, and never shows the private key. It changes the app settings below and
+the matching ones in Cadence. It also saves the public key as the `CADENCE_SIGN_ON_PUBLIC_KEY` variable of this repository's
+GitHub environment and the private key as the `PULSE_SIGN_ON_PRIVATE_KEY` secret of Cadence's. **Deploy Infrastructure** reads
+those, so it keeps the feature on.
 
 | App setting | Meaning |
 |---|---|
@@ -379,19 +388,9 @@ is lost at the next infrastructure deployment. Changing them restarts the API, s
   account, which Cadence must have verified. Their role is the one they hold in Pulse. No account is ever created.
 - **What the session can do:** everything their role allows in that one exercise. It cannot switch exercise or manage the
   organization, its exercise list or its persona library; for that, sign in to Pulse directly. It ends after 12 hours at most.
-- **Make a key pair** on your own computer, a separate one for each environment. The private key goes to Cadence only, as the
-  `PULSE_SIGN_ON_PRIVATE_KEY` secret on that GitHub environment of the Cadence repository. Delete the file afterwards:
-
-  ```bash
-  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out cadence-sign-on.key
-  openssl pkcs8 -topk8 -nocrypt -in cadence-sign-on.key -outform DER | base64 -w0   # the Cadence secret
-  openssl pkey -in cadence-sign-on.key -pubout -outform DER | base64 -w0            # cadenceSignOnPublicKey here
-  ```
-
-- **Replace the key:** add the new public key as `cadenceSignOnSecondPublicKey`, change the private key in Cadence, then remove the old public key.
-- **If the private key may have leaked:** set the app setting `CadenceSignOn__Enabled` to `false` in Azure first. That stops
-  new sign-ins at once. Then set `cadenceSignOnEnabled = false` in the environment's parameter file, so the next
-  infrastructure deployment keeps it off.
+- **Replace the key:** run the script again. For a minute or two, while both APIs restart, opening Pulse from Cadence fails.
+- **If the private key may have leaked:** run the script with `off` at the end. Pulse stops accepting it at once. Run it again
+  without `off` for a new key.
   Sessions already open continue until they end; disable a person to end theirs.
 - **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
 - **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
