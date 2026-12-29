@@ -53,12 +53,22 @@
  * The connection rebuilds ONCE with the current token. The attempt budget is spent when the
  * rebuild is made and is refilled only after a connection has stayed Connected for
  * `STABLE_CONNECTION_MS` (a reconnecting episode cancels that timer), so a hub that accepts and
- * then drops us cannot make a loop: at most one rebuild per window, then consumers' own polling
- * fallback / recovery driver takes over. No rebuild when no token is stored (signed out: fail
- * closed), none for a connection a deliberate `stop()` abandoned, and a failed rebuild announces
- * the loss only if it is still the current connection. The dead connection and its start memo
- * are dropped BEFORE listeners hear the close, so a listener that calls `start()` straight away
- * builds a fresh connection instead of reviving the dead one.
+ * then drops us cannot make a loop: at most one IMMEDIATE rebuild per window, then the paced
+ * tries below. No rebuild unless THIS page's sign-in is the stored one (fail closed), none for a
+ * connection a deliberate `stop()` abandoned, and a failed rebuild announces the loss only if it
+ * is still the current connection. The dead connection and its start memo are dropped BEFORE
+ * listeners hear the close, so a listener that calls `start()` straight away builds a fresh
+ * connection instead of reviving the dead one.
+ *
+ * AN OUTAGE THAT OUTLASTS ALL THAT. SignalR reconnects for a minute, and never retries a FIRST
+ * start that failed. After either, this module keeps trying by itself, about every 5 seconds and
+ * at once on `online` or when the tab becomes visible, until it is connected. Consumers need no
+ * recovery driver of their own (a page without the social feed has none, and its alert bar stayed
+ * frozen until a reload). It tries only while THIS page's sign-in is the stored one (another tab
+ * may have replaced it: COR-001) and somebody is subscribed, never after `stop()` or during an
+ * exercise switch. Every try is an ordinary `start()`, so one a consumer makes meanwhile joins it:
+ * there is never a second attempt or connection. A failed try is not announced: listeners hear
+ * `Connected` when it ends.
  *
  * A staff EXERCISE SWITCH does not keep this connection alive across the switch: the console
  * reloads the page (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope
@@ -80,7 +90,7 @@
 
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import type { HubConnection, IRetryPolicy } from '@microsoft/signalr'
-import { getAccessToken } from '@/core/auth/tokenStore'
+import { getAccessToken, isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import type { HotModule } from '@/core/auth/sessionReset'
 import { SITE_QUERY_PARAM, currentSiteAddress } from '@/core/services/siteAddress'
@@ -247,8 +257,11 @@ export function sessionAccessTokenFactory(): string {
   return getAccessToken() ?? ''
 }
 
-/** How long one connection keeps trying before it closes for good. */
+/** How long one connection keeps trying before it closes, and this module takes over. */
 const RETRY_FOR_MS = 60_000
+
+/** About 5 seconds. Random, so that a room full of people does not reconnect in step. */
+const steadyRetryDelayMs = () => 5_000 * (0.8 + Math.random() * 0.4)
 
 /**
  * Tries at once, after about 2 seconds, then about every 5. SignalR's own schedule ends with a
@@ -259,7 +272,8 @@ export const RECONNECT_POLICY: IRetryPolicy = {
   nextRetryDelayInMilliseconds({ previousRetryCount, elapsedMilliseconds }) {
     if (elapsedMilliseconds >= RETRY_FOR_MS) return null
     if (previousRetryCount === 0) return Math.random() * 500
-    return (previousRetryCount === 1 ? 2_000 : 5_000) * (0.8 + Math.random() * 0.4)
+    const delay = steadyRetryDelayMs()
+    return previousRetryCount === 1 ? delay * 0.4 : delay
   },
 }
 
@@ -334,6 +348,11 @@ async function closeQuietly(
   }
 }
 
+/** A session is stored, and it is this page's own: another tab may have replaced it (COR-001). */
+function isSignedIn(): boolean {
+  return getAccessToken() !== null && isPageIdentityCurrent()
+}
+
 /**
  * The single shared connection. The underlying `HubConnection` is built lazily
  * on the first `subscribe`/`start` — importing this module (or the singleton
@@ -360,15 +379,17 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   /** Counts `stop()` calls, so a terminal-close handler can tell a stop happened meanwhile. */
   private stopCount = 0
   /**
-   * True while the current connection is a DEAD one left in place after a terminal close (the
-   * rebuild budget was spent, or the rebuild failed). A `stop()` must still drop it and announce
-   * `'stopped'`: the connection reads Disconnected, but consumers heard a bare loss and are
-   * waiting for a deliberate end before they re-attach for the next identity.
+   * True while the current connection is a DEAD one left in place: after a terminal close whose
+   * rebuild budget was spent, or after a start that failed. A `stop()` must still drop it and
+   * announce `'stopped'`: the connection reads Disconnected, but consumers are waiting for a
+   * deliberate end before they re-attach for the next identity.
    */
   private deadAfterClose = false
   /** Refills the rebuild budget once the connection has stayed up for STABLE_CONNECTION_MS. */
   private stableTimer: ReturnType<typeof setTimeout> | null = null
   private isLost = false
+  /** Pending while the connection is down and will be tried again (see the module header). */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(options: CreateRealtimeConnectionOptions = {}) {
     this.buildConnection = options.buildConnection ?? createDefaultHubConnection
@@ -410,6 +431,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     const connection = this.ensureConnection()
     if (connection.state === HubConnectionState.Connected) return Promise.resolve()
     if (this.startPromise !== null) return this.startPromise
+    this.cancelRetry()
 
     const pending: Promise<void> = connection
       .start()
@@ -428,6 +450,10 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
         // recovery driver) can retry rather than replaying this rejection. Only if it is
         // still OURS: after a stop() a newer start may own the memo.
         if (this.startPromise === pending) this.startPromise = null
+        if (this.connection === connection) {
+          this.deadAfterClose = true
+          this.scheduleRetry()
+        }
         throw error
       })
     this.startPromise = pending
@@ -450,8 +476,8 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
       // overlay, clock sync) call start() once at attach and then only listen for `Connected`,
       // and the first two have no polling fallback. So restart here too, when someone is
       // subscribed and a session token exists. Consumer start()s made by the announcement above
-      // share this memoised start, so exactly one connection is built; a failure is left to
-      // the consumers' own recovery.
+      // share this memoised start, so exactly one connection is built; a failure is retried
+      // like any other.
       if (this.subscriptions.size > 0 && getAccessToken() !== null) {
         this.start().catch(() => {})
       }
@@ -470,6 +496,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
       connection.state !== HubConnectionState.Disconnected ||
       startInFlight !== null ||
       this.deadAfterClose
+    this.cancelRetry()
     // Nothing up, nothing coming up and nothing dead to bury (never started, or already
     // closed): there is nothing to end, and the built-but-idle connection can serve the next
     // start() as it is.
@@ -499,6 +526,36 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     return this.closing
   }
 
+  /** Tries again shortly, or as soon as the network or the tab comes back. */
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null || !this.mayRetry()) return
+    this.retryTimer = setTimeout(this.retryNow, steadyRetryDelayMs())
+    window.addEventListener('online', this.retryNow)
+    document.addEventListener('visibilitychange', this.retryWhenVisible)
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer === null) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = null
+    window.removeEventListener('online', this.retryNow)
+    document.removeEventListener('visibilitychange', this.retryWhenVisible)
+  }
+
+  /** Signed out, replaced by another tab's sign-in, or nobody listening: do not try. */
+  private mayRetry(): boolean {
+    return isSignedIn() && this.subscriptions.size > 0
+  }
+
+  private readonly retryNow = (): void => {
+    this.cancelRetry()
+    if (this.mayRetry()) this.start().catch(() => {}) // a failure has scheduled the next try
+  }
+
+  private readonly retryWhenVisible = (): void => {
+    if (document.visibilityState === 'visible') this.retryNow()
+  }
+
   private armStableTimer(): void {
     this.clearStableTimer()
     this.stableTimer = setTimeout(() => {
@@ -523,7 +580,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     this.clearStableTimer()
     this.startPromise = null
     const stopsBefore = this.stopCount
-    const rebuild = !this.rebuildSpent && getAccessToken() !== null
+    const rebuild = !this.rebuildSpent && isSignedIn()
     if (rebuild) {
       this.rebuildSpent = true
       this.connection = null
@@ -537,10 +594,15 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
       this.deadAfterClose = true
     }
     this.emitState(HubConnectionState.Disconnected)
+    if (!rebuild) {
+      // Paced, unlike the rebuild. Not if a listener stopped the connection or started it again.
+      if (this.connection === closed && this.startPromise === null) this.scheduleRetry()
+      return
+    }
     // A listener (or a stop()) already moved on: the restart is theirs. Re-checked AFTER the
     // emit: a listener may have stopped the connection or signed the session out meanwhile.
-    if (!rebuild || this.connection !== null) return
-    if (this.stopCount !== stopsBefore || getAccessToken() === null) return
+    if (this.connection !== null) return
+    if (this.stopCount !== stopsBefore || !isSignedIn()) return
     const attempt = this.start()
     const rebuilt = this.connection
     attempt.catch(() => {
@@ -572,7 +634,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     })
     connection.onclose(() => {
       if (this.connection !== connection) return
-      // Auto-reconnect exhausted: see handleTerminalClose.
+      // SignalR has given up: see handleTerminalClose.
       this.handleTerminalClose(connection)
     })
     for (const { eventName, handler } of this.subscriptions) connection.on(eventName, handler)

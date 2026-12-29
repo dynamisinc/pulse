@@ -37,9 +37,9 @@ authoring shell (F17), paired post machinery (F18). WX-012 is therefore F16 + F1
 | 09 | Permalink page over F15's `useContentItem` + payload guard; tombstone; telemetry. | `features/weather/pages/ProductPage.tsx`, `features/weather/hooks/useWeatherProduct.ts*` | — |
 | 10 | `useWeatherSummary` + `WeatherWidgetTile` (`size: 'standard' \| 'display'`, portal R-W1) for E3 to mount. | `features/weather/widget/**`, `features/weather/hooks/useWeatherSummary.ts*` | `WeatherWidgetTile`, `useWeatherSummary` (**the E3 integration contract**) |
 | 11 | COBRA editors in F17's editor slot + delivery-options block + live participant preview. | `features/weather/staff/{register.ts, ProductEditor.tsx, ForecastEditor.tsx, deliveryOptions/**}` | kind editor registrations |
-| 12 | COBRA timeline list over `/timeline` with now marker and live clock. | `features/weather/staff/timeline/**` | staff-registry entry (orchestrator wires) |
+| 12 | COBRA per-zone list over the shipped `/timeline` with now marker, live clock and stream + poll refresh; rows open in F17 Channel content (`?item={id}` seam, pending product-owner answer); follow-ups reuse story 11's `FollowUpActions`. | `features/weather/staff/timeline/**`; seam: `features/controller/content/{ContentAuthoringRoute,ContentAuthoringShell}.tsx` | staff-registry entry (orchestrator wires) |
 | 13 | COBRA zone admin over `/api/weather/zones`. | `features/weather/staff/zones/**` | staff-registry entry (orchestrator wires) |
-| 14 | E6 additions to the F20 kit + cross-surface headline and NWS-identity scans. | `Pulse.WebApi.Tests/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather/**` | — |
+| 14 | Standalone weather suites filling the gaps only (F20 kit #716 is open and is not built here): weather permalink/list isolation, cross-surface headline, NWS-identity and imagery scans, rendered script payloads, browser a11y sweep. | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts` (+ `ProductPage.tsx`: EXERCISE slot on a text-only warning, Tom 2026-12-24) | — |
 | 15 | Stretch seed through the funnel only; idempotent by `ExternalSource: 'pulse-sample'`. | `Features/Weather/Seed/**` | `POST /api/weather/seed-sample-timeline` |
 
 ## Reuse map
@@ -68,10 +68,10 @@ disjoint file footprints and fan out in parallel.
 | 09 Permalink page | frontend | `features/weather/pages/ProductPage.tsx`, `features/weather/hooks/useWeatherProduct.ts*` | 06, 07, 01, F06, F15 | 08, 10, 11, 12, 13, 15 | 5 | M |
 | 10 Widget tile | frontend | `features/weather/widget/**`, `features/weather/hooks/useWeatherSummary.ts*` | 07, 03 (types/mocks), F09, F15 | 08, 09, 11, 12, 13, 15 | 5 | S |
 | 11 Staff editors | frontend | `features/weather/staff/{register.ts,ProductEditor.tsx,ForecastEditor.tsx,deliveryOptions/**}` | 01, 07, 03 (`useZones`), F17 (`ownsDeliveryOptions`); 05 follow-up actions (mock until live) | 08, 09, 10, 13, 15 (**not 12: 12 waits for 11**) | 5 | L |
-| 12 Staff timeline panel | frontend | `features/weather/staff/timeline/**` | 05 (mock until live), **11 (explicit serial edge: starts after 11 merges)**, F09, F17 | 08, 09, 10, 13, 15 | 5 | M |
+| 12 Staff timeline panel | frontend | `features/weather/staff/timeline/**`; `?item=` seam in `features/controller/content/{ContentAuthoringRoute,ContentAuthoringShell}.tsx` | 05, 11, 13, F09, F17 (all shipped) | 14 | 5 | M |
 | 13 Staff zone admin | frontend | `features/weather/staff/zones/**` | 02 (mock until live), 03, F17 | 08, 09, 10, 11, 12, 15 | 5 | S |
 | 15 Sample seed (stretch) | backend | `Features/Weather/Seed/**` | 01, 02, 04, F03, F04, F05, F07 | 08–13 | 5 | S |
-| 14 Conformance | testing | `Pulse.WebApi.Tests/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather/**` | 01–13, F20 | — | 6 | M |
+| 14 Conformance | testing | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts`; `ProductPage.tsx` (text-only warning watermark) | 01–11, 13, 15 (all shipped); **not** F20 (#716, open) | 12 | 6 | M |
 
 `Stack` tells the orchestrator which builder to spawn and which Gate-0 command to run. The backend exists; a frontend story against a real E6 route waits for that route's story (serial edges: **03 → 08/10**, **05 → 12**,
 **02 → 13**; the DTO types/fixtures in 03/05 are the seam, so 08/10/12/13 can build on mocks behind the axios client until the route lands). Effort: S ≈ a focused sitting, M ≈ one to two, L ≈ two to three.
