@@ -16,7 +16,11 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { ContentDialog } from '@/features/controller/content/ContentDialog'
-import { KIND_LABELS } from '@/features/controller/content/contentVocabulary'
+import {
+  KIND_LABELS,
+  isContentKindOffered,
+} from '@/features/controller/content/contentVocabulary'
+import { hasContentKindEditor } from '@/features/controller/content/kindEditors'
 import {
   NEW_DRAFT_LINK_KINDS,
   newDraftHref,
@@ -25,6 +29,8 @@ import {
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { NativeSelect } from '../components/NativeSelect'
 import { ScenarioTimeField } from '../components/ScenarioTimeField'
+// Registers the weather editors: the content route that usually does is lazy and may not be loaded.
+import '../register'
 
 export interface AddItemDialogProps {
   /** The panel's scenario "now", or `null` when the clock has not started. */
@@ -45,6 +51,10 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
   const [local, setLocal] = useState(() => startingValue(now, timeZone))
   const instant = local === '' ? null : zonedLocalToInstant(local, timeZone)
   const past = instant !== null && now !== null && instant.getTime() < now.getTime()
+  // The same test `readNewDraftLink` applies on arrival.
+  const kinds = NEW_DRAFT_LINK_KINDS.filter(
+    value => isContentKindOffered(value) && hasContentKindEditor(value),
+  )
 
   return (
     <ContentDialog
@@ -66,7 +76,7 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
       <NativeSelect
         label="Kind"
         value={kind}
-        options={NEW_DRAFT_LINK_KINDS.map(value => ({ value, label: KIND_LABELS[value] }))}
+        options={kinds.map(value => ({ value, label: KIND_LABELS[value] }))}
         onChange={value => setKind(NEW_DRAFT_LINK_KINDS.find(k => k === value) ?? kind)}
         testId="add-item-kind"
       />
@@ -78,12 +88,15 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
         testId="add-item-time"
         onChange={setLocal}
       />
-      {past ? (
-        <Box role="status" data-testid="add-item-past" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
-          <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
-          <span>That time has already passed, so Schedule will offer its usual time instead.</span>
-        </Box>
-      ) : null}
+      {/* Always mounted, so the text is announced when it appears. */}
+      <Box role="status" data-testid="add-item-past" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
+        {past ? (
+          <>
+            <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
+            <span>That time has already passed. Schedule will offer its usual time instead.</span>
+          </>
+        ) : null}
+      </Box>
     </ContentDialog>
   )
 }

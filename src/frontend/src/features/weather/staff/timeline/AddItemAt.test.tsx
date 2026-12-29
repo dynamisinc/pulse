@@ -163,7 +163,11 @@ describe('Add item at…: the dialog and the link', () => {
     await openFrom()
     fireEvent.change(screen.getByTestId('add-item-time'), { target: { value: '' } })
     expect(screen.getByTestId('add-item-dialog-confirm')).toBeDisabled()
+    // The live region is there before it has anything to say.
+    const note = screen.getByTestId('add-item-past')
+    expect(note).toBeEmptyDOMElement()
     fireEvent.change(screen.getByTestId('add-item-time'), { target: { value: '2001-01-01T00:00' } })
+    expect(screen.getByTestId('add-item-past')).toBe(note)
     expect(screen.getByTestId('add-item-past')).toHaveTextContent('already passed')
     fireEvent.click(screen.getByTestId('add-item-dialog-cancel'))
     expect(screen.queryByTestId('add-item-dialog')).not.toBeInTheDocument()

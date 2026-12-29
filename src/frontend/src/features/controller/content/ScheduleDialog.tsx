@@ -72,7 +72,9 @@ function initialTime(
   // Judged on the minute the field can hold, which is what would be sent.
   const local = instantToZonedLocal(wanted, timeZone)
   const held = zonedLocalToInstant(local, timeZone)
-  return held !== null && held.getTime() >= scenarioNow().getTime()
+  // A time the field cannot hold says nothing about being past: fall back without a note.
+  if (held === null) return { local: defaultLocal(timeZone), missed: null }
+  return held.getTime() >= scenarioNow().getTime()
     ? { local, missed: null }
     : { local: defaultLocal(timeZone), missed: wanted }
 }

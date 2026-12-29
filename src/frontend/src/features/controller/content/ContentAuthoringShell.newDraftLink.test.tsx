@@ -10,11 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
+import { editorOf, inEditor } from './article/articleTestKit'
+import { installProseMirrorPolyfills } from './article/articleTestSetup'
 import { CONTENT_KINDS, type ContentKind } from '@/features/channels/contract'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { ContentAuthoringRoute } from './ContentAuthoringRoute'
+import { ScheduleDialog } from './ScheduleDialog'
 import { resetContentMock } from './contentMock'
-import { DRAFT_ID, TestEditor } from './contentTestKit'
+import { DRAFT_ID, TestEditor, serverItem } from './contentTestKit'
 import { registerContentKindEditor, resetContentKindEditorsForTests } from './kindEditors'
 import { newDraftHref, readNewDraftLink } from './newDraftLink'
 import { instantToZonedLocal } from './zonedTime'
@@ -165,6 +168,26 @@ describe('Channel content: ?new=&at=', () => {
   })
 })
 
+describe('ScheduleDialog: an asked-for time the field cannot hold', () => {
+  it('offers the usual time without saying it has passed', async () => {
+    renderRunSheet(
+      <ScheduleDialog
+        item={serverItem(DRAFT_ID)}
+        ownsDeliveryOptions={false}
+        suggestedSeverity={null}
+        outletHandle={null}
+        // Past year 9999 in any zone, so it has no datetime-local form.
+        defaultScenarioTime="9999-12-31T23:59:00-23:00"
+        onClose={() => undefined}
+        onDone={() => undefined}
+      />,
+    )
+    const field = await screen.findByTestId<HTMLInputElement>('schedule-time')
+    expect(field.value).toBe(usual())
+    expect(screen.queryByTestId('schedule-missed-note')).not.toBeInTheDocument()
+  })
+})
+
 describe('Channel content without ?new= (unchanged)', () => {
   it.each(CONTENT_KINDS)('New %s offers the usual Schedule time', async kind => {
     renderAt('/staff/content')
@@ -183,6 +206,28 @@ describe('Channel content without ?new= (unchanged)', () => {
   it('?item= wins over ?new=', async () => {
     renderAt(`/staff/content?item=${DRAFT_ID}&new=forecast&at=${LATER}`)
     await waitFor(() => expect(screen.getByTestId('editor-title')).toHaveTextContent('Edit'))
+  })
+})
+
+describe('Channel content is not restarted while the parameters it reads are unchanged', () => {
+  it.each([
+    ['the same URL again', '/staff/content'],
+    ['an unrelated parameter', '/staff/content?x=1'],
+  ])('keeps the editor and the filters through %s', async (_name, url) => {
+    const router = renderAt('/staff/content')
+    fireEvent.change(await screen.findByTestId('filter-status'), { target: { value: 'draft' } })
+    fireEvent.click(screen.getByTestId('new-kind-article'))
+    await typeHeadline('Still here')
+    const editor = screen.getByTestId('content-editor-view')
+    const before = router.state.location.key
+
+    await act(() => router.navigate(url))
+    await waitFor(() => expect(router.state.location.key).not.toBe(before))
+
+    expect(screen.getByTestId('content-editor-view')).toBe(editor)
+    expect(screen.getByLabelText('Test headline')).toHaveValue('Still here')
+    fireEvent.click(screen.getByTestId('editor-back'))
+    expect(await screen.findByTestId('filter-status')).toHaveValue('draft')
   })
 })
 
@@ -215,4 +260,21 @@ describe('Channel content follows a parameter change on the same route', () => {
     expect(await openSchedule()).toBe(usual())
     expect(screen.getByTestId('schedule-missed-note')).toBeInTheDocument()
   })
+})
+
+describe('Channel content without ?new=, with the real editors', () => {
+  it('New article offers the usual Schedule time and no note', async () => {
+    installProseMirrorPolyfills()
+    resetContentKindEditorsForTests()
+    await vi.importActual('./editors')
+    renderAt('/staff/content')
+    fireEvent.click(await screen.findByTestId('new-kind-article'))
+    await screen.findByTestId('article-editor')
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('shell-outlet').value).not.toBe(''))
+    fireEvent.change(screen.getByRole('textbox', { name: /^Headline/ }), { target: { value: 'Real' } })
+    const body = await editorOf()
+    inEditor(() => { body.commands.setContent('<p>A story.</p>', { emitUpdate: true }) })
+    expect(await openSchedule()).toBe(usual())
+    expect(screen.queryByTestId('schedule-missed-note')).not.toBeInTheDocument()
+  }, 20000)
 })
