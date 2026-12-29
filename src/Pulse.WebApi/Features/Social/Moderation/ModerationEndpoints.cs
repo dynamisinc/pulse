@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Sessions;
 
 /// <summary>
@@ -35,9 +36,10 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// take a post down in any lifecycle state. That is intended.
 /// </para>
 /// <para>
-/// <b>No telemetry (DP-9).</b> The category is validated here and is never persisted. The console's
-/// <c>steering_action</c> event is the single analytic record of the takedown; the server only writes an
-/// operational log line (exercise, post, staff user, category) through <see cref="PostTakedownService"/>.
+/// <b>Telemetry (evaluation-timeline story 07; reverses DP-9).</b> The category is validated here. A real takedown is
+/// recorded server-side as one <c>post_taken_down</c> event (acting staff user, category, post, scenario time) through
+/// <see cref="PostTakedownService"/>, alongside its operational log line. The console's <c>steering_action</c> is
+/// unchanged; nothing counts takedowns from both.
 /// </para>
 /// </remarks>
 public static class ModerationEndpoints
@@ -46,7 +48,8 @@ public static class ModerationEndpoints
     public const string TakedownRoute = "/api/staff/posts/{postId:guid}";
 
     /// <summary>
-    /// Registers <see cref="PostTakedownService"/> (Scoped, matching the request's <c>PulseDbContext</c>).
+    /// Registers <see cref="PostTakedownService"/> (Scoped, matching the request's <c>PulseDbContext</c>) and the
+    /// <see cref="ExerciseFactsReader"/> it reads the exercise's time zone through.
     /// </summary>
     /// <remarks>
     /// The service also needs registrations that other slices own: <c>IFeedBroadcaster</c>
@@ -60,6 +63,7 @@ public static class ModerationEndpoints
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddScoped<ExerciseFactsReader>();
         services.TryAddScoped<PostTakedownService>();
 
         return services;
@@ -94,8 +98,8 @@ public static class ModerationEndpoints
     /// controller assigned to the resolved exercise.
     /// </summary>
     /// <param name="postId">The post to take down (route).</param>
-    /// <param name="category">The incident category (query). Optional, defaults to <c>other</c>. Not persisted (DP-9).</param>
-    /// <param name="user">The server-resolved session principal (the acting staff user, for the log line only).</param>
+    /// <param name="category">The incident category (query). Optional, defaults to <c>other</c>. Recorded on the staff-side event only.</param>
+    /// <param name="user">The server-resolved session principal (the acting staff user, for the event and the log line).</param>
     /// <param name="service">The takedown service.</param>
     /// <param name="cancellationToken">The request-aborted token.</param>
     /// <returns>204, 400, 401 or 404.</returns>

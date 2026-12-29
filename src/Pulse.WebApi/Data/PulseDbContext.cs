@@ -766,6 +766,17 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ExerciseId).IsRequired();
             entity.HasIndex(e => e.ExerciseId);
 
+            // Evaluation-timeline story 07 (Gate 1 W-001): the timeline reads the server-owned post_taken_down records of
+            // its exercise on most 10 s polls. This FILTERED index holds only those rows, keyed by exercise, so the read
+            // seeks a handful of takedown records instead of every view and dwell event of the exercise. The literal must
+            // match PostTakedownService.TakenDownEventType, and the query must inline it (not a parameter) for SQL Server
+            // to use the index (pinned by TimelineTakedownIndexTests). Target_EntityId cannot be a key or included
+            // column here: it is nvarchar(max) (no key) and an owned (table-split) property, which EF cannot name on the
+            // owner's index; the few matching rows are looked up by primary key instead.
+            entity.HasIndex(e => e.ExerciseId, "IX_TelemetryEvents_PostTakenDown")
+                .HasFilter("[EventType] = N'post_taken_down'")
+                .IncludeProperties(e => new { e.ScenarioTime, e.WallClockTime });
+
             // payload is the OPAQUE JSON extension point — stored as nvarchar(max), never parsed here.
             entity.Property(e => e.Payload).HasColumnType("nvarchar(max)");
 
