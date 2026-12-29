@@ -84,7 +84,10 @@ import { ServerClockSync } from '@/core/clock/ServerClockMount'
 import { RoleAwareEntry, type RoleAwareEntryProps } from './RoleAwareEntry'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { DeviceCheckPage } from '@/features/deviceCheck/DeviceCheckPage'
+import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
+import { StaffCadenceSignOnPage } from '@/features/login/pages/StaffCadenceSignOnPage'
 import {
   StaffInvitePage,
   StaffSetPasswordPage,
@@ -93,6 +96,8 @@ import { StaffForgotPasswordPage } from '@/features/staffPasswordReset/pages/Sta
 import { ParticipantForgotPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantForgotPasswordPage' // #576
 import { ParticipantResetPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantResetPasswordPage' // #576
 import {
+  DEVICE_CHECK_PATH,
+  GUEST_JOIN_PATH,
   JOIN_PATH,
   LOGIN_PATH,
   PARTICIPANT_FORGOT_PATH,
@@ -102,6 +107,7 @@ import {
   STAFF_LOGIN_PATH,
   STAFF_ORG_LOGIN_PATH,
   STAFF_RESET_PATH,
+  STAFF_SIGN_ON_PATH,
 } from './constants'
 
 /**
@@ -120,6 +126,7 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
       element: <StaffSignInPage />,
     },
     { path: STAFF_ORG_LOGIN_PATH, element: <StaffSignInPage /> }, // #835 org address (/o/{slug})
+    { path: STAFF_SIGN_ON_PATH, element: <StaffCadenceSignOnPage /> }, // opened from Cadence
     { path: STAFF_RESET_PATH, element: <StaffSetPasswordPage /> }, // #576 pre-auth set-password
     { path: STAFF_INVITE_PATH, element: <StaffInvitePage /> }, // #575b pre-auth invite
     { path: STAFF_FORGOT_PATH, element: <StaffForgotPasswordPage /> }, // #576 staff forgot password
@@ -127,6 +134,11 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
     // router state, never a query string).
     { path: PARTICIPANT_FORGOT_PATH, element: <ParticipantForgotPasswordPage /> },
     { path: PARTICIPANT_RESET_PATH, element: <ParticipantResetPasswordPage /> },
+    // Group link (easy-login 15): one link for everyone, the guest types a name. The static
+    // `guest` segment outranks `/join/:token` below.
+    { path: `${GUEST_JOIN_PATH}/:token`, element: <GuestJoinPage /> },
+    { path: GUEST_JOIN_PATH, element: <GuestJoinPage /> },
+    { path: DEVICE_CHECK_PATH, element: <DeviceCheckPage /> }, // exercise-isolation 09, no sign-in
     // Personal-link sign-in (easy-login 08). Pre-auth like the two above. The bare
     // path is the scrubbed address after a reload (the token is gone by then).
     {

@@ -8,6 +8,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Social;
 
@@ -55,6 +56,9 @@ public sealed partial class InjectQueueService
 {
     /// <summary>The readable refusal for fire/retry under FREEZE (IQ-5).</summary>
     public const string FrozenMessage = "The world is frozen. Resume the exercise before firing.";
+
+    /// <summary>The readable refusal for fire/retry after EndEx (#640).</summary>
+    public const string EndedMessage = "The exercise has ended, so nothing more can be fired.";
 
     /// <summary>The readable refusal for a stale <c>version</c>.</summary>
     public const string StaleVersionMessage = "Changed by someone else. Refresh to see the latest version.";
@@ -574,7 +578,8 @@ public sealed partial class InjectQueueService
         }
 
         var facts = await ReadExerciseFactsAsync(caller.ExerciseId, cancellationToken);
-        var refusal = IsFrozen(caller.ExerciseId) ? FrozenMessage : InjectTransitions.WhyNotFireable(item);
+        var refusal = facts.HasEnded ? EndedMessage
+            : IsFrozen(caller.ExerciseId) ? FrozenMessage : InjectTransitions.WhyNotFireable(item);
         if (refusal is not null)
         {
             return InjectResult.Conflict<InjectItemDto>(refusal, await ProjectAsync(item, facts, cancellationToken));
@@ -663,7 +668,8 @@ public sealed partial class InjectQueueService
         }
 
         var facts = await ReadExerciseFactsAsync(caller.ExerciseId, cancellationToken);
-        var refusal = IsFrozen(caller.ExerciseId) ? FrozenMessage : InjectTransitions.WhyNotRetryable(item);
+        var refusal = facts.HasEnded ? EndedMessage
+            : IsFrozen(caller.ExerciseId) ? FrozenMessage : InjectTransitions.WhyNotRetryable(item);
         if (refusal is not null)
         {
             return InjectResult.Conflict<InjectItemDto>(refusal, await ProjectAsync(item, facts, cancellationToken));
@@ -831,6 +837,11 @@ public sealed partial class InjectQueueService
         }
 
         var facts = await ReadExerciseFactsAsync(exerciseId, cancellationToken);
+        if (facts.HasEnded)
+        {
+            return; // The rest of a burst never lands after EndEx (#640); it continues only if the exercise is reopened.
+        }
+
         var time = TimeFor(exerciseId, facts);
         var parents = await ReadExternalParentsAsync(item, cancellationToken);
         var driver = item.DriverHumanId ?? item.FiredByHumanId ?? item.CreatedByHumanId;
@@ -1637,11 +1648,12 @@ public sealed partial class InjectQueueService
         var row = await _dbContext.Exercises
             .AsNoTracking()
             .Where(exercise => exercise.Id == exerciseId)
-            .Select(exercise => new { exercise.OrganizationId, exercise.TimeZone, exercise.CurrentScenarioTime })
+            .Select(exercise => new { exercise.OrganizationId, exercise.TimeZone, exercise.CurrentScenarioTime, exercise.Status })
             .FirstOrDefaultAsync(cancellationToken);
 
         var timeZone = string.IsNullOrWhiteSpace(row?.TimeZone) ? FallbackTimeZone : row.TimeZone;
-        return new ExerciseFacts(row?.OrganizationId, timeZone, row?.CurrentScenarioTime);
+        return new ExerciseFacts(
+            row?.OrganizationId, timeZone, row?.CurrentScenarioTime, ExerciseLifecycleStates.HasEnded(row?.Status));
     }
 
     /// <summary>
@@ -1841,7 +1853,7 @@ public sealed partial class InjectQueueService
     private sealed record Caller(Guid ExerciseId, Guid StaffUserId);
 
     /// <summary>The exercise-row facts the slice reads once per operation.</summary>
-    private sealed record ExerciseFacts(Guid? OrganizationId, string TimeZone, DateTimeOffset? StoredScenarioTime);
+    private sealed record ExerciseFacts(Guid? OrganizationId, string TimeZone, DateTimeOffset? StoredScenarioTime, bool HasEnded);
 
     /// <summary>One staff user on the exercise roster.</summary>
     private sealed record RosterEntry(Guid StaffUserId, string DisplayName, string Role);

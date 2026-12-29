@@ -24,6 +24,9 @@ param publicNetworkAccess string = 'Enabled'
 @description('Model-deployment SKU. DataZoneStandard keeps data within the US data zone (residency, NFR-005); GlobalStandard has the widest availability but may route globally.')
 param modelSkuName string = 'DataZoneStandard'
 
+@description('Create the Standard-tier deployment. It needs its own quota, and nothing uses it while main.bicep points the Standard tier at `ambient`.')
+param deployStandard bool = true
+
 @description('Standard tier — storyline-critical reactions (top voice quality).')
 param standardModel string = 'gpt-5.4'
 param standardModelVersion string = '2026-03-05'
@@ -35,6 +38,10 @@ param ambientModel string = 'gpt-5.4-mini'
 param ambientModelVersion string = '2026-03-17'
 @description('Ambient-tier capacity (thousands of tokens/min).')
 param ambientCapacity int = 100
+
+@description('How the two Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
+@allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
+param modelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
 
 // ----------------------------------------------------------------------------
 // Claude on Azure AI Foundry (serverless MaaS) — the quality-preferred provider
@@ -107,7 +114,7 @@ resource account 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
 }
 
 // Standard tier — storyline-critical reactions.
-resource standardDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+resource standardDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = if (deployStandard) {
   parent: account
   name: 'standard'
   sku: {
@@ -120,7 +127,7 @@ resource standardDeployment 'Microsoft.CognitiveServices/accounts/deployments@20
       name: standardModel
       version: standardModelVersion
     }
-    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    versionUpgradeOption: modelVersionUpgradeOption
   }
 }
 
@@ -142,7 +149,7 @@ resource ambientDeployment 'Microsoft.CognitiveServices/accounts/deployments@202
       name: ambientModel
       version: ambientModelVersion
     }
-    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+    versionUpgradeOption: modelVersionUpgradeOption
   }
 }
 
@@ -245,7 +252,7 @@ resource claudeUserAssignment 'Microsoft.Authorization/roleAssignments@2022-04-0
 output name string = account.name
 output endpoint string = account.properties.endpoint
 output principalId string = account.identity.principalId
-output standardDeploymentName string = standardDeployment.name
+output standardDeploymentName string = deployStandard ? standardDeployment.name : ''
 output ambientDeploymentName string = ambientDeployment.name
 
 // Model ids + residency exposed as outputs so EVERY governed Generation:* config value has a bicep

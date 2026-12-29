@@ -7,6 +7,8 @@
 ## Context
 Proves the portal's cross-cutting promises on the foundation's reusable kit (F20): isolation, two worlds, scenario time, accessibility/508, burst legibility, the watermark rule, the alert absorption and kiosk-lite's read-only guarantee. No product code; this story only adds tests and e2e paths.
 
+**Carried from 17 (2026-12-24):** the remainder of 17's three part-met ACs (live updates across 09-14, `document.title` against the PWA brand head, a real 320 px pass and the cross-exercise host test); see 17's Closeout.
+
 ## Acceptance Criteria
 - [ ] **Isolation (extends the standing suite).** Given hosts A and B, then `GET /api/portal`, `/api/portal/resources*` and every staff portal route return the same 404/403 for a cross-exercise attempt; the shared view-only password of exercise A presented on host B is checked against B's credential and never A's (the existing shared-login scope rule, re-asserted for the kiosk entry); a read-only (view-only) session is `403` on every mutating route (sampled from every feature's write routes). *(The display-token, `/api/display/state` and `display` session cases are Deferred with stories 05/08.)*
 - [ ] **Two worlds.** Given `features/portal/**` (excluding tests) and the kiosk, then a static scan finds no import of `@/theme/styledComponents`, `cobraTheme` or `@mui/icons-material` and no default-MUI-theme render; given `features/controller/{portalSetup,topStoriesBoard}`, then a scan finds no participant-skin import; the resources shelf renders outside the portal scope.

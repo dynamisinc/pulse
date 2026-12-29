@@ -23,6 +23,8 @@ beforeAll(installProseMirrorPolyfills)
 // The body editor is a lazy chunk: load it once here, so a slow first import on a busy machine
 // is not charged to whichever test opens the editor first.
 beforeAll(() => import('./ResourceBodyEditor'), 120_000)
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 vi.mock('@/core/media/uploadMedia', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/media/uploadMedia')>()
   return { ...actual, uploadPickedMedia: vi.fn() }

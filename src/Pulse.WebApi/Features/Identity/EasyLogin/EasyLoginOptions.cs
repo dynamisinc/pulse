@@ -30,6 +30,9 @@ public sealed class EasyLoginOptions
     /// <summary>The latest allowed <see cref="DayRolloverHour"/> (the exercise day may roll over between midnight and 06:00).</summary>
     public const int MaxDayRolloverHour = 6;
 
+    /// <summary>The longest allowed <see cref="GroupLinkValidDays"/>.</summary>
+    public const int MaxGroupLinkValidDays = 90;
+
     /// <summary>Per-IP permits per minute on <c>POST /api/auth/join</c> (the <c>easy-login-join</c> policy, story 03). Default 30.</summary>
     public int JoinPermitPerMinute { get; set; } = 30;
 
@@ -47,6 +50,21 @@ public sealed class EasyLoginOptions
     public int MaxCardsPerRequest { get; set; } = 500;
 
     /// <summary>
+    /// Whether staff may create a group link and guests may join with one (story 15, an exception to COR-011). Off by
+    /// default; only the exact value <c>true</c> turns it on. Off, an existing link admits nobody.
+    /// </summary>
+    public bool GroupLinkEnabled { get; set; }
+
+    /// <summary>
+    /// Per-IP permits per minute on <c>POST /api/auth/guest</c> (the <c>easy-login-guest</c> policy, story 15). Default
+    /// 100: 50 people behind one office address can each try twice in the same minute.
+    /// </summary>
+    public int GuestJoinPermitPerMinute { get; set; } = 100;
+
+    /// <summary>How many days a group link admits guests after it is created, replaced or reopened (story 15). Default 30.</summary>
+    public int GroupLinkValidDays { get; set; } = 30;
+
+    /// <summary>
     /// Whether every value is in range: <see cref="DayRolloverHour"/> within 0 to <see cref="MaxDayRolloverHour"/>
     /// and every permit / cap positive.
     /// </summary>
@@ -55,7 +73,9 @@ public sealed class EasyLoginOptions
         DayRolloverHour is >= 0 and <= MaxDayRolloverHour
         && JoinPermitPerMinute > 0
         && WordPermitPerMinute > 0
-        && MaxCardsPerRequest > 0;
+        && MaxCardsPerRequest > 0
+        && GuestJoinPermitPerMinute > 0
+        && GroupLinkValidDays is > 0 and <= MaxGroupLinkValidDays;
 
     /// <summary>
     /// Reads the options from <paramref name="configuration"/> with clamp-to-default: a missing, blank, non-numeric or
@@ -81,6 +101,9 @@ public sealed class EasyLoginOptions
         WordPermitPerMinute = source.WordPermitPerMinute;
         DayRolloverHour = source.DayRolloverHour;
         MaxCardsPerRequest = source.MaxCardsPerRequest;
+        GroupLinkEnabled = source.GroupLinkEnabled;
+        GuestJoinPermitPerMinute = source.GuestJoinPermitPerMinute;
+        GroupLinkValidDays = source.GroupLinkValidDays;
     }
 
     private static EasyLoginOptions Read(IConfiguration configuration, List<string>? rejectedKeys)
@@ -98,7 +121,25 @@ public sealed class EasyLoginOptions
                 configuration, nameof(DayRolloverHour), defaults.DayRolloverHour, value => value is >= 0 and <= MaxDayRolloverHour, rejectedKeys),
             MaxCardsPerRequest = ReadInt(
                 configuration, nameof(MaxCardsPerRequest), defaults.MaxCardsPerRequest, value => value > 0, rejectedKeys),
+            GroupLinkEnabled = ReadFlag(configuration, nameof(GroupLinkEnabled), rejectedKeys),
+            GuestJoinPermitPerMinute = ReadInt(
+                configuration, nameof(GuestJoinPermitPerMinute), defaults.GuestJoinPermitPerMinute, value => value > 0, rejectedKeys),
+            GroupLinkValidDays = ReadInt(
+                configuration, nameof(GroupLinkValidDays), defaults.GroupLinkValidDays, value => value is > 0 and <= MaxGroupLinkValidDays, rejectedKeys),
         };
+    }
+
+    /// <summary>A switch: only <c>true</c> (any casing) is on. Anything else that is not <c>false</c> is reported and off.</summary>
+    private static bool ReadFlag(IConfiguration configuration, string name, List<string>? rejectedKeys)
+    {
+        var key = $"{SectionName}:{name}";
+        var raw = configuration[key];
+        if (!string.IsNullOrWhiteSpace(raw) && !bool.TryParse(raw.Trim(), out _))
+        {
+            rejectedKeys?.Add(key);
+        }
+
+        return bool.TryParse(raw?.Trim(), out var value) && value;
     }
 
     private static int ReadInt(

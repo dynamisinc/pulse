@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.RateLimits;
@@ -93,6 +94,7 @@ public static class AccountEndpoints
         // cannot require one. It fails closed on its own with anti-enumeration 401s behind the
         // participant-login rate-limiter. /api/staff/accounts[/import] below stay gated.
         endpoints.MapPost("/api/auth/login", ParticipantLoginAsync)
+            .RequireScopeLookup()
             .RequireRateLimiting(ParticipantLoginRateLimitPolicy)
             .WithLoginBodyLimit()
             .AllowAnonymousPreAuth();

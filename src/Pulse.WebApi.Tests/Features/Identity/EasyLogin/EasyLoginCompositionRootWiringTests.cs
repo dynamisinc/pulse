@@ -21,6 +21,7 @@ using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity;
 using Pulse.WebApi.Features.Identity.DayWord;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Identity.GroupLink;
 using Pulse.WebApi.Features.Identity.LinkCards;
 using Pulse.WebApi.Features.Identity.LinkEmail;
 using Pulse.WebApi.Features.Identity.PersonalLinks;
@@ -43,7 +44,7 @@ using Xunit;
 /// <b>What is pinned.</b>
 /// <list type="bullet">
 ///   <item><description>Every easy-login route is mapped exactly once.</description></item>
-///   <item><description>The two anonymous sign-ins (<c>/api/auth/join</c>, <c>/api/auth/word</c>) are pre-auth, carry the
+///   <item><description>The anonymous sign-ins (<c>/api/auth/join</c>, <c>/api/auth/word</c>, <c>/api/auth/guest</c>) are pre-auth, carry the
 ///   16 KiB login body limit and their own named rate-limit policy, and are NOT answered by the default-deny gate.</description></item>
 ///   <item><description>Every staff route IS answered by the gate for an anonymous caller (401 + challenge, never 404).</description></item>
 ///   <item><description>The card route carries its 64 KiB body limit (EL-20); the email-links route its 16 KiB limit.</description></item>
@@ -62,14 +63,15 @@ public sealed class EasyLoginCompositionRootWiringTests
 {
     private const string AnyId = "00000000-0000-0000-0000-000000000001";
 
-    /// <summary>The two anonymous easy-login sign-ins: method, pattern, rate-limit policy.</summary>
+    /// <summary>The anonymous easy-login sign-ins: method, pattern, rate-limit policy.</summary>
     public static TheoryData<string, string, string> AnonymousSignIns() => new()
     {
         { "POST", JoinEndpoints.JoinRoute, JoinRateLimiterPolicy.PolicyName },
         { "POST", DayWordEndpoints.WordSignInRoute, DayWordEndpoints.WordSignInRateLimitPolicy },
+        { "POST", GroupLinkEndpoints.GuestRoute, GroupLinkEndpoints.GuestRateLimitPolicy },
     };
 
-    /// <summary>Every staff-only easy-login route (stories 02, 03, 04, 05, 13).</summary>
+    /// <summary>Every staff-only easy-login route (stories 02, 03, 04, 05, 13, 15).</summary>
     public static TheoryData<string, string> StaffRoutes() => new()
     {
         { "GET", "/api/staff/roster" },
@@ -84,6 +86,10 @@ public sealed class EasyLoginCompositionRootWiringTests
         { "GET", "/api/staff/day-word" },
         { "PUT", "/api/staff/day-word" },
         { "DELETE", "/api/staff/day-word" },
+        { "GET", "/api/staff/group-link" },
+        { "POST", "/api/staff/group-link" },
+        { "PUT", "/api/staff/group-link" },
+        { "POST", "/api/staff/group-link/replace" },
     };
 
     [Fact]
@@ -258,6 +264,7 @@ public sealed class EasyLoginCompositionRootWiringTests
                 services.AddPersonalLinks();
                 services.AddLinkCards();
                 services.AddDayWord();
+                services.AddGroupLink();
                 services.AddLinkEmail();
             }
 

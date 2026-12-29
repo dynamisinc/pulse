@@ -1,6 +1,6 @@
 # Story: Timeline explorer (filters, per-human attribution, deep-link)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-001, EVL-002, COR-018, CTL-026  ·  **Design decisions:** D6-004  ·  **Issue:** #231
 
 ## Context

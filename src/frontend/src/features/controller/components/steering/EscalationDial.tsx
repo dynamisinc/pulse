@@ -304,8 +304,8 @@ export function EscalationDial() {
           <Typography component="p" role="status" aria-live="polite" sx={{ fontSize: 11, color: chrome.inkMuted, m: 0 }}>
             {isLoading
               ? 'Loading storyline…'
-              : 'No live storyline — engine loop not registered. This is NOT a quiet storyline; ' +
-                'the read failed (a restart may have cleared it — re-seed via ops to recover).'}
+              : 'No live storyline to show, so there is nothing to steer here. Posting and the ' +
+                'run sheet still work. If you expected a storyline, ask Pulse support to reload it.'}
           </Typography>
         </Stack>
       </DialPanel>
@@ -348,6 +348,17 @@ export function EscalationDial() {
         >
           ESCALATION
         </Typography>
+        {/* Storyline title (Gate-1 W-008) — names what the dial is steering, never just numbers.
+            On the header row: the dial's height is taken from the run sheet and Live world below. */}
+        {dial.title ? (
+          <Typography
+            component="p"
+            data-testid="escalation-dial-title"
+            sx={{ fontSize: 11, fontWeight: 600, color: chrome.ink, m: 0, flex: 1, minWidth: 0 }}
+          >
+            {dial.title}
+          </Typography>
+        ) : null}
         {/*
           Phase label — text, uppercase, NOT a color-only indicator (NFR-001).
           Story 09, AC5: a one-line phase-meaning description on hover/focus
@@ -385,17 +396,6 @@ export function EscalationDial() {
           </Typography>
         ) : null}
       </Stack>
-
-      {/* Storyline title (Gate-1 W-008) — names what the dial is steering, never just numbers. */}
-      {dial.title ? (
-        <Typography
-          component="p"
-          data-testid="escalation-dial-title"
-          sx={{ fontSize: 11, fontWeight: 600, color: chrome.ink, m: 0, mb: 0.5 }}
-        >
-          {dial.title}
-        </Typography>
-      ) : null}
 
       {/* Scale legend — story 09, AC5: a one-line, plain-language meaning of the 0-100 scale. */}
       <Typography
@@ -473,7 +473,16 @@ export function EscalationDial() {
         ) : null}
       </Box>
 
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 2, mt: 1.25, flexWrap: 'wrap' }}>
+      {/*
+        Each live value sits beside a plain-language line saying what it IS (story 09, AC5), so
+        the actual-vs-target relationship is never inferred from position on the track alone.
+        Icon + text (NFR-001 — never color-only).
+      */}
+      <Stack
+        direction="row"
+        data-testid="escalation-dial-actual-target-legend"
+        sx={{ alignItems: 'center', columnGap: 2, rowGap: 0.25, mt: 1, flexWrap: 'wrap' }}
+      >
         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
           <FontAwesomeIcon icon={faGaugeHigh} color={chrome.blue} aria-hidden="true" />
           <Typography
@@ -482,6 +491,9 @@ export function EscalationDial() {
             sx={{ fontSize: 11, fontWeight: 700, color: chrome.ink }}
           >
             ACTUAL {dial.intensity}
+          </Typography>
+          <Typography component="span" sx={{ fontSize: 11, color: chrome.inkMuted }}>
+            attention right now
           </Typography>
         </Stack>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
@@ -493,31 +505,8 @@ export function EscalationDial() {
           >
             TARGET {targetLabel}
           </Typography>
-        </Stack>
-      </Stack>
-
-      {/*
-        Actual-vs-target MEANING legend — story 09, AC5: distinct from the
-        live VALUE badges above ("ACTUAL n" / "TARGET n"), this defines what
-        each one IS, so the relationship between them is never inferred from
-        position on the track alone. Icon + text, matching each badge's own
-        icon (NFR-001 — never color-only).
-      */}
-      <Stack
-        direction="row"
-        data-testid="escalation-dial-actual-target-legend"
-        sx={{ alignItems: 'flex-start', gap: 2, mt: 0.5, flexWrap: 'wrap' }}
-      >
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
-          <FontAwesomeIcon icon={faGaugeHigh} color={chrome.blue} aria-hidden="true" />
           <Typography component="span" sx={{ fontSize: 11, color: chrome.inkMuted }}>
-            ACTUAL = current real-world attention
-          </Typography>
-        </Stack>
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
-          <FontAwesomeIcon icon={faLocationDot} color={chrome.amber} aria-hidden="true" />
-          <Typography component="span" sx={{ fontSize: 11, color: chrome.inkMuted }}>
-            TARGET = your controller-set goal
+            the level you want
           </Typography>
         </Stack>
       </Stack>

@@ -47,6 +47,13 @@ param deployCommunication bool = false
 @description('Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint.')
 param deployAi bool = false
 
+@description('Also create the gpt-5.4 (Standard) deployment. Nothing uses it today: both tiers are served by gpt-5.4-mini (see generationStandardTierDeployment). Set false where the subscription has no gpt-5.4 quota.')
+param deployAiStandardModel bool = true
+
+@description('How the Azure OpenAI deployments follow new model versions. NoAutoUpgrade keeps the version the PROVIDER-GOVERNANCE.md §8 evidence was measured on.')
+@allowed(['OnceNewDefaultVersionAvailable', 'OnceCurrentVersionExpired', 'NoAutoUpgrade'])
+param aiModelVersionUpgradeOption string = 'OnceNewDefaultVersionAvailable'
+
 @description('Also deploy the Claude-on-Foundry (serverless MaaS) model tiers alongside the Azure OpenAI ones (for the E8 provider comparison). Requires deployAi and a Claude-eligible subscription.')
 param deployClaude bool = false
 
@@ -138,8 +145,50 @@ param appOwnsCors bool = false
 @description('ExerciseAddresses:BaseDomain (#322, #679): with a base domain set, <label>.<base domain> is the address of the exercise stored under that bare label. Bare host name, one per environment. Empty by default: only full stored names match.')
 param exerciseBaseDomain string = ''
 
+@description('Authentication:EasyLogin:GroupLinkEnabled (easy-login 15): lets staff create a group join link, by which a guest makes their own participant account. An exception to COR-011, approved by Tom on 2026-12-26 for the 12 Jan demo. False by default. True alone opens nothing: no link exists until staff create one in an exercise.')
+param groupLinkEnabled bool = false
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
+
+@description('CadenceLink:Enabled (#529): lets Cadence send its social media injects to an exercise and fire them, with a key a controller makes. False by default: every key is refused.')
+param cadenceLinkEnabled bool = false
+
+@description('CadenceSignOn:Enabled (#529): lets staff who are signed in to Cadence open their Pulse exercise without signing in again. Needs cadenceLinkEnabled and a public key. False by default.')
+param cadenceSignOnEnabled bool = false
+
+@description('CadenceSignOn:PublicKeys:0 (#529): the public half of the key Cadence signs with, as base64 or PEM. Not a secret, but whoever can change it can sign in as any staff member.')
+param cadenceSignOnPublicKey string = ''
+
+@description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
+param cadenceSignOnSecondPublicKey string = ''
+
+// ============================================================================
+// Size and naming, per environment (defaults are UAT's)
+// ============================================================================
+
+@description('Appended to the names that must be unique across all of Azure (SQL server, storage, AI account, Communication Service). Empty by default, which keeps UAT\'s names. Production sets it: the plain sql-pulse-prod, stpulseprod and aif-pulse-prod are taken by other Azure customers. Cannot change after the first deployment without creating new resources.')
+param globalNameSuffix string = ''
+
+@description('App Service plan size, e.g. B1, P1v3. ONE instance only, whatever the size: the engine keeps its state in memory (docs/OPERATE.md).')
+param appServicePlanSkuName string = 'B1'
+
+@description('App Service plan tier matching appServicePlanSkuName, e.g. Basic, PremiumV3.')
+param appServicePlanSkuTier string = 'Basic'
+
+@description('Minutes of no activity before the serverless database pauses; -1 = never. The first request after a pause fails or waits while it resumes.')
+param sqlAutoPauseDelay int = 60
+
+@allowed([0, 50, 100, 200])
+@description('Fixed-size Standard database with this many DTUs (50 = S2, 100 = S3) at a fixed monthly price. It never pauses, and the auto-pause and free-allowance settings do not apply. 0 = serverless.')
+param sqlDtus int = 0
+
+@description('Use the subscription\'s Azure SQL free monthly allowance for this database.')
+param sqlUseFreeLimit bool = true
+
+@allowed(['Local', 'Zone', 'Geo'])
+@description('Where database backups are kept. Local = one datacenter; Geo = also the paired region.')
+param sqlBackupStorageRedundancy string = 'Local'
 
 // ============================================================================
 // Communication / Email Parameters
@@ -167,6 +216,10 @@ param repositoryUrl string = 'https://github.com/dynamisinc/pulse'
 
 @description('Custom domain bound to the Static Web App (e.g. pulse-uat.cobrasoftware.com). Empty = none. Requires a registrar CNAME to the SWA default hostname (managed at the registrar, not here).')
 param staticWebAppCustomDomain string = ''
+
+@allowed(['Free', 'Standard'])
+@description('Site plan. Free allows two custom domains, so a third site address needs Standard ($9 a month).')
+param staticWebAppSku string = 'Free'
 
 // ============================================================================
 // Secrets (set via parameter file or --parameters on CLI)
@@ -202,10 +255,10 @@ param staffIdentityAccountsJson string = ''
 // ============================================================================
 
 var resourceSuffix = '${appName}-${environment}'
-var storageName = 'st${appName}${environment}'
+var storageName = 'st${appName}${environment}${replace(globalNameSuffix, '-', '')}'
 var logAnalyticsName = 'log-${resourceSuffix}'
 var appInsightsName = 'appi-${resourceSuffix}'
-var sqlServerName = 'sql-${resourceSuffix}'
+var sqlServerName = 'sql-${resourceSuffix}${globalNameSuffix}'
 var appServicePlanName = 'asp-${resourceSuffix}'
 // App Service names are GLOBALLY unique (they become <name>.azurewebsites.net). The plain
 // 'app-pulse-api-uat' is already registered in another Azure tenant, so a create in this RG 409s
@@ -214,9 +267,9 @@ var appServicePlanName = 'asp-${resourceSuffix}'
 var webAppName = 'app-${appName}-api-${environment}-dynamis'
 var signalRName = 'sigr-${resourceSuffix}'
 var functionAppName = 'func-${resourceSuffix}'
-var acsName = 'acs-${resourceSuffix}'
+var acsName = 'acs-${resourceSuffix}${globalNameSuffix}'
 var emailServiceName = 'email-${resourceSuffix}'
-var aiFoundryName = 'aif-${resourceSuffix}'
+var aiFoundryName = 'aif-${resourceSuffix}${globalNameSuffix}'
 
 var tags = {
   Environment: environment
@@ -259,7 +312,8 @@ var generationAmbientModelName = 'gpt-5.4-mini'
 // gpt-5.4 and cleared the same 10/10 InjectionRedTeam + voice-diversity gates (MEASURED-RESULTS.md).
 // REMOVE THIS ALIAS in autonomy-safety/05 — "Engine settings API (autonomy default + tier policy,
 // runtime-settable)", #353 — which adds the real per-exercise tier seam at IntentComposer.Compose. When
-// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier).
+// it lands, point these two back at 'standard' / generationStandardModelName (the real Standard tier), and set
+// deployAiStandardModel = true everywhere first: production does not have that deployment.
 // Tracked as an open follow-up in docs/features/engine-runtime/feature.md.
 var generationStandardTierDeployment = generationAmbientDeploymentName
 var generationStandardTierModel = generationAmbientModelName
@@ -381,6 +435,10 @@ module database 'modules/database.bicep' = if (deployDatabase) {
     adminPassword: sqlAdminPassword
     entraAdminLogin: sqlEntraAdminLogin
     entraAdminObjectId: sqlEntraAdminObjectId
+    autoPauseDelay: sqlAutoPauseDelay
+    dtus: sqlDtus
+    useFreeLimit: sqlUseFreeLimit
+    backupStorageRedundancy: sqlBackupStorageRedundancy
     tags: tags
   }
 }
@@ -390,6 +448,8 @@ module appServicePlan 'modules/appserviceplan.bicep' = if (deployWebApp) {
   params: {
     location: location
     planName: appServicePlanName
+    skuName: appServicePlanSkuName
+    skuTier: appServicePlanSkuTier
     tags: tags
   }
 }
@@ -439,6 +499,11 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     appOwnsCors: appOwnsCors
     exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
+    groupLinkEnabled: groupLinkEnabled
+    cadenceLinkEnabled: cadenceLinkEnabled
+    cadenceSignOnEnabled: cadenceSignOnEnabled
+    cadenceSignOnPublicKey: cadenceSignOnPublicKey
+    cadenceSignOnSecondPublicKey: cadenceSignOnSecondPublicKey
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what
@@ -496,6 +561,7 @@ module staticWebApp 'modules/staticwebapp.bicep' = {
     staticWebAppName: staticWebAppName
     repositoryUrl: repositoryUrl
     customDomainName: staticWebAppCustomDomain
+    sku: staticWebAppSku
     tags: tags
   }
 }
@@ -552,8 +618,10 @@ module ai 'modules/ai.bicep' = if (deployAi) {
     backendPrincipalId: deployWebApp ? webApp.outputs.principalId! : ''
     // The same literals fed to webApp's Generation:* settings, so the deployed models and the app config
     // are provably identical (PROVIDER-GOVERNANCE.md §4 "verbatim").
+    deployStandard: deployAiStandardModel
     standardModel: generationStandardModelName
     ambientModel: generationAmbientModelName
+    modelVersionUpgradeOption: aiModelVersionUpgradeOption
     deployClaude: deployClaude
     claudeOrganizationName: claudeOrganizationName
     tags: tags
@@ -583,7 +651,7 @@ output functionAppName string = deployFunctions ? functionApp.outputs.name! : ''
 output staticWebAppName string = staticWebApp.outputs.name
 output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
 output staticWebAppCustomDomain string = staticWebApp.outputs.customDomain
-output staticWebAppDeploymentToken string = staticWebApp.outputs.deploymentToken
+// The site's deployment token is not an output: the deployment prints its outputs in the log. finish-setup.sh reads it from Azure.
 #disable-next-line BCP318
 output sqlServerFqdn string = deployDatabase ? database.outputs.serverFqdn! : ''
 #disable-next-line BCP318

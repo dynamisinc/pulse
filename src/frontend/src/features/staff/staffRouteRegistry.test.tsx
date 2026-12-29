@@ -179,10 +179,12 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
   it('gives the controller more than one surface, so the launcher shows', () => {
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
     // printable report; 'channel-content' (channels-foundation 17) is content authoring;
-    // 'weather-zones' (weather 13) is the weather zone admin.
+    // 'weather-zones' (weather 13) is the weather zone admin; 'evaluator-dashboard'
+    // (evaluation-timeline 06) is the read-only timeline.
     const ids = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)
     expect(ids.filter(id => !PORTAL_GATED_IDS.includes(id))).toEqual([
       'controller-console',
+      'evaluator-dashboard',
       'exercise-management',
       'participant-admin',
       'exercise-report',
@@ -254,7 +256,25 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
     expect(resolveDefaultStaffRoute(registry, 'orgAdmin')?.path).toBe('/staff/exercises')
   })
 
-  it('offers the mock dashboard in a mock build only', () => {
+  it('offers the evaluator dashboard in every build, to evaluators and controllers only', () => {
+    const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'evaluator-dashboard')
+    expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator'])
+    expect(entry?.isDefaultFor).toBeUndefined()
+    for (const useMock of [true, false]) {
+      const registry = buildStaffRouteRegistry(useMock)
+      for (const role of ['controller', 'evaluator'] as const) {
+        expect(staffRoutesForRole(registry, role).map(e => e.id)).toContain('evaluator-dashboard')
+      }
+      for (const role of ['planner', 'orgAdmin'] as const) {
+        expect(staffRoutesForRole(registry, role).map(e => e.id))
+          .not.toContain('evaluator-dashboard')
+      }
+    }
+    const allowed = (entry?.allowedRoles ?? []) as readonly string[]
+    for (const role of ['participant', 'pio', 'readonly']) expect(allowed).not.toContain(role)
+  })
+
+  it('lists the same evaluator surfaces in both builds', () => {
     const ids = (useMock: boolean) =>
       staffRoutesForRole(buildStaffRouteRegistry(useMock), 'evaluator').map(e => e.id)
     expect(ids(true)).toEqual([
@@ -265,10 +285,7 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
       'weather-zones',
       'persona-library',
     ])
-    expect(ids(false)).toEqual([
-      'controller-console', 'exercise-report', 'channel-content', 'weather-zones', 'persona-library',
-    ])
-    expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
+    expect(ids(false)).toEqual(ids(true))
   })
 })
 

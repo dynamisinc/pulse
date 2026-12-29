@@ -3,9 +3,10 @@
  */
 import { screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 import axe from 'axe-core'
 import { FakeConnection, manualFrames } from '@/features/channels/data/dataTestUtils'
+import { api } from '@/core/services/api'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { contentMock, contentMockControls, resetContentMock } from '../content/contentMock'
 import { CONTENT_LIST_LIMIT } from '../content/contentService'
@@ -13,6 +14,7 @@ import { ContentApiError } from '../content/types'
 import { clearPublishedNews, publishStory } from './boardTestKit'
 import { reorderFeatured } from './reorderService'
 import { TopStoriesBoard } from './TopStoriesBoard'
+import { resetPortalSetupMock, setPortalSetupMockChannels } from '../portalSetup/portalSetupMock'
 import {
   BOARD_FILTERS,
   BUSY_MESSAGE,
@@ -38,6 +40,7 @@ let charlie: string
 beforeEach(async () => {
   role.canControl = true
   resetContentMock()
+  resetPortalSetupMock()
   vi.mocked(reorderFeatured).mockClear()
   await clearPublishedNews()
   alpha = await publishStory('Alpha story', { rank: 1 })
@@ -558,5 +561,42 @@ describe('roles and accessibility', () => {
     const { container } = await mount()
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations).toEqual([])
+  })
+})
+
+describe('TopStoriesBoard: the Portal channel', () => {
+  /** Resolves once the board's channel list has been read, so an absence check is not vacuous. */
+  async function channelListRead(get: MockInstance<typeof api.get>): Promise<void> {
+    await waitFor(() => expect(get.mock.calls.some(call => call[0] === '/channel-nav-config')).toBe(true))
+    const index = get.mock.calls.findIndex(call => call[0] === '/channel-nav-config')
+    await act(async () => { await get.mock.results[index]?.value })
+  }
+
+  it('says when Portal is off, that pins still lead News homes, and still lets a controller curate', async () => {
+    setPortalSetupMockChannels(['social', 'news'])
+    await mount()
+    const notice = await screen.findByTestId('portal-channel-off')
+    expect(notice).toHaveTextContent('Portal is off for this exercise.')
+    expect(notice).toHaveTextContent("Pins still apply now: each News outlet's home leads with its newest pinned story.")
+    expect(notice).toHaveTextContent('Pin order only matters on the portal.')
+    expect(notice).not.toHaveTextContent('show once Portal is on')
+    expect(screen.getByRole('list', { name: 'Pinned stories' })).toBeInTheDocument()
+    const results = await axe.run(screen.getByTestId('top-stories-board'), { rules: { 'color-contrast': { enabled: false } } })
+    expect(results.violations).toEqual([])
+  })
+
+  it('says pins change nothing participants see when News is off too', async () => {
+    setPortalSetupMockChannels(['social'])
+    await mount()
+    const notice = await screen.findByTestId('portal-channel-off')
+    expect(notice).toHaveTextContent('News is off too, so pins change nothing participants see')
+    expect(notice).not.toHaveTextContent('Pins still apply now')
+  })
+
+  it('shows no notice while Portal is on, once the channel list has been read', async () => {
+    const get = vi.spyOn(api, 'get')
+    await mount()
+    await channelListRead(get)
+    expect(screen.queryByTestId('portal-channel-off')).not.toBeInTheDocument()
   })
 })

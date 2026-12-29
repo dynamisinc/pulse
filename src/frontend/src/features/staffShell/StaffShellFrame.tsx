@@ -51,10 +51,12 @@ import {
   staffFocusRingSx,
   staffFocusScopeProps,
 } from '@/theme/focusRing'
+import { SignedOutNotice } from './components/SignedOutNotice'
 import { useOptionalPreview } from './previewContext'
 import {
   STAFF_HEADER_HEIGHT_PX,
   STAFF_HEADER_HEIGHT_TABLET_PX,
+  STAFF_NARROW_MEDIA,
   STAFF_TABLET_MEDIA,
   STAFF_TOOLSTRIP_WIDTH_PX,
   STAFF_TOOLSTRIP_WIDTH_TABLET_PX,
@@ -142,6 +144,7 @@ export function StaffShellFrame({
           [STAFF_TABLET_MEDIA]: {
             gridTemplateRows: `${STAFF_HEADER_HEIGHT_TABLET_PX}px minmax(0, 1fr)`,
           },
+          [STAFF_NARROW_MEDIA]: { gridTemplateRows: 'max-content minmax(85vh, 1fr)', overflowY: 'auto' },
         }}
       >
         <Box
@@ -152,6 +155,7 @@ export function StaffShellFrame({
             minHeight: 0,
             minWidth: 0,
             [STAFF_TABLET_MEDIA]: { height: STAFF_HEADER_HEIGHT_TABLET_PX },
+            [STAFF_NARROW_MEDIA]: { height: 'auto' },
             bgcolor: staffShellTokens.header.background,
             borderBottom: `1px solid ${staffShellTokens.header.borderColor}`,
             color: staffShellTokens.header.textPrimary,
@@ -185,7 +189,9 @@ export function StaffShellFrame({
           }}
         >
           <Box
-            component={previewStaged ? 'div' : 'main'}
+            // One element type for both states: swapping `main` for `div` would REMOUNT the work
+            // area and lose a surface kept mounted behind the preview (exercise-portal story 24).
+            role={previewStaged ? undefined : 'main'}
             data-testid="staff-shell-work-area"
             sx={{
               minHeight: 0,
@@ -215,6 +221,7 @@ export function StaffShellFrame({
           {globalOverlay}
         </Box>
       </Box>
+      <SignedOutNotice />
     </ThemeProvider>
   )
 }

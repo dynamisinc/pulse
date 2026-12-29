@@ -37,6 +37,7 @@ import { usePersonas } from '@/features/personas'
 import type { ReviewQueueEditSlotProps } from './ReviewQueue'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s `chrome`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkLinkButtonSx } from '../../darkButtons'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { COARSE_GAP_SX, COARSE_TARGET_SX } from '../../consoleTouch'
 
@@ -148,7 +149,7 @@ export function EngineDraftEditComposer({
       <Box sx={{ flex: 1 }} />
 
       <Stack direction="row" sx={{ justifyContent: 'flex-end', gap: 1, ...COARSE_GAP_SX }}>
-        <CobraLinkButton type="button" onClick={onCancel} sx={COARSE_TARGET_SX}>
+        <CobraLinkButton type="button" onClick={onCancel} sx={{ ...darkLinkButtonSx, ...COARSE_TARGET_SX }}>
           Cancel
         </CobraLinkButton>
         <CobraPrimaryButton

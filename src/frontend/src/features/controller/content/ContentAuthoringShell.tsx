@@ -156,7 +156,6 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
         <>
           {canControl ? (
             <Box role="group" aria-label="New content" data-testid="new-group" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-              <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
               {CONTENT_KINDS.filter(isContentKindOffered).map(kind => (
                 hasContentKindEditor(kind) ? (
                   <ContentButton

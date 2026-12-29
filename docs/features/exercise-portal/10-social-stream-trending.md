@@ -1,6 +1,6 @@
 # Story: Social Stream and Trending modules
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-005, PRT-003 (Trending), PRT-006, XC-001, COR-053, NFR-001, NFR-002  ·  **Design decisions:** D2-005, D2-006  ·  **Issue:** #774
 **Stack:** frontend  ·  **World:** participant (portal rail, Pulse brand scope inside it)  ·  **Wave:** 3  ·  **Effort:** L
 

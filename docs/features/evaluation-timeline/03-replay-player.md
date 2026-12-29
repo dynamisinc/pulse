@@ -1,6 +1,6 @@
 # Story: Replay player (honest fidelity)
 
-**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** Not Started
+**Feature:** Evaluation timeline & replay foundation  ·  **Epic:** E10  ·  **Phase:** 4  ·  **Status:** In Progress — mock UI built (mock builds only); no live data
 **Requirements:** EVL-003, COR-053  ·  **Design decisions:** D6-005, D6-006  ·  **Issue:** #232
 
 ## Context

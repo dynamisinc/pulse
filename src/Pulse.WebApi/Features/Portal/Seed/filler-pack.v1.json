@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "externalSource": "pulse-filler-v1",
+  "items": [
+    {
+      "ref": "community-garden-plots",
+      "headline": "Community garden opens its waiting list for new plots",
+      "dek": "Volunteers have doubled the number of raised beds and added a shared tool shed.",
+      "kicker": "Community",
+      "category": "Community",
+      "bylineName": "Community Desk",
+      "bodyHtml": "<p>The community garden behind the old elementary school has opened its waiting list for new plots, and organizers say this is the first time every applicant should get one.</p><p>Over the past few months, volunteers built twenty new raised beds from donated lumber and put up a small shed stocked with shared tools, hoses and seed trays. Beds rent for a modest yearly fee, and two are set aside for the school's after-school science club.</p><blockquote class=\"pull-quote\">\"People come for the tomatoes and stay for the conversations over the fence,\" said volunteer coordinator Rosalind Achterberg.<cite>Rosalind Achterberg, volunteer coordinator</cite></blockquote><p>A free planting workshop for first-time gardeners is planned for the garden's opening weekend. Families from across {{town}} are welcome, and no experience is needed.</p>"
+    },
+    {
+      "ref": "library-reading-challenge",
+      "headline": "Library's reading challenge passes 1,000 books",
+      "dek": "Young readers logged the most pages, but a retirees' book club is close behind.",
+      "kicker": "Community",
+      "category": "Community",
+      "bylineName": "Staff Report",
+      "bodyHtml": "<p>The public library's reading challenge crossed the 1,000-book mark this week, weeks ahead of the goal staff set when it began.</p><p>Children under twelve have logged the most titles so far, many of them graphic novels and animal stories. A book club of retirees that meets on Tuesday mornings has read more pages than any other group, thanks in part to one member's fondness for long historical novels.</p><p>Every participant who reads five books earns a bookmark designed by a local art student, and the branch will host a small celebration with refreshments and a story hour when the challenge wraps up.</p><p>Librarians say sign-ups remain open to readers of all ages in {{town}}.</p>"
+    },
+    {
+      "ref": "get-to-know-crossing-guard",
+      "headline": "Get to know: the crossing guard who knows every student by name",
+      "dek": "After eleven years at the same corner, she has watched a generation of kids grow up.",
+      "kicker": "Get to know",
+      "category": "Community",
+      "bylineName": "Community Desk",
+      "bodyHtml": "<p>Every school morning at 7:15, Marguerite Tolliver steps into the crosswalk with her bright vest, her stop sign and a greeting for every child who passes.</p><p>She has worked the same corner for eleven years. Some of the first students she walked across the street now drop off children of their own.</p><blockquote class=\"pull-quote\">\"You learn the names first, then the birthdays, then which ones forgot their lunch,\" she said.<cite>Marguerite Tolliver, school crossing guard</cite></blockquote><p>Tolliver keeps a box of spare pencils and hair ties in her car and hands out stickers on the last day of school. Parents recently signed a card thanking her for more than a decade of mornings.</p><p>Asked whether she plans to retire, she laughed. \"Not while the kids still wave.\"</p>"
+    },
+    {
+      "ref": "family-bakery-anniversary",
+      "headline": "Family bakery marks 40 years with a third generation at the ovens",
+      "dek": "The shop still uses the founder's original sourdough starter.",
+      "kicker": "Business",
+      "category": "Business",
+      "bylineName": "Business Desk",
+      "bodyHtml": "<p>Hollow Oak Bakery celebrates its fortieth anniversary this month, and the family that opened it is now three generations deep behind the counter.</p><p>The shop began with a single oven and a handwritten menu of six breads. Today it bakes more than two dozen varieties, but the sourdough still comes from the starter the founder began in her own kitchen four decades ago.</p><p>Her grandson, who took over the early shift last year, starts mixing dough at four in the morning. He has added a few new items, including a cardamom bun that regulars say sells out before nine.</p><p>To mark the anniversary, the bakery will sell its original white loaf at its opening price for one day, and invite customers to pin old photos of the shop on a wall near the register.</p>"
+    },
+    {
+      "ref": "robotics-team-recycling",
+      "headline": "High school robotics team builds a machine that sorts recycling",
+      "dek": "The student-designed sorter separates cans from bottles using a simple camera and a conveyor belt.",
+      "kicker": "Schools",
+      "category": "Local",
+      "bylineName": "Staff Report",
+      "bodyHtml": "<p>A team of high school students has spent the school year building a machine that sorts cans from plastic bottles, and it now runs in the school cafeteria every lunch period.</p><p>The sorter uses a small camera, a conveyor belt made from a salvaged treadmill and a paddle that nudges each item into the right bin. Students wrote the software themselves after school.</p><p>Their faculty adviser said the project taught the team as much about patience as about engineering. \"The first version sorted about half the cans onto the floor,\" she said.</p><p>The team will demonstrate the machine at a regional student engineering fair next month and hopes to build a second one for the middle school.</p>"
+    },
+    {
+      "ref": "farmers-market-evening",
+      "headline": "Saturday farmers market adds an evening session",
+      "dek": "Vendors say shoppers asked for a later option after work and weekend sports.",
+      "kicker": "Business",
+      "category": "Business",
+      "bylineName": "Business Desk",
+      "bodyHtml": "<p>The farmers market will add a Wednesday evening session, running from four until seven in the same lot it uses on Saturday mornings.</p><p>Market organizers said a survey of shoppers found many could not make the morning hours because of work schedules and weekend youth sports. About two thirds of the regular vendors have signed up for the new evening slot.</p><p>Expect the usual produce, eggs and honey, along with a few new food stalls and live acoustic music. A small play area will be set up near the entrance for younger children.</p><p>Organizers said the evening session will run as a three-month trial.</p>"
+    },
+    {
+      "ref": "get-to-know-bicycle-volunteer",
+      "headline": "Get to know: the retired machinist who fixes bicycles for free",
+      "dek": "His garage has become a weekend stop for families with flat tires and squeaky chains.",
+      "kicker": "Get to know",
+      "category": "Community",
+      "bylineName": "Community Desk",
+      "bodyHtml": "<p>On most Saturday mornings, Teodor Vasquez-Lindqvist rolls up his garage door, sets out a hand-lettered sign and waits for the first bicycle of the day.</p><p>A retired machinist, he started repairing neighbors' bikes during his first year of retirement. Word spread, and now he fixes dozens a month, asking only that people bring a part if they can.</p><p>He keeps a shelf of donated bikes that he refurbishes and gives to children who have outgrown their old ones. Last year he handed out more than forty.</p><blockquote class=\"pull-quote\">\"A bike is freedom when you're nine years old. I just keep the freedom rolling,\" he said.<cite>Teodor Vasquez-Lindqvist</cite></blockquote>"
+    },
+    {
+      "ref": "hardware-store-workshops",
+      "headline": "Neighborhood hardware store starts free weekend repair workshops",
+      "dek": "First up: fixing a dripping faucet, followed by patching drywall and sharpening garden tools.",
+      "kicker": "Business",
+      "category": "Business",
+      "bylineName": "Business Desk",
+      "bodyHtml": "<p>A family-owned hardware store downtown is starting a series of free Saturday workshops aimed at people who would rather fix things than replace them.</p><p>The first session covers a dripping faucet. Later sessions will cover patching drywall, re-caulking a bathtub and sharpening garden tools. Each class runs about an hour and is limited to twelve people so everyone gets hands-on time.</p><p>The owner said the idea came from customers who kept asking the same questions at the counter. \"We figured we could answer them once, properly, with coffee,\" he said.</p><p>Sign-up sheets are at the front register.</p>"
+    },
+    {
+      "ref": "walking-trail-benches",
+      "headline": "Parks crews restore benches along the walking trail",
+      "dek": "Thirty benches have been sanded, sealed and fitted with new slats.",
+      "kicker": "Parks",
+      "category": "Local",
+      "bylineName": "Staff Report",
+      "bodyHtml": "<p>Parks department crews have finished restoring thirty wooden benches along the walking trail, a project that took several months.</p><p>Each bench was sanded, sealed and fitted with new slats where the old wood had worn. Several carry small plaques dedicated by families, and crews took care to keep every plaque in place.</p><p>The department said walkers can also expect fresh trail markers at each half-mile and two new drinking fountains near the trailhead later this year.</p><p>Residents can sponsor a bench plaque through the parks office.</p>"
+    },
+    {
+      "ref": "community-choir-concert",
+      "headline": "Community choir celebrates 25 years with a free concert",
+      "dek": "Former members are invited back to sing the closing number.",
+      "kicker": "Arts",
+      "category": "Community",
+      "bylineName": "Community Desk",
+      "bodyHtml": "<p>The community choir will mark its twenty-fifth season with a free concert next month, and it is inviting every past member to come back and sing the final song.</p><p>The choir started with fourteen singers rehearsing in a church basement. It now has more than sixty members, from high school students to a tenor in his nineties who has sung with the group since its first season.</p><p>The program includes songs from each of the choir's twenty-five seasons, chosen by a vote of current members.</p><p>Seating is first come, first served, and the choir will collect donations for its youth scholarship fund at the door.</p>"
+    },
+    {
+      "ref": "get-to-know-diner-owner",
+      "headline": "Get to know: the diner owner who has served breakfast for three decades",
+      "dek": "She still writes the daily specials on the chalkboard herself.",
+      "kicker": "Get to know",
+      "category": "Business",
+      "bylineName": "Business Desk",
+      "bodyHtml": "<p>Ingrid Ballantyne-Moreau opened her diner thirty years ago with eight stools, one griddle and a promise to herself that the coffee would never be weak.</p><p>The diner has since grown to a dozen booths, but she still arrives before dawn to write the day's specials on the chalkboard by the door. Regulars have their own mugs on a shelf behind the counter.</p><p>Her pancake recipe has not changed in three decades, though she admits to experimenting with different fruit toppings. The blueberry version remains the best seller.</p><blockquote class=\"pull-quote\">\"A diner is a living room with better coffee,\" she said.<cite>Ingrid Ballantyne-Moreau, diner owner</cite></blockquote>"
+    },
+    {
+      "ref": "pet-adoption-week",
+      "headline": "Pet adoption week finds homes for 48 animals",
+      "dek": "Volunteers say a senior cat named Biscuit was the surprise favorite.",
+      "kicker": "Community",
+      "category": "Community",
+      "bylineName": "Staff Report",
+      "bodyHtml": "<p>The county pet adoption center placed forty-eight dogs, cats and rabbits with new families during its annual adoption week, its best result in several years.</p><p>Volunteers said older animals did especially well this year. A twelve-year-old orange cat named Biscuit, who had waited the longest of any animal at the center, went home on the first morning.</p><p>The center thanked the volunteers who walked dogs, cleaned kennels and staffed the front desk throughout the week.</p><p>Families who missed the event can still visit during regular hours, and the center is always looking for volunteers in {{town}} to help with weekend dog walks.</p>"
+    },
+    {
+      "ref": "print-shop-shared-workspace",
+      "headline": "Former print shop reopens as a shared workspace for small businesses",
+      "dek": "Desks rent by the day, and the old press room is now a meeting space.",
+      "kicker": "Business",
+      "category": "Business",
+      "bylineName": "Business Desk",
+      "bodyHtml": "<p>A brick building that housed a print shop for half a century has reopened as a shared workspace for freelancers and small businesses.</p><p>The new owners kept the building's tall windows and exposed beams, and turned the old press room into a meeting space that members can book by the hour. Desks rent by the day or the month.</p><p>Early members include a bookkeeper, a graphic designer, two software developers and a small catering company that uses the kitchen in the back.</p><p>An open house is planned for later this month for anyone curious to see the space.</p>"
+    },
+    {
+      "ref": "youth-chess-club",
+      "headline": "Youth chess club sends four players to the state tournament",
+      "dek": "The club meets twice a week in the recreation center and welcomes beginners.",
+      "kicker": "Community",
+      "category": "Community",
+      "bylineName": "Community Desk",
+      "bodyHtml": "<p>Four members of the youth chess club have qualified for the state scholastic tournament, the most the club has ever sent.</p><p>The club meets twice a week at the recreation center and is open to players from first grade through high school. Its volunteer coach, a retired math teacher, says most members joined knowing only how the pieces move.</p><p>The four qualifiers range in age from nine to sixteen. They have been practicing with timed games and studying classic endgames on a donated demonstration board.</p><p>The club is raising money for travel costs with a bake sale and a simultaneous exhibition, where the coach will play twenty opponents at once.</p>"
+    }
+  ]
+}

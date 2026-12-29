@@ -1,6 +1,6 @@
 # Story: Queue-pressure meter (demand, not performance)
 
-**Feature:** Live monitoring  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Live monitoring  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** In Progress — partial: meter in the console EngineControlBar counts engine review decisions only (client-side)
 **Requirements:** CTL-034  ·  **Design decisions:** D5-014/2.7, D5-003  ·  **Issue:** #33
 
 ## Context

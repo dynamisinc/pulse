@@ -25,10 +25,10 @@ using Pulse.WebApi.Data;
 /// </para>
 /// <para>
 /// <b>Fail closed on any resolution error.</b> A malformed host is rejected before the query
-/// (<see cref="ExerciseHostName.TryNormalize"/>). A transient failure of the lookup itself is caught and
-/// treated as "unresolved" (returns <c>null</c>) rather than surfacing a 500 for every request through the
-/// pipeline — including the DB-independent liveness probe. An unresolved scope is the safe outcome (zero
-/// rows), never a leak.
+/// (<see cref="ExerciseHostName.TryNormalize"/>). A failure of the lookup itself is NOT "no exercise": it is
+/// logged and rethrown as <see cref="ScopeLookupUnavailableException"/>, which the middleware turns into an
+/// unset scope plus a retryable 503 (#1020). Returning <c>null</c> here made a brief database fault answer a
+/// signed-in participant 403. No scope is ever set on a failure, so it stays fail-closed (zero rows).
 /// </para>
 /// </remarks>
 public sealed partial class HostExerciseResolver : IHostExerciseResolver
@@ -39,7 +39,7 @@ public sealed partial class HostExerciseResolver : IHostExerciseResolver
 
     /// <summary>Creates the resolver over the root scope factory it uses to open isolated lookup scopes.</summary>
     /// <param name="scopeFactory">Factory for the short-lived DI scope each lookup runs in (see remarks).</param>
-    /// <param name="logger">Diagnostics logger (a swallowed lookup failure is logged as a warning).</param>
+    /// <param name="logger">Diagnostics logger (a failed lookup is logged as a warning).</param>
     /// <param name="baseDomain">The environment's base domain for bare stored labels.</param>
     public HostExerciseResolver(
         IServiceScopeFactory scopeFactory,
@@ -101,9 +101,9 @@ public sealed partial class HostExerciseResolver : IHostExerciseResolver
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Fail closed: an unresolvable lookup yields no scope (zero rows), never a default/first exercise.
+            // Fail closed, but say so: "could not ask" is not "no exercise uses this host" (#1020).
             LogResolutionFailed(host, ex);
-            return null;
+            throw new ScopeLookupUnavailableException("The host → exercise lookup could not be completed.", ex);
         }
     }
 

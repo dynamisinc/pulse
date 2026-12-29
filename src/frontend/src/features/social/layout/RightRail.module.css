@@ -43,6 +43,12 @@
   background: var(--pc-bg);
 }
 
+/* The rail scrolls; its panels never shrink. A flex child with `overflow: hidden` may shrink
+   below its content, which cut the trend list in half on a laptop. */
+.rail > * {
+  flex: none;
+}
+
 /* Each module is a bordered, rounded card -- the "panel" of the platform's sidebar. */
 .module {
   overflow: hidden;

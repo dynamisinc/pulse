@@ -69,6 +69,24 @@
   }
 }
 
+/* /messages: no right rail, and the main column holds the two panes (D1 §7, 952px). */
+@media (min-width: 840px) {
+  .frameMessages {
+    grid-template-columns: 240px minmax(0, 952px);
+  }
+}
+
+/* The page sizes itself to the viewport, so the column adds no height of its own. */
+.frameMessages > main {
+  min-height: 0;
+}
+
+@media (max-width: 839px) and (min-width: 600px) {
+  .frameMessages {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+}
+
 /* Centred like X from 1280px (#495); the tracks are unchanged. */
 @media (min-width: 1280px) {
   .frame {

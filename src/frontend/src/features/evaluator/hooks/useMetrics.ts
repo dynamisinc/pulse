@@ -37,7 +37,6 @@ export interface CoverageRowView {
   glyph: string;
   glyphColor: string;
   edgeColor: string;
-  opacity: number;
   chipLabel: string;
   chipVariant: CoverageChipVariant;
   /** Only unconfirmed rows carry Confirm-for-AAR / Dismiss actions. */
@@ -56,7 +55,6 @@ function buildCoverageRowView(item: CoverageItem): CoverageRowView {
     glyph: status === 'addressed' ? '✓' : '✕',
     glyphColor: status === 'addressed' ? '#256b43' : '#b3261e',
     edgeColor: status === 'addressed' ? '#2e7d4f' : status === 'confirmed' ? '#b3261e' : '#c4c4c4',
-    opacity: status === 'unconfirmed' ? 0.78 : 1,
     chipLabel,
     chipVariant: status === 'addressed' ? 'addressed' : status === 'confirmed' ? 'confirmed' : 'provisional',
     pending: status === 'unconfirmed',

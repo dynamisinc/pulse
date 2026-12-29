@@ -128,6 +128,7 @@ import {
 import { useShellState } from './shellState'
 import { ComplianceChrome } from './components/ComplianceChrome'
 import { AlertBar } from './components/AlertBar/AlertBar'
+import { ConnectionNotice } from './components/ConnectionNotice'
 import { ChannelNav } from './components/ChannelNav'
 import { ParticipantSignOutControl } from './components/ParticipantSignOutControl'
 import { OverlayLayer, useExerciseEnded } from './components/OverlayLayer'
@@ -195,6 +196,17 @@ const kioskShellRootStyle: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
 }
+
+/** Channel nav and Sign out side by side, one strip high. */
+const topBarStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'stretch',
+  background: '#fafafa',
+  // One line under the whole strip; the nav's own line stops where Sign out starts.
+  boxShadow: 'inset 0 -1px 0 #e3e3e3',
+}
+
+const topBarNavStyle: CSSProperties = { flex: '1 1 auto', minWidth: 0 }
 
 const kioskContentRegionStyle: CSSProperties = {
   ...contentRegionStyle,
@@ -299,17 +311,28 @@ export function ShellLayout({ children }: ShellLayoutProps) {
             region when there are no active alerts. */}
         <AlertBar expandStack={isKiosk} />
 
+        {/* Tells a participant that new posts have stopped arriving. Not in kiosk: nobody at the
+            display could act on it. */}
+        {!isKiosk && <ConnectionNotice />}
+
         {/* Shell-owned channel nav: desktop strip + mobile tab bar. A SIBLING of
             the content region (never inside its reset boundary) — it is shell
-            chrome, not channel content (COR-060). Not mounted in kiosk. */}
-        {!isKiosk && <ChannelNav />}
+            chrome, not channel content (COR-060). Not mounted in kiosk.
+            Sign out shares its row: a row of its own took a sixth of a phone screen. */}
 
         {/* Participant sign-out (feature: login, story 04). Its own sibling —
             see the module header for why this is not folded into ChannelNav.
             Absent while a mounted channel has claimed the account control
             (it renders its own Sign out), and in kiosk (a display has no
             operator at it, and no focusable control). */}
-        {!isKiosk && accountClaims === 0 && <ParticipantSignOutControl />}
+        {!isKiosk && (
+          <div style={topBarStyle} data-testid="pulse-shell-top-bar">
+            <div style={topBarNavStyle}>
+              <ChannelNav />
+            </div>
+            {accountClaims === 0 && <ParticipantSignOutControl />}
+          </div>
+        )}
 
         {/* The ONE place a channel mounts: zero-styling reset boundary, chrome
             inset, own stacking context at SHELL_Z.content (AC1/AC3). */}

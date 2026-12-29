@@ -1,6 +1,6 @@
 # Story: Top Stories module
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Done
 **Requirements:** PRT-004, PRT-006, PRT-030, PRT-031 (consumes), COR-053, XC-001, NFR-001, NFR-002, NFR-008  ·  **Design decisions:** D2-001, D2-004, D2-008  ·  **Issue:** #773
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 3  ·  **Effort:** L
 

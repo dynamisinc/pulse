@@ -2,8 +2,9 @@
  * features/evaluator/EvaluatorDashboardRoute.tsx
  * ---------------------------------------------------------------------------
  * The Evaluator Dashboard ROUTE composition — the element the staff route
- * registry mounts at `/staff/evaluate` in MOCK/dev builds only (it is absent from non-mock
- * registries; evaluators land on the read-only console).
+ * registry mounts at `/staff/evaluate` for evaluators and controllers (evaluators still land
+ * on the read-only console). A real build shows the live Timeline only; a mock build shows the
+ * full D6 dashboard (`pages/EvaluatorDashboardPage`).
  *
  * MOVED HERE FROM `App.tsx` (staff deep-linking change). It used to be defined
  * in the composition root because the role-aware entry took a role→surface map
@@ -14,6 +15,9 @@
  * staff route composition now lives with its own feature, exactly as
  * `ControllerConsoleRoute` already did. `App.tsx` re-exports this symbol so its
  * existing consumers (the Integration-B wiring test) are unaffected.
+ *
+ * The participant-admin flyout is mounted in MOCK builds only: its login-triage roster is a
+ * canned fixture, which a real build must not show (story 06).
  *
  * PROVIDER STACK (staff world — COBRA lives inside `StaffShellFrame`):
  *   ToolstripProvider        — the shell-owned toolstrip registry (D7-011).
@@ -44,6 +48,7 @@ import { ToolstripProvider } from '@/features/staffShell/toolRegistry'
 import { ParticipantAdminFlyout } from '@/features/staffShell/components/ParticipantAdminFlyout'
 import { PreviewProvider, usePreview } from '@/features/staffShell/previewContext'
 import { PreviewAsParticipant } from '@/features/staffShell/components/PreviewAsParticipant'
+import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { EvaluatorDashboardPage } from './pages/EvaluatorDashboardPage'
 
 /**
@@ -69,7 +74,7 @@ function EvaluatorStaffShell() {
       // participant preview is staged, so it can never render above the preview
       // stage (SHELL-CONTRACT §4 / story-03 stacking note); it re-registers on
       // preview exit.
-      globalOverlay={previewActive ? undefined : <ParticipantAdminFlyout />}
+      globalOverlay={previewActive || !USE_MOCK_DATA ? undefined : <ParticipantAdminFlyout />}
     >
       {previewActive ? <PreviewAsParticipant /> : <EvaluatorDashboardPage />}
     </StaffShellFrame>

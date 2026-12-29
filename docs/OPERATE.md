@@ -1,7 +1,8 @@
 # Operate (UAT)
 
-> Proportional to where Pulse actually is: UAT only, no production. This is the whole ceremony until prod
-> exists — do not write a production-shaped runbook the project can't honor.
+> **Production:** first launch and later deployments are in [`PRODUCTION-LAUNCH.md`](PRODUCTION-LAUNCH.md).
+
+> This file is about UAT.
 > Companion to [`ORCHESTRATION_MECHANICS.md`](ORCHESTRATION_MECHANICS.md) (the build/gate loop).
 
 ## Gate order
@@ -338,6 +339,65 @@ in the console are unchanged (#945): see
 - **A restart turns swamped mode off.** After an app restart or deploy, swamped mode is off until the lead turns it on
   again.
 
+## Cadence connection (#529)
+
+Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** by default. For UAT,
+`cadenceLinkEnabled` in `infrastructure/parameters/uat.bicepparam` sets it, and **Deploy Infrastructure** applies it:
+
+| App setting | Meaning |
+|---|---|
+| `CadenceLink__Enabled` | `true` lets controllers make a Cadence key and lets Cadence use it. Default `false` |
+
+- **To connect:** a controller opens the run sheet, chooses **Connect Cadence**, makes a key and pastes it into the
+  exercise's settings in Cadence. The key is shown once; Pulse stores only its SHA-256.
+- **What a key can do:** send and fire injects in that one exercise, and read who answered them and what was posted. It never
+  gets withdrawn text or which member of staff posted as a persona. Its actions are recorded under the controller who made
+  it. It stops working if that person is disabled or is no longer a controller there, or when someone chooses
+  **Disconnect** or makes a new key.
+- **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
+- **The Cadence server needs** `Pulse__BaseUrl` set to this API's address.
+- **After a rehearsal, reset both apps.** An item that has fired here is not posted again, so resetting the inject only in
+  Cadence and firing it again shows it as published and posts nothing. `Invoke-DemoReset.ps1` archives the items; then
+  reset the injects in Cadence and send them again.
+- **Already imported from a spreadsheet?** Cadence identifies its injects by their permanent id, a spreadsheet by Inject #.
+  Delete the imported items before sending from Cadence, or each inject is on the run sheet twice.
+
+### Opening Pulse from Cadence without signing in again
+
+Staff can choose **Open in Pulse** on a connected exercise in Cadence and arrive signed in. It is **off** until these are set,
+on top of `CadenceLink__Enabled`. Set them in `infrastructure/parameters/<environment>.bicepparam` (`cadenceSignOnEnabled`,
+`cadenceSignOnPublicKey`, `cadenceSignOnSecondPublicKey`) and run **Deploy Infrastructure**. A value set only by hand in Azure
+is lost at the next infrastructure deployment. Changing them restarts the API, so do it at a quiet time:
+
+| App setting | Meaning |
+|---|---|
+| `CadenceSignOn__Enabled` | `true` accepts sign-ins from Cadence. Default `false` |
+| `CadenceSignOn__PublicKeys__0` | The public half of the key Cadence signs with. Not a secret, but whoever can change it can sign in as any staff member |
+| `CadenceSignOn__PublicKeys__1` | A second public key, only while the key is being replaced |
+
+- **Who gets in:** a person who is already staff on that exercise in Pulse, under the same email address as their Cadence
+  account, which Cadence must have verified. Their role is the one they hold in Pulse. No account is ever created.
+- **What the session can do:** everything their role allows in that one exercise. It cannot switch exercise or manage the
+  organization, its exercise list or its persona library; for that, sign in to Pulse directly. It ends after 12 hours at most.
+- **Make a key pair** on your own computer, a separate one for each environment. The private key goes to Cadence only, as the
+  `PULSE_SIGN_ON_PRIVATE_KEY` secret on that GitHub environment of the Cadence repository. Delete the file afterwards:
+
+  ```bash
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out cadence-sign-on.key
+  openssl pkcs8 -topk8 -nocrypt -in cadence-sign-on.key -outform DER | base64 -w0   # the Cadence secret
+  openssl pkey -in cadence-sign-on.key -pubout -outform DER | base64 -w0            # cadenceSignOnPublicKey here
+  ```
+
+- **Replace the key:** add the new public key as `cadenceSignOnSecondPublicKey`, change the private key in Cadence, then remove the old public key.
+- **If the private key may have leaked:** set the app setting `CadenceSignOn__Enabled` to `false` in Azure first. That stops
+  new sign-ins at once. Then set `cadenceSignOnEnabled = false` in the environment's parameter file, so the next
+  infrastructure deployment keeps it off.
+  Sessions already open continue until they end; disable a person to end theirs.
+- **Signing out of Cadence does not sign out of Pulse.** On a shared computer, sign out of both.
+- **Every attempt** on a known exercise is a `login` event with `"method": "cadence"`. Its `reference` is the same number that
+  Cadence writes to its own audit log. A refusal carries the real reason, which the person is not shown. When the statement
+  itself was not valid, or the setting is off, the event has the reason only, because nothing in the statement can be trusted.
+
 ## Trusted proxy (forwarded headers, #480)
 
 Behind App Service every request arrives from the platform front end, so without forwarded headers every
@@ -376,6 +436,7 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | App setting | Routes | Default | 100 people, one address |
   |---|---|---|---|
   | `Authentication__EasyLogin__JoinPermitPerMinute` | `POST /api/auth/join` (personal link / QR) | 30 | **200** |
+  | `Authentication__EasyLogin__GuestJoinPermitPerMinute` | `POST /api/auth/guest` (group link, off by default) | 100 | 200 (not set) |
   | `Authentication__EasyLogin__WordPermitPerMinute` | `POST /api/auth/word` (day word) | 10 | **100** |
   | `Authentication__RateLimits__ParticipantLoginPerMinute` | `POST /api/auth/login`, participant forgot-password | 10 | **100** |
   | `Authentication__RateLimits__SharedLoginPerMinute` | `POST /api/auth/shared` (view-only code) | 5 | **100** |
@@ -383,8 +444,8 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | `Authentication__RateLimits__StaffLoginPerMinute` | `POST /api/auth/staff/login`, staff forgot-password, password reset | 10 | 10 (not set) |
 
   A missing, non-integer or non-positive value keeps the default, so a typo never disables a limiter. Changing an
-  app setting restarts the App Service worker, which also drops the engine's in-memory state for every exercise. Do
-  it at least 30 minutes before StartEx, never during play.
+  app setting restarts the App Service worker, which interrupts every exercise for a moment and turns off automatic
+  sending, swamped mode and ambient chatter. Do it at least 30 minutes before StartEx, never during play.
 
   **Where the numbers come from.** Two minutes is two windows, so a limit admits twice its value in that time.
   - *Sign-in:* one request per person on every route. 100 a minute admits everyone in the first window if nobody
@@ -406,6 +467,7 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   | Credential | Per-account protection (unchanged) | Per address, per minute |
   |---|---|---|
   | Personal link | 128-bit random token, not guessable | 200 |
+  | Group link | 128-bit random token, not guessable; a leaked one is bounded by its guest limit | 100 |
   | View-only code | The code locks for 15 minutes after 10 wrong tries in a row (see below) | 100 |
   | Staff password | Person locked after 5 failures, 15 minutes and doubling | 10 |
   | Day word | **None, by design** (a lockout would let one script shut everyone out) | 100 |
@@ -558,6 +620,34 @@ against the old backend shows an error on **Delete** (the old backend has no suc
 becomes an ordinary disabled person with no email or password (they still cannot sign in, and their enrollments stay
 removed), and they reappear in the People directory. EF generates the rollback script with
 `dotnet ef migrations script 20261214142356_PersonSoftDelete 20261106153923_A2CredentialFoundation --project src/Pulse.WebApi`.
+
+### EasyLogin_GroupLink (easy-login/15): deploy, switch on and rollback
+
+Adds the `ExerciseGroupLinks` table and one nullable column with a filtered unique index,
+`Accounts.GuestJoinKeyHash`. Existing rows are unchanged. The migration takes a brief schema lock on `Accounts`, so
+deploy outside play. Backend and frontend in either order: against an older backend the new frontend shows no panel.
+
+**It ships switched off.** It lets guests create their own accounts, an exception to COR-011 approved on 2026-12-26.
+
+| App setting | Default | Meaning |
+|---|---|---|
+| `Authentication__EasyLogin__GroupLinkEnabled` | off | `true` switches it on; anything else is off |
+| `Authentication__EasyLogin__GuestJoinPermitPerMinute` | 100 | Joins a minute from one public address |
+| `Authentication__EasyLogin__GroupLinkValidDays` | 30 | Days a new or replaced link lasts (1 to 90) |
+
+- **Switch on** by setting it on the App Service. That restarts the API and drops the engine's in-memory state, so do
+  it at least 30 minutes before StartEx. `webapp.bicep` does not set it: add it there too, or the next Deploy
+  Infrastructure run may remove it.
+- **For a group behind one address** also check `Authentication__RateLimits__SessionPerMinute` (600 on UAT). Its
+  default of 60 is too low for 50 people arriving together.
+- **Stop new guests at once:** **Close link** on the Participants page, no restart. Setting it back to off stops every
+  exercise's link (with a restart). Neither signs out guests who are in; use **Disable** on the roster for that.
+
+**Rollback.** Switching it off is enough. An older backend also runs on the new schema, as it ignores both additions.
+`Down` drops the table and the column: links and the "Joined by group link" mark are lost, while guests keep their
+accounts and posts. EF generates the script with
+`dotnet ef migrations script 20261226152557_EasyLogin_GroupLink 20261225024247_CadenceLinkKeys --project src/Pulse.WebApi`
+(if another migration has landed between them, name that one instead).
 
 ### AccountTemporaryPassword (#576): deploy and rollback
 
@@ -727,6 +817,8 @@ minutes after the crowd leaves, so the serverless database can still auto-pause.
 | `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
 | `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
 | `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
+| `pulse.server.cpu_worst_second_pct` | near 100: the whole server ran out of processor for a second or more, which one-minute averages hide |
+| `pulse.server.steal_worst_second_pct` | well above 0: Azure withheld processor time from this server |
 
 ## Incident log
 

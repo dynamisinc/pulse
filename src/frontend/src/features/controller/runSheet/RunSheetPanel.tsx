@@ -48,6 +48,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -79,6 +80,7 @@ import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetRow } from './RunSheetRow'
 import { InjectItemEditor, type EditorMode, type EditorSubmitResult } from './InjectItemEditor'
 import { KeyboardHelp } from './KeyboardHelp'
+import { CadenceLinkButton } from './cadenceLink/CadenceLinkButton'
 import { RunSheetImportDialog } from './import/RunSheetImportDialog'
 import {
   InjectConflictError,
@@ -267,6 +269,15 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   // Calm per-row guidance (a rate-limited fire / retry / release), by item id.
   const [rowNotes, setRowNotes] = useState<Readonly<Record<string, string>>>({})
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  // The editor and the list share one scroller. Without this, Edit on a row far down the list
+  // opened the editor halfway through its form, and closing it landed at the top of the list.
+  const workAreaRef = useRef<HTMLDivElement>(null)
+  const listScrollTop = useRef(0)
+  const openEditorKey = editor?.key
+  useLayoutEffect(() => {
+    const area = workAreaRef.current
+    if (area) area.scrollTop = openEditorKey === undefined ? listScrollTop.current : 0
+  }, [openEditorKey])
   const [helpOpen, setHelpOpen] = useState(false)
   // Demo-feedback story 10: the "Import from Excel" dialog (mounted only while open, so it
   // starts fresh every time). Imported items appear on the queue's next 3 s poll.
@@ -627,7 +638,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     >
       {/* Header + toolbar */}
       <Box sx={{ px: 1.75, py: 1.5, borderBottom: `1px solid ${chrome.line}`, flex: 'none' }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box component="h2" sx={{ m: 0, fontSize: 11, fontWeight: 800, letterSpacing: '0.12em' }}>
             RUN SHEET
           </Box>
@@ -638,6 +649,15 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
           >
             {total === 0 ? 'no items' : `${visible.length} of ${total} shown`}
           </Box>
+          <Box sx={{ flex: 1 }} />
+          <RunSheetButton
+            icon={faKeyboard}
+            label="Keyboard"
+            ariaLabel="Keyboard shortcuts"
+            pressed={helpOpen}
+            testId="keyboard-toggle"
+            onClick={() => setHelpOpen(open => !open)}
+          />
         </Box>
 
         <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
@@ -699,14 +719,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
               onClick={() => setImportOpen(true)}
             />
           </>}
-          <RunSheetButton
-            icon={faKeyboard}
-            label="Keyboard"
-            ariaLabel="Keyboard shortcuts"
-            pressed={helpOpen}
-            testId="keyboard-toggle"
-            onClick={() => setHelpOpen(open => !open)}
-          />
+          {canControl && <CadenceLinkButton />}
           {nextPending ? (
             <Box
               component="span"
@@ -800,7 +813,14 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
       </Box>
 
       {/* Work area: the editor replaces the list while it is open (inline, never a modal) */}
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}>
+      <Box
+        ref={workAreaRef}
+        data-testid="run-sheet-work-area"
+        onScroll={event => {
+          if (editor === null) listScrollTop.current = event.currentTarget.scrollTop
+        }}
+        sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.25 }}
+      >
         {editor && editorMode ? (
           <InjectItemEditor
             key={`${editor.key}-${editorMode}`}

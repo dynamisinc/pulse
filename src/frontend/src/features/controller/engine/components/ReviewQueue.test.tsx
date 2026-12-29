@@ -189,6 +189,8 @@ describe('ReviewQueue — keyboard actions', () => {
 describe('ReviewQueue — batch approve', () => {
   it('reports the per-item outcome via the status region', async () => {
     await renderQueue(<ReviewQueue />)
+    // The label says what the press will publish: every waiting draft, nothing being ticked.
+    expect(screen.getByTestId('batch-approve')).toHaveTextContent('Approve all [B]')
     fireEvent.click(screen.getByTestId('batch-approve'))
 
     await waitFor(() => {

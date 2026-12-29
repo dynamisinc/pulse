@@ -87,6 +87,7 @@ export function useContentOutlets() {
 export interface ContentActions {
   /** A fresh read of one item (no cache), e.g. to reload after a 409. */
   get(id: string): Promise<ChannelContentStaffDto>
+  addDefaultOutlets(channelId: string): Promise<readonly StaffOutletDto[]>
   create(body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   update(id: string, body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   remove(id: string): Promise<readonly string[]>
@@ -113,6 +114,7 @@ export function useContentActions(): ContentActions {
     }
     return {
       get: id => getContentService().get(id),
+      addDefaultOutlets: channelId => settle(() => getContentService().addDefaultOutlets(channelId)),
       create: body => settle(() => getContentService().create(body)),
       update: (id, body) => settle(() => getContentService().update(id, body)),
       remove: id => settle(() => getContentService().remove(id)),

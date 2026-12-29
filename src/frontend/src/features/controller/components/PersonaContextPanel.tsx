@@ -258,7 +258,10 @@ export function PersonaContextPanel({
     >
       <Stack sx={{ px: 2, py: 1.5, borderBottom: '1px solid #dcdcdc', gap: 0.5 }}>
         <Typography sx={SECTION_LABEL_SX}>PERSONA CONTEXT</Typography>
-        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}
+        >
           <Chip
             data-testid="persona-context-category-chip"
             icon={<FontAwesomeIcon icon={faIdBadge} style={{ fontSize: 11 }} />}

@@ -120,7 +120,7 @@ export const PERSONA_TEMPLATES: readonly PersonaTemplate[] = [
     bio: 'Fairhaven east side. Mom, nurse, neighbor.',
     audienceBand: 'micro',
     voiceNotes:
-      'Concerned resident, asks practical questions (is the water safe for my kids?). Shares ' +
+      'Concerned resident, asks practical questions (is it safe for my kids?). Shares ' +
       'official posts, occasionally rattled by the rumor mill.',
   },
   {

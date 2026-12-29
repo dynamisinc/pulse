@@ -52,6 +52,10 @@ public sealed class ParticipantWriteRouteCoverageTests
         "/api/injects",
         "/api/org",
 
+        // #529: what Cadence calls with an exercise's key. It acts as the controller who made the key, through the same
+        // queue service as /api/injects, which refuses to fire into a frozen world itself. No participant can hold a key.
+        "/api/integrations/cadence",
+
         // December channels staff authoring, every write controllerOnly: the outlet registry (F03), the alert source's
         // raise/clear (F10) and the weather zone registry. Participants READ these channels; nothing here is a
         // participant write. Deliberately /api/weather/zones, not /api/weather, so a future participant weather write
@@ -76,6 +80,10 @@ public sealed class ParticipantWriteRouteCoverageTests
         // write; participants only GET /api/portal. Deliberately /api/portal/config, not /api/portal, so a future
         // participant portal write is still swept.
         "/api/portal/config",
+
+        // Portal starter pack (exercise-portal 21): POST /api/portal/filler/seed is behind the staff filter +
+        // PlannerOrController, a staff action. Deliberately /api/portal/filler, not /api/portal.
+        "/api/portal/filler",
 
         // Press-room story 06: the approval settings (PressStaffFilter, controller only; a participant session is 403). Only
         // the settings route: approve / return are participant writes and carry the marker. Deliberately /api/press/settings,

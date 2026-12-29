@@ -162,6 +162,8 @@ export interface StaffRouteEntry {
   readonly icon: IconDefinition
   /** The route composition to render. Owned by the surface's own feature. */
   readonly element: ReactNode
+  /** Fetches the surface's code ahead of time, when it is loaded on demand. */
+  readonly preload?: () => Promise<void>
   /**
    * The single source of truth for who may reach this surface — used by BOTH
    * the route tree (for a role not listed here the surface never renders; its

@@ -32,6 +32,7 @@ and the exercise clock (COR-050).
 | 10 | Lifecycle gate for the hub and reaction loop (#375) (A5) | COR-032, COR-043, CTL-023 | Not Started | #375 |
 | 11 | Refuse participant writes in Freeze/pause (#379) (A5) | CTL-023, COR-032, SOC-001 | Not Started | #379 |
 | 12 | Push lifecycle changes to connected clients (#390) (A5) | COR-032, CTL-023, NFR-002 | Not Started | #390 |
+| 13 | [Load a ready-made scenario](13-ready-made-scenarios.md) | COR-021, COR-030, PRT-031, SOC-052 | Done | - |
 
 ## Dependencies
 Exercise-configuration lifecycle (COR-032); exercise-clock (StartEx starts the clock, COR-050);

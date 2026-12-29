@@ -240,7 +240,7 @@ export interface SetEngineModeOptions {
    * reverted, so a caller with COUPLED state can undo it too — see the module
    * header. Never called in mock mode, and never called for a no-op.
    */
-  readonly onRejected?: () => void
+  readonly onRejected?: (reason: unknown) => void
 }
 
 /** The surface `<EngineControlBar>` (and `DraftTimerDriver`) binds to. */
@@ -337,7 +337,7 @@ export function useEngineControl(): UseEngineControlResult {
           const settled = getSnapshot(exerciseId)
           setFor(exerciseId, { ...settled, modeSettledCount: settled.modeSettledCount + 1 })
         })
-        .catch(() => {
+        .catch((reason: unknown) => {
           // Revert ONLY the mode, and only if OUR optimistic mode is still the
           // live one — a newer setMode supersedes us and owns the mode, so a
           // stale rejection must not clobber it (rapid re-toggle safety). Merge
@@ -360,7 +360,7 @@ export function useEngineControl(): UseEngineControlResult {
           // after our own revert, and guarded so a caller's callback can never
           // break this hook's contract.
           try {
-            options?.onRejected?.()
+            options?.onRejected?.(reason)
           } catch {
             // A composing caller's revert must never resurface as an unhandled
             // rejection inside the kill switch's own failure path.
