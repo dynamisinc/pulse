@@ -165,6 +165,16 @@ describe('live service — routes and verbs', () => {
     expect(marked.status).toBe('fired')
   })
 
+  it('POST /injects/{id}/reserve sends { isReserve, expectedVersion } (#681)', async () => {
+    postMock.mockResolvedValue({ data: makeItem({ isReserve: true }) })
+    const moved = await service.setReserve('inj-1', true, 5)
+    expect(postMock).toHaveBeenCalledWith('/injects/inj-1/reserve', {
+      isReserve: true,
+      expectedVersion: 5,
+    })
+    expect(moved.isReserve).toBe(true)
+  })
+
   it('a refused mark-fired (409) is a typed conflict with the current item', async () => {
     const current = makeItem({ status: 'fired', version: 6 })
     postMock.mockRejectedValue(
@@ -199,6 +209,7 @@ describe('live service — no exerciseId, no acting human, in any request (COR-0
       await service[action]('inj-1')
     }
     await service.markFired('inj-1', 1)
+    await service.setReserve('inj-1', true, 1)
 
     const text = allRequestText()
     expect(text).not.toMatch(/exerciseId/i)

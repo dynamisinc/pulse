@@ -98,6 +98,12 @@ export interface UseInjectQueueResult {
   readonly retry: (id: string) => Promise<ActionOutcome<InjectItemDto>>
   /** DF-36: fired WITHOUT posting, with the version the row was read at (stale -> 409). */
   readonly markFired: (id: string, version: number) => Promise<ActionOutcome<InjectItemDto>>
+  /** #681: to Reserve (`true`) or back to the timeline, at the version the row was read at. */
+  readonly setReserve: (
+    id: string,
+    isReserve: boolean,
+    version: number,
+  ) => Promise<ActionOutcome<InjectItemDto>>
   readonly remove: (id: string, version: number) => Promise<ActionOutcome<void>>
   readonly create: (body: InjectItemWrite) => Promise<ActionOutcome<InjectItemDto>>
   readonly update: (
@@ -204,6 +210,11 @@ export function useInjectQueue(): UseInjectQueueResult {
       getInjectService().markFired(vars.id, vars.version),
     ...itemHandlers,
   })
+  const { mutateAsync: setReserveAsync } = useMutation({
+    mutationFn: (vars: { id: string; isReserve: boolean; version: number }) =>
+      getInjectService().setReserve(vars.id, vars.isReserve, vars.version),
+    ...itemHandlers,
+  })
   const { mutateAsync: createAsync } = useMutation({
     mutationFn: (body: InjectItemWrite) => getInjectService().create(body),
     ...itemHandlers,
@@ -271,6 +282,11 @@ export function useInjectQueue(): UseInjectQueueResult {
     (id: string, version: number) => guarded(id, () => markFiredAsync({ id, version })),
     [guarded, markFiredAsync],
   )
+  const setReserve = useCallback(
+    (id: string, isReserve: boolean, version: number) =>
+      guarded(id, () => setReserveAsync({ id, isReserve, version })),
+    [guarded, setReserveAsync],
+  )
   const remove = useCallback(
     (id: string, version: number) => guarded(id, () => removeAsync({ id, version })),
     [guarded, removeAsync],
@@ -307,6 +323,7 @@ export function useInjectQueue(): UseInjectQueueResult {
     unskip,
     retry,
     markFired,
+    setReserve,
     remove,
     create,
     update,

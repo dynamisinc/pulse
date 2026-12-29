@@ -84,6 +84,8 @@ export interface Draft {
   plannedMinute: string
   /** `''` = unassigned. */
   assigneeId: string
+  /** #681: a back-pocket item, kept off the timeline. */
+  isReserve: boolean
   /** `''` = the server default (90). */
   windowSeconds: string
   posts: DraftPost[]
@@ -114,6 +116,7 @@ export function blankDraft(assigneeId = ''): Draft {
     notes: '',
     plannedMinute: '',
     assigneeId,
+    isReserve: false,
     windowSeconds: String(INJECT_LIMITS.windowDefault),
     posts: [blankPost()],
   }
@@ -168,6 +171,7 @@ export function draftFromItem(item: InjectItemDto): Draft {
     notes: item.notes ?? '',
     plannedMinute: item.plannedMinute !== undefined ? String(item.plannedMinute) : '',
     assigneeId: item.assigneeId ?? '',
+    isReserve: item.isReserve === true,
     windowSeconds:
       item.burstWindowSeconds !== undefined
         ? String(item.burstWindowSeconds)
@@ -241,6 +245,7 @@ export function draftToWrite(draft: Draft, options: ValidateWriteOptions = {}): 
   const planned = parseOptionalNumber(draft.plannedMinute)
   if (planned !== undefined) write.plannedMinute = planned
   write.assigneeId = draft.assigneeId === '' ? null : draft.assigneeId
+  write.isReserve = draft.isReserve
   if (draft.kind === 'burst') {
     const window = parseOptionalNumber(draft.windowSeconds)
     if (window !== undefined) write.burstWindowSeconds = window

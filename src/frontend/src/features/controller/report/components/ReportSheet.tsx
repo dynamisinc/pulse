@@ -22,6 +22,7 @@ import {
 import type { ExerciseReport } from '../types/report'
 import { ActivityChart } from './ActivityChart'
 import { InjectResponseTable } from './InjectResponseTable'
+import { ReserveInjectTable } from './ReserveInjectTable'
 import { LookalikeSection } from './LookalikeSection'
 import { PostRecord } from './PostRecord'
 import styles from './report.module.css'
@@ -135,6 +136,8 @@ export function ReportSheet({ report }: ReportSheetProps) {
         </section>
 
         <InjectResponseTable rows={report.injectResponses} spansMultipleDays={spans} />
+
+        <ReserveInjectTable rows={report.reserveInjects ?? []} spansMultipleDays={spans} />
 
         {report.lookalikes.length > 0 && <LookalikeSection pairs={report.lookalikes} />}
 

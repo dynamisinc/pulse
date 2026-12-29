@@ -460,9 +460,9 @@ Filters only change what you see; they never lock anything. Pulse remembers your
 1. Select the row (click it, or use <kbd>↑</kbd>/<kbd>↓</kbd>).
 2. Select **Fire** (or press <kbd>F</kbd>).
 
-There is no confirmation dialog, by design. The button is disabled while the fire is in flight, so a double press
+There is no confirmation dialog, by design (only a [Reserve](#to-keep-back-pocket-injects-in-reserve) item asks first). The button is disabled while the fire is in flight, so a double press
 fires once. To work straight down the script, use **Fire next** (or <kbd>N</kbd>): it fires the first **Pending**
-item in the current view and passes over held items. The bar above the list shows **Next: *title***.
+timeline item in the current view and passes over held items. The bar above the list shows **Next: *title***.
 
 A **burst** (pile-on) posts its several posts across its burst window, so you can watch the reaction build in Live
 world. Selecting **Hold** while a burst is firing suspends the posts it has not sent yet.
@@ -474,6 +474,20 @@ If another controller fires the same item first, you see **Already fired by *nam
 - **Hold** (<kbd>H</kbd>) parks a pending item. **Release** (<kbd>H</kbd> again) makes it pending again.
 - **Skip** (<kbd>S</kbd>) marks an item as not used this run. **Unskip** brings it back.
 - **Retry** appears on a **Failed** item.
+
+### To keep back-pocket injects in Reserve
+
+A back-pocket inject is an extra one you prepare in case play slows down. It has no planned time and may never be
+used. Keep these in **Reserve**, a separate section under the timeline.
+
+- **To add one:** tick **Keep in Reserve** in the item editor, or select **To Reserve** on a row that has not fired.
+  **To timeline** moves it back.
+- **To find them:** select **Reserve (*n*)** above the list, or scroll down. *n* is how many have not been fired.
+- **To fire one:** select **Fire** on its row (or <kbd>F</kbd>) and confirm. It always asks first, because it is
+  not on the timeline.
+
+**Fire next** never picks a Reserve item, and an unused one never counts as due. The exercise report lists each one
+as **Reserve (fired)** or **Reserve (unused)**, so an unused inject does not read as one you missed.
 
 ### To mark an item fired without posting
 
@@ -532,6 +546,7 @@ How Pulse reads the MSEL:
 | **Title**, **Notes** | The item title and staff notes |
 | **Scenario Day / Scenario Time** | **T+N**, counted from the earliest row (your StartEx row) |
 | **Responsible Controller** | The assignee, if it matches a staff name; otherwise the item arrives unassigned |
+| **Reserve** | "Yes" puts the item in [Reserve](#to-keep-back-pocket-injects-in-reserve), with no planned time |
 
 Pulse also reads optional extra columns for media, alt text and starting engagement; your planner can add them (see
 the [Planner guide](planner-guide.md)). Each social row becomes one single post; bursts are built in the console.
@@ -552,8 +567,8 @@ field, and every action is also a button.
 | Key | Action |
 |---|---|
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Select the previous / next item |
-| <kbd>F</kbd> | Fire the selected item |
-| <kbd>N</kbd> | Fire next: the first pending item in this view (held items are skipped) |
+| <kbd>F</kbd> | Fire the selected item (a Reserve item asks first) |
+| <kbd>N</kbd> | Fire next: the first pending item in this view (held and Reserve items are skipped) |
 | <kbd>H</kbd> | Hold / release the selected item |
 | <kbd>S</kbd> | Skip / unskip the selected item |
 | <kbd>E</kbd> | Edit the selected item (read-only once it has fired) |
@@ -1099,6 +1114,8 @@ The report is marked **EXERCISE** at the top and contains:
   with inject markers;
 - **Inject response times**: for each fired inject, the first participant post that replied to it or mentioned
   its author within 30 scenario minutes (the rule is printed under the table);
+- **Reserve injects**: each back-pocket inject, marked **Reserve (fired)** or **Reserve (unused)**, when the exercise
+  had any;
 - **Verified vs. lookalike**: engagement on each verified account beside its unverified copycat, when the exercise
   had any;
 - **The post record**: every post in scenario-time order, grouped by half hour, with images, video posters and

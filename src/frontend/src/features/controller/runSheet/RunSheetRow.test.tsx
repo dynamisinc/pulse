@@ -67,6 +67,7 @@ function props(item: InjectItemDto, overrides: Partial<RunSheetRowProps> = {}): 
     onUnskip: vi.fn(),
     onRetry: vi.fn(),
     onMarkFired: vi.fn(),
+    onMoveReserve: vi.fn(),
     onOpen: vi.fn(),
     onRequestDelete: vi.fn(),
     onConfirmDelete: vi.fn(),
