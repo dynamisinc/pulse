@@ -60,6 +60,8 @@ F05 scheduler, F06 participant read API, F07 staff content API, F08 enablement g
 authoring seam, F18 paired post, F20 conformance kit. Nothing in E6 is a prerequisite for another channel except the widget (story 10 → E3 portal, which consumes it).
 **Migrations (Q-28, Tom 10/29):** E6 adds none; `WeatherZone` is created by F01's M1. **Same-wave serial edge (inconsistency I-4 fixed, 10/29):** story **12 waits for story 11** (the timeline's edit action delegates to 11's editors), so 11 and 12 are not parallel peers; both are in the combined wave CW5 with 12 starting after 11 merges.
 
+**Stories 12 and 14 (refreshed 2026-12-24 against main).** 12: its dependencies (05, 11, 13) have shipped; Tom decided its two questions on 2026-12-24 (editor deep link: yes; "Add item at...": build, as its own PR). 14: does not wait for the F20 conformance kit (#716, still open); it builds standalone weather suites for the gaps only. Tom decided both of its questions on 2026-12-24 (text-only warning watermark: yes; real-browser sweep: yes).
+
 ## Design notes
 - **Two worlds.** The Weather Desk is the *one* participant surface that should feel like a government data site (dense, plain, monospace product text) — and it is still a participant surface: skinned via
   `OutletSkinScope`, never the COBRA theme, never a default MUI look. Authoring (11, 12, 13) is COBRA, desktop-first, inside the controller console, and previews the participant DTO inside the staff frame (COR-041).
