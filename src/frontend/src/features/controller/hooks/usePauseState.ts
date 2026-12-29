@@ -541,6 +541,28 @@ export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
     })
 }
 
+/** Pause-tier POSTs of this console that the server has not answered yet. */
+let pendingTierPosts = 0
+
+/** More than one surface mounts the hook; one read is enough for all of them. */
+let followInFlight = false
+
+/**
+ * Follows a freeze or resume that did not come from this console: another controller's, or a pause
+ * in a connected Cadence exercise. The server pushes every clock change, so a clock that disagrees
+ * with the tier shown means the tier is out of date. Not while this console's own change is on its
+ * way: the push for an earlier click would undo a later one on screen.
+ */
+function followServerFreeze(exerciseId: string): void {
+  if (USE_MOCK_DATA || pendingTierPosts > 0 || followInFlight) return
+  if (!isServerClockInstalled() || !serverExerciseClock.isSynced) return
+  if (serverExerciseClock.isFrozen === (storeState.tier === 'freeze')) return
+  followInFlight = true
+  void refreshPauseTierFromServer(exerciseId).finally(() => {
+    followInFlight = false
+  })
+}
+
 /**
  * TEST-ONLY reset: returns the module store + ambient clock to the `running`
  * baseline between tests. Not for production — production has one long-lived
@@ -554,6 +576,8 @@ export function resetPauseStateForTest(): void {
   supersedeSequence = 0
   engineModeBeforePause = null
   transitionSequence = 0
+  pendingTierPosts = 0
+  followInFlight = false
   emitStoreChange()
 }
 
@@ -748,6 +772,7 @@ export function usePauseState(): PauseState {
       // The selected overlay register rides along (story 08): the server's overlay
       // publisher pushes THIS register to participants, so the controller's choice
       // between the in-fiction and out-of-fiction holding page actually takes.
+      pendingTierPosts++
       setPauseTier(next, { actingHumanId, timeZone, overlayRegister: currentOverlayRegister() })
         .then(server => {
           if (!isLatest(sequence)) return
@@ -769,6 +794,10 @@ export function usePauseState(): PauseState {
             return
           }
           reconcileAfterFailure(transition, sequence)
+        })
+        .finally(() => {
+          pendingTierPosts--
+          followServerFreeze(exerciseId)
         })
     },
     [
@@ -802,6 +831,12 @@ export function usePauseState(): PauseState {
     resyncStarted = true
     void refreshPauseTierFromServer(exerciseId)
   }, [exerciseId])
+
+  // Checked after the current task: this console's own click moves the clock before the tier.
+  useEffect(
+    () => serverExerciseClock.subscribe(() => queueMicrotask(() => followServerFreeze(exerciseId))),
+    [exerciseId],
+  )
 
   const resume = useCallback(() => setTier('running'), [setTier])
 

@@ -43,6 +43,7 @@ public static class CadenceLinkEndpoints
         services.TryAddScoped<CadenceLinkService>();
         services.TryAddScoped<CadencePushService>();
         services.TryAddScoped<CadenceResponseService>();
+        services.TryAddScoped<CadencePauseService>();
         services.TryAddScoped<TimelineService>();
 
         services.Configure<CadenceSignOnOptions>(configuration.GetSection(CadenceSignOnOptions.SectionName));
@@ -83,6 +84,7 @@ public static class CadenceLinkEndpoints
         cadence.MapGet(string.Empty, GetExerciseAsync);
         cadence.MapPost("/injects", PushAsync);
         cadence.MapPost("/fire", FireAsync).RequireRateLimiting(InjectFireRateLimiterPolicy.PolicyName);
+        cadence.MapPost("/pause", SetPausedAsync);
         cadence.MapGet("/responses", GetResponsesAsync).AddEndpointFilter<NoStoreEndpointFilter>();
         cadence.MapGet("/timeline", GetTimelineAsync).AddEndpointFilter<NoStoreEndpointFilter>();
         cadence.MapPost("/sign-on", IssueSignOnAsync).AddEndpointFilter<NoStoreEndpointFilter>();
@@ -221,6 +223,36 @@ public static class CadenceLinkEndpoints
             InjectOutcome.Conflict => Results.Problem(detail: result.Message, statusCode: StatusCodes.Status409Conflict),
             _ => Results.Unauthorized(),
         };
+    }
+
+    private static async Task<IResult> SetPausedAsync(
+        CadencePauseRequest? request,
+        HttpContext context,
+        CadencePauseService service,
+        CancellationToken cancellationToken)
+    {
+        if (request?.Paused is not { } paused)
+        {
+            return Results.Problem(detail: "Say whether Cadence is paused.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (context.GetCadenceLinkCaller() is not { } caller)
+        {
+            return Results.Unauthorized();
+        }
+
+        var outcome = await service.SetAsync(paused, caller.StaffUserId, cancellationToken);
+        if (outcome.State is { } state)
+        {
+            return Results.Json(state);
+        }
+
+        return outcome.RefusalCode is { } code
+            ? Results.Problem(
+                detail: outcome.RefusalMessage,
+                statusCode: StatusCodes.Status409Conflict,
+                extensions: new Dictionary<string, object?> { [CadenceFireRefusals.CodeExtension] = code })
+            : Results.Unauthorized();
     }
 
     private static async Task<IResult> FireAsync(

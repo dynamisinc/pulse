@@ -1077,6 +1077,10 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<Guid>("ExerciseId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CadenceHold")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<long?>("ClockElapsedAtAnchorTicks")
                         .HasColumnType("bigint");
 

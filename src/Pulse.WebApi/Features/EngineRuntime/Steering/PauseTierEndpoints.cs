@@ -259,7 +259,7 @@ public static class PauseTierEndpoints
     /// order does not matter; a change to where a clock starts belongs in <see cref="ColdClockStart"/>, never in one
     /// caller.</para>
     /// </summary>
-    private static async Task<ExerciseSteeringState> ResolveExerciseSteeringStateAsync(
+    internal static async Task<ExerciseSteeringState> ResolveExerciseSteeringStateAsync(
         PulseDbContext dbContext,
         Guid exerciseId,
         ILogger logger,
@@ -299,7 +299,7 @@ public static class PauseTierEndpoints
     /// </summary>
     /// <param name="ClockStart">The scenario start + time zone, or <c>null</c> when there is no exercise row.</param>
     /// <param name="LifecycleStatus">The raw stored lifecycle literal, or <c>null</c> when there is no exercise row.</param>
-    private sealed record ExerciseSteeringState(PauseClockStart? ClockStart, string? LifecycleStatus);
+    internal sealed record ExerciseSteeringState(PauseClockStart? ClockStart, string? LifecycleStatus);
 
     /// <summary>
     /// Source-generated warning for the UTC time-zone fallback (CA1848: no per-call allocation).

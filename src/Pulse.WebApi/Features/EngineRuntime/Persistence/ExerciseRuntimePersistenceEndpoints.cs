@@ -58,6 +58,8 @@ public static class ExerciseRuntimePersistenceEndpoints
         services.TryAddSingleton<OverlayStateService>();
         services.TryAddSingleton<PauseTierReader>(provider =>
             exerciseId => provider.GetRequiredService<PauseTierRegistry>().GetTier(exerciseId));
+        services.TryAddSingleton<CadenceHoldReader>(provider =>
+            exerciseId => provider.GetRequiredService<PauseTierRegistry>().GetCadenceHold(exerciseId));
 
         services.TryAddSingleton<IExerciseRuntimeStateStore, EfExerciseRuntimeStateStore>();
 

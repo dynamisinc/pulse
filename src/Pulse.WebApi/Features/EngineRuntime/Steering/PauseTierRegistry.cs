@@ -183,6 +183,10 @@ public sealed partial class PauseTierRegistry
     private readonly ILogger<PauseTierRegistry> _logger;
     private readonly ConcurrentDictionary<Guid, PauseTier> _tiers = new();
 
+    // Exercises frozen by a pause in Cadence, and the tier each goes back to when Cadence resumes. A freeze that Pulse
+    // staff made is never in here, so Cadence cannot lift it.
+    private readonly ConcurrentDictionary<Guid, PauseTier> _cadenceHolds = new();
+
     // Serializes the read-decide-write of a tier transition (plus its clock effect) so two concurrent
     // controllers cannot interleave into a lost/duplicated clock freeze. Per-exercise state stays fully
     // independent (COR-001) — this only makes each transition atomic; last write wins, by design (no locking
@@ -235,6 +239,15 @@ public sealed partial class PauseTierRegistry
         _tiers.TryGetValue(exerciseId, out var tier) ? tier : PauseTier.Running;
 
     /// <summary>
+    /// The tier exercise <paramref name="exerciseId"/> goes back to when Cadence resumes, or <c>null</c> when a pause in
+    /// Cadence is not what froze it.
+    /// </summary>
+    /// <param name="exerciseId">The exercise to inspect.</param>
+    /// <returns>The tier to go back to, or <c>null</c>.</returns>
+    public PauseTier? GetCadenceHold(Guid exerciseId) =>
+        _cadenceHolds.TryGetValue(exerciseId, out var tier) ? tier : null;
+
+    /// <summary>
     /// Whether exercise <paramref name="exerciseId"/>'s scenario clock is actually frozen — read straight off
     /// the shipped clock, so the console can tell a recorded tier from a genuinely halted engine.
     /// </summary>
@@ -270,13 +283,44 @@ public sealed partial class PauseTierRegistry
     /// <see cref="CancellationToken.None"/> once the tier is applied (Gate-1 M-1 / M-A).
     /// </param>
     /// <returns>The outcome plus the completed transition when one happened.</returns>
-    public async Task<PauseTierResult> SetTierAsync(
+    public Task<PauseTierResult> SetTierAsync(
         Guid exerciseId,
         PauseTier tier,
         string actingHumanId,
         PauseClockStart? clockStart = null,
         string? overlayRegister = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        // Whatever staff choose ends Cadence's hold, so a later resume in Cadence leaves their choice alone.
+        ApplyAsync(exerciseId, _ => (tier, null), actingHumanId, clockStart, overlayRegister);
+
+    /// <summary>
+    /// Follows a pause or resume in Cadence. A pause freezes the world and remembers the tier it interrupted; a resume goes
+    /// back to that tier, so an engine that a controller had paused stays paused. A freeze that staff made is left alone in
+    /// both directions, as is a world that staff have resumed since. Repeating either changes nothing.
+    /// </summary>
+    /// <param name="exerciseId">The server-resolved exercise (COR-001); must not be <see cref="Guid.Empty"/>.</param>
+    /// <param name="paused">Whether Cadence is paused.</param>
+    /// <param name="actingHumanId">The controller whose key Cadence used (COR-018).</param>
+    /// <param name="clockStart">See <see cref="SetTierAsync"/>.</param>
+    /// <returns>The outcome plus the completed transition when one happened.</returns>
+    public Task<PauseTierResult> FollowCadenceAsync(
+        Guid exerciseId, bool paused, string actingHumanId, PauseClockStart? clockStart) =>
+        ApplyAsync(
+            exerciseId,
+            from => paused
+                ? (PauseTier.Freeze, from)
+                : (GetCadenceHold(exerciseId) ?? from, null),
+            actingHumanId,
+            clockStart,
+            OverlayStateWire.OutOfFiction);
+
+    // choose: from the current tier, the tier to enter and the Cadence hold to leave behind.
+    private async Task<PauseTierResult> ApplyAsync(
+        Guid exerciseId,
+        Func<PauseTier, (PauseTier To, PauseTier? CadenceHold)> choose,
+        string actingHumanId,
+        PauseClockStart? clockStart,
+        string? overlayRegister)
     {
         if (exerciseId == Guid.Empty)
         {
@@ -289,6 +333,7 @@ public sealed partial class PauseTierRegistry
         lock (_gate)
         {
             var from = GetTier(exerciseId);
+            var (tier, cadenceHold) = choose(from);
             if (from == tier)
             {
                 return new PauseTierResult(PauseTierOutcome.Unchanged, null);
@@ -303,6 +348,7 @@ public sealed partial class PauseTierRegistry
             }
 
             _tiers[exerciseId] = tier;
+            SetCadenceHold(exerciseId, cadenceHold);
 
             // The register is CLIENT-SUPPLIED presentation (like tier/actingHumanId, unlike the scope) — validated
             // to one of the two contract literals HERE, the single place a transition is constructed, so every
@@ -353,7 +399,8 @@ public sealed partial class PauseTierRegistry
     /// </summary>
     /// <param name="exerciseId">The exercise the persisted row belongs to (COR-001); must not be empty.</param>
     /// <param name="tier">The persisted tier.</param>
-    public void Restore(Guid exerciseId, PauseTier tier)
+    /// <param name="cadenceHold">The persisted <see cref="GetCadenceHold"/>. Ignored unless the tier is Freeze.</param>
+    public void Restore(Guid exerciseId, PauseTier tier, PauseTier? cadenceHold = null)
     {
         if (exerciseId == Guid.Empty)
         {
@@ -370,6 +417,20 @@ public sealed partial class PauseTierRegistry
             {
                 _tiers[exerciseId] = tier;
             }
+
+            SetCadenceHold(exerciseId, tier == PauseTier.Freeze ? cadenceHold : null);
+        }
+    }
+
+    private void SetCadenceHold(Guid exerciseId, PauseTier? returnTo)
+    {
+        if (returnTo is { } tier)
+        {
+            _cadenceHolds[exerciseId] = tier;
+        }
+        else
+        {
+            _cadenceHolds.TryRemove(exerciseId, out _);
         }
     }
 
@@ -403,6 +464,7 @@ public sealed partial class PauseTierRegistry
         {
             from = GetTier(exerciseId);
             _tiers.TryRemove(exerciseId, out _);
+            _cadenceHolds.TryRemove(exerciseId, out _);
 
             if (_clock is IExerciseClockPersistence persistableClock)
             {
@@ -444,7 +506,11 @@ public sealed partial class PauseTierRegistry
     /// <summary>
     /// TEST-ONLY reset: clears every exercise's recorded tier. Production has one long-lived registry per host.
     /// </summary>
-    internal void ResetForTests() => _tiers.Clear();
+    internal void ResetForTests()
+    {
+        _tiers.Clear();
+        _cadenceHolds.Clear();
+    }
 
     /// <summary>Source-generated runtime-reset audit log (CA1848).</summary>
     [LoggerMessage(

@@ -1283,6 +1283,7 @@ public class PulseDbContext : DbContext
 
             entity.Property(e => e.PauseTier).IsRequired().HasMaxLength(ExerciseRuntimeState.MaxPauseTierLength)
                 .HasDefaultValue(ExerciseRuntimeState.DefaultPauseTier);
+            entity.Property(e => e.CadenceHold).HasMaxLength(ExerciseRuntimeState.MaxPauseTierLength);
             entity.Property(e => e.ClockTimeZone).HasMaxLength(ExerciseRuntimeState.MaxClockTimeZoneLength);
             entity.Property(e => e.ClockFrozen).IsRequired().HasDefaultValue(false);
             entity.Property(e => e.OverlayState).IsRequired().HasMaxLength(ExerciseRuntimeState.MaxOverlayStateLength)

@@ -568,3 +568,15 @@ describe('PausePill — a REFUSED Freeze is announced, not silently reverted (WR
     expect(screen.getByTestId('pause-pill')).not.toHaveTextContent('WORLD FROZEN')
   })
 })
+
+describe('PausePill after the exercise has ended', () => {
+  it('says the exercise ended, whatever tier was last recorded, and offers no pause', () => {
+    for (const tier of ['running', 'freeze'] as const) {
+      mockedUsePauseState.mockReturnValue(stub(tier))
+      const { unmount } = renderWithTheme(<PausePill ended />)
+      expect(screen.getByTestId('pause-readout')).toHaveTextContent(/^EXERCISE ENDED$/)
+      expect(screen.queryByTestId('pause-pill')).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+})

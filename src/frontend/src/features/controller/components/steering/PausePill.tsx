@@ -89,6 +89,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faChevronDown,
   faCirclePause,
+  faFlagCheckered,
   faMasksTheater,
   faPause,
   faPlay,
@@ -220,7 +221,12 @@ const radioSx = {
   color: chrome.inkMuted, py: 0.4, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue },
 } as const
 
-export function PausePill() {
+export interface PausePillProps {
+  /** The exercise has ended: nothing is left to pause, so the pill says so instead of a tier. */
+  readonly ended?: boolean
+}
+
+export function PausePill({ ended = false }: PausePillProps = {}) {
   const canControl = useCanControl()
   const {
     tier,
@@ -317,7 +323,9 @@ export function PausePill() {
   }
 
   // Story 11 (DF-14): every pill action writes, so a non-controller gets the tier as a readout.
-  if (!canControl) {
+  // After End nobody can pause, and the last recorded tier (often RUNNING) describes nothing.
+  if (!canControl || ended) {
+    const held = isPaused && !ended
     return (
       <Box
         component="span"
@@ -333,20 +341,24 @@ export function PausePill() {
           fontSize: 11,
           fontWeight: 800,
           letterSpacing: '0.04em',
-          color: isPaused ? chrome.amber : chrome.ink,
+          color: held ? chrome.amber : chrome.ink,
           bgcolor: chrome.card,
           ...darkChromeFocusScope,
-          border: `1px solid ${isPaused ? chrome.amber : chrome.line}`,
+          border: `1px solid ${held ? chrome.amber : chrome.line}`,
           borderRadius: '999px',
         }}
       >
         <Box
           component="span"
           aria-hidden="true"
-          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: TIER_DOT[tier], flexShrink: 0 }}
+          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ended ? chrome.inkFaint : TIER_DOT[tier], flexShrink: 0 }}
         />
-        <FontAwesomeIcon icon={isPaused ? faCirclePause : faPlay} aria-hidden="true" style={{ fontSize: 10 }} />
-        {`Pause state: ${label}`}
+        <FontAwesomeIcon
+          icon={ended ? faFlagCheckered : held ? faCirclePause : faPlay}
+          aria-hidden="true"
+          style={{ fontSize: 10 }}
+        />
+        {ended ? 'EXERCISE ENDED' : `Pause state: ${label}`}
       </Box>
     )
   }
