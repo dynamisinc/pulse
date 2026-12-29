@@ -27,9 +27,8 @@ using Xunit;
 /// </para>
 /// <para>
 /// <b>Not covered:</b> a single-table <c>IgnoreQueryFilters()</c> with no exercise predicate, and a bypass composed with a query
-/// held in a local variable or returned by a helper (today: <c>CadenceSignOnService.FindStaffRoleAsync</c> and
-/// <c>PersonaLibraryAccess.HoldsPlannerInOrganizationAsync</c>, both joined only to tables with no exercise filter). Review
-/// still has to catch those.
+/// that a helper method returns or a parameter carries. Review still has to catch those. A query held in a local variable is
+/// matched by name within the file, so a second local of that name can be flagged for nothing: rename it.
 /// </para>
 /// </remarks>
 public sealed class FilterBypassCompositionSweepTests
@@ -43,6 +42,7 @@ public sealed class FilterBypassCompositionSweepTests
     [
         ("Data/PulseDbContext.cs", 2, "the definition of IncludingSoftDeleted itself (its signature and its body)"),
         ("Features/CadenceLink/CadenceLinkMiddleware.cs", 1, "People has no global filter; the row is found by a unique secret hash"),
+        ("Features/CadenceLink/CadenceSignOnService.cs", 1, OrgJoin),
         ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", 1, OrgJoin),
         ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", 1, OrgJoin),
         ("Features/Identity/Credentials/CredentialTokenService.cs", 1, OrgJoin),
@@ -59,6 +59,7 @@ public sealed class FilterBypassCompositionSweepTests
         ("Features/Press/Approval/PressApprovalSettingsService.cs", 1, "the subquery restates ExerciseId and DeletedAt"),
         ("Features/Press/Evaluation/ReleaseEvaluationService.cs", 1, OwnFilterOnly),
         ("Features/Social/PersonaAdmin/PersonaAdminQueries.cs", 1, "separate awaited queries chained with ||, not one composed query"),
+        ("Features/Social/PersonaLibrary/PersonaLibraryAccess.cs", 1, OrgJoin),
         ("Features/Weather/Delivery/WeatherAlertReconcileSweeper.cs", 2, SweepIds),
         ("Features/Weather/Kinds/WeatherSupersessionPublishGate.cs", 1, "both sides of the join are IncludingSoftDeleted, so both restate the exercise"),
         ("Features/Weather/Zones/WeatherZoneCatalog.cs", 1, OwnFilterOnly),
@@ -76,6 +77,10 @@ public sealed class FilterBypassCompositionSweepTests
     /// <summary>A call that runs the query here (every EF Core async operator, and the synchronous ones production could use).</summary>
     private static readonly Regex Executes = new(
         @"\b(?:\w+Async|ToList|ToArray|ToDictionary|ExecuteUpdate|ExecuteDelete)\s*(?:<[^<>]*>)?\s*\(", RegexOptions.CultureInvariant);
+
+    /// <summary>A local holding a value: its name, and the expression assigned to it.</summary>
+    private static readonly Regex Local = new(
+        @"\b(?:var|IQueryable<[^;=]*>)\s+(?<name>\w+)\s*=(?!=)(?<value>[^;]*);", RegexOptions.CultureInvariant);
 
     [Fact]
     public void EveryFilterBypassComposedWithAnotherQuery_IsVetted()
@@ -102,6 +107,8 @@ public sealed class FilterBypassCompositionSweepTests
     [InlineData("var x = await _db.ContentItems.Where(i => _db.IncludingSoftDeleted<Outlet>().Any(o => o.Id == i.OutletId)).ToListAsync(ct);", true)]
     [InlineData("var x = await _db.IncludingSoftDeleted<Outlet>()\n  .Where(o => _db.ContentItems.Any(i => i.OutletId == o.Id))\n  .ToListAsync(ct);", true)]
     [InlineData("var x = await _db.Accounts.IgnoreQueryFilters().Include(a => a.Enrollment).FirstOrDefaultAsync(ct);", true)]
+    [InlineData("var ids = _db.ContentItems.Select(i => i.OutletId);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", true)]
+    [InlineData("var ids = await _db.ContentItems.Select(i => i.OutletId).ToListAsync(ct);\nvar x = await _db.IncludingSoftDeleted<Outlet>().Where(o => ids.Contains(o.Id)).ToListAsync(ct);", false)]
     [InlineData("var outlets = _db.IncludingSoftDeleted<Outlet>().Select(o => o.Id);", true)]
     [InlineData("// _db.ContentItems with IncludingSoftDeleted<Outlet>()\nvar x = 1;", false)]
     public void TheSweep_SeesAComposedOrUnexecutedBypass_AndNotAStandaloneOne(string code, bool flagged) =>
@@ -111,6 +118,10 @@ public sealed class FilterBypassCompositionSweepTests
     private static List<int> ComposedBypasses(string text)
     {
         var code = Regex.Replace(text, @"//[^\r\n]*", string.Empty, RegexOptions.CultureInvariant);
+        var heldQueries = Local.Matches(code)
+            .Where(local => Source.IsMatch(local.Groups["value"].Value) && !Executes.IsMatch(local.Groups["value"].Value))
+            .Select(local => local.Groups["name"].Value)
+            .ToHashSet(StringComparer.Ordinal);
         var lines = new List<int>();
         var statementEnd = -1;
         foreach (Match bypass in Bypass.Matches(code))
@@ -123,7 +134,10 @@ public sealed class FilterBypassCompositionSweepTests
             var start = code.LastIndexOf(';', bypass.Index) + 1;
             var end = code.IndexOf(';', bypass.Index);
             statementEnd = end < 0 ? code.Length : end;
-            if (Source.Matches(code[start..statementEnd]).Count > 1 || !Executes.IsMatch(code[bypass.Index..statementEnd]))
+            var statement = code[start..statementEnd];
+            if (Source.Matches(statement).Count > 1
+                || !Executes.IsMatch(code[bypass.Index..statementEnd])
+                || Regex.Matches(statement, @"(?<!\.)\b\w+\b", RegexOptions.CultureInvariant).Any(word => heldQueries.Contains(word.Value)))
             {
                 lines.Add(code[..bypass.Index].Count(c => c == '\n') + 1);
             }
