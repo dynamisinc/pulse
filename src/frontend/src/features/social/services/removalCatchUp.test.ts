@@ -237,6 +237,11 @@ describe('after an outage', () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
       await pass(10 * 60_000)
       expect(readPage).toHaveBeenCalledTimes(asked)
+
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await pass(CATCH_UP_SPREAD_MS)
+      expect(readPage).toHaveBeenCalledTimes(asked + 1)
     } finally {
       vi.mocked(readPage).mockImplementation(serve)
       vi.restoreAllMocks()

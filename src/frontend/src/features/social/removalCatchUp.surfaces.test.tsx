@@ -335,8 +335,9 @@ describe('an open thread', () => {
     await open()
     screen.getByRole('textbox').focus()
     outage('focus')
-    expect(await screen.findByText('Unable to load this thread.', {}, { timeout: 4000 }))
-      .toBeInTheDocument()
+    // On screen, and in the live region below.
+    expect(await screen.findAllByText('This post is no longer available.', {}, { timeout: 4000 }))
+      .toHaveLength(2)
     expect(cards()).toHaveLength(0)
     expect(screen.getByTestId('thread-view')).toHaveFocus()
     expect(screen.getByTestId('thread-live-region'))

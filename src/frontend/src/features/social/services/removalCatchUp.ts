@@ -28,9 +28,9 @@
  * WHEN. After a loss, once `Connected`: after a short random wait, so a whole room does not ask
  * in the same instant, and once more `SETTLE_MS` later for posts a read brought in meanwhile
  * that may predate the removal. While only the live connection is down, about every
- * `DOWN_CHECK_MS`. Repeated failures are retried ever more slowly, and not in a hidden tab, so a
- * server that is struggling is not held down. A page load whose first connection comes up
- * promptly checks nothing.
+ * `DOWN_CHECK_MS`. Repeated failures are retried ever more slowly, so a server that is
+ * struggling is not held down. In a hidden tab both wait until it is looked at. A page load
+ * whose first connection comes up promptly checks nothing.
  *
  * ISOLATION (COR-001). The answer is about the session the request is signed with, so nothing is
  * asked or believed unless this page's sign-in is still the stored one (`canRead`): another tab's
@@ -120,6 +120,8 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
   let failures = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let grace: ReturnType<typeof setTimeout> | undefined
+  /** A check is due, and waits for the tab to be looked at. */
+  let parked = false
 
   function cancel(): void {
     run += 1
@@ -127,6 +129,7 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
     clearTimeout(timer)
     clearTimeout(grace)
     grace = undefined
+    parked = false
   }
 
   function schedule(delayMs: number): void {
@@ -211,7 +214,7 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
     }
     const live = connection.state === HubConnectionState.Connected
     if ((!live || failures > 0) && isTabHidden()) {
-      schedule(DOWN_CHECK_MS)
+      parked = true
       return
     }
 
@@ -254,6 +257,14 @@ export function createRemovalCatchUp(options: RemovalCatchUpOptions): RemovalCat
       beginLoss()
     }
   })
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!parked || isTabHidden()) return
+      parked = false
+      schedule(0)
+    })
+  }
 
   // Posts are held, so a connection is wanted. The state listener cannot say that one was lost
   // before this session began, nor that the first one is failing: neither is announced.

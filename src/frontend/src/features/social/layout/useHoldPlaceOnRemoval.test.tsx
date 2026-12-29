@@ -12,6 +12,8 @@ import { removedPosts } from '../services/removedPosts'
 import { useHoldPlaceOnRemoval } from './useHoldPlaceOnRemoval'
 
 const CARD = 100
+/** Page above the first card: a profile header, the composer. */
+let above = 0
 const IDS = Array.from({ length: 20 }, (_, n) => `p${n}`)
 
 function Page({ enabled = true }: { enabled?: boolean }) {
@@ -26,13 +28,14 @@ const topOf = (id: string) =>
 
 beforeEach(() => {
   let offset = 0
+  above = 0
   Object.defineProperty(scroller, 'scrollTop', {
     configurable: true, get: () => offset, set: (next: number) => { offset = next },
   })
   vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => offset)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const index = [...document.querySelectorAll('[data-post-id]')].indexOf(this)
-    return new DOMRect(0, index * CARD - offset, 300, CARD)
+    return new DOMRect(0, above + index * CARD - offset, 300, CARD)
   })
 })
 afterEach(() => {
@@ -55,6 +58,14 @@ describe('without scroll anchoring in the browser', () => {
     render(<Page />)
     act(() => removedPosts.add('p0'))
     expect(scroller.scrollTop).toBe(0)
+  })
+
+  it('leaves the page alone when every post that goes was below the top of the screen', () => {
+    above = 400
+    render(<Page />)
+    scroller.scrollTop = 250 // still showing the end of the header, then p0
+    act(() => removedPosts.addAll(['p0', 'p3']))
+    expect(scroller.scrollTop).toBe(250)
   })
 
   it('leaves the window alone when it is not the reader\'s page', () => {

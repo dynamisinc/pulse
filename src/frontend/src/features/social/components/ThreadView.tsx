@@ -188,6 +188,9 @@ function resolvePostView(
   return toPostView(view, author)
 }
 
+/** The thread's own post was taken down while the thread was open. */
+const TAKEN_DOWN = 'This post is no longer available.'
+
 export function ThreadView({
   focusedPostId,
   onHashtagOpen,
@@ -306,7 +309,7 @@ export function ThreadView({
   const replyNews = newReplyCount === 0
     ? ''
     : `${newReplyCount} new ${newReplyCount === 1 ? 'reply' : 'replies'}`
-  const liveMessage = removed.has(focusedPostId) ? 'This post is no longer available.' : replyNews
+  const liveMessage = removed.has(focusedPostId) ? TAKEN_DOWN : replyNews
   const liveRegion = (
     <p
       className={styles.srOnly}
@@ -353,6 +356,7 @@ export function ThreadView({
 
   // A failed thread GET is reported at once: it is never held behind a directory that is
   // still loading, which could not change the outcome.
+  if (removed.has(focusedPostId)) return statusOnly(TAKEN_DOWN)
   if (error || !focused) return statusOnly('Unable to load this thread.')
 
   const focusedView = resolvePostView(focused, personaMap)

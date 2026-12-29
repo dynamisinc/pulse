@@ -7,8 +7,9 @@
  *
  * - A failed read changes nothing on screen: what a confirmed page shows is withheld only after a
  *   gap has ENDED (`readConfirmation.ts`), and with no network at all that is the reader's page.
- * - With nothing read yet there is nothing to withdraw, and a read would swap the error state and
- *   its retry button for the loading one every time: that read is the reader's, or the resync's.
+ * - It is for a page that is SHOWING something (`enabled`). In the error state there is nothing to
+ *   withdraw, and a read would swap the retry button for the loading state every time: that read is
+ *   the reader's, or the resync's.
  * - It joins a read that is running and never interrupts "Load more". A hidden tab reads nothing.
  * - When the connection is back, a read of this hook's own that is still waiting is dropped: it
  *   began before the reconnect, so it proves nothing, and the resync read would wait behind it.
@@ -29,6 +30,7 @@ export const OUTAGE_READ_SPREAD_MS = 5_000
 export interface UseOutageReadsOptions {
   /** Must be a stable reference, as for the query itself. */
   readonly queryKey: QueryKey
+  /** Something from this query is on screen, and the live stream is wanted. */
   readonly enabled: boolean
   readonly connection?: RealtimeConnection
 }
@@ -49,11 +51,7 @@ export function useOutageReads({
     }
     function read(): void {
       timer = undefined
-      if (
-        document.visibilityState !== 'hidden'
-        && queryClient.getQueryData(queryKey) !== undefined
-        && !isFetchingKey(queryClient, queryKey)
-      ) {
+      if (document.visibilityState !== 'hidden' && !isFetchingKey(queryClient, queryKey)) {
         reading = true
         void queryClient
           .refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: false })

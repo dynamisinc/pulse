@@ -169,7 +169,11 @@ export function useContentItem(
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
   const streaming = enabled && options.stream?.enabled !== false
-  useOutageReads({ queryKey, enabled: streaming, connection: options.stream?.connection })
+  useOutageReads({
+    queryKey,
+    enabled: streaming && confirmedSinceMount && !recheckWithheld,
+    connection: options.stream?.connection,
+  })
 
   useChannelStream({
     channelId,

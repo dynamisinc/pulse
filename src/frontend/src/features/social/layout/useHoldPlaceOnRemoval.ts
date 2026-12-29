@@ -22,13 +22,18 @@ interface Place {
   readonly top: number
 }
 
-/** The first post on screen that stays, or `null` at the very top of the page. */
+/**
+ * The first post that stays and is not above the screen. `null` when nothing above the screen's top
+ * edge is leaving: the page above the reader keeps its height, so there is nothing to make up for.
+ */
 function currentPlace(): Place | null {
-  if (window.scrollY <= 0) return null
+  let leavesAbove = false
   for (const card of document.querySelectorAll('[data-post-id]')) {
     const { top, bottom, height } = card.getBoundingClientRect()
-    if (height === 0 || bottom <= 0) continue // on a hidden page, or above the screen
-    if (!removedPosts.has(card.getAttribute('data-post-id') ?? '')) return { card, top }
+    if (height === 0) continue // on a hidden page
+    const leaves = removedPosts.has(card.getAttribute('data-post-id') ?? '')
+    if (leaves && top < 0) leavesAbove = true
+    if (!leaves && bottom > 0) return leavesAbove ? { card, top } : null
   }
   return null
 }

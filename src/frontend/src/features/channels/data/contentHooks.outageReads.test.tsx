@@ -88,6 +88,27 @@ describe('an open list', () => {
     expect(seen).not.toContain('loading')
   })
 
+  it('leaves a re-opened list that could not be read again on its error state', async () => {
+    answer = page(kept)
+    const { Wrapper } = makeWrapper()
+    const seen: string[] = []
+    const open = () => renderHook(() => {
+      seen.push(useContentList({ channelId: 'news' }, { stream: { connection } }).status)
+    }, { wrapper: Wrapper })
+    const first = open()
+    await pass(100)
+    expect(seen.at(-1)).toBe('ready')
+    first.unmount()
+    connection.state = HubConnectionState.Disconnected
+    answer = () => Promise.reject(new Error('Network Error'))
+    open()
+    await pass(5_000)
+    expect(seen.at(-1)).toBe('error')
+    seen.length = 0
+    await pass(4 * PERIOD)
+    expect(seen).not.toContain('loading')
+  })
+
   it('reads nothing while connected, or in a hidden tab', async () => {
     await open()
     const reads = get().mock.calls.length

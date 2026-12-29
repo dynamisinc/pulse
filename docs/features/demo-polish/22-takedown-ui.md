@@ -38,7 +38,8 @@ a refresh.
       the reader: the main feed (All Posts, Following, older pages, posts behind the "new posts" button),
       hashtag, search, profile, thread, Pinned, an embedded post and notifications. Nothing is removed on an
       answer that failed, was malformed, or belongs to another sign-in (COR-001). "Without moving the reader" is
-      checked in Chromium, with its scroll anchoring and without it; not yet on an iPhone.
+      about the view that is open, and is checked in Chromium, with its scroll anchoring and without it; not yet
+      on an iPhone.
 - [x] **Open threads (added 2026-12-29, #462).** A thread that is open drops the post at once: a reply becomes
       the tombstone, a post above it goes, and the thread's own post makes the thread unavailable.
 

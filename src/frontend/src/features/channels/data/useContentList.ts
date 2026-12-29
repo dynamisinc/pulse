@@ -248,7 +248,11 @@ export function useContentList(
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
   const streaming = options.stream?.enabled !== false
-  useOutageReads({ queryKey, enabled: streaming, connection: options.stream?.connection })
+  useOutageReads({
+    queryKey,
+    enabled: streaming && confirmed && !recheckWithheld,
+    connection: options.stream?.connection,
+  })
 
   // NOT filtered by outlet: see the module header (child outlets).
   useChannelStream({
