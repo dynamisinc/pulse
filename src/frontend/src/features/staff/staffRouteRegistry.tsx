@@ -54,6 +54,7 @@
 import {
   faAddressBook, // #574
   faClipboardCheck,
+  faComments, // direct messages 05
   faFilePdf,
   faFolderOpen,
   faGear,
@@ -67,11 +68,13 @@ import {
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
+import { StaffDmListingProbe } from '@/features/controller/directMessages/StaffDmListingProbe'
 import { CONTENT_AUTHORING_ROUTE } from '@/features/controller/content/routeMeta'
 import { PERSONA_LIBRARY_PATH } from '@/features/personaLibrary/paths'
 import {
   ContentAuthoringRoute,
   ControllerConsoleRoute,
+  DirectMessagesRoute,
   EvaluatorDashboardRoute,
   ExerciseManagementRoute,
   ExerciseReportPage,
@@ -198,6 +201,19 @@ const REGISTRY_TABLE = [
     allowedRoles: ['planner', 'controller'],
     group: 'administer',
     description: 'Who can sign in: the roster, personal links, today\'s word and printable cards.',
+  },
+  { // Direct messages (story 05): controllers send, evaluators read (the server's staff DM gates).
+    // Left out while not offered; the launcher also asks the server (`availability`).
+    id: 'direct-messages',
+    path: '/staff/messages',
+    label: 'Direct messages',
+    icon: faComments,
+    element: <DirectMessagesRoute />,
+    preload: DirectMessagesRoute.preload,
+    availability: StaffDmListingProbe,
+    allowedRoles: ['controller', 'evaluator'],
+    group: 'conduct',
+    description: 'Read direct messages and answer them as a persona.',
   },
   {
     // SURFACE #6 (demo-feedback 29, #550): the printable exercise report, opened in the SAME tab
@@ -345,7 +361,10 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
 const MOCK_ONLY_ROUTE_IDS: readonly string[] = []
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
-const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = { 'press-approval': 'press' }
+const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = {
+  'press-approval': 'press',
+  'direct-messages': 'direct-messages',
+}
 
 /**
  * The registry for a build: every entry in mock mode, minus the mock-only ones otherwise, and
