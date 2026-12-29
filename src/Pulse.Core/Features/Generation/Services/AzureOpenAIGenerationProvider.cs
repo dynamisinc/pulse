@@ -124,7 +124,11 @@ public sealed class AzureOpenAIGenerationProvider : IGenerationProvider
         if (completion.FinishReason == ChatFinishReason.ContentFilter)
         {
             throw new GenerationContentFilteredException(
-                $"Azure's content filter withheld the output of deployment '{tier.Deployment}'.", promptRefused: false);
+                $"Azure's content filter withheld the output of deployment '{tier.Deployment}'.", promptRefused: false)
+            {
+                Generation = new GenerationResult(
+                    [], ParseUsage(completion.Usage), latency, "AzureOpenAI", string.IsNullOrEmpty(completion.Model) ? tier.Model : completion.Model),
+            };
         }
 
         if (completion.FinishReason != ChatFinishReason.ToolCalls || completion.ToolCalls.Count == 0)
@@ -289,4 +293,7 @@ public sealed class GenerationContentFilteredException : GenerationProviderExcep
 
     /// <summary><c>true</c>: the prompt was refused before the model saw it. <c>false</c>: the model's output was withheld.</summary>
     public bool PromptRefused { get; }
+
+    /// <summary>What a withheld answer cost (tokens, latency, model), with no posts. <c>null</c> when the model was not called.</summary>
+    public GenerationResult? Generation { get; init; }
 }

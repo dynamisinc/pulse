@@ -209,7 +209,10 @@ public class AzureOpenAIGenerationProviderTests
 
         var act = () => provider.GenerateAsync(Request());
 
-        (await act.Should().ThrowAsync<GenerationContentFilteredException>()).Which.PromptRefused.Should().BeFalse();
+        var filtered = (await act.Should().ThrowAsync<GenerationContentFilteredException>()).Which;
+        filtered.PromptRefused.Should().BeFalse();
+        filtered.Generation!.Usage.InputTokens.Should().Be(10, "a withheld answer was still paid for");
+        filtered.Generation.Posts.Should().BeEmpty();
     }
 
     [Fact]

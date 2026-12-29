@@ -118,6 +118,7 @@ public sealed class GenerateStage
             {
                 // Dropped like a guard failure, so the tick keeps its other work. The same prompt would be refused again, and
                 // repeated refusals count against the account in the provider's abuse monitoring, so that is not re-rolled.
+                lastResult = ex.Generation ?? lastResult;
                 lastFailingChecks = [ex.PromptRefused ? PromptFilteredCheck : OutputFilteredCheck];
                 if (ex.PromptRefused)
                 {

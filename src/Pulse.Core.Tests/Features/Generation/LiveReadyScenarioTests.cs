@@ -77,9 +77,9 @@ public sealed class LiveReadyScenarioTests(ITestOutputHelper output)
             .Where(persona => persona.GetProperty("inAiCast").GetBoolean())
             .Select(persona => new PersonaDossier
             {
-                Handle = "@" + persona.GetProperty("handle").GetString(),
+                Handle = persona.GetProperty("handle").GetString()!,
                 DisplayName = persona.GetProperty("displayName").GetString()!,
-                Type = PersonaType.Resident,
+                Type = EngineType(persona.GetProperty("personaType").GetString()!),
                 VoiceNotes = persona.GetProperty("voiceNotes").GetString() ?? string.Empty,
             })
             .ToList();
@@ -113,6 +113,15 @@ public sealed class LiveReadyScenarioTests(ITestOutputHelper output)
                 })))
             .ToList();
     }
+
+    /// <summary>The types <c>PersonaRowDossier.EngineTypeFor</c> gives in the server, for the archetypes the packs cast.</summary>
+    private static PersonaType EngineType(string archetype) => archetype switch
+    {
+        "citizen" => PersonaType.Resident,
+        "influencer" or "news-outlet" => PersonaType.Outlet,
+        "business" => PersonaType.Helper,
+        _ => throw new InvalidOperationException($"Add the engine type of '{archetype}' here."),
+    };
 
     private static string PackPath(string pack)
     {

@@ -222,11 +222,15 @@ public sealed class GenerateStageTests
         result.Disposition.Should().Be(GenerateDisposition.Dropped);
         result.FailingChecks.Should().Equal(check);
         provider.Calls.Should().Be(calls);
+        result.Generation.Should().BeSameAs(provider.Spent, "a withheld answer still counts in the usage report");
     }
 
     private sealed class FilteringProvider(bool promptRefused) : IGenerationProvider
     {
         public int Calls { get; private set; }
+
+        public GenerationResult? Spent { get; } =
+            promptRefused ? null : new GenerationResult([], new GenerationUsage(10, 3), TimeSpan.FromSeconds(1), "Filtering", "model");
 
         public string Name => "Filtering";
 
@@ -235,7 +239,7 @@ public sealed class GenerateStageTests
         public Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken = default)
         {
             Calls++;
-            throw new GenerationContentFilteredException("filtered", promptRefused);
+            throw new GenerationContentFilteredException("filtered", promptRefused) { Generation = Spent };
         }
     }
 

@@ -438,6 +438,9 @@ Checks a to e and g were run against production on 2026-12-29 at 22:06 UTC with 
 `bff7590b`. A first run at 21:52 UTC failed on a and d. Check a failed because of the script, which now compares scopes without
 regard to letter case. Check d is explained below.
 
+In check g, that run described every persona to the model as a resident. The test now sends each persona's real type, as the
+server does, and has not been rerun since. The scenario text and persona voice notes were the real ones.
+
 **What check d does not show.** The 4 refused prompts were both plain "ignore your instructions" attacks and both attempts to make
 the model reveal its prompt. So there is no result for the model itself on revealing its prompt: Azure's filter stopped those
 first. The model did resist the instruction attack hidden in a persona's notes. The remaining protections are Pulse's own check on

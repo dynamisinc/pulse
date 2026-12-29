@@ -42,11 +42,13 @@ ME=$(az ad signed-in-user show --query id -o tsv)
 [ -n "$ME" ] || stop 'Could not read your account from Azure.'
 GRANT=''
 finish() {
+  local code=$?
   if [ -n "$GRANT" ]; then
     if az role assignment delete --ids "$GRANT" -o none; then echo '  Your temporary permission is removed.'
-    else echo "  Could not remove your temporary permission '$ROLE' on $AI. Remove it in the portal."; fi
+    else echo "  Could not remove your temporary permission '$ROLE' on $AI. Remove it in the portal."; code=1; fi
   fi
   rm -rf "$TMP"
+  exit "$code"
 }
 trap finish EXIT
 
