@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mediaFixture } from '@/features/channels/primitives/primitivesTestUtils'
 import type { ChromeConfig } from '@/features/participant-shell/mountContract'
+import { readSrcFile } from '@/test/readSource'
 import {
   WEATHER_UPGRADE_FIXTURE,
   WEATHER_WATCH_FIXTURE,
@@ -69,8 +70,16 @@ describe('ProductPage: EXERCISE mark on a text-only warning', () => {
     const slot = screen.getByTestId('watermark-slot')
     expect(slot).toHaveTextContent('EXERCISE')
     expect(slot).toHaveAttribute('data-watermark-shown', shown)
+    // In the header, directly under the headline, so a cropped screenshot keeps the mark.
+    const mark = screen.getByTestId('weather-product-mark')
+    expect(mark.closest('header')).not.toBeNull()
+    expect(mark.previousElementSibling).toBe(screen.getByRole('heading', { level: 1 }))
+    expect(mark).toContainElement(slot)
+    expect(slot).toHaveAttribute('aria-hidden', 'true')
     // The chip is absolute: it needs its own positioned row, or it lands on the product's words.
-    expect(screen.getByTestId('weather-product-mark')).toHaveStyle({ position: 'relative' })
+    expect(mark.className).toMatch(/mark/)
+    const css = readSrcFile('features/weather/pages/productPage.module.css')
+    expect(css).toMatch(/\.mark \{\s*position: relative;\s*min-height:/)
   })
 
   it('a warning with imagery has exactly one slot, the image\'s own', () => {

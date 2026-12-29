@@ -55,11 +55,9 @@ const BANNED: readonly RegExp[] = [
   /national\s+weather\s+service/i,
   /noaa/i,
   /weather\.gov/i,
-  /\bNWS\b/,
-  /\bWFO\b/,
-  /\bSAME\b/,
-  /\bVTEC\b/,
-  /\bFIPS\b/,
+  // Not `\b`: it counts `_` as a word character, so `NWS_ZONE` would slip through.
+  ...['NWS', 'WFO', 'SAME', 'VTEC', 'FIPS']
+    .map(code => new RegExp(`(?<![A-Za-z0-9])${code}(?![A-Za-z0-9])`)),
   /https?:\/\//i,
 ]
 
@@ -86,7 +84,7 @@ const MEDIA_ALLOWED: readonly Allowed[] = [
   },
   {
     file: 'layout/WeatherMasthead.tsx',
-    text: '<img',
+    text: '<img className={styles.logo} src={logo.url}',
     reason: 'The outlet logo in the masthead: brand chrome, not product or forecast imagery.',
   },
 ]
@@ -127,7 +125,8 @@ describe('weather source scans', () => {
 
   it.each([
     'National Weather Service', 'noaa.example', 'Weather.GOV', 'NWS', 'WFO', 'SAME', 'VTEC', 'FIPS',
-    'http://a.example', 'HTTPS://a.example',
+    'http://a.example', 'HTTPS://a.example', 'NWS_ZONE', 'WFO_KESTREL', 'IS_SAME', 'x_VTEC_y',
+    'FIPS_CODE',
   ])('the fiction rules catch %s', sample => {
     expect(BANNED.some(rule => rule.test(sample))).toBe(true)
   })
@@ -144,6 +143,7 @@ describe('weather source scans', () => {
   })
 
   it('NFR-008: participant imagery goes only through ProductImagery', () => {
+    expect(SOURCES.get('layout/WeatherMasthead.tsx')?.match(/<img\b/g)).toHaveLength(1)
     expect(hits(participant, MEDIA_RULES, MEDIA_ALLOWED)).toEqual([])
     expect(SOURCES.get('pages/ProductPage.tsx')).toMatch(/<ProductImagery\b/)
   })

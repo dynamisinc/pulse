@@ -15,7 +15,9 @@
  */
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { expectNoHorizontalScroll, expectNoWallClock, seedChannels, signInAs } from './kit'
+import {
+  boxOf, boxesOverlap, expectNoHorizontalScroll, expectNoWallClock, seedChannels, signInAs,
+} from './kit'
 
 const AXE_PATH = fileURLToPath(new URL('../node_modules/axe-core/axe.min.js', import.meta.url))
 
@@ -96,6 +98,16 @@ for (const width of [320, 390, 768]) {
         expect(await seriousViolations(page)).toEqual([])
       })
     }
+
+    test('text-only warning: the EXERCISE chip is clear of the headline and times', async ({ page }) => {
+      await open(page, '/weather/weather-desk/tornado-warning-2', 'weather-product-page')
+      const chip = await boxOf(page.getByTestId('watermark-slot').locator('span'))
+      const headline = await boxOf(page.getByRole('heading', { level: 1 }))
+      const mark = await boxOf(page.getByTestId('weather-product-mark'))
+      expect(boxesOverlap(chip, headline)).toBe(false)
+      expect(chip.y).toBeGreaterThanOrEqual(mark.y)
+      expect(chip.y + chip.height).toBeLessThanOrEqual(mark.y + mark.height)
+    })
 
     test('keyboard alone: zone selector, alerts and permalinks', async ({ page }) => {
       await open(page, '/weather', 'weather-alerts-panel')

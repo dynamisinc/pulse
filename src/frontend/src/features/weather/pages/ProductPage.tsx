@@ -16,7 +16,7 @@
  *   imagery    each image through `ProductImagery`, which ALWAYS reserves the EXERCISE watermark
  *              slot and applies the exercise bands; alt text is required by `ContentMedia`.
  *   mark       a WARNING product with no imagery reserves the same `WatermarkSlot` in its own
- *              row at the foot of the page (NFR-008 names weather warning products; story 14),
+ *              header row, under the headline (NFR-008 names weather warning products; story 14),
  *              so a text-only warning still carries EXERCISE when the banners are off.
  *   changes    the visible `update` / `correction` revisions, scenario time + their notes. A silent
  *              rewrite has no revision entry and so shows nothing (FC-9.5).
@@ -107,6 +107,12 @@ export function ProductPage({ product, zones, site, statusZoneSlug }: ProductPag
           <SeverityChip productType={payload.productType} />
         </div>
         <h1 className={styles.headline}>{product.headline}</h1>
+        {payload.productType === 'warning' && product.media.length === 0 && (
+          // By the headline, so a cropped screenshot keeps it; its own row, so it covers no words.
+          <div className={styles.mark} data-testid="weather-product-mark">
+            <WatermarkSlot />
+          </div>
+        )}
         <ProductStanding
           standing={standing}
           zoneHref={statusZoneSlug === undefined ? undefined : weatherZonePath(statusZoneSlug)}
@@ -189,13 +195,6 @@ export function ProductPage({ product, zones, site, statusZoneSlug }: ProductPag
             })}
           </ol>
         </section>
-      )}
-
-      {payload.productType === 'warning' && product.media.length === 0 && (
-        // Its own row, so the absolutely positioned chip never covers the product's words.
-        <div style={{ position: 'relative', minHeight: '2.5rem' }} data-testid="weather-product-mark">
-          <WatermarkSlot />
-        </div>
       )}
     </article>
   )

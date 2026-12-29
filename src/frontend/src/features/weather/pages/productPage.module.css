@@ -26,6 +26,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The positioned row the EXERCISE chip sits in (a text-only warning). */
+.mark {
+  position: relative;
+  min-height: 2.5rem;
+}
+
 .headline:focus {
   outline: none;
 }
