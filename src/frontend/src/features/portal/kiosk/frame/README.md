@@ -16,8 +16,8 @@ The shell draws the EXERCISE chip; do not add another. No writes, no telemetry.
 The Resources shelf is not part of the display: `/portal/resources...?display=1` redirects to
 `/portal?display=1`.
 
-Unattended: once SignalR gives up reconnecting, the next good heartbeat (or the network coming
-back) restarts the shared connection. When the sign-in is over the screen shows only the sign-in
+Unattended: the shared connection keeps reconnecting by itself (`core/realtime/connection.ts`); a good
+heartbeat, or the network coming back, also asks for it. Both join one attempt. When the sign-in is over the screen shows only the sign-in
 notice and the EXERCISE chip: the alert bar is hidden, because it could no longer update.
 
 Shell overlays (pause, EndEx, break-fiction) show over the display as for anyone. Once the sign-in
