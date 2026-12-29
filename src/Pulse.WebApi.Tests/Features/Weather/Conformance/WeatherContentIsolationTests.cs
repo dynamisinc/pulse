@@ -79,8 +79,15 @@ public sealed class WeatherContentIsolationTests
 
         // The outlet filter names a slug both exercises use: it still narrows within B, never widens to A.
         var bFiltered = await bClient.GetAsync($"{ListRoute}?outlet={Outlet}");
-        bFiltered.StatusCode.Should().Be(HttpStatusCode.OK);
-        AssertCarriesNothingOf(await bFiltered.Content.ReadAsStringAsync(), aItems, "B's list filtered to the shared outlet slug");
+        var bFilteredRaw = await bFiltered.Content.ReadAsStringAsync();
+        bFiltered.StatusCode.Should().Be(HttpStatusCode.OK, bFilteredRaw);
+        using (var doc = JsonDocument.Parse(bFilteredRaw))
+        {
+            doc.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString())
+                .Should().BeEquivalentTo(bItems.Select(i => i.Id.ToString()), "the filter still lists exactly B's items");
+        }
+
+        AssertCarriesNothingOf(bFilteredRaw, aItems, "B's list filtered to the shared outlet slug");
     }
 
     [RequiresDockerFact]

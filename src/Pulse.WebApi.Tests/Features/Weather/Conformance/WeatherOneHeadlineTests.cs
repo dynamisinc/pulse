@@ -142,6 +142,8 @@ public sealed class WeatherOneHeadlineTests
             .Where(a => a.GetProperty("contentId").GetString() == id.ToString())
             .ToList();
         forItem.Should().ContainSingle("one active alert for the warning");
+        alerts.RootElement.GetProperty("alerts").GetArrayLength()
+            .Should().Be(1, "the exercise has exactly one active alert, so none was raised under another id");
 
         using var summary = await GetJsonAsync(client, $"/api/weather/summary?zone={Zone}");
         var top = summary.RootElement.GetProperty("top");
