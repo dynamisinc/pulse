@@ -22,6 +22,10 @@ the GitHub environment named `production`.
 Production has **its own subscription**, so that its costs are separate. UAT stays in Shared SandBox. The deployments refuse
 to put production there.
 
+**The short way:** [`scripts/prod/setup-azure.sh`](../scripts/prod/setup-azure.sh) does parts 2, 4 and 5 for both apps, except
+the two secrets that only exist after the servers do. Run it in Azure Cloud Shell (Bash). It generates new secrets, sends them
+straight to GitHub without showing them, deploys nothing, and can be run again. Do parts 1, 3 and 6 by hand.
+
 1. **Check the subscription.** You need **Owner** on it. Every command below uses `$sub`. Keep the id out of this repository,
    which is public.
    ```powershell
