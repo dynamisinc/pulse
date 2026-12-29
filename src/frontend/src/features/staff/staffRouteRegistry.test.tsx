@@ -179,7 +179,7 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
   it('gives the controller more than one surface, so the launcher shows', () => {
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
     // printable report; 'channel-content' (channels-foundation 17) is content authoring;
-    // 'weather-zones' (weather 13) is the weather zone admin.
+    // 'weather-zones' (weather 13) is the weather zone admin; 'weather-timeline' (weather 12).
     const ids = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)
     expect(ids.filter(id => !PORTAL_GATED_IDS.includes(id))).toEqual([
       'controller-console',
@@ -188,6 +188,7 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
       'exercise-report',
       'channel-content',
       'weather-zones',
+      'weather-timeline',
       'persona-library',
     ])
   })
@@ -263,10 +264,12 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
       'exercise-report',
       'channel-content',
       'weather-zones',
+      'weather-timeline',
       'persona-library',
     ])
     expect(ids(false)).toEqual([
-      'controller-console', 'exercise-report', 'channel-content', 'weather-zones', 'persona-library',
+      'controller-console', 'exercise-report', 'channel-content', 'weather-zones', 'weather-timeline',
+      'persona-library',
     ])
     expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
@@ -331,5 +334,25 @@ describe('STAFF_ROUTE_REGISTRY — the press-approval entry (press-room 14)', ()
     expect(entry?.group).toBe('conduct')
     expect(entry?.isDefaultFor).toBeUndefined()
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
+  })
+})
+
+describe('STAFF_ROUTE_REGISTRY: the weather surfaces (weather 12 and 13)', () => {
+  const ids = () => buildStaffRouteRegistry(false).map(entry => entry.id)
+
+  it('declares the timeline under Conduct for any assigned staff role, nobody\'s home page', () => {
+    const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'weather-timeline')
+    expect(entry?.path).toBe('/staff/weather-timeline')
+    expect(entry?.label).toBe('Weather Timeline')
+    expect(entry?.group).toBe('conduct')
+    expect(entry?.isDefaultFor).toBeUndefined()
+    expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
+  })
+
+  it('leaves both weather pages out while the weather channel is not offered', () => {
+    expect(ids()).toEqual(expect.arrayContaining(['weather-zones', 'weather-timeline']))
+    hideChannels('weather')
+    expect(ids()).not.toContain('weather-zones')
+    expect(ids()).not.toContain('weather-timeline')
   })
 })

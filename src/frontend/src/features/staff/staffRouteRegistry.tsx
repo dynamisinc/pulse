@@ -54,6 +54,7 @@
 import {
   faAddressBook, // #574
   faClipboardCheck,
+  faClockRotateLeft, // weather 12
   faFilePdf,
   faFolderOpen,
   faGear,
@@ -79,6 +80,7 @@ import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
 import { ParticipantAdminSurface } from '@/features/participantAdmin'
 import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLibrary'
 import { PlannerWorkspaceRoute } from '@/features/planner'
+import { WeatherTimelineRoute } from '@/features/weather/staff/timeline' // weather 12
 import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
@@ -242,6 +244,16 @@ const REGISTRY_TABLE = [
     group: 'conduct',
     description: 'Add, rename, reorder and remove the zones weather products are issued for.',
   },
+  { // weather 12 (#763): read by any assigned staff role; only a controller sees write controls
+    id: 'weather-timeline',
+    path: '/staff/weather-timeline',
+    label: 'Weather Timeline',
+    icon: faClockRotateLeft,
+    element: <WeatherTimelineRoute />,
+    allowedRoles: ['controller', 'evaluator', 'planner'],
+    group: 'conduct',
+    description: 'See what weather plays out in each zone, and when.',
+  },
   {
     // SURFACE #10 (press-room 14, #750): the press approval-gate settings. Listed only while the
     // Press channel is offered (see `buildStaffRouteRegistry`). `allowedRoles` mirrors story 06's
@@ -327,7 +339,11 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
 const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
-const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = { 'press-approval': 'press' }
+const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = {
+  'press-approval': 'press',
+  'weather-zones': 'weather',
+  'weather-timeline': 'weather',
+}
 
 /**
  * The registry for a build: every entry in mock mode, minus the mock-only ones otherwise, and

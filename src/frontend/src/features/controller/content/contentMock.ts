@@ -485,6 +485,15 @@ export const contentMockControls = {
   },
 }
 
+/**
+ * Adds demo items that are not already stored (the weather timeline mock, weather story 12). Mock
+ * mode only; a reset drops them with everything else.
+ */
+export function mockAddItems(rows: readonly ChannelContentStaffDto[]): void {
+  const known = new Set(items.map(item => item.id))
+  items = [...items, ...rows.filter(row => !known.has(row.id)).map(row => clone(row))]
+}
+
 /** Restores the seed data and clears any queued failure. */
 export function resetContentMock(): void {
   items = seed()
