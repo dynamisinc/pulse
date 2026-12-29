@@ -497,7 +497,7 @@ export interface ReplyMismatch {
 const ENDED_STATUSES: ReadonlySet<ExerciseStatus> =
   new Set(['completed', 'archived', 'complete'])
 
-/** Why Post is off once the exercise has ended; the server refuses such a post in the same words. */
+/** Why Post is off once the exercise has ended; the server refuses such a post too. */
 export const EXERCISE_ENDED_MESSAGE = 'The exercise has ended, so nothing more can be posted.'
 
 /** Where the last publish attempt stands. */

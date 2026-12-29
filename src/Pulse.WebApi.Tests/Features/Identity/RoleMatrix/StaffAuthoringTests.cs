@@ -78,7 +78,7 @@ public sealed class StaffAuthoringTests
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await response.Content.ReadFromJsonAsync<string>()).Should().Be(PostWriteEndpoints.EndedMessage);
+        (await response.Content.ReadFromJsonAsync<string>()).Should().Be(PostIngestService.ExerciseEndedError);
         await using var context = _fixture.CreateContext();
         (await context.Posts.IgnoreQueryFilters().AnyAsync(p => p.Body == text)).Should().BeFalse("nothing is stored");
     }
