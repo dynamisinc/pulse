@@ -145,11 +145,10 @@ param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
 // in-memory engine state: change it only at a quiet time, never during a run, and run the demo reset afterwards.
 param cadenceLinkEnabled = true
 
-// #529: Open in Pulse, from Cadence. To turn it on, paste the public key here and set the first line to true. Making the key:
-// docs/OPERATE.md. The private half is the PULSE_SIGN_ON_PRIVATE_KEY secret in the Cadence repository. Each environment needs
-// its own key pair. Changing these restarts the API, as above.
-param cadenceSignOnEnabled = false
-param cadenceSignOnPublicKey = ''
+// #529: Open in Pulse, from Cadence. On when the GitHub environment has a CADENCE_SIGN_ON_PUBLIC_KEY variable, which
+// scripts/open-in-pulse.sh makes, together with the private half in the Cadence repository. See docs/OPERATE.md.
+param cadenceSignOnEnabled = !empty(readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', ''))
+param cadenceSignOnPublicKey = readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', '')
 
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
