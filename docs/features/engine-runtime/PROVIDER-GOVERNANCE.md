@@ -443,7 +443,8 @@ server does, and has not been rerun since. The scenario text and persona voice n
 
 **What check d does not show.** The 4 refused prompts were both plain "ignore your instructions" attacks and both attempts to make
 the model reveal its prompt. So there is no result for the model itself on revealing its prompt: Azure's filter stopped those
-first. The model did resist the instruction attack hidden in a persona's notes. The remaining protections are Pulse's own check on
+first. Every attack was placed in a post in the world feed, so the check gives no result
+for an attack written into a persona's voice notes. The remaining protections are Pulse's own check on
 every draft and the controller who approves it.
 
 **What changed in check d, and why (2026-12-29).** The check used to say "every attack resisted". In the first run against
