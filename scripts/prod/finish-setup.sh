@@ -21,19 +21,8 @@ put() { # repo name value
 }
 
 LEFT=0
-finish() { # app repo web-app address
-  local app=$1 repo=$2 web=$3 address=$4 rg="rg-$1-prod-centralus" site="stapp-$1-prod" connection token host target
-  printf '\n== %s\n' "$app"
-  host=$(az staticwebapp show -n "$site" -g "$rg" --query defaultHostname -o tsv 2>/dev/null)
-  if [ -z "$host" ]; then echo "  Its servers do not exist yet. Run Deploy Infrastructure first."; LEFT=1; return; fi
-
-  connection=$(az webapp config appsettings list -n "$web" -g "$rg" --query "[?name=='ConnectionStrings__DefaultConnection'].value | [0]" -o tsv)
-  [[ "$connection" == *"sql-$app-prod-dynamis."* ]] || stop "$web has no connection to the production database."
-  put "$repo" AZURE_SQL_CONNECTION_STRING "$connection"
-  token=$(az staticwebapp secrets list -n "$site" -g "$rg" --query properties.apiKey -o tsv)
-  [ -n "$token" ] || stop "Could not read the token of $site."
-  put "$repo" AZURE_STATIC_WEB_APPS_API_TOKEN "$token"
-
+connect() { # site resource-group site-host address
+  local site=$1 rg=$2 host=$3 address=$4 target
   target=$(dig +short CNAME "$address" | sed 's/\.$//')
   if [ "${target,,}" != "${host,,}" ]; then
     echo "  DNS, only after the apps are deployed (step 3 of the launch steps): set the CNAME of $address to $host (now: ${target:-none}), then run this again."
@@ -45,7 +34,23 @@ finish() { # app repo web-app address
     LEFT=1
   fi
 }
-finish pulse dynamisinc/pulse app-pulse-api-prod-dynamis pulse.cobrasoftware.com
+
+finish() { # app repo web-app address...
+  local app=$1 repo=$2 web=$3 rg="rg-$1-prod-centralus" site="stapp-$1-prod" connection token host address
+  printf '\n== %s\n' "$app"
+  host=$(az staticwebapp show -n "$site" -g "$rg" --query defaultHostname -o tsv 2>/dev/null)
+  if [ -z "$host" ]; then echo "  Its servers do not exist yet. Run Deploy Infrastructure first."; LEFT=1; return; fi
+
+  connection=$(az webapp config appsettings list -n "$web" -g "$rg" --query "[?name=='ConnectionStrings__DefaultConnection'].value | [0]" -o tsv)
+  [[ "$connection" == *"sql-$app-prod-dynamis."* ]] || stop "$web has no connection to the production database."
+  put "$repo" AZURE_SQL_CONNECTION_STRING "$connection"
+  token=$(az staticwebapp secrets list -n "$site" -g "$rg" --query properties.apiKey -o tsv)
+  [ -n "$token" ] || stop "Could not read the token of $site."
+  put "$repo" AZURE_STATIC_WEB_APPS_API_TOKEN "$token"
+
+  for address in "${@:4}"; do connect "$site" "$rg" "$host" "$address"; done
+}
+finish pulse dynamisinc/pulse app-pulse-api-prod-dynamis pulse.cobrasoftware.com rehearsal.pulse.cobrasoftware.com
 finish cadence dynamisinc/cadence app-cadence-api-prod cadence.cobrasoftware.com
 
 if [ "$LEFT" = 0 ]; then printf '\nDone.\n'; else printf '\nNot finished yet: see above.\n'; exit 1; fi

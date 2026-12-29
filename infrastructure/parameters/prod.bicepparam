@@ -55,10 +55,16 @@ param frontendUrl = 'https://pulse.cobrasoftware.com'
 // Leave empty for the first deployment: the site must exist before DNS can point at it, and a bind without DNS fails the
 // whole deployment. Set to 'pulse.cobrasoftware.com' once the DNS record is in place.
 param staticWebAppCustomDomain = ''
+// Each exercise has its own site address (docs/PRODUCTION-LAUNCH.md step 5), so the API itself decides which sites may call it.
+param appOwnsCors = true
+param additionalSiteOrigins = ['https://rehearsal.pulse.cobrasoftware.com']
 
 // --- Exercises --------------------------------------------------------------------
 // Add the demo exercise's id once it exists, so a stray End cannot close it (#941). Changing this restarts the API.
 param endLockedExerciseIds = ''
+// The rehearsal's join links must open its own address: '<exercise id>=https://rehearsal.pulse.cobrasoftware.com'. Exercises
+// that are not listed use frontendUrl. Changing this restarts the API.
+param exerciseSites = ''
 // #529: production Cadence sends its social media injects here.
 param cadenceLinkEnabled = true
 // #529: Open in Pulse, from Cadence. To turn it on, paste the public key here and set the first line to true. Making the key:

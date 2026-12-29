@@ -2,8 +2,8 @@
 
 **Status:** Written 2026-12-25. **Not run yet.** Correct this file as you go.
 
-Production starts the way UAT runs today: one server, one exercise, stored under the API's own host name. A second
-exercise address comes later, with [its own runbook](features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md).
+Production runs one server, and [each exercise has its own site address](features/exercise-isolation/EXERCISE-ADDRESS-HOSTING-OPTIONS.md).
+Step 5 sets up three exercises: one that only holds the staff accounts, the rehearsal, and the demo.
 
 | | Pulse | Cadence |
 |---|---|---|
@@ -147,17 +147,45 @@ Run `scripts/prod/finish-setup.sh` again: it prints the records to set and, once
    is issued automatically.
 4. In Pulse, set `staticWebAppCustomDomain = 'pulse.cobrasoftware.com'` in `prod.bicepparam`.
 
-## 5. Set up the demo exercise
+## 5. Set up the exercises
 
-1. Create it with `POST /api/ops/bootstrap-exercise`, as in
+A ready-made scenario loads only while an exercise is in **build**, and no exercise goes back to build. So the rehearsal and the
+demo are separate exercises:
+
+| Exercise | Address | Made by |
+|---|---|---|
+| Setup: staff accounts only, players never see it | `app-pulse-api-prod-dynamis.azurewebsites.net` | the bootstrap call; it is live at once |
+| Demo | `pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
+| Rehearsal | `rehearsal.pulse.cobrasoftware.com` | `orgadmin1`; starts in build |
+
+Do this at least a day before the rehearsal, **in this order**. Do not set `VITE_SEND_SITE_ADDRESS` before part 3: until then
+the site opens the setup exercise, which is how `orgadmin1` gets in.
+
+1. **Setup exercise.** `POST /api/ops/bootstrap-exercise`, as in
    [the UAT steps](features/login/06-uat-goLive-config-runbook.md), with `hostname` set to
-   `app-pulse-api-prod-dynamis.azurewebsites.net`. Assign `controller1` and `planner1`, and
-   `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself, and step 6 needs one.
-2. Put its id in `endLockedExerciseIds` in `prod.bicepparam` and run **Deploy Infrastructure**. This restarts the API.
-3. Add a firewall rule for your computer on `sql-pulse-prod-dynamis`.
-4. Load the demo: `pwsh scripts/prod/Invoke-DemoReset.ps1 -Subscription $sub -ExerciseId <id> -WhatIf`, then without `-WhatIf`.
-5. In Pulse, open the run sheet, choose **Connect Cadence** and make a key. Paste it into the exercise's settings in
-   production Cadence. Fire one test inject, then reset **both** apps.
+   `app-pulse-api-prod-dynamis.azurewebsites.net` and a neutral name such as `Setup`. Assign `controller1` and `planner1`, and
+   `orgadmin1` with the role `orgAdmin`. Production creates no organization admin by itself.
+2. **The other two.** Sign in at `https://pulse.cobrasoftware.com/staff/login` as `orgadmin1`. Select the exercise badge in the
+   header, choose **Back to organization**, open **Exercise Management** and create both. **Type the full host name from the
+   table:** it cannot be changed later. `orgadmin1` becomes a planner in each. Assign `controller1`, `planner1` and the other
+   staff to both. Note both ids.
+3. **Let each site open its own exercise:**
+   ```bash
+   gh variable set VITE_SEND_SITE_ADDRESS --env production --body true --repo dynamisinc/pulse
+   ```
+   Then run **Deploy Frontend** with `production`. Open both addresses: each must name its own exercise. The rehearsal address
+   needs its own CNAME, `rehearsal.pulse`; `finish-setup.sh` prints it and connects it. The free site plan allows two addresses,
+   and these are the two.
+4. **Server settings, in one pull request:** in `prod.bicepparam`, put the demo's id in `endLockedExerciseIds` and
+   `<rehearsal id>=https://rehearsal.pulse.cobrasoftware.com` in `exerciseSites`. Run **Deploy Infrastructure**. This restarts
+   the API. Without the second value the rehearsal's join links open the demo.
+5. **Load the scenario** in each, while it is in build: **Exercise Settings > Ready-made scenarios**. Load the demo's on the day
+   or the day before, because its opening posts are dated back from the load.
+6. **Connect Cadence**, once per exercise: open the run sheet in Pulse, choose **Connect Cadence**, make a key and paste it into
+   the settings of the matching exercise in production Cadence.
+
+**Never run `Invoke-DemoReset.ps1` on either one.** It loads an older story, and it cannot undo a rehearsal. A second rehearsal
+needs a new exercise with its own address, and a third address needs the Standard site plan, $9 a month.
 
 ## 6. Turn on the AI
 
@@ -193,8 +221,8 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
    You start in the exercise, as a planner: check that **Exercise Settings > Live AI** is on. Then select the exercise badge in
    the header, choose **Back to organization**, open **Exercise Management** and turn on **Allow live AI in this
    organization**. It can start off, and until it is on the engine drafts nothing.
-7. **Run the demo reset** with `-AllowLiveProvider`. Then approve one AI draft in the console and check that it appears in the
-   feed.
+7. **Check it in the rehearsal exercise**, once its scenario is loaded: approve one AI draft in the console and check that it
+   appears in the feed.
 
 ## Check before anyone relies on it
 
@@ -237,16 +265,14 @@ change at any time, so create production's soon. If step 2 is refused on it, set
 ## Later deployments
 
 Deploy to UAT by merging, check it there, then run the backend and frontend workflows for `production`. Do not run them during
-an exercise: a restart drops the engine's state, and the demo reset must run again.
+an exercise: a restart drops live connections and the engine's unsaved state.
 
 **If a deployment goes wrong:** choose **Re-run all jobs** on the last good production run. That puts back the code, not the
 database. To put back data, keep the database's name, because the app, the deployments and the migrations all use it:
 stop the web app, restore to a point in time as `sqldb-pulse-prod-restored`, rename `sqldb-pulse-prod` to
-`sqldb-pulse-prod-old` and the restored one to `sqldb-pulse-prod` (`az sql db rename`), then start the app and run the demo
-reset. Keep the old database until the restored one is checked.
+`sqldb-pulse-prod-old` and the restored one to `sqldb-pulse-prod` (`az sql db rename`), then start the app. Keep the old database until the restored one is checked.
 
 ## After the demo
 
-- Remove `BOOTSTRAP_SECRET` and run **Deploy Infrastructure**. That turns off the setup routes (#911); the demo reset needs them,
-  so add it back before another reset.
+- Remove `BOOTSTRAP_SECRET` and run **Deploy Infrastructure**. That turns off the setup routes (#911).
 - Set `WordPermitPerMinute` and `ParticipantLoginPerMinute` back to their defaults, as `OPERATE.md` says.
