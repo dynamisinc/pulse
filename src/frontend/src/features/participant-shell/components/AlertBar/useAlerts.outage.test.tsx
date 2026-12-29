@@ -6,8 +6,8 @@
  * hub connections (`@/test/fakeHubConnection`); `api` is a fake server the test switches off.
  *
  * Pins: the bar converges on the server's set once the network is back, also when the first read
- * after it fails; it is read on a timer while the hub alone is down; and through the outage it
- * keeps the last set it knew (the shell's "Connection lost" notice says why it may be old).
+ * after it fails; it is read on a timer while the hub alone is down, and the `/alerts` history
+ * with it; and through the outage it keeps the last set it knew.
  */
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ import { api } from '@/core/services/api'
 import { createFakeTransport, type FakeTransport } from '@/test/fakeHubConnection'
 import { makeQueryClient, makeWrapper, ok, wireAlert } from './liveAlertsTestUtils'
 import { ALERTS_FALLBACK_READ_MS, useAlerts } from './useAlerts'
+import { useAlertsHistory } from './useAlertsHistory'
 
 const shared = vi.hoisted(() => ({ current: null as ManagedRealtimeConnection | null }))
 
@@ -39,8 +40,8 @@ vi.mock('@/core/exerciseContext', () => ({
 }))
 
 const MINUTE = 60_000
-/** The next fallback read, and React Query's own batched notification of it. */
-const ONE_READ_MS = ALERTS_FALLBACK_READ_MS + 50
+/** The longest wait for a fallback read, and React Query's own batched notification of it. */
+const ONE_READ_MS = ALERTS_FALLBACK_READ_MS * 1.2 + 50
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 const server = { hubUp: true, apiUp: true, alerts: [] as Alert[] }
@@ -165,6 +166,41 @@ describe('useAlerts: only the hub is down', () => {
     server.alerts = []
     await pass(ONE_READ_MS)
     expect(result.current).toEqual([])
+  })
+
+  it('the /alerts history follows the bar, so the two never contradict each other', async () => {
+    const { result } = renderHook(
+      () => ({ bar: useAlerts(), page: useAlertsHistory().alerts }),
+      { wrapper: makeWrapper(makeQueryClient()) },
+    )
+    await pass(0)
+    server.hubUp = false
+    act(() => transport.latest().triggerClose())
+    server.alerts = [wireAlert({ id: 'raised-meanwhile', severity: 'emergency' })]
+    await pass(ONE_READ_MS)
+    expect(ids(result.current.bar)).toEqual(['raised-meanwhile'])
+    expect(ids(result.current.page)).toEqual(['raised-meanwhile'])
+  })
+
+  it('does so while the first connection attempt hangs', async () => {
+    transport = createFakeTransport(fake => { fake.holdStart() })
+    shared.current = transport.connection
+    const { result } = await mountedWithWarning()
+    server.alerts = []
+    await pass(ONE_READ_MS)
+    expect(result.current).toEqual([])
+  })
+
+  it('stops asking once the session is over', async () => {
+    await mountedWithWarning()
+    server.hubUp = false
+    act(() => transport.latest().triggerClose())
+    await pass(ONE_READ_MS)
+    clearTokens() // a refused renewal
+    await pass(ONE_READ_MS)
+    const reads = vi.mocked(api.get).mock.calls.length
+    await pass(5 * MINUTE)
+    expect(api.get).toHaveBeenCalledTimes(reads)
   })
 
   it('does so on a page opened while it is down', async () => {

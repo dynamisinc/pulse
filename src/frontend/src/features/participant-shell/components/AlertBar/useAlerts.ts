@@ -26,12 +26,14 @@
  * DELIBERATE stop (`'stopped'`: the session's identity changed) restarts the
  * shared connection when a token is stored, as `useChannelStream` does.
  *
- * FALLBACK READ. While pushes cannot arrive (the hub is down), and after a read
- * that failed, the set is read every {@link ALERTS_FALLBACK_READ_MS}. Without it
- * one failed resync read left a cancelled alert up until the next push, and the
- * bar could disagree with a weather page, which does re-read. A failed read keeps
- * the last known set: hiding a warning because the network dropped would be the
- * worse mistake, and the shell's connection notice says why it may be old.
+ * FALLBACK READ. While pushes cannot arrive (the hub is not connected), and after
+ * a read that failed, the set is read about every {@link ALERTS_FALLBACK_READ_MS}
+ * while a session is signed in. Without it one failed resync read left a cancelled
+ * alert up until the next push, and the bar could disagree with a weather page,
+ * which does re-read. When such a read changes the set, the `/alerts` history is
+ * marked stale too, as a push does, so the page under the bar follows it. A failed
+ * read keeps the last known set: hiding a warning because the network dropped would
+ * be the worse mistake, and the shell's notice says when a live connection was lost.
  *
  * ORDER. The returned set is sorted severity-then-recency
  * (`sortAlertsBySeverityThenRecency`) whatever order the server or a push
@@ -50,7 +52,7 @@
  * World: participant. No COBRA, no UI — a pure data hook.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { getAccessToken } from '@/core/auth/tokenStore'
@@ -68,7 +70,7 @@ import { sortAlertsBySeverityThenRecency } from './sortAlerts'
 /** The FC-5 frame carrying the full active set (`CHANNEL_REALTIME_EVENTS`). */
 export const ALERTS_CHANGED_EVENT = 'AlertsChanged'
 
-/** How often the set is read while pushes cannot arrive, or after a failed read. */
+/** About how often the set is read while pushes cannot arrive, or after a failed read. */
 export const ALERTS_FALLBACK_READ_MS = 10_000
 
 /** Shared empty result, so an empty bar never sees a fresh array per render. */
@@ -87,15 +89,30 @@ export function useAlerts(): readonly Alert[] {
   const queryClient = useQueryClient()
   const queryKey = useMemo(() => alertsQueryKey(exerciseId), [exerciseId])
 
-  const [pushDown, setPushDown] = useState(() => realtimeConnection.lost === true)
+  /** Pushes cannot arrive: the hub is not connected. Never set in a mock build. */
+  const [pushDown, setPushDown] = useState(false)
+  // Differs per client: a hub restart cuts a whole room off in the same instant.
+  const [fallbackMs] = useState(() => ALERTS_FALLBACK_READ_MS * (0.8 + Math.random() * 0.4))
 
   const { data } = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchAlerts(signal),
     select: selectSortedAlerts,
-    refetchInterval: query =>
-      (pushDown || query.state.status === 'error' ? ALERTS_FALLBACK_READ_MS : false),
+    refetchInterval: query => {
+      const needed = pushDown || query.state.status === 'error'
+      return needed && getAccessToken() !== null ? fallbackMs : false
+    },
   })
+
+  // A push and a resync mark the history stale themselves; a fallback read does it here.
+  const alerts = data ?? NO_ALERTS
+  const previousRef = useRef(alerts)
+  useEffect(() => {
+    if (previousRef.current === alerts) return
+    previousRef.current = alerts
+    if (!pushDown) return
+    void queryClient.invalidateQueries({ queryKey: alertsHistoryQueryKey(exerciseId), exact: true })
+  }, [alerts, pushDown, queryClient, exerciseId])
 
   useEffect(() => {
     if (USE_MOCK_ALERTS) return undefined
@@ -106,15 +123,9 @@ export function useAlerts(): readonly Alert[] {
     // Mounting before the hub is Connected is a gap too: a frame sent between the GET and the
     // connection coming up is missed, so the first Connected refetches.
     let hadGap = connection.state !== HubConnectionState.Connected
+    setPushDown(hadGap)
     // Frames are applied strictly in arrival order, each after the in-flight GET is cancelled.
     let applying: Promise<void> = Promise.resolve()
-
-    const onPushDown = (): void => {
-      // A start that a newer one overtook can reject after that one has connected.
-      if (disposed || connection.state === HubConnectionState.Connected) return
-      hadGap = true
-      setPushDown(true)
-    }
 
     // Queued behind any frame still being applied, so a read it starts can never be
     // overtaken by (and then overwrite) an earlier frame's set.
@@ -140,6 +151,7 @@ export function useAlerts(): readonly Alert[] {
 
     const offChanged = connection.subscribe(ALERTS_CHANGED_EVENT, payload => {
       if (disposed) return
+      setPushDown(false) // it arrived
       if (!isAlertsBody(payload)) {
         // Fail closed on the frame, but the push still says "the set changed": read it again.
         refetch()
@@ -165,12 +177,11 @@ export function useAlerts(): readonly Alert[] {
       if (disposed) return
       if (state !== HubConnectionState.Connected) {
         // A deliberate stop is the session reset's doing, not a missed-push window.
-        if (reason !== 'stopped') {
-          onPushDown()
-        } else if (getAccessToken() !== null) {
-          hadGap = true
-          connection.start().catch(onPushDown)
-        }
+        if (reason === 'stopped' && getAccessToken() === null) return
+        hadGap = true
+        setPushDown(true)
+        // A failure is retried by the connection itself.
+        if (reason === 'stopped') connection.start().catch(() => {})
         return
       }
       setPushDown(false)
@@ -180,7 +191,7 @@ export function useAlerts(): readonly Alert[] {
     })
 
     // Hub unreachable: the reads carry the set; a later Connected refetches.
-    connection.start().catch(onPushDown)
+    connection.start().catch(() => {})
 
     return () => {
       disposed = true
@@ -189,5 +200,5 @@ export function useAlerts(): readonly Alert[] {
     }
   }, [exerciseId, queryClient, queryKey])
 
-  return data ?? NO_ALERTS
+  return alerts
 }

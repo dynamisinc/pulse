@@ -8,12 +8,12 @@
  *
  * Pins: it keeps trying while a session is signed in; it tries at once when the network or the tab
  * comes back; it never tries after `stop()`, a sign-out, or with nobody listening; it never has two
- * attempts, or two connections, at once; and one outage is announced as one.
+ * attempts, or two connections, at once; and the tries themselves are not announced.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HubConnectionState } from './connection'
 import type { RealtimeStateReason } from './connection'
-import { clearTokens, setTokens } from '@/core/auth/tokenStore'
+import { clearTokens, SESSION_MARKER_KEY, setTokens } from '@/core/auth/tokenStore'
 import { createFakeTransport } from '@/test/fakeHubConnection'
 import type { FakeTransport } from '@/test/fakeHubConnection'
 
@@ -109,7 +109,7 @@ describe('an outage of several minutes', () => {
     expect(attempts(transport)).toBe(before)
   })
 
-  it('announces one loss and one return, however many tries it took', async () => {
+  it('announces nothing while it tries, then one return', async () => {
     const { transport, network } = world()
     transport.connection.subscribe('X', () => {})
     await transport.connection.start()
@@ -265,6 +265,15 @@ describe('when it must not try', () => {
     const { network, transport } = await cutOff()
     network.up = true
     clearTokens()
+    const before = attempts(transport)
+    await poke()
+    expect(attempts(transport)).toBe(before)
+  })
+
+  it('once another tab has signed in as someone else (the token is theirs)', async () => {
+    const { network, transport } = await cutOff()
+    network.up = true
+    sessionStorage.setItem(SESSION_MARKER_KEY, 'another-sign-in')
     const before = attempts(transport)
     await poke()
     expect(attempts(transport)).toBe(before)
