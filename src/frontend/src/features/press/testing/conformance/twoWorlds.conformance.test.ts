@@ -161,10 +161,30 @@ describe.each(STAFF_PRESS_SURFACES)('$name (staff)', ({ sources }) => {
   })
 })
 
+/**
+ * The PARTICIPANT half of "Preview as participant", which lives under `staffShell/` and mounts the
+ * real press channel inside the staff frame. Listed file by file and import by import.
+ */
+const PREVIEW_HOST = '/src/features/staffShell/components/PreviewChannelHost.tsx'
+const PREVIEW_LOADER = '/src/features/staffShell/previewChannels.ts'
+const PREVIEW_IMPORTS = [
+  `${PREVIEW_HOST}: @/features/press/routeTable`,
+  `${PREVIEW_LOADER}: @/features/press/PressChannel`,
+  `${PREVIEW_LOADER}: @/features/press/skin`,
+]
+
 describe('every staff tree', () => {
-  it('imports nothing from features/press but its contract', () => {
+  it('imports nothing from features/press but its contract, bar the participant preview', () => {
     expect(Object.keys(STAFF_TREES).length).toBeGreaterThan(50)
     const banned = [/^@\/features\/press(?!\/contract(\/|$))(\/|$)/]
-    expect(findImports(STAFF_TREES, banned)).toEqual([])
+    expect([...findImports(STAFF_TREES, banned)].sort()).toEqual(PREVIEW_IMPORTS)
+  })
+
+  it('the exempted preview files are held to the participant import rules', () => {
+    const preview = Object.fromEntries(
+      [PREVIEW_HOST, PREVIEW_LOADER].map(file => [file, STAFF_TREES[file] ?? '']),
+    )
+    expect(Object.values(preview).filter(source => source === '')).toEqual([])
+    expect(findImports(preview, PARTICIPANT_BANNED_IMPORTS)).toEqual([])
   })
 })

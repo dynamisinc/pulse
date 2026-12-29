@@ -64,6 +64,13 @@ save conflict, a failed save, a refused link address or an upload in progress. T
 test them, except the "Loading older releases" label, which no test asserts;
 `pressRegions.test.tsx` counts the regions of several.
 
+Entries mount the press channel without the participant shell, so the shell's own regions (alert
+bar, compliance chrome, connection notice) are not counted here. The channel's code now loads on
+demand: its loading and "This page didn't load" screens belong to `channels/routing`, are shared
+by every channel and are not swept. Nor are the press pages inside the staff "Preview as
+participant": the import gate exempts only its participant half (`staffShell/previewChannels.ts`
+and `PreviewChannelHost.tsx`).
+
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 
 | File | Holds |
