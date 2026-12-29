@@ -189,7 +189,7 @@ public static class InjectItemValidator
         }
 
         return InjectDraftParse.Ok(new InjectItemDraft(
-            request.Kind, title, notes, request.PlannedMinute, assigneeId, window, drafts));
+            request.Kind, title, notes, request.PlannedMinute, assigneeId, window, drafts, request.IsReserve));
     }
 
     /// <summary>
@@ -506,6 +506,7 @@ public sealed record InjectDraftParse(InjectItemDraft? Draft, string? Error)
 /// <param name="AssigneeId">The assignee, or <c>null</c>.</param>
 /// <param name="BurstWindowSeconds">The burst window (bursts only).</param>
 /// <param name="Posts">The child drafts in order.</param>
+/// <param name="IsReserve">Whether the item is held in Reserve (PDF-13), or <c>null</c> when the write does not say.</param>
 public sealed record InjectItemDraft(
     string Kind,
     string Title,
@@ -513,7 +514,8 @@ public sealed record InjectItemDraft(
     int? PlannedMinute,
     Guid? AssigneeId,
     int? BurstWindowSeconds,
-    IReadOnlyList<InjectPostDraft> Posts);
+    IReadOnlyList<InjectPostDraft> Posts,
+    bool? IsReserve = null);
 
 /// <summary>A validated, sanitized child post write.</summary>
 /// <param name="Id">The existing child this write keeps (PUT), or <c>null</c> for a new child.</param>

@@ -27,6 +27,13 @@ public sealed class InjectItemWriteRequest
     [JsonPropertyName("plannedMinute")]
     public int? PlannedMinute { get; init; }
 
+    /// <summary>
+    /// Whether the item is held in Reserve (PDF-13). Absent on a create means the timeline; absent on an edit leaves the
+    /// item where it is.
+    /// </summary>
+    [JsonPropertyName("isReserve")]
+    public bool? IsReserve { get; init; }
+
     /// <summary>A staff user assigned to this exercise, or <c>null</c>/absent for none.</summary>
     [JsonPropertyName("assigneeId")]
     public string? AssigneeId { get; init; }
@@ -137,6 +144,21 @@ public sealed class InjectReorderRequest
     /// <summary>Every live item id, exactly once, in the new order.</summary>
     [JsonPropertyName("ids")]
     public IReadOnlyList<string?>? Ids { get; init; }
+}
+
+/// <summary>
+/// The <c>POST /api/injects/{itemId}/reserve</c> body (PDF-13): where the item goes, and the version the console last
+/// read. Nullable so a missing field is a readable validation <c>400</c>; a stale version is a <c>409</c> (IQ-9).
+/// </summary>
+public sealed class InjectReserveRequest
+{
+    /// <summary><c>true</c> to hold the item in Reserve, <c>false</c> to put it on the timeline.</summary>
+    [JsonPropertyName("isReserve")]
+    public bool? IsReserve { get; init; }
+
+    /// <summary>The item version the caller last read.</summary>
+    [JsonPropertyName("expectedVersion")]
+    public int? ExpectedVersion { get; init; }
 }
 
 /// <summary>

@@ -27,6 +27,8 @@ public sealed class CadencePushService
         MselImportPlanner.ResponsibleControllerHeader,
     ];
 
+    private static readonly string[] HeadersWithReserve = [.. Headers, MselImportPlanner.ReserveHeader];
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly InjectImportService _import;
@@ -76,7 +78,9 @@ public sealed class CadencePushService
         var minutes = injects.Select((inject, index) => (index, inject!.PlannedMinute))
             .ToDictionary(pair => pair.index, pair => pair.PlannedMinute);
 
-        var result = await _import.ImportSentRowsAsync(new MselTable(Headers, rows), minutes, cancellationToken);
+        // PDF-13: an older Cadence does not send Reserve, and then no item moves.
+        var headers = injects.Any(inject => inject!.IsReserve is not null) ? HeadersWithReserve : Headers;
+        var result = await _import.ImportSentRowsAsync(new MselTable(headers, rows), minutes, cancellationToken);
         if (result.Value is not { } report)
         {
             return result.Outcome switch
@@ -171,12 +175,23 @@ public sealed class CadencePushService
     /// <returns>The reference.</returns>
     public static string ExternalRefFor(Guid injectId) => ExternalRefPrefix + injectId.ToString("D");
 
+    /// <summary>
+    /// A run sheet reference as a person may read it: <c>null</c> for a blank one, and for Cadence's, which is an internal id
+    /// and not an Inject #.
+    /// </summary>
+    /// <param name="externalRef">The stored reference.</param>
+    /// <returns>The Inject #, or <c>null</c>.</returns>
+    public static string? InjectNumberOf(string? externalRef) =>
+        string.IsNullOrWhiteSpace(externalRef) || externalRef.StartsWith(ExternalRefPrefix, StringComparison.Ordinal)
+            ? null
+            : externalRef;
+
     private static MselRow ToRow(CadenceInjectRequest inject, int index) => new(
         index,
         [
             ExternalRefFor(inject.InjectId), inject.Title ?? string.Empty, inject.Text ?? string.Empty,
             inject.Source ?? string.Empty, "Social Media", inject.Notes ?? string.Empty,
-            inject.ResponsibleController ?? string.Empty,
+            inject.ResponsibleController ?? string.Empty, inject.IsReserve is true ? "Yes" : string.Empty,
         ]);
 
     private static CadenceFireOutcome? Settled(ItemFacts item) => item.Status switch

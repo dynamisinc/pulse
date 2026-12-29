@@ -323,6 +323,7 @@ public sealed class RoleMatrixTests
         Probe("DELETE /api/injects/{id:guid}", PlannerOrController);
         Probe("POST /api/injects/reorder", PlannerOrController);
         Probe("POST /api/injects/import", PlannerOrController);
+        Probe("POST /api/injects/{itemId:guid}/reserve", PlannerOrController);
 
         // ---- Conduct: controller only. ----
         Probe("POST /api/injects/{id:guid}/fire", ControllerOnly);

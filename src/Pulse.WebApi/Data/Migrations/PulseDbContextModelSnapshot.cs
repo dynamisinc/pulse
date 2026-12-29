@@ -1264,6 +1264,11 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<DateTimeOffset?>("FiredScenarioTime")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("IsReserve")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)

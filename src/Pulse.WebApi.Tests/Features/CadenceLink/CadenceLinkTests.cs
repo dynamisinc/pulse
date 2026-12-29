@@ -146,6 +146,25 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task Sending_CarriesReserve_AndAnOlderCadenceMovesNothing()
+    {
+        await using var scene = await SceneAsync();
+        var inject = scene.Inject() with { IsReserve = true };
+
+        (await scene.PushAsync(inject)).Should().Equal(("created", null));
+        (await scene.PushAsync(inject with { IsReserve = null })).Should().Equal(("unchanged", null));
+        (await scene.ItemsAsync()).Single().IsReserve.Should().BeTrue();
+
+        (await scene.PushAsync(inject with { IsReserve = false })).Should().Equal(("updated", "changed: reserve"));
+        (await scene.ItemsAsync()).Single().IsReserve.Should().BeFalse();
+
+        (await scene.FireAsync(inject)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fired = (await scene.ItemsAsync()).Single();
+        (fired.IsReserve, fired.Status).Should().Be((true, InjectStatuses.Fired));
+        (await scene.PostCountAsync()).Should().Be(1);
+    }
+
+    [RequiresDockerFact]
     public async Task Sending_KeepsTheAttachmentsAControllerAdded()
     {
         await using var scene = await SceneAsync();
@@ -613,5 +632,5 @@ public sealed class CadenceLinkTests
         }
     }
 
-    private sealed record SentInject(Guid InjectId, string Title, string Text, string Source, int? PlannedMinute);
+    private sealed record SentInject(Guid InjectId, string Title, string Text, string Source, int? PlannedMinute, bool? IsReserve = null);
 }

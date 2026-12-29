@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Social;
@@ -240,6 +241,38 @@ public sealed class ExerciseReportScopeEndpointTests
         using var open = await GetJsonAsync(host, token, string.Empty);
         open.RootElement.GetProperty("injectResponses").EnumerateArray().Select(r => r.GetProperty("ref").GetString())
             .Should().Equal(["E-1", null, "A-1"], "ordered by first post; the ref is the MSEL number or null");
+    }
+
+    // ---- Reserve (PDF-13) ----
+
+    [RequiresDockerFact]
+    public async Task ReserveInjects_ListTheFiredOnesInTheWindow_ThenTheUnusedOnes()
+    {
+        var exerciseId = await _seed.ExerciseAsync();
+        var other = await _seed.ExerciseAsync();
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, "controller")]);
+        await _report.InjectAsync(exerciseId, "On the timeline", firedMinute: null);
+        await _report.InjectAsync(exerciseId, "Never used", externalRef: "R-2", firedMinute: null, reserve: true);
+        await _report.InjectAsync(
+            exerciseId, "From Cadence", externalRef: CadencePushService.ExternalRefFor(Guid.NewGuid()), firedMinute: null, reserve: true);
+        await _report.InjectAsync(exerciseId, "Used late", externalRef: "R-1", firedMinute: 45, reserve: true);
+        await _report.InjectAsync(exerciseId, "Used early", firedMinute: 5, reserve: true);
+        await _report.InjectAsync(exerciseId, "Deleted", firedMinute: null, deleted: true, reserve: true);
+        await _report.InjectAsync(other, "Another exercise's", firedMinute: null, reserve: true);
+
+        await using var host = await ExerciseReportTestHost.StartAsync(_seed.ConnectionString, exerciseId, utcNow: Now);
+
+        using var all = await GetJsonAsync(host, token, string.Empty);
+        var rows = all.RootElement.GetProperty("reserveInjects").EnumerateArray().ToArray();
+        rows.Select(row => row.GetProperty("title").GetString()).Should().Equal("Used early", "Used late", "From Cadence", "Never used");
+        rows.Select(row => row.GetProperty("ref").GetString()).Should().Equal(
+            [null, "R-1", null, "R-2"], "Cadence's internal id is not an Inject #");
+        rows.Select(row => row.GetProperty("firedAt").ValueKind).Should().Equal(
+            JsonValueKind.String, JsonValueKind.String, JsonValueKind.Null, JsonValueKind.Null);
+
+        using var window = await GetJsonAsync(host, token, "?from=2033-09-04%2013:30&to=2033-09-04%2014:00");
+        window.RootElement.GetProperty("reserveInjects").EnumerateArray().Select(row => row.GetProperty("title").GetString())
+            .Should().Equal("Used late", "From Cadence", "Never used");
     }
 
     // ---- latestDay / spansMultipleDays -----------------------------------------------------------------------------

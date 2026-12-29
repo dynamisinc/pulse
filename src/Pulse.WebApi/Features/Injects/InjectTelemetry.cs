@@ -37,6 +37,9 @@ public static class InjectTelemetry
     /// </summary>
     public const string MarkedFiredEventType = "inject.marked_fired";
 
+    /// <summary>The XC-004 event type for moving an item between the timeline and Reserve (PDF-13).</summary>
+    public const string ReserveChangedEventType = "inject.reserve_changed";
+
     /// <summary>The XC-004 channel for staff queue actions.</summary>
     public const string Channel = "system";
 
@@ -84,7 +87,11 @@ public static class InjectTelemetry
             time,
             injectId: itemId,
             new TelemetryTarget { EntityType = ItemEntityType, EntityId = itemId },
-            new InjectActionPayload(action, item.Kind, item.Status));
+            new InjectActionPayload(
+                action,
+                item.Kind,
+                item.Status,
+                FromReserve: action is InjectActions.Fire or InjectActions.Retry && item.IsReserve ? true : null));
     }
 
     /// <summary>Builds the event for a whole-queue reorder.</summary>
@@ -130,7 +137,33 @@ public static class InjectTelemetry
             time,
             injectId: itemId,
             new TelemetryTarget { EntityType = ItemEntityType, EntityId = itemId },
-            new InjectActionPayload(InjectActions.MarkFired, item.Kind, item.Status));
+            new InjectActionPayload(
+                InjectActions.MarkFired, item.Kind, item.Status, FromReserve: item.IsReserve ? true : null));
+    }
+
+    /// <summary>
+    /// Builds the ONE <see cref="ReserveChangedEventType"/> event for moving an item into or out of Reserve (PDF-13). Same
+    /// envelope as an <c>inject_action</c>; the payload is <c>{ action: reserve, kind, status, isReserve }</c>.
+    /// </summary>
+    /// <param name="item">The item AFTER it moved.</param>
+    /// <param name="actingHumanId">The staff user who moved it (server-derived).</param>
+    /// <param name="time">The one clock read shared with the state change.</param>
+    /// <returns>The telemetry row to add to the same unit of work.</returns>
+    public static TelemetryEvent ForReserveChanged(InjectItem item, Guid actingHumanId, InjectEventTime time)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(time);
+
+        var itemId = item.Id.ToString();
+        return Build(
+            ReserveChangedEventType,
+            Guid.NewGuid().ToString(),
+            item.ExerciseId,
+            actingHumanId,
+            time,
+            injectId: itemId,
+            new TelemetryTarget { EntityType = ItemEntityType, EntityId = itemId },
+            new InjectActionPayload(InjectActions.Reserve, item.Kind, item.Status, IsReserve: item.IsReserve));
     }
 
     private static TelemetryEvent Build(
@@ -166,7 +199,9 @@ public static class InjectTelemetry
     private sealed record InjectActionPayload(
         [property: JsonPropertyName("action")] string Action,
         [property: JsonPropertyName("kind")] string? Kind,
-        [property: JsonPropertyName("status")] string? Status);
+        [property: JsonPropertyName("status")] string? Status,
+        [property: JsonPropertyName("fromReserve")] bool? FromReserve = null,
+        [property: JsonPropertyName("isReserve")] bool? IsReserve = null);
 }
 
 /// <summary>
