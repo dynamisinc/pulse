@@ -219,8 +219,9 @@ public sealed class ModerationSeeder
 
     /// <summary>Seeds a live exercise with its own hostname.</summary>
     /// <param name="currentScenarioTime">The stored <c>Exercise.CurrentScenarioTime</c>, or <c>null</c>.</param>
+    /// <param name="timeZone">The exercise's IANA time zone.</param>
     /// <returns>The seeded exercise.</returns>
-    public async Task<SeededExercise> SeedExerciseAsync(DateTimeOffset? currentScenarioTime = null)
+    public async Task<SeededExercise> SeedExerciseAsync(DateTimeOffset? currentScenarioTime = null, string timeZone = "UTC")
     {
         var id = Guid.NewGuid();
         var host = $"takedown-{id:N}.example.com";
@@ -232,7 +233,7 @@ public sealed class ModerationSeeder
             Id = id,
             Name = $"Takedown {id:N}",
             Hostname = host,
-            TimeZone = "UTC",
+            TimeZone = timeZone,
             Status = "live",
             CurrentScenarioTime = currentScenarioTime,
         });
@@ -465,6 +466,35 @@ public sealed class ModerationSeeder
     {
         await using var read = _fixture.CreateContext();
         return await read.TelemetryEvents.IgnoreQueryFilters().CountAsync(e => e.ExerciseId == exerciseId);
+    }
+
+    /// <summary>Counts the <c>post_taken_down</c> rows of <paramref name="exerciseId"/>, ignoring query filters.</summary>
+    /// <param name="exerciseId">The exercise.</param>
+    /// <returns>The count.</returns>
+    /// <remarks>
+    /// Type-specific on purpose: the real host writes unrelated events into a seeded exercise (the startup org-admin seeder's
+    /// <c>staff.org_admin_seeded</c> lands in whichever exercise exists when a host first boots on a fresh database), so a
+    /// count of ALL telemetry depends on test order.
+    /// </remarks>
+    public async Task<int> CountTakenDownEventsAsync(Guid exerciseId)
+    {
+        await using var read = _fixture.CreateContext();
+        return await read.TelemetryEvents.IgnoreQueryFilters().CountAsync(e => e.ExerciseId == exerciseId
+            && e.EventType == Pulse.WebApi.Features.Social.Moderation.PostTakedownService.TakenDownEventType);
+    }
+
+    /// <summary>Reads every <c>post_taken_down</c> row naming <paramref name="postId"/>, in any exercise, ignoring query filters.</summary>
+    /// <param name="postId">The post id.</param>
+    /// <returns>The rows, untracked.</returns>
+    public async Task<List<TelemetryEvent>> ReadTakenDownEventsAsync(Guid postId)
+    {
+        var target = postId.ToString();
+        await using var read = _fixture.CreateContext();
+        return await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => e.EventType == Pulse.WebApi.Features.Social.Moderation.PostTakedownService.TakenDownEventType
+                && e.Target != null
+                && e.Target.EntityId == target)
+            .ToListAsync();
     }
 
     /// <summary>The body text a seeded post carries (unique per post, so a payload can be searched for it).</summary>

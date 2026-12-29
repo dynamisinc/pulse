@@ -17,6 +17,8 @@
  *    except 21 (evergreen filler) and 23 (conformance). Exercise Settings offers its checkbox; the
  *    console offers Portal setup and the Top Stories board; the Evaluator World view (a mock-only
  *    route today) shows its tab. Participants see the portal only in an exercise with Portal on.
+ *  - Direct messages (staff page, not a channel but switched the same way): hidden until
+ *    sign-off. The server has its own switch: while that is off the page stays absent anyway.
  *  - Weather: offered (its stories have landed), so it is not listed below.
  *  - Scheduled publish: offered (its switch below is on) since the scheduled-publish runner
  *    (#701 / PR #817) merged. An item publishes when a live exercise's scenario clock reaches its
@@ -29,7 +31,7 @@
  */
 
 /** Channel ids switched out of the staff UI. A channel not listed here is offered. */
-const HIDDEN_CHANNELS: readonly string[] = ['press']
+const HIDDEN_CHANNELS: readonly string[] = ['press', 'direct-messages']
 
 /** Whether staff may schedule content to publish at a scenario time. */
 const SCHEDULED_PUBLISH_OFFERED = true

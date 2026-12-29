@@ -29,8 +29,8 @@ The filter isolates exercises only. **Membership is a second check in code**, in
 | Route | Caller | Returns |
 |-------|--------|---------|
 | `GET /api/dms/conversations` | participant | `[{id, counterpart{personaId, handle, displayName, verified, avatarUrl}, lastMessage{preview, scenarioTime, fromSelf}, unreadCount}]` |
-| `GET /api/dms/conversations/{id}/messages?before=&limit=` | member | `[{id, sequence, senderPersonaId, fromSelf, body, scenarioTime}]` |
-| `POST /api/dms/messages` `{recipientPersonaId, body, clientMessageId}` | participant | the message |
+| `GET /api/dms/conversations/{id}/messages?before=&limit=` | member | `[{id, conversationId, sequence, senderPersonaId, fromSelf, body, scenarioTime}]` |
+| `POST /api/dms/messages` `{recipientPersonaId, body, clientMessageId}` | participant | the message: `{id, conversationId, sequence, senderPersonaId, fromSelf, body, scenarioTime}`. A retry with the same `clientMessageId` returns the stored message; if that message was removed, 409 `{"reason":"message-removed"}` |
 | `POST /api/dms/conversations/{id}/read` `{upToSequence}` | member | 204 |
 | `GET /api/staff/dms/conversations?needsReply=&personaId=` | controller, evaluator | both personas, participant-held flags, last message, needsReply |
 | `GET /api/staff/dms/conversations/{id}/messages` | controller, evaluator | message plus origin, actingHumanId, wallClockTime |

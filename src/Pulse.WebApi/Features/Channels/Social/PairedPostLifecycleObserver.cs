@@ -29,9 +29,12 @@ using Pulse.WebApi.Features.Social.Moderation;
 /// resolves the post through the scoped post set, so another exercise's post can never be reached.
 /// </para>
 /// <para>
-/// <b>Attribution.</b> As the funnel's other observers attribute a lifecycle step (weather 04, deviation 3): the current
-/// staff session's human when there is one, otherwise the item's provenance; an inject provenance with no inject id falls
-/// back to a controller attribution of the same human.
+/// <b>Attribution.</b> The hide's <c>steering_action</c> is attributed as the funnel's other observers attribute a
+/// lifecycle step (weather 04, deviation 3): the current staff session's human when there is one, otherwise the item's
+/// provenance; an inject provenance with no inject id falls back to a controller attribution of the same human. The
+/// takedown's own <c>post_taken_down</c> record (evaluation-timeline story 07) is stricter: it records the current staff
+/// session's staff user id as the person who took the post down, and <c>null</c> when there is no staff session, never
+/// the item's publisher.
 /// </para>
 /// <para>
 /// <b>Never fails the change.</b> The retract or delete has already committed. A missing takedown service or a failure is
@@ -121,8 +124,8 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
 
         try
         {
-            var caller = await CallerAsync(item);
-            await HideInScopeAsync(item, postId, caller);
+            var (caller, staffUserId) = await CallerAsync(item);
+            await HideInScopeAsync(item, postId, caller, staffUserId);
         }
 #pragma warning disable CA1031 // The retract or delete has committed; hiding its post must never fail it.
         catch (Exception ex)
@@ -132,7 +135,7 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
 #pragma warning restore CA1031
     }
 
-    private async Task HideInScopeAsync(ContentItem item, Guid postId, ContentCaller caller)
+    private async Task HideInScopeAsync(ContentItem item, Guid postId, ContentCaller caller, Guid? staffUserId)
     {
         await using var scope = _scopes.CreateAsyncScope();
         if (scope.ServiceProvider.GetRequiredService<IExerciseContext>() is not ExerciseContext context)
@@ -151,7 +154,9 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
             return;
         }
 
-        var result = await takedown.TakeDownAsync(postId, StaffUserIdOf(caller), CancellationToken.None);
+        // The takedown's own record (post_taken_down) names ONLY the staff user of the session that made this change, never
+        // the item's provenance: with no staff session (an automated retract) it records nobody, not the publisher.
+        var result = await takedown.TakeDownAsync(postId, staffUserId, CancellationToken.None);
         if (result.Outcome != PostTakedownOutcome.Removed || result.DeletedAt is not { } hiddenAt)
         {
             // Already down (staff took it down by hand), or gone: nothing happened, so nothing is recorded.
@@ -210,34 +215,38 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
     }
 
     /// <summary>
-    /// The staff session's human when the change comes from a staff request; otherwise the item's provenance. An inject
-    /// provenance with no inject id falls back to a controller attribution of the same human (weather 04, deviation 3).
+    /// Who made the change, twice over. <c>Caller</c> attributes the hide's <c>steering_action</c>: the staff session's human
+    /// when the change comes from a staff request, otherwise the item's provenance (an inject provenance with no inject id
+    /// falls back to a controller attribution of the same human; weather 04, deviation 3). <c>StaffUserId</c> is what the
+    /// takedown's <c>post_taken_down</c> record names as the person who took the post down: the current staff session's
+    /// staff user id, or <c>null</c> when there is no staff session. It never falls back to the item's provenance, because
+    /// the item's publisher did not take the post down (evaluation-timeline story 07).
     /// </summary>
-    private async Task<ContentCaller> CallerAsync(ContentItem item)
+    private async Task<(ContentCaller Caller, Guid? StaffUserId)> CallerAsync(ContentItem item)
     {
         if (_staffSession is not null
             && await _staffSession.GetCurrentStaffSessionAsync(CancellationToken.None) is { } staff)
         {
-            return new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = staff.StaffUserId.ToString() };
+            return (
+                new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = staff.StaffUserId.ToString() },
+                staff.StaffUserId);
         }
 
         var actingHuman = string.IsNullOrWhiteSpace(item.ActingHumanId) ? FallbackActingHuman : item.ActingHumanId;
         if (item.Origin == ChannelVocabulary.OriginInject && item.InjectId is null)
         {
-            return new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = actingHuman };
+            return (new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = actingHuman }, null);
         }
 
-        return new ContentCaller
-        {
-            Origin = item.Origin,
-            ActingHumanId = actingHuman,
-            InjectId = item.Origin == ChannelVocabulary.OriginInject ? item.InjectId : null,
-        };
+        return (
+            new ContentCaller
+            {
+                Origin = item.Origin,
+                ActingHumanId = actingHuman,
+                InjectId = item.Origin == ChannelVocabulary.OriginInject ? item.InjectId : null,
+            },
+            null);
     }
-
-    /// <summary>The acting human as a staff user id for the takedown's log line, when it is one.</summary>
-    private static Guid? StaffUserIdOf(ContentCaller caller) =>
-        Guid.TryParse(caller.ActingHumanId, out var id) ? id : null;
 
     [LoggerMessage(
         EventId = 7601,

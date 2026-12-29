@@ -43,9 +43,9 @@
                other setting is sent back exactly as read, and both are checked afterwards.
       2. Reset-DemoState.ps1: the engine loop re-seed, with auto-confirm, so that an official post calms the crowd
          (-AutoConfirmResponses:$false turns it off). It fails if the server did not apply auto-confirm.
-      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items, the news articles, and the
-         weather products and weather alerts; vetoes stale drafts. It never touches a persona, account, outlet or
-         weather zone.
+      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items, the news articles, the
+         weather products and weather alerts, and the direct messages; vetoes stale drafts. It never touches a
+         persona, account, outlet or weather zone.
       4. Seed-DemoContent.ps1 -RunSheet exceptMsel: the opening feed, pins, noise pool, media marking, the run
          sheet without the msel items (DF-16), and pause tier engine (DF-38).
       5. Seed-DemoNews.ps1: the news outlets and the opening articles from docs/demo/pack/news-pack.json. It

@@ -24,6 +24,8 @@ export const ContentAuthoringRoute = staffSurface(() =>
   import('@/features/controller/content').then(m => m.ContentAuthoringRoute))
 export const ExerciseReportPage = staffSurface(() =>
   import('@/features/controller/report').then(m => m.ExerciseReportPage))
+export const DirectMessagesRoute = staffSurface(() =>
+  import('@/features/controller/directMessages').then(m => m.StaffDirectMessagesRoute))
 export const PortalSetupRoute = staffSurface(() =>
   import('@/features/controller/portalSetup').then(m => m.PortalSetupRoute))
 export const TopStoriesBoardRoute = staffSurface(() =>

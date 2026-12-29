@@ -79,6 +79,9 @@ public static class ExerciseLifecycleGatedRoutes
         // fix/noise-new-posts-clock: the server scenario clock read (scenario time only), gated like /api/personas.
         "/api/clock",
 
+        // direct-messages 01: the participant DM reads and writes, gated like the post routes. /api/staff/dms is staff (exempt).
+        "/api/dms",
+
         // All six participant-shell config GETs.
         "/api/shell-state",
         "/api/chrome-config",
