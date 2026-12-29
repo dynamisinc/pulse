@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * The staff weather timeline (weather story 12, #763; WX-002/003): what weather plays out in each
  * zone and when, with a "Now" divider on the exercise clock. STAFF world (COBRA). It reads story
- * 05's timeline and edits nothing: each row links into Channel content.
+ * 05's timeline and edits nothing: each row links into Channel content, and "Add item at…" (per
+ * zone, or on the empty list) opens a new draft there.
  *
  * KEYBOARD. Every row is focusable; Up / Down move between rows, Enter opens the focused row.
  * ACCESS. Each zone is a labelled region; one polite live region announces new publishes,
@@ -14,13 +15,15 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCirclePause, faKeyboard, faRotateRight } from '@fortawesome/free-solid-svg-icons'
+import { faCirclePause, faKeyboard, faPlus, faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import { formatScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { isScheduledPublishOffered } from '@/core/config/offeredFeatures'
 import { useCanControl } from '@/features/controller/access'
 import { ContentButton } from '@/features/controller/content/ContentButton'
 import { CONTENT_AUTHORING_ROUTE } from '@/features/controller/content/routeMeta'
 import { useStaffZones } from '../hooks/useStaffZones'
+import { AddItemDialog } from './AddItemDialog'
 import { groupByZone, nowIndex, supersededText, type TimelineGroup } from './timelineModel'
 import { TimelineRow } from './TimelineRow'
 import { useTimelineClock } from './useTimelineClock'
@@ -52,6 +55,9 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
   const zones = useStaffZones()
   const clock = useTimelineClock(timeline.data?.nowScenarioTime, timeline.refresh)
   const headingId = useId()
+  const [adding, setAdding] = useState(false)
+  // "Add item at…" only leads to a Schedule time, so it goes when Schedule is switched off.
+  const canAdd = canControl && isScheduledPublishOffered()
 
   const items = timeline.data?.items ?? []
   // Zone names and order come from the zone read; if it fails, groups are named by slug.
@@ -65,6 +71,16 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
     const param = canControl ? 'item' : 'preview'
     navigate(`${CONTENT_AUTHORING_ROUTE.path}?${param}=${encodeURIComponent(id)}`)
   }
+
+  const addButton = (label: string, testId: string) => (canAdd ? (
+    <ContentButton
+      icon={faPlus}
+      label="Add item at…"
+      ariaLabel={label}
+      testId={testId}
+      onClick={() => setAdding(true)}
+    />
+  ) : null)
 
   const renderGroup = (group: TimelineGroup, position: number) => {
     const id = `${headingId}-${position}`
@@ -92,7 +108,10 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
     if (nowLine !== null) rows.splice(divider, 0, nowLine)
     return (
       <Box component="section" key={group.key} aria-labelledby={id} data-testid="timeline-zone">
-        <Box component="h2" id={id} sx={{ m: 0, mb: 1, fontSize: 16, fontWeight: 700 }}>{group.name}</Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1, flexWrap: 'wrap' }}>
+          <Box component="h2" id={id} sx={{ m: 0, fontSize: 16, fontWeight: 700 }}>{group.name}</Box>
+          {addButton(`Add item at… (${group.name})`, 'timeline-add')}
+        </Box>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
           {rows}
         </Box>
@@ -109,7 +128,12 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
       </Box>
     ) : <Box sx={NOTE_SX}>Loading the weather timeline…</Box>
   } else if (items.length === 0) {
-    body = <Box data-testid="timeline-empty" sx={NOTE_SX}>No weather items yet.</Box>
+    body = (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Box data-testid="timeline-empty" sx={NOTE_SX}>No weather items yet.</Box>
+        {addButton('Add item at…', 'timeline-add')}
+      </Box>
+    )
   } else {
     body = zonesSettled ? groups.map(renderGroup) : <Box sx={NOTE_SX}>Loading zones…</Box>
   }
@@ -153,6 +177,10 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
       ) : null}
 
       {body}
+
+      {adding && canAdd ? (
+        <AddItemDialog now={clock.now} onClose={() => setAdding(false)} />
+      ) : null}
     </Box>
   )
 }

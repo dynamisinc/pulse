@@ -12,12 +12,16 @@
  * publishes (FC-7a); a kind that owns its delivery options sends none and keeps what is persisted.
  *
  * This dialog IS the single explicit confirmation. Scheduling publishes nothing now.
+ *
+ * `defaultScenarioTime` (the weather timeline's "Add item at…") replaces the offered default. If it
+ * has passed by the time the dialog opens, the usual default is offered and a note says so.
  */
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
-import { faCalendarCheck } from '@fortawesome/free-solid-svg-icons'
-import { scenarioNow } from '@/core/clock'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCalendarCheck, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
+import { formatScenarioTime, scenarioNow } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { CobraTextField } from '@/theme/styledComponents'
 import type { ChannelContentStaffDto } from '@/features/channels/contract'
@@ -44,6 +48,8 @@ export interface ScheduleDialogProps {
   readonly notice?: ReactNode
   /** The schedule no longer applies to the item's current status. */
   readonly blocked?: boolean
+  /** A scenario instant (ISO) to offer instead of ten minutes from now; read once, on opening. */
+  readonly defaultScenarioTime?: string | null
   readonly onClose: () => void
   readonly onDone: (item: ChannelContentStaffDto) => void
 }
@@ -54,6 +60,23 @@ function defaultLocal(timeZone: string): string {
   return instantToZonedLocal(ahead, timeZone)
 }
 
+/** The value the field opens with, and the asked-for time when it had already passed. */
+function initialTime(
+  asked: string | null,
+  timeZone: string,
+): { readonly local: string, readonly missed: Date | null } {
+  const wanted = asked === null ? null : new Date(asked)
+  if (wanted === null || Number.isNaN(wanted.getTime())) {
+    return { local: defaultLocal(timeZone), missed: null }
+  }
+  // Judged on the minute the field can hold, which is what would be sent.
+  const local = instantToZonedLocal(wanted, timeZone)
+  const held = zonedLocalToInstant(local, timeZone)
+  return held !== null && held.getTime() >= scenarioNow().getTime()
+    ? { local, missed: null }
+    : { local: defaultLocal(timeZone), missed: wanted }
+}
+
 export function ScheduleDialog({
   item,
   ownsDeliveryOptions,
@@ -62,12 +85,14 @@ export function ScheduleDialog({
   outletHandleLoading = false,
   notice,
   blocked = false,
+  defaultScenarioTime = null,
   onClose,
   onDone,
 }: ScheduleDialogProps) {
   const { timeZone } = useExerciseContext()
   const actions = useContentActions()
-  const [local, setLocal] = useState(() => defaultLocal(timeZone))
+  const [initial] = useState(() => initialTime(defaultScenarioTime, timeZone))
+  const [local, setLocal] = useState(initial.local)
   const [options, setOptions] = useState(() =>
     defaultPublishOptionsState(item, suggestedSeverity ? { severity: suggestedSeverity } : null))
   const [busy, setBusy] = useState(false)
@@ -116,6 +141,15 @@ export function ScheduleDialog({
         Nothing goes out
         now.
       </Box>
+      {initial.missed !== null ? (
+        <Box data-testid="schedule-missed-note" sx={{ display: 'flex', gap: 1, fontSize: 13 }}>
+          <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
+          <span>
+            The time you chose ({formatScenarioTime(initial.missed, timeZone)}) has already passed,
+            so the usual time is offered.
+          </span>
+        </Box>
+      ) : null}
       <CobraTextField
         type="datetime-local"
         size="small"

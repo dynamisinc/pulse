@@ -16,6 +16,11 @@
  * item's participant preview on arrival.
  * `?item={contentItemId}` (the weather timeline's Open) opens that item in its editor; a read-only
  * role gets the preview instead.
+ * `?new={kind}&at={scenario ISO}` (the weather timeline's "Add item at…") opens a new draft.
+ *
+ * The shell reads these once, when it mounts, so it is KEYED on them: a link or Back / Forward that
+ * changes them while this route is showing starts it afresh. Its own state changes leave the URL,
+ * and so the key, alone.
  */
 
 import { useSearchParams } from 'react-router-dom'
@@ -25,10 +30,15 @@ import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { ToolstripProvider } from '@/features/staffShell/toolRegistry'
 import './editors'
 import { ContentAuthoringShell } from './ContentAuthoringShell'
+import { readNewDraftLink } from './newDraftLink'
 import { CONTENT_AUTHORING_ROUTE } from './routeMeta'
 
 export function ContentAuthoringRoute() {
   const [params] = useSearchParams()
+  const preview = params.get('preview')
+  const item = params.get('item')
+  const newKind = params.get('new')
+  const at = params.get('at')
   return (
     <ToolstripProvider>
       <StaffShellFrame
@@ -36,8 +46,10 @@ export function ContentAuthoringRoute() {
         toolstrip={<Toolstrip />}
       >
         <ContentAuthoringShell
-          initialPreviewId={params.get('preview')}
-          initialItemId={params.get('item')}
+          key={JSON.stringify([preview, item, newKind, at])}
+          initialPreviewId={preview}
+          initialItemId={item}
+          initialNewDraft={readNewDraftLink(newKind, at)}
         />
       </StaffShellFrame>
     </ToolstripProvider>
