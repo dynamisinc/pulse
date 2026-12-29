@@ -39,7 +39,7 @@ authoring shell (F17), paired post machinery (F18). WX-012 is therefore F16 + F1
 | 11 | COBRA editors in F17's editor slot + delivery-options block + live participant preview. | `features/weather/staff/{register.ts, ProductEditor.tsx, ForecastEditor.tsx, deliveryOptions/**}` | kind editor registrations |
 | 12 | COBRA per-zone list over the shipped `/timeline` with now marker, live clock and stream + poll refresh; rows open in F17 Channel content (`?item={id}` seam, Tom 2026-12-24; "Add item at..." follows as a stacked PR); follow-ups reuse story 11's `FollowUpActions`. | `features/weather/staff/timeline/**`; seam: `features/controller/content/{ContentAuthoringRoute,ContentAuthoringShell}.tsx` | staff-registry entry (orchestrator wires) |
 | 13 | COBRA zone admin over `/api/weather/zones`. | `features/weather/staff/zones/**` | staff-registry entry (orchestrator wires) |
-| 14 | Standalone weather suites filling the gaps only (F20 kit #716 is open and is not built here): weather permalink/list isolation, cross-surface headline, NWS-identity and imagery scans, rendered script payloads, browser a11y sweep. | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts` (+ open-question seams: `ProductPage.tsx`, `tools/guide-screenshots/serve.mjs`) | — |
+| 14 | Standalone weather suites filling the gaps only (F20 kit #716 is open and is not built here): weather permalink/list isolation, cross-surface headline, NWS-identity and imagery scans, rendered script payloads, browser a11y sweep. | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts` (+ `ProductPage.tsx`: EXERCISE slot on a text-only warning, Tom 2026-12-24) | — |
 | 15 | Stretch seed through the funnel only; idempotent by `ExternalSource: 'pulse-sample'`. | `Features/Weather/Seed/**` | `POST /api/weather/seed-sample-timeline` |
 
 ## Reuse map
@@ -71,7 +71,7 @@ disjoint file footprints and fan out in parallel.
 | 12 Staff timeline panel | frontend | `features/weather/staff/timeline/**`; `?item=` seam in `features/controller/content/{ContentAuthoringRoute,ContentAuthoringShell}.tsx` | 05, 11, 13, F09, F17 (all shipped) | 14 | 5 | M |
 | 13 Staff zone admin | frontend | `features/weather/staff/zones/**` | 02 (mock until live), 03, F17 | 08, 09, 10, 11, 12, 15 | 5 | S |
 | 15 Sample seed (stretch) | backend | `Features/Weather/Seed/**` | 01, 02, 04, F03, F04, F05, F07 | 08–13 | 5 | S |
-| 14 Conformance | testing | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts`; if approved, `ProductPage.tsx` and `serve.mjs` | 01–11, 13, 15 (all shipped); **not** F20 (#716, open) | 12 | 6 | M |
+| 14 Conformance | testing | `Pulse.WebApi.Tests/Features/Weather/Conformance/**`, `features/weather/testing/**`, `e2e/weather-*.phone.spec.ts`; `ProductPage.tsx` (text-only warning watermark) | 01–11, 13, 15 (all shipped); **not** F20 (#716, open) | 12 | 6 | M |
 
 `Stack` tells the orchestrator which builder to spawn and which Gate-0 command to run. The backend exists; a frontend story against a real E6 route waits for that route's story (serial edges: **03 → 08/10**, **05 → 12**,
 **02 → 13**; the DTO types/fixtures in 03/05 are the seam, so 08/10/12/13 can build on mocks behind the axios client until the route lands). Effort: S ≈ a focused sitting, M ≈ one to two, L ≈ two to three.

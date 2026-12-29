@@ -335,9 +335,12 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         ContentEventTime time,
         CancellationToken cancellationToken)
     {
+        // IncludingSoftDeleted switches off the central filter for the WHOLE statement, so the subquery restates it (COR-001).
         var rows = await _db.IncludingSoftDeleted<PressReleaseEvent>()
             .AsNoTracking()
-            .Where(e => _db.PressReleaseEvents.Any(open => open.ContentItemId == e.ContentItemId
+            .Where(e => _db.PressReleaseEvents.Any(open => open.ExerciseId == e.ExerciseId
+                && open.DeletedAt == null
+                && open.ContentItemId == e.ContentItemId
                 && open.Kind == PressApprovalVocabulary.KindApprovalRequested))
             .Select(e => new { e.Id, e.ContentItemId, e.Sequence, e.Kind, e.DeletedAt, e.OrgPersonaId, e.RequestedScenarioTime, e.RequestedWallClock, e.RequestedByHumanId, e.ReleaseVersion })
             .ToListAsync(cancellationToken);

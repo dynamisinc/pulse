@@ -82,6 +82,9 @@ public sealed class ExerciseLifecycleGatedRoutesTests
     [InlineData("/api/staff/exercise-lifecycle")]
     [InlineData("/api/staff/assignments")]
     [InlineData("/api/staff/media")]
+    [InlineData("/api/staff/dms")] // direct-messages 02/03: a controller answers while paused; staff read in any state
+    [InlineData("/api/staff/dms/messages")]
+    [InlineData("/api/staff/dms/conversations")]
     [InlineData("/api/telemetry")]
     [InlineData("/api/ops/bootstrap-exercise")]
     [InlineData("/health")]

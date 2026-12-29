@@ -7,7 +7,7 @@
  *  - a terminal close rebuilds ONCE with the current token and recovers;
  *  - the rebuild budget is refilled only after STABLE_CONNECTION_MS of staying connected (and a
  *    reconnecting episode cancels that timer), so a hub that accepts and then drops us cannot
- *    loop: at most one rebuild per window;
+ *    loop: at most one immediate rebuild per window, then paced tries;
  *  - no rebuild when signed out or after a deliberate stop();
  *  - a listener that synchronously restarts on the close owns the restart (one new connection);
  *  - a late frame from the abandoned connection reaches nobody;
@@ -133,7 +133,7 @@ describe('terminal close that is not a sign-out', () => {
     expect(transport.connection.lost).toBe(false)
   })
 
-  it('a hub that keeps refusing gets one rebuild, then the loss is announced (no storm)', async () => {
+  it('a hub that keeps refusing gets one immediate rebuild, then paced tries (no storm)', async () => {
     const transport = createFakeTransport((fake, index) => {
       if (index >= 1) fake.startImpl = () => Promise.reject(new Error('403'))
     })
@@ -146,8 +146,10 @@ describe('terminal close that is not a sign-out', () => {
     await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS * 3)
 
     expect(transport.fakes).toHaveLength(2)
-    expect(transport.latest().startCallCount).toBe(1)
-    // The close itself, then the refused rebuild: exactly two reasonless losses, no storm.
+    // 90 s of tries, 4 to 6 s apart (see connection.longOutage.test.ts).
+    expect(transport.latest().startCallCount).toBeGreaterThanOrEqual(15)
+    expect(transport.latest().startCallCount).toBeLessThanOrEqual(23)
+    // The close itself, then the refused rebuild: two reasonless losses, however many tries.
     expect(reasonlessLoss(seen)).toBe(2)
     expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
   })

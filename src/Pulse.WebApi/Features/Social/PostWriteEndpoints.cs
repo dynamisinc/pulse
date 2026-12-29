@@ -167,6 +167,10 @@ public static class PostWriteEndpoints
                 // fail-closed door is not this endpoint's to remove.
                 return Results.Unauthorized();
 
+            case PostIngestOutcome.Invalid when result.ValidationError == PostIngestService.ExerciseEndedError:
+                // The state refused it, not the request, as when the run sheet refuses a fire after EndEx (#640).
+                return Results.Conflict(result.ValidationError);
+
             case PostIngestOutcome.Invalid:
                 return Results.BadRequest(result.ValidationError);
 

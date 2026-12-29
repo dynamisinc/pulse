@@ -185,6 +185,10 @@ the site opens the setup exercise, which is how `orgadmin1` gets in.
    or the day before, because its opening posts are dated back from the load.
 6. **Connect Cadence**, once per exercise: open the run sheet in Pulse, choose **Connect Cadence**, make a key and paste it into
    the settings of the matching exercise in production Cadence.
+   **One sign-in for staff:** `bash scripts/open-in-pulse.sh production <subscription id>` in Cloud Shell turns on **Open in Pulse**.
+   It restarts both APIs. Each person needs the same email address in both apps, a staff role on the exercise in Pulse, and one
+   emailed check in Cadence. `controller1`, `planner1` and `orgadmin1` have no email address, so invite people instead
+   ([how](OPERATE.md#adding-staff-invite-575b)).
 7. **On the day:** a planner stages the exercise, which lets players in to wait, and the controller running it starts it.
    Neither happens before then: a started exercise never goes back to build.
 

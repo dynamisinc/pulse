@@ -38,5 +38,6 @@ export { LiveRegionAnnouncer } from './announcer/LiveRegionAnnouncer'
 export type {
   LiveRegionAnnouncerProps,
   LiveRegionHandle,
+  PushOptions,
 } from './announcer/LiveRegionAnnouncer'
 export { ANNOUNCE_WINDOW_MS } from './announcer/arrivalCoalescer'
