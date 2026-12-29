@@ -69,7 +69,9 @@ bar, compliance chrome, connection notice) are not counted here. The channel's c
 demand: its loading and "This page didn't load" screens belong to `channels/routing`, are shared
 by every channel and are not swept. Nor are the press pages inside the staff "Preview as
 participant": the import gate exempts only its participant half (`staffShell/previewChannels.ts`
-and `PreviewChannelHost.tsx`).
+and `PreviewChannelHost.tsx`). The exempted files, with `previewRouter.tsx` and `previewContext.ts`,
+are held to the participant import rules and may import only their preview neighbours from
+`staffShell`.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 

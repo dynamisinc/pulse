@@ -167,6 +167,15 @@ describe.each(STAFF_PRESS_SURFACES)('$name (staff)', ({ sources }) => {
  */
 const PREVIEW_HOST = '/src/features/staffShell/components/PreviewChannelHost.tsx'
 const PREVIEW_LOADER = '/src/features/staffShell/previewChannels.ts'
+/** The rest of that half: held to the same rules, though they import nothing from press. */
+const PREVIEW_ROUTER = '/src/features/staffShell/previewRouter.tsx'
+const PREVIEW_CONTEXT = '/src/features/staffShell/previewContext.ts'
+/**
+ * All the preview half may take from `staffShell/`: its own neighbours. The rest of that folder
+ * is COBRA staff chrome, which `PARTICIPANT_BANNED_IMPORTS` does not name.
+ */
+const BEYOND_PREVIEW_NEIGHBOURS =
+  /^@\/features\/staffShell(?!\/preview(Context|Router|Channels)$)(\/|$)/
 const PREVIEW_IMPORTS = [
   `${PREVIEW_HOST}: @/features/press/routeTable`,
   `${PREVIEW_LOADER}: @/features/press/PressChannel`,
@@ -182,9 +191,11 @@ describe('every staff tree', () => {
 
   it('the exempted preview files are held to the participant import rules', () => {
     const preview = Object.fromEntries(
-      [PREVIEW_HOST, PREVIEW_LOADER].map(file => [file, STAFF_TREES[file] ?? '']),
+      [PREVIEW_HOST, PREVIEW_LOADER, PREVIEW_ROUTER, PREVIEW_CONTEXT]
+        .map(file => [file, STAFF_TREES[file] ?? '']),
     )
     expect(Object.values(preview).filter(source => source === '')).toEqual([])
-    expect(findImports(preview, PARTICIPANT_BANNED_IMPORTS)).toEqual([])
+    const banned = [...PARTICIPANT_BANNED_IMPORTS, BEYOND_PREVIEW_NEIGHBOURS]
+    expect(findImports(preview, banned)).toEqual([])
   })
 })
