@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "4778648087958602412"
+      "templateHash": "14531459265362672232"
     }
   },
   "parameters": {
@@ -83,6 +83,13 @@
       "defaultValue": false,
       "metadata": {
         "description": "Deploy the Azure AI Foundry (Cognitive Services) account + E8 model deployments. Off until the engine needs a live endpoint."
+      }
+    },
+    "deployAiStandardModel": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Also create the gpt-5.4 (Standard) deployment. Nothing uses it today: both tiers are served by gpt-5.4-mini (see generationStandardTierDeployment). Set false where the subscription has no gpt-5.4 quota."
       }
     },
     "aiModelVersionUpgradeOption": {
@@ -2527,6 +2534,9 @@
             "value": "[variables('aiFoundryName')]"
           },
           "backendPrincipalId": "[if(variables('deployWebApp'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'webAppDeploy'), '2025-04-01').outputs.principalId.value), createObject('value', ''))]",
+          "deployStandard": {
+            "value": "[parameters('deployAiStandardModel')]"
+          },
           "standardModel": {
             "value": "[variables('generationStandardModelName')]"
           },
@@ -2553,7 +2563,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "3303058125120603325"
+              "templateHash": "2076089839714408196"
             }
           },
           "parameters": {
@@ -2592,6 +2602,13 @@
               "defaultValue": "DataZoneStandard",
               "metadata": {
                 "description": "Model-deployment SKU. DataZoneStandard keeps data within the US data zone (residency, NFR-005); GlobalStandard has the widest availability but may route globally."
+              }
+            },
+            "deployStandard": {
+              "type": "bool",
+              "defaultValue": true,
+              "metadata": {
+                "description": "Create the Standard-tier deployment. It needs its own quota, and nothing uses it while main.bicep points the Standard tier at `ambient`."
               }
             },
             "standardModel": {
@@ -2767,6 +2784,7 @@
               "tags": "[parameters('tags')]"
             },
             {
+              "condition": "[parameters('deployStandard')]",
               "type": "Microsoft.CognitiveServices/accounts/deployments",
               "apiVersion": "2024-10-01",
               "name": "[format('{0}/{1}', parameters('aiFoundryName'), 'standard')]",
@@ -2909,7 +2927,7 @@
             },
             "standardDeploymentName": {
               "type": "string",
-              "value": "standard"
+              "value": "[if(parameters('deployStandard'), 'standard', '')]"
             },
             "ambientDeploymentName": {
               "type": "string",

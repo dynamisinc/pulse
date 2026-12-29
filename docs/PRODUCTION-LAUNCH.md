@@ -49,14 +49,14 @@ to put production there.
    | Pulse server | portal, **Quotas**, **App Service**, Central US | **P1v3**: 1 |
    | A larger Pulse server, if the load needs it | same | **P2v3**: 1 |
    | Cadence server | same | **B1**: 1 |
-   | AI models | [Foundry portal](https://ai.azure.com), **Manage**, **Quota** | Data Zone Standard, thousands of tokens a minute: **50** for `gpt-5.4`, **100** for `gpt-5.4-mini` |
+   | AI models | [Foundry portal](https://ai.azure.com), **Manage**, **Quota** | Data Zone Standard, thousands of tokens a minute: **100** for `gpt-5.4-mini`. `gpt-5.4` is not needed: the engine does not use it |
 
    Add what the subscription already uses. Give the new limit, not the increase, and only ask where the limit is lower. To see
    the AI limits:
    ```powershell
    az cognitiveservices usage list -l centralus --query "[?contains(name.value, 'DataZoneStandard') && contains(name.value, '5.4')].{name:name.value, used:currentValue, limit:limit}" -o table
    ```
-   The first deployment creates the AI models, so it fails without that quota even while live AI is off. Also check that the
+   The first deployment creates the AI model, so it fails without that quota even while live AI is off. Also check that the
    subscription may create databases in Central US. This must list some sizes:
    ```powershell
    az sql db list-editions -l centralus --edition GeneralPurpose -o table
@@ -165,9 +165,10 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
    # d and e: give yourself access, wait a few minutes, then run the live tests (under $1)
    az role assignment create --role "Cognitive Services OpenAI User" --assignee (az ad signed-in-user show --query id -o tsv) --scope $scope
    $env:PULSE_LIVE_FOUNDRY_ENDPOINT = "https://$ai.cognitiveservices.azure.com/"
+   $env:PULSE_LIVE_FOUNDRY_AMBIENT_ONLY = '1'  # production has no gpt-5.4
    dotnet test src/Pulse.Core.Tests -c Release -s eval/live-provider.runsettings --logger "console;verbosity=detailed" --filter "FullyQualifiedName~LiveInjectionRedTeamTests|FullyQualifiedName~MeasuredCostLatencyTests"
    ```
-   To find problems early, run d and e against UAT first: leave `PULSE_LIVE_FOUNDRY_ENDPOINT` unset and grant yourself the
+   To find problems early, run d and e against UAT first: leave both `PULSE_LIVE_FOUNDRY` values unset and grant yourself the
    role on `aif-pulse-uat`.
 2. **Sign.** Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
 3. **Add the `PULSE_ALERT_OWNER_EMAIL` secret** to the `production` environment. The deployment fails without it.

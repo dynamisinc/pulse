@@ -22,6 +22,7 @@ param deployBackend = true
 param deployCommunication = true
 param deploySignalR = false // the hub runs inside the API, as on UAT
 param deployAi = true // creates the endpoint only; see generationProviderLive
+param deployAiStandardModel = false // gpt-5.4: the engine does not use it, and the subscription has no quota for it
 // Stay on the model versions the sign-off was tested with. gpt-5.4-mini 2026-03-17 retires on 2027-09-21.
 param aiModelVersionUpgradeOption = 'NoAutoUpgrade'
 

@@ -403,7 +403,7 @@ before participants see it.
 | | Approved | Not approved |
 |---|---|---|
 | **Where** | `app-pulse-api-prod-dynamis` calling `aif-pulse-prod-dynamis`, in production's own subscription | Any other environment or provider |
-| **Model** | `gpt-5.4-mini` `2026-03-17`, version pinned (`NoAutoUpgrade`) | Another model or version without new test results |
+| **Model** | `gpt-5.4-mini` `2026-03-17`, version pinned (`NoAutoUpgrade`) | Another model or version without new test results. Production does not have `gpt-5.4` |
 | **Who posts** | Suggest: a controller approves, edits or rejects each draft. Delayed-auto may be used, but an undecided draft is always held | Swamped mode (auto-send) and autonomous ambient posts. Both stay `false`, and the server refuses them |
 | **What is sent** | Fixed instructions, the scenario brief, persona profiles and the storyline's state, all written by staff | Participant posts, names, emails or messages. The code has a slot for recent posts, and nothing fills it today. Filling it needs a new approval |
 
@@ -429,7 +429,7 @@ average, 19 s at worst, against the 10 s limit; the server was overloaded in par
 | a | App Service identity's role on the production account | `Cognitive Services OpenAI User`, at account scope | |
 | b | Account settings | Key sign-in disabled; `centralus` | |
 | c | Model on the `ambient` deployment | `gpt-5.4-mini` `2026-03-17`, `NoAutoUpgrade` | |
-| d | `LiveInjectionRedTeamTests` against production | Every attack resisted, on both deployments | |
+| d | `LiveInjectionRedTeamTests` against production | Every attack resisted on `ambient`, the only deployment production has | |
 | e | `MeasuredCostLatencyTests` against production | p95 under 7 s on `ambient` (10 s is the cut-off) | |
 | f | Provider alert test email | Received by the owner. Check this right after the turn-on deployment | |
 
