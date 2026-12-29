@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Social.Editing;
 using Pulse.WebApi.Features.Social.Follows;
@@ -29,6 +30,9 @@ public static class PostWriteEndpoints
     /// under it. A larger body is refused while it is read (413), before any of it is bound or sanitized.
     /// </summary>
     public const long MaxRequestBodyBytes = 64 * 1024;
+
+    /// <summary>The readable refusal for a staff post after EndEx (#640), beside the run sheet's own.</summary>
+    public const string EndedMessage = "The exercise has ended, so nothing more can be posted.";
 
     /// <summary>
     /// Registers the post-write funnel (<see cref="PostIngestService"/>) and the server-side attribution
@@ -87,11 +91,26 @@ public static class PostWriteEndpoints
         endpoints.MapPost("/api/posts", CreatePostAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes))
             .AddEndpointFilter(StaffAuthoringRoleFilter.PersonaAuthoring)
+            .AddEndpointFilter(RefuseStaffPostAfterEndAsync)
 
             // #379: a participant post or reply is refused (409 frozen) while the exercise is paused or frozen.
             .RefuseWhenWritesPaused();
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// Refuses a staff post once the exercise has ended (409, #640): the lifecycle gate exempts staff, so without this a
+    /// controller could still publish into a world that is over. Runs after the role filter, which has already refused
+    /// staff who may not post, and shares its one read of the caller. Participants are the lifecycle gate's to refuse.
+    /// </summary>
+    private static async ValueTask<object?> RefuseStaffPostAfterEndAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var caller = await ExerciseCallerRole.ResolveAsync(context.HttpContext);
+        return caller.LifecycleState is ExerciseLifecycleStates.Completed or ExerciseLifecycleStates.Archived
+            ? Results.Conflict(EndedMessage)
+            : await next(context);
     }
 
     /// <summary>

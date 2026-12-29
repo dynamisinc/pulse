@@ -203,7 +203,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useExerciseContext, type ExerciseStatus } from '@/core/exerciseContext'
 import { scenarioNow } from '@/core/clock'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
@@ -493,6 +493,13 @@ export interface ReplyMismatch {
   readonly canKeepCurrent: boolean
 }
 
+/** Lifecycle statuses that mean the exercise is over (COR-032 and the legacy `complete`). */
+const ENDED_STATUSES: ReadonlySet<ExerciseStatus> =
+  new Set(['completed', 'archived', 'complete'])
+
+/** Why Post is off once the exercise has ended; the server refuses such a post in the same words. */
+export const EXERCISE_ENDED_MESSAGE = 'The exercise has ended, so nothing more can be posted.'
+
 /** Where the last publish attempt stands. */
 export type PublishStatus = 'idle' | 'publishing' | 'success' | 'error'
 
@@ -570,7 +577,8 @@ export function useComposeAsPersona(
     replyTargetRemoved = false,
     removedPostIds,
   } = options
-  const { exerciseId, timeZone } = useExerciseContext()
+  const { exerciseId, timeZone, status: exerciseStatus } = useExerciseContext()
+  const exerciseEnded = ENDED_STATUSES.has(exerciseStatus)
   const personaId = activePersona.id
   const targetKey = draftKey(exerciseId, personaId)
 
@@ -867,11 +875,13 @@ export function useComposeAsPersona(
     parsedBaseline.valid &&
     !isPublishing &&
     !awaitingDecision &&
+    !exerciseEnded &&
     blockingMismatch === undefined &&
     !replyTargetRemoved
 
   const blockers = useMemo<string[]>(() => {
     const reasons: string[] = []
+    if (exerciseEnded) reasons.push(EXERCISE_ENDED_MESSAGE)
     if (awaitingDecision) {
       reasons.push('Post is paused: choose "Post again anyway" or "Discard draft" above.')
     }
@@ -894,6 +904,7 @@ export function useComposeAsPersona(
     }
     return reasons
   }, [
+    exerciseEnded,
     awaitingDecision,
     replyMismatch,
     replyTargetRemoved,
@@ -918,6 +929,8 @@ export function useComposeAsPersona(
     if (inFlightByKey.has(targetKey)) return
     if (awaitingDecision && !force) return
     if (force && !awaitingDecision) return
+    // A forced re-send still goes, so the server's own answer replaces the open question.
+    if (exerciseEnded && !force) return
     if (blockingMismatch !== undefined || replyTargetRemoved) return
     if (trayMedia === undefined) return
     if (text.trim().length === 0 && trayMedia.length === 0) return
@@ -1058,6 +1071,7 @@ export function useComposeAsPersona(
     targetKey,
     instanceId,
     awaitingDecision,
+    exerciseEnded,
     exerciseId,
     timeZone,
     personaId,

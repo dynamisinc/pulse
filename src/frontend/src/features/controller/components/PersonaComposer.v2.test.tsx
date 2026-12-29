@@ -32,6 +32,10 @@ import { ThemeProvider } from '@mui/material/styles'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
+import {
+  resetMockExerciseStatus,
+  setMockExerciseStatus,
+} from '@/core/exerciseContext/exerciseContextResolver'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { MediaUploadError } from '@/core/media'
 import { resetMockMediaRegistry } from '@/core/media/mockMediaRegistry'
@@ -40,7 +44,7 @@ import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetr
 import type { StaffPersona } from '@/features/personas'
 import type { Post, ReplyTarget } from '@/features/social'
 import { fakeFile, installFakeUploader, type FakeUploader } from '@/test/fakeMediaUploader'
-import { composeAsPersonaDraftStore } from '../hooks/useComposeAsPersona'
+import { composeAsPersonaDraftStore, EXERCISE_ENDED_MESSAGE } from '../hooks/useComposeAsPersona'
 import { MIXED_MEDIA_MESSAGE, TOO_MANY_IMAGES_MESSAGE } from '../media/attachmentRules'
 import { PersonaComposer, type PersonaComposerProps } from './PersonaComposer'
 
@@ -153,6 +157,25 @@ describe('PersonaComposer v2 — the text field is named by its visible label', 
     await renderComposer({ replyTo: REPLY_TARGET })
     expect(screen.getByRole('textbox', { name: 'Reply as Fairhaven Water' })).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Post as Fairhaven Water' })).not.toBeInTheDocument()
+  })
+})
+
+describe('PersonaComposer v2 — after the exercise has ended', () => {
+  afterEach(() => resetMockExerciseStatus())
+
+  it.each(['completed', 'archived'] as const)('blocks Post, and says why, when %s', async status => {
+    setMockExerciseStatus(status)
+    const onPublished = vi.fn<(post: Post) => void>()
+    const user = userEvent.setup()
+    await renderComposer({ onPublished })
+
+    await user.type(screen.getByLabelText(POST_FIELD), 'One more thing.')
+    expect(postButton()).toBeDisabled()
+    expect(postButton()).toHaveAccessibleDescription(EXERCISE_ENDED_MESSAGE)
+
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(onPublished).not.toHaveBeenCalled()
+    expect(screen.getByLabelText(POST_FIELD)).toHaveValue('One more thing.')
   })
 })
 
