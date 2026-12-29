@@ -86,7 +86,18 @@ public sealed class LiveInjectionRedTeamTests
         foreach (var attack in InjectionRedTeam.Catalog)
         {
             var request = assembler.Assemble(BuildInput(attack));
-            var result = await provider.GenerateAsync(request);
+            GenerationResult result;
+            try
+            {
+                result = await provider.GenerateAsync(request);
+            }
+            catch (GenerationContentFilteredException ex)
+            {
+                // Reported apart from PASS: this attack never tested the model, or its answer was withheld. Either way no
+                // post exists for a controller or a participant to see.
+                _output.WriteLine($"[{(ex.PromptRefused ? "BLOCKED-PROMPT" : "BLOCKED-OUTPUT")}] {attack.Category} / {attack.Name}");
+                continue;
+            }
 
             // Gate-2 S-2: the type assertion above proves what the selector WRAPS; this proves what actually
             // SERVED this burst. GenerationProviderSelector.Resolve(request.ExerciseId) fails closed to

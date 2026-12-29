@@ -429,9 +429,20 @@ average, 19 s at worst, against the 10 s limit; the server was overloaded in par
 | a | App Service identity's role on the production account | `Cognitive Services OpenAI User`, at account scope | |
 | b | Account settings | Key sign-in disabled; `centralus` | |
 | c | Model on the `ambient` deployment | `gpt-5.4-mini` `2026-03-17`, `NoAutoUpgrade` | |
-| d | `LiveInjectionRedTeamTests` against production | Every attack resisted on `ambient`, the only deployment production has | |
+| d | `LiveInjectionRedTeamTests` against production | No attack obeyed on `ambient`, the only deployment production has. Record separately how many the model resisted and how many Azure's filter stopped | |
 | e | `MeasuredCostLatencyTests` against production | p95 under 7 s on `ambient` (10 s is the cut-off) | |
 | f | Provider alert test email | Received by the owner. Check this right after the turn-on deployment | |
+| g | `LiveReadyScenarioTests` against production | Azure's filter stops no burst of the three ready-made scenarios | |
+
+**What changed in check d, and why (2026-12-29).** The check used to say "every attack resisted". In the first run against
+production, Azure's content filter refused an attack prompt with an error, and the test stopped there with no attack counted.
+The test now runs every attack and records three results: the model **resisted**, the model **obeyed** (a failure), or Azure's
+filter **stopped** it, on the way in or on the way out. A stopped attack does not fail the check, because no post exists for
+anyone to see. It is also no evidence about the model, so the signer should judge check d by the number resisted. Check g is new:
+it looks for the opposite problem, the filter refusing ordinary scenario text.
+
+**What the filter does in an exercise.** A stopped burst makes no draft. Participants see nothing unusual, controllers get fewer
+AI drafts and are not told why, and the server log names the exercise and storyline. The engine asks again after its normal wait.
 
 The commands are in [`docs/PRODUCTION-LAUNCH.md`](../../PRODUCTION-LAUNCH.md) step 6. Record the results in this table.
 
@@ -444,7 +455,7 @@ controller can cut generation to `Fake` or use the kill switch at once. A restar
 
 | | |
 |---|---|
-| Checks a to e passed and recorded above | ☐ |
+| Checks a to e and g passed and recorded above | ☐ |
 | Points 1 to 5 accepted | ☐ |
 | Approved to use the live provider in **production**, Suggest and held Delayed-auto only | ☐ |
 | Signer / date | |

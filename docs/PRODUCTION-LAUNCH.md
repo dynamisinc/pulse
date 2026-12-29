@@ -200,7 +200,7 @@ Production starts with the built-in stand-in, which makes no outside calls. The 
 says exactly what is approved. Allow a day before the rehearsal, because the turn-on restarts the API.
 
 1. **Collect the evidence**, once step 2 has created the servers. In Cloud Shell:
-   [`scripts/prod/ai-evidence.sh`](../scripts/prod/ai-evidence.sh) runs checks a to e and says PASS or FAIL for each. It turns
+   [`scripts/prod/ai-evidence.sh`](../scripts/prod/ai-evidence.sh) runs checks a to e and g and says PASS or FAIL for each. It turns
    nothing on, and it takes back the permission it gives your account.
    ```bash
    bash ai-evidence.sh <production subscription id>

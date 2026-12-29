@@ -208,6 +208,37 @@ public sealed class GenerateStageTests
         result.Attempts.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, 1, GenerateStage.PromptFilteredCheck)]
+    [InlineData(false, 3, GenerateStage.OutputFilteredCheck)]
+    public async Task GenerateAsync_StoppedByTheProvidersContentFilter_IsDropped_AndOnlyWithheldOutputIsReRolled(
+        bool promptRefused, int calls, string check)
+    {
+        var provider = new FilteringProvider(promptRefused);
+
+        var result = await new GenerateStage(provider, new PromptAssembler())
+            .GenerateAsync(RequestFor([Dossier("@a"), Dossier("@b")]) with { MaxAttempts = 3 });
+
+        result.Disposition.Should().Be(GenerateDisposition.Dropped);
+        result.FailingChecks.Should().Equal(check);
+        provider.Calls.Should().Be(calls);
+    }
+
+    private sealed class FilteringProvider(bool promptRefused) : IGenerationProvider
+    {
+        public int Calls { get; private set; }
+
+        public string Name => "Filtering";
+
+        public GenerationGovernance Governance => GenerationGovernance.InProcess;
+
+        public Task<GenerationResult> GenerateAsync(GenerationRequest request, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            throw new GenerationContentFilteredException("filtered", promptRefused);
+        }
+    }
+
     /// <summary>Returns one burst the guard refuses, then reports live AI as switched off.</summary>
     private sealed class OffAfterOneCallProvider : IGenerationProvider
     {

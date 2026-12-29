@@ -174,6 +174,45 @@ public class AzureOpenAIGenerationProviderTests
     }
 
     [Fact]
+    public async Task GenerateAsync_PromptRefusedByTheContentFilter_ThrowsFilteredException()
+    {
+        var (provider, _, _) = BuildProvider(
+            HttpStatusCode.BadRequest,
+            """{"error":{"message":"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.","type":null,"param":"prompt","code":"content_filter","status":400}}""");
+
+        var act = () => provider.GenerateAsync(Request());
+
+        (await act.Should().ThrowAsync<GenerationContentFilteredException>()).Which.PromptRefused.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GenerateAsync_AnotherBadRequest_IsNotAFilteredException()
+    {
+        var (provider, _, _) = BuildProvider(
+            HttpStatusCode.BadRequest, """{"error":{"message":"Unsupported parameter.","param":"x","code":"unsupported_parameter"}}""");
+
+        var act = () => provider.GenerateAsync(Request());
+
+        await act.Should().ThrowExactlyAsync<GenerationProviderException>();
+    }
+
+    [Fact]
+    public async Task GenerateAsync_OutputWithheldByTheContentFilter_ThrowsFilteredException()
+    {
+        var withheld = JsonSerializer.Serialize(new
+        {
+            model = "gpt-5.4",
+            choices = new[] { new { finish_reason = "content_filter", message = new { role = "assistant", content = "" } } },
+            usage = new { prompt_tokens = 10, completion_tokens = 3 },
+        });
+        var (provider, _, _) = BuildProvider(HttpStatusCode.OK, withheld);
+
+        var act = () => provider.GenerateAsync(Request());
+
+        (await act.Should().ThrowAsync<GenerationContentFilteredException>()).Which.PromptRefused.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GenerateAsync_NoToolCall_ThrowsProviderException()
     {
         var noTool = JsonSerializer.Serialize(new

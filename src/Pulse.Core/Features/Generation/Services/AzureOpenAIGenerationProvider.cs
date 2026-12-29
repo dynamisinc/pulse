@@ -104,6 +104,11 @@ public sealed class AzureOpenAIGenerationProvider : IGenerationProvider
         {
             completion = await chat.CompleteChatAsync(messages, chatOptions, cancellationToken).ConfigureAwait(false);
         }
+        catch (ClientResultException ex) when (ex.Status == 400 && ex.Message.Contains("content_filter", StringComparison.Ordinal))
+        {
+            throw new GenerationContentFilteredException(
+                $"Azure's content filter refused the prompt for deployment '{tier.Deployment}'.", promptRefused: true, ex);
+        }
         catch (ClientResultException ex)
         {
             throw new GenerationProviderException(
@@ -116,6 +121,12 @@ public sealed class AzureOpenAIGenerationProvider : IGenerationProvider
 
     private static GenerationResult Parse(ChatCompletion completion, TimeSpan latency, TierModelOptions tier)
     {
+        if (completion.FinishReason == ChatFinishReason.ContentFilter)
+        {
+            throw new GenerationContentFilteredException(
+                $"Azure's content filter withheld the output of deployment '{tier.Deployment}'.", promptRefused: false);
+        }
+
         if (completion.FinishReason != ChatFinishReason.ToolCalls || completion.ToolCalls.Count == 0)
         {
             throw new GenerationProviderException(
@@ -233,7 +244,7 @@ public sealed class AzureOpenAIGenerationProvider : IGenerationProvider
 /// unusable response). Distinct from <see cref="GenerationConfigurationException"/> (a startup/config
 /// fault) — this is what the degraded-mode circuit breaker (story 05) watches to trip to Suggest.
 /// </summary>
-public sealed class GenerationProviderException : Exception
+public class GenerationProviderException : Exception
 {
     public GenerationProviderException()
     {
@@ -248,4 +259,34 @@ public sealed class GenerationProviderException : Exception
         : base(message, innerException)
     {
     }
+}
+
+/// <summary>
+/// The provider's own content filter refused the prompt, or withheld the model's output. The provider is healthy and no post
+/// exists: the burst is dropped, and nothing else in the tick is lost.
+/// </summary>
+public sealed class GenerationContentFilteredException : GenerationProviderException
+{
+    public GenerationContentFilteredException()
+    {
+    }
+
+    public GenerationContentFilteredException(string message)
+        : base(message)
+    {
+    }
+
+    public GenerationContentFilteredException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public GenerationContentFilteredException(string message, bool promptRefused, Exception? innerException = null)
+        : base(message, innerException!)
+    {
+        PromptRefused = promptRefused;
+    }
+
+    /// <summary><c>true</c>: the prompt was refused before the model saw it. <c>false</c>: the model's output was withheld.</summary>
+    public bool PromptRefused { get; }
 }
