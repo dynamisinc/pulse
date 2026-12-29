@@ -112,12 +112,13 @@ jobs:
           path: loadtest-results/
           if-no-files-found: warn
 
+      # Not after a failed check: the address may then belong to somebody else's exercise.
       - name: End the load-test exercise
-        if: always() && inputs.mode != 'check only'
+        if: always() && (inputs.mode == 'cleanup only' || (inputs.mode == 'run' && steps.check.outcome == 'success'))
         run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step Teardown -ExerciseHost $env:EXERCISE_HOST
 
       - name: Remove the test address
-        if: always() && inputs.mode != 'check only'
+        if: always() && (inputs.mode == 'cleanup only' || (inputs.mode == 'run' && steps.check.outcome == 'success'))
         run: ./scripts/uat/Invoke-LoadTestAutomation.ps1 -Step RemoveAddress -ExerciseHost $env:EXERCISE_HOST
 
       - name: Wait for Azure's metrics

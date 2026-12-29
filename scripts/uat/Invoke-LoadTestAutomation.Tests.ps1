@@ -105,6 +105,21 @@ Describe 'Adding and removing the address' {
         $script:Azure.Count | Should -Be 2
     }
 
+    It 'keeps the address when the exercise lookup fails with <_>' -ForEach 500, 503 {
+        $status = $_
+        Mock Get-ExerciseContext { [pscustomobject]@{ HttpStatus = $status; Id = $null; Lifecycle = $null } }
+        Add-LoadAddress $script:TestHost | Out-Null
+        { Remove-LoadAddress $script:TestHost } | Should -Throw '*address was kept*'
+        $script:Azure.Count | Should -Be 2
+    }
+
+    It 'removes the address when no exercise was made on it (404)' {
+        Mock Get-ExerciseContext { [pscustomobject]@{ HttpStatus = 404; Id = $null; Lifecycle = $null } }
+        Add-LoadAddress $script:TestHost | Out-Null
+        Remove-LoadAddress $script:TestHost | Should -Be 0
+        $script:Azure.Count | Should -Be 0
+    }
+
     It 'has nothing to do when the address was never added' {
         Remove-LoadAddress $script:TestHost | Should -Be 0
         Invoke-Teardown $script:TestHost | Should -Be 0

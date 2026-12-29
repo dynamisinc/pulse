@@ -203,7 +203,8 @@ function Invoke-Check {
     Write-LoadLine INFO $(if ($binding) { "$HostName is already on the App Service." } else { "$HostName is not on the App Service yet." })
     if ($binding -and $binding['properties']['sslState'] -eq 'SniEnabled') {
         $used = Get-ExerciseContext -BaseUrl "https://$HostName"
-        & $check (-not $used.Id) "$HostName is free." "$HostName already belongs to exercise $($used.Id). A new run needs a new address."
+        # Only a 404 says there is no exercise: any other answer without one is an error.
+        & $check ($used.HttpStatus -eq 404) "$HostName is free." $(if ($used.Id) { "$HostName already belongs to exercise $($used.Id). A new run needs a new address." } else { "$HostName answered $($used.HttpStatus), so it is not known to be free." })
     }
 
     $provider = Get-AppSetting -Name 'Generation__Provider'
@@ -266,7 +267,8 @@ function Remove-LoadAddress {
     if ($binding -and $binding['properties']['sslState'] -eq 'SniEnabled') {
         # Teardown needs the address, so it stays while the exercise is still running.
         $left = Get-ExerciseContext -BaseUrl "https://$HostName"
-        if ($left.Id -and $left.Lifecycle -notin 'completed', 'archived') { throw "Exercise $($left.Id) on $HostName is '$($left.Lifecycle)', so the address was kept. Run the workflow again with 'cleanup only'." }
+        $over = $left.HttpStatus -eq 404 -or ($left.Id -and $left.Lifecycle -in 'completed', 'archived')
+        if (-not $over) { throw "$HostName is not known to be free (answer $($left.HttpStatus), exercise '$($left.Id)', '$($left.Lifecycle)'), so the address was kept. Run the workflow again with 'cleanup only'." }
         Invoke-Arm PUT $bindingPath @{ properties = @{ siteName = $script:WebApp; sslState = 'Disabled' } } | Out-Null
     }
     if (Invoke-Arm GET $certificatePath -AllowMissing) {
