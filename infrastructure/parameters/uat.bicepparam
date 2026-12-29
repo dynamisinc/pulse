@@ -128,6 +128,10 @@ param staticWebAppCustomDomain = 'pulse-uat.cobrasoftware.com'
 
 // --- Hosting (only used once deployBackend = true) ----------------------------
 param hostingModel = 'webapi'
+// UAT was moved from B1 to P1v3 by hand on 2026-12-24 for the load test and demo (#935). Declared here so an infrastructure
+// run does not put it back. To go back to B1, remove these two lines and redeploy; that restarts the API.
+param appServicePlanSkuName = 'P1v3'
+param appServicePlanSkuTier = 'PremiumV3'
 param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 
 // #941 (JD-16): End is turned off for the demo exercise(s), so a stray End cannot lose them (an ended exercise cannot
@@ -135,6 +139,17 @@ param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 // End again. Changing this restarts the API, which drops every exercise's in-memory engine state: change it only at a
 // quiet time, never during a run.
 param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
+
+// #529: Cadence can send social media injects to an exercise and fire them, once a controller there makes a key. Set to
+// false to refuse every key at once (the keys are kept). Changing this restarts the API, which drops every exercise's
+// in-memory engine state: change it only at a quiet time, never during a run, and run the demo reset afterwards.
+param cadenceLinkEnabled = true
+
+// #529: Open in Pulse, from Cadence. To turn it on, paste the public key here and set the first line to true. Making the key:
+// docs/OPERATE.md. The private half is the PULSE_SIGN_ON_PRIVATE_KEY secret in the Cadence repository. Each environment needs
+// its own key pair. Changing these restarts the API, as above.
+param cadenceSignOnEnabled = false
+param cadenceSignOnPublicKey = ''
 
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
@@ -169,3 +184,7 @@ param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUN
 // fire (e.g. param providerAlertCallsPerHourThreshold = 1), then reverted; see infrastructure/README.md.
 param deployProviderAlerts = true // ON for the Saturday go-live: PULSE_ALERT_OWNER_EMAIL added to the uat environment (Tom, 2026-10-17)
 param alertOwnerEmail = readEnvironmentVariable('PULSE_ALERT_OWNER_EMAIL', '')
+
+// Group join link (easy-login 15), approved by Tom on 2026-12-26 for the 12 Jan demo. Staff still have to create a link.
+// Changing this restarts the API: deploy it at a quiet time.
+param groupLinkEnabled = true

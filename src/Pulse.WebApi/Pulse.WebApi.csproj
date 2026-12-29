@@ -23,6 +23,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.10" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="7.7.1" />
     <PackageReference Include="QRCoder" Version="1.8.1" />
   </ItemGroup>
 
@@ -31,6 +32,17 @@
          sibling NOTICE file). A fixed logical name so a folder move cannot silently break the lookup. -->
     <EmbeddedResource Include="Features\Identity\Credentials\Resources\common-passwords-10k.txt"
                       LogicalName="Pulse.WebApi.Credentials.common-passwords-10k.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- exercise-portal 21 (#784): the versioned evergreen starter pack FillerPack loads. Embedded, not content, under a
+         fixed logical name so a folder move cannot silently break the lookup. -->
+    <Content Remove="Features\Portal\Seed\filler-pack.v1.json" />
+    <None Remove="Features\Portal\Seed\filler-pack.v1.json" />
+    <EmbeddedResource Include="Features\Portal\Seed\filler-pack.v1.json" LogicalName="Pulse.WebApi.Portal.filler-pack.v1.json" />
+    <Content Remove="Features\ReadyScenarios\Packs\*.json" />
+    <None Remove="Features\ReadyScenarios\Packs\*.json" />
+    <EmbeddedResource Include="Features\ReadyScenarios\Packs\*.json" LogicalName="Pulse.WebApi.ReadyScenarios.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

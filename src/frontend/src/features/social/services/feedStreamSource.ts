@@ -85,6 +85,8 @@ export interface FeedStreamSource {
    * lose posts.
    */
   readonly gaps?: number
+  /** Calls `handler` whenever a lost live connection is back. Absent: it is never lost. */
+  subscribeRecovered?(handler: () => void): () => void
 }
 
 /**
@@ -101,6 +103,7 @@ export interface FeedStreamSource {
 export function makeRealtimeArrivalSource(feed: RealtimeFeed = realtimeFeed): FeedStreamSource {
   return {
     subscribe: handler => feed.subscribe(handler),
+    subscribeRecovered: handler => feed.subscribeRecovered?.(handler) ?? (() => {}),
     start: () => feed.start(),
     stop: () => feed.stop(),
     get mode() {
@@ -208,6 +211,7 @@ export function topLevelOnly(source: FeedStreamSource): FeedStreamSource {
     subscribe: handler => source.subscribe(post => {
       if (isTopLevelPost(post)) handler(post)
     }),
+    subscribeRecovered: handler => source.subscribeRecovered?.(handler) ?? (() => {}),
     start: () => source.start(),
     stop: () => source.stop(),
     get mode() {
@@ -232,6 +236,7 @@ export function refCounted(source: FeedStreamSource): FeedStreamSource {
   let starting: Promise<void> = Promise.resolve()
   return {
     subscribe: handler => source.subscribe(handler),
+    subscribeRecovered: handler => source.subscribeRecovered?.(handler) ?? (() => {}),
     start() {
       holders += 1
       if (holders === 1) starting = source.start()

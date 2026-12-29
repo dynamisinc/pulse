@@ -445,9 +445,13 @@ describe('the editor contract', () => {
         ? { ready: true }
         : { ready: false, message: 'The headline needs at least 60 characters.' },
     })
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
     await renderEditorView({ item: serverItem(DRAFT_ID) })
     click('action-publish')
     expect((await screen.findByTestId('action-errors')).textContent).toMatch(/at least 60 characters/)
+    // The reason sits far above the action bar on a real draft, so it is brought into view.
+    expect(scrolled).toHaveBeenCalled()
     expect(screen.queryByTestId('publish-dialog')).toBeNull()
     click('action-schedule')
     await waitFor(() => expect(screen.getByTestId('action-errors').textContent).toMatch(/60 characters/))

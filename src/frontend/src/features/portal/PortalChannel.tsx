@@ -38,7 +38,7 @@
  * aim at the same heading, and each title is restored when its view unmounts.
  */
 
-import { useRef, type ReactNode, type RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ChannelNotFound, useChannelTitle } from '@/features/channels/routing'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
@@ -54,11 +54,6 @@ import { PORTAL_FALLBACK_NAME, PortalMasthead } from './masthead'
 import { PortalLoading, PortalUnavailable } from './PortalStates'
 import { ResourcesLink, ResourcesPage } from './resources'
 import { PortalSkinScope } from './skin'
-
-/** Pass-through: the page mounts its own skin, with the server's overrides. */
-export function PortalThemeScope({ children }: { readonly children: ReactNode }) {
-  return <>{children}</>
-}
 
 function PortalPage({ portal }: { readonly portal: PortalDto }) {
   useChannelTitle(portal.masthead.name.trim() || PORTAL_FALLBACK_NAME)

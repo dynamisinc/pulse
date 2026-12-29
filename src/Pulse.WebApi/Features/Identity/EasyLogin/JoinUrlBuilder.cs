@@ -46,6 +46,9 @@ public sealed class JoinUrlBuilder
     /// <summary>The SPA route segment the token follows (<c>/join/:token</c>, story 08).</summary>
     public const string JoinPathSegment = "join";
 
+    /// <summary>The path segment under <see cref="JoinPathSegment"/> that marks a group link (story 15).</summary>
+    public const string GroupPathSegment = "guest";
+
     private readonly IConfiguration _configuration;
 
     /// <summary>Creates the builder over the host configuration.</summary>
@@ -78,6 +81,19 @@ public sealed class JoinUrlBuilder
         }
 
         return $"{baseUrl}/{JoinPathSegment}/{Uri.EscapeDataString(token)}";
+    }
+
+    /// <summary>The address of the exercise's group link (story 15), <c>{site}/join/guest/{token}</c>, or <c>null</c> as for <see cref="Build"/>.</summary>
+    /// <param name="exerciseId">The exercise the link belongs to.</param>
+    /// <param name="token">The raw group-link token.</param>
+    /// <returns>The absolute address, or <c>null</c>.</returns>
+    public string? BuildGroup(Guid exerciseId, string token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(token);
+
+        return TryGetParticipantBase(exerciseId, out var baseUrl)
+            ? $"{baseUrl}/{JoinPathSegment}/{GroupPathSegment}/{Uri.EscapeDataString(token)}"
+            : null;
     }
 
     /// <summary>

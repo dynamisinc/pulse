@@ -327,6 +327,29 @@ export const contentMock: ContentService = {
   get: id => run(() => find(id)),
   preview: id => run(() => toParticipant(find(id))),
   outlets: () => run(() => OUTLETS),
+  addDefaultOutlets: channelId => run(() => {
+    if (OUTLETS.some(outlet => outlet.channelId === channelId)) return []
+    const outlet: StaffOutletDto = {
+      id: `mock-default-${channelId}`,
+      channelId: channelId as StaffOutletDto['channelId'],
+      slug: `${channelId}-desk`,
+      name: `Standard ${channelId} outlet`,
+      tagline: null,
+      logo: null,
+      categories: [],
+      skinKey: '',
+      skinOverrides: null,
+      homeRoute: `/${channelId}`,
+      parentOutletId: null,
+      pairedPersonaId: null,
+      logoMediaId: null,
+      enabled: true,
+      sortOrder: OUTLETS.length,
+      version: 1,
+    }
+    OUTLETS.push(outlet)
+    return [outlet]
+  }),
   create: body => run(() => {
     const outlet = validateWrite(body)
     counter += 1

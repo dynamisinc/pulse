@@ -8,7 +8,9 @@ exactly what Pulse shows on screen.
 - [A player cannot join](#a-player-cannot-join)
 - [A player is stuck on the holding page](#a-player-is-stuck-on-the-holding-page)
 - [A player still sees the feed after EndEx](#a-player-still-sees-the-feed-after-endex)
+- [End exercise is greyed out](#end-exercise-is-greyed-out)
 - [The feed is not updating](#the-feed-is-not-updating)
+- [The scenario clock looks wrong](#the-scenario-clock-looks-wrong)
 - [The app looks out of date on a phone](#the-app-looks-out-of-date-on-a-phone)
 - [Staff cannot sign in](#staff-cannot-sign-in)
 - [Cards, email and import problems](#cards-email-and-import-problems)
@@ -82,6 +84,27 @@ players can still sign in, but only to read. Once the exercise is **Archived**, 
 This is expected. Opening a player link in a staff browser tab signs you in as that player and ends
 your staff session. Test player links in a different browser or a private window.
 
+### Joining with the group link
+
+A guest who joins with the group link sees one of these messages on the join page. The group link
+panel is at the top of **Participants** (see
+[the Planner guide](planner-guide.md#to-let-people-add-themselves-with-one-group-link)).
+
+| The guest sees | Why | What to do |
+|---|---|---|
+| "That name is taken. Try adding an initial." | Someone in the exercise has that name, or the guest already joined in another browser | Ask them to add an initial. If they joined before, select **Issue link** on their roster row and send them that link |
+| "Use only letters, numbers and spaces in your name." | The name has symbols or hidden characters | Ask them to type it again, plainly |
+| "Joining is closed right now. Ask your host to open it, then try again." | The link is closed | Select **Reopen link** if they should be in |
+| "This session is full. Ask your host to make room, then try again." | The limit is reached | Raise **Limit** and select **Save limit** |
+| "This session isn't open yet. Try again when your host says it is." | The exercise is still in build | A planner stages it |
+| "This link has expired. Ask your host for a new one." | The link is more than 30 days old | Select **Reopen link** and share it again |
+| "This link isn't working any more. Ask your host for the current one." | The link was replaced, or belongs to another exercise | Share the current link |
+| "This session has ended, so nobody new can join." | The exercise has ended | Nothing: an ended exercise cannot reopen |
+| "Lots of people are joining at once. Wait a minute, then try again." | Many joins from one address at once | Ask them to wait a minute |
+
+A guest can come back only in the same browser, and only until midnight in the exercise time zone.
+After that, or on another device, their name is taken: issue them a personal link from the roster.
+
 ---
 
 ## A player is stuck on the holding page
@@ -110,12 +133,27 @@ sign in to read.
 
 1. **If a player has no banner, or can still type a post**, ask them to reload the page. Pulse
    refuses anything they try to post.
-2. **If new posts appear after a reload**, staff are still publishing. EndEx does not stop injects or
-   the AI engine: a controller should stop firing and posting as personas, turn **Swamped mode** off
-   and set the engine switch to **ENGINE · STOPPED**. See
+2. **If new posts appear after a reload**, a controller is still using **Post as a persona**, which
+   EndEx does not stop. Ask them to stop. Injects and AI posts stop on their own at EndEx. See
    [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 3. **EndEx cannot be undone.** No screen reopens an ended exercise, and resetting a demo exercise does
    not bring it back.
+
+---
+
+## End exercise is greyed out
+
+**"End is turned off for this exercise."** with a lock icon. This is expected in the shared demo
+exercise: Dynamis operations turn End off there, because an ended exercise cannot be reopened. The
+exercise director announces EndEx aloud instead. See
+[Ending the exercise](controller-guide.md#ending-the-exercise-endex) for how to finish the session.
+
+**End exercise has no lock in the demo exercise.** The protection is not active there. Do not press
+it, and [contact support](#who-to-contact) before the session.
+
+**End was pressed in the demo exercise.** The state pill reads **ENDEX**, and nothing undoes it: not
+a screen, not any role, not the demo reset. [Contact support](#who-to-contact) at once; the session
+needs another exercise.
 
 ---
 
@@ -145,6 +183,26 @@ If many players have problems at the same time, check your venue's network first
 
 ---
 
+## The scenario clock looks wrong
+
+Compare **SCENARIO** with **LOCAL** in the staff header. See
+[Scenario time and wall-clock time](controller-guide.md#scenario-time-and-wall-clock-time).
+
+- **SCENARIO is whole hours away from LOCAL.** Usually the time zone: **LOCAL** uses your own device's
+  zone, **SCENARIO** the exercise's. Check **Time zone** under **Exercise Settings > Identity &
+  schedule**.
+- **SCENARIO is behind real time in the exercise's zone.** Expected after a Freeze: frozen time does not
+  count. If nobody froze the world, [contact support](#who-to-contact).
+- **SCENARIO is not moving.** Check the pause pill. **WORLD FROZEN** stops the clock; select **Resume**
+  when the exercise director says so. If the world is not frozen, see step 5 of
+  [The feed is not updating](#the-feed-is-not-updating).
+- **No Start exercise button.** The pill reads **LIVE**: the exercise has already started, which is
+  normal in the shared demo exercise. The pill reads **STAGED**: you are not signed in as a
+  controller. The pill reads **BUILD**: a planner has not staged the exercise yet.
+- **"Freeze is not applicable before StartEx — this exercise is STAGED."** Start the exercise first.
+
+---
+
 ## The app looks out of date on a phone
 
 A phone or tablet keeps a small copy of the app's screens (not any exercise content) so it opens
@@ -169,13 +227,13 @@ When a new version is ready, the player sees a small banner, **A fresh version i
 | Message | What it means | What to do |
 |---|---|---|
 | "Those credentials weren't recognized." | The username or secret is wrong. | Check both and try again. The secret field clears after a failed attempt. |
-| "You're not assigned to this exercise. Contact your planner." | Your username and secret are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
+| "You're not assigned to this exercise. Contact your planner." | Your username and password are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
 | "Too many sign-in attempts from here. Wait a minute, then try again." | Too many sign-in attempts came from your network in the last minute. | Wait a minute and try again. |
 | "This address isn't configured for staff sign-in — check the URL your planner gave you." | The web address does not belong to an exercise. | Check the address. Staff sign-in is the exercise address followed by `/staff/login`. |
 | "That email and password don't match, or your account is locked." | An email sign-in was refused. Pulse shows the same message whatever the reason: a wrong email or password, or an account locked after five wrong passwords. | Check both and try again. If you may be locked, wait at least 15 minutes. If you have forgotten the password, ask your org admin for a **Reset link**. |
 
 **The page asks for a Username and Secret, but you have an email and password?** On an exercise's
-address the page opens on **Username** and **Secret**. Select **Sign in with email instead**.
+address the page opens on **Username** and **Password**. Select **Sign in with email instead**.
 
 **"You are no longer an org admin, so there is no organization view to return to."** (after **Back to
 organization**): your org admin role was removed while you were working in an exercise. Carry on in the
@@ -199,7 +257,7 @@ email. Pulse always answers "If that email has a Pulse account, we've sent a res
 switched on everywhere yet, so if nothing arrives ask your organization admin for a **Reset link**.
 "Too many requests from here" means wait a minute. Players: select **Forgot password?** on the
 **Password** tab of the sign-in page; if nothing arrives, ask your exercise controller, who can create
-a **Reset link** on the roster (**Participants** > **Reset link** on the person's row).
+a **Password reset link** on the roster (**Participants** > **Password reset link** on the person's row).
 
 **A player has a temporary password (the card workflow)?** For a player with no email, the roster's
 **Temporary password** action creates a one-time password to hand over on their card. They sign in with
@@ -290,7 +348,8 @@ What happens to the live run state depends on whether your server has the curren
 and no holding page. If you were frozen or paused, re-apply the pause in the Controller Console at
 once, and check the scenario clock.
 
-**In both cases, the AI engine's run settings are not restored.** After any restart, open the engine
+**The AI carries on with the same story**, and a stopped engine stays stopped. Anything that lets the AI
+post without a person goes back to off. After any restart, open the engine
 controls in the Controller Console and check the engine state and autonomy before you carry on. See
 the [Controller guide](controller-guide.md).
 
@@ -312,7 +371,7 @@ The demo environment has two maintenance scripts in the Pulse repository under `
   the reset cannot bring it back. Nobody should select **End exercise** in the shared demo.
   **After a reset the console's pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
   the engine does not react to the opening posts. To let the engine run, a controller opens the pause
-  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Pause**. The demo is normally
+  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Change**. The demo is normally
   already **LIVE**, so there is usually no **Start exercise** button. If the header shows **STAGED**,
   a controller selects **Start exercise** once.
 - **Test-DemoReady** is a read-only pre-flight check. It reports PASS, WARN or FAIL for health, the

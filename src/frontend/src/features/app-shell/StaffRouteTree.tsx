@@ -54,7 +54,9 @@
  * never mounts on the participant branch.
  */
 
+import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { preloadWhenIdle } from '@/core/lazy/preloadWhenIdle'
 import { RouteFocusScope } from './RouteFocusScope'
 import { StaffNavigationProvider } from './staffNavigationContext'
 import { StaffNotAllowedPage } from './StaffNotAllowedPage'
@@ -87,6 +89,12 @@ export function StaffRouteTree({ routes, role, defaultPath }: StaffRouteTreeProp
   // page (DF-20) instead of falling through to the silent default redirect.
   const refused = routes.filter(entry => !isStaffRouteAllowed(entry, role))
   const homeLabel = routes.find(entry => entry.path === defaultPath)?.label
+
+  // The other surfaces this role can open, so switching between them shows no wait.
+  useEffect(() => preloadWhenIdle(
+    staffRoutesForRole(routes, role).flatMap(({ preload }) =>
+      preload === undefined ? [] : [preload]),
+  ), [routes, role])
 
   return (
     // Publishes {registry, role} to staff chrome rendered INSIDE each surface —

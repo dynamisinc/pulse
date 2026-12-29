@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.Portal;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Portal.Config;
 using Pulse.WebApi.Features.Portal.Contracts;
+using Pulse.WebApi.Features.Portal.Seed;
 
 /// <summary>
 /// The exercise portal's one DI entry point (E3), called once from the orchestrator-owned <c>Program.cs</c> as
@@ -27,6 +28,7 @@ public static class PortalServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IPortalConfigService, PortalConfigService>(); // 03: GET /api/portal, GET|PUT /api/portal/config
+        services.TryAddScoped<FillerSeedService>(); // 21: POST /api/portal/filler/seed (over AddChannels' funnel + facts reader)
 
         return services;
     }

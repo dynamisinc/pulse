@@ -141,6 +141,20 @@ describe('a pair is stored and the first request got no definite answer: Reconne
     expect(mockResolve).toHaveBeenCalledTimes(2)
   })
 
+  it('a try that is stuck is replaced when the network returns', async () => {
+    signedInParticipant()
+    mockResolve.mockRejectedValueOnce(networkError()).mockReturnValueOnce(new Promise(() => {}))
+    renderProvider()
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(screen.queryByTestId('probe')).not.toBeInTheDocument()
+
+    mockResolve.mockResolvedValue(SCOPE)
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(await screen.findByTestId('probe')).toBeInTheDocument()
+  })
+
   it('a retry that fails again stays on the screen and says so', async () => {
     const user = userEvent.setup()
     signedInParticipant()

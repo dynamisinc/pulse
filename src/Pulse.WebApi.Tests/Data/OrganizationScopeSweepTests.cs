@@ -161,7 +161,15 @@ public sealed class OrganizationScopeSweepTests
         // resolved exercise's EnabledChannels by the IExerciseContext id.
         // channels-foundation 05 (#701): +1 for ContentScheduleRunner.RunTickAsync — the scheduler's read of the exercises
         // its own trusted discovery read found (each one's tenant and persisted scenario time for its per-item scope).
-        ["ResolvedScope"] = 36,
+        // easy-login/15: +1 — GuestJoinService compares a guest's typed name with the names of the staff enrolled in the
+        // host-resolved exercise (Enrollment is exercise-scoped), so no other tenant's person can be read.
+        // autonomy-safety/08: +2 for the live-AI switches: LiveAiService (the IExerciseContext exercise) and
+        // StoredLiveAiPolicy (the id the reaction loop or the request scope resolved).
+        // engine-content-seed/04: +2 for the AI scenario: ScenarioService (the IExerciseContext exercise) and
+        // ScenarioLoopStarter (that request's id, the lifecycle transition's row, or the server's own scenario rows).
+        // #640: +2 for "has it ended": ExerciseStatusReader (every caller passes its resolved scope), and InjectBurstRunner's
+        // sweep, which drops the firing items of an ended exercise and returns nothing of it.
+        ["ResolvedScope"] = 43,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and
@@ -231,7 +239,9 @@ public sealed class OrganizationScopeSweepTests
         // #895: +1 for CredentialMailOrganization.ReadNameAsync — a by-id read of the caller's OWN organization (the
         // session-resolved tenant the link is issued in) for the name the invite / reset email shows. Still a by-known-id
         // lookup, never an enumeration; the org admin's invite and reset share this one site.
-        ["TenantRoot"] = 5,
+        // autonomy-safety/08: +3 for the live-AI switches: LiveAiService's by-id read of the caller's own organization, and
+        // the by-id yes/no reads of a server-resolved exercise's own organization (LiveAiService, StoredLiveAiPolicy).
+        ["TenantRoot"] = 8,
     };
 
     [Fact]
@@ -424,7 +434,9 @@ public sealed class OrganizationScopeSweepTests
         // enrollments, inner-joined to exercises of the caller's own InOrganization-bounded organization (1).
         // persona-management 01 (#53): PersonaLibraryAccess's template write gate — does the caller hold an active planner
         // enrollment on ANY exercise of their organization (own-only, Contains over InOrganization-bounded exercise ids) (1).
-        ["TenantChecked"] = 21,
+        // Open in Pulse: CadenceSignOnService.FindStaffRoleAsync - the named person's own enrollment in the exercise of the
+        // link key or the code, joined to InOrganization-bounded staff (1).
+        ["TenantChecked"] = 22,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own

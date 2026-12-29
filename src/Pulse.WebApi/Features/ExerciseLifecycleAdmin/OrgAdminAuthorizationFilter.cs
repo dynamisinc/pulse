@@ -82,7 +82,8 @@ public sealed class OrgAdminAuthorizationFilter : IEndpointFilter
             return Results.Unauthorized();
         }
 
-        if (!_admittedRoles.Contains(caller.Role))
+        // These routes reach across the organization's exercises, which a session opened from Cadence never does.
+        if (caller.IsFixedToExercise || !_admittedRoles.Contains(caller.Role))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

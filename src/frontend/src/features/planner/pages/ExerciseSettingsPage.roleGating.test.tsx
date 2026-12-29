@@ -23,6 +23,13 @@ vi.mock('../components/ExerciseSettingsPanel', () => ({
 vi.mock('../components/ComplianceChromePanel', () => ({
   ComplianceChromePanel: () => <div data-testid="stub-chrome-panel" />,
 }))
+vi.mock('@/features/liveAi', () => ({
+  LiveAiPanel: () => <div data-testid="stub-live-ai-panel" />,
+  ScenarioPanel: () => <div data-testid="stub-scenario-panel" />,
+}))
+vi.mock('@/features/readyScenarios', () => ({
+  ReadyScenariosPanel: () => <div data-testid="stub-ready-scenarios-panel" />,
+}))
 vi.mock('../components/PracticeModePanel', () => ({
   PracticeModePanel: () => <div data-testid="stub-practice-panel" />,
 }))

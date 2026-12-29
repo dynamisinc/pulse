@@ -1,0 +1,309 @@
+{
+  "key": "red-signal",
+  "name": "Operation Red Signal",
+  "theme": "Rail and chemical accident",
+  "place": "Tarrow County",
+  "worldName": "Briar Junction",
+  "summary": "A freight train derails beside a street fair and a tank car leaks ammonia. Responders must choose between sheltering and evacuating while the public gets three different answers.",
+  "aiScenario": {
+    "situation": "A freight train has just come off the tracks at the Depot Street crossing in Briar Junction, close to the Founders Day street fair. Several cars are on their sides. People nearby can see a white cloud and notice a strong smell. Hundreds of people are at the fair, and an elementary school is a few blocks east. Nobody has said what the train was carrying or whether anyone is hurt. Residents only know what has been posted or reported so far.",
+    "concern": "Should I stay inside or get out, and is my family safe?",
+    "expectation": "Name the streets affected and say one clear action for each, and why. Say what is known about the train and what is not. Correct wrong instructions quickly. Say where parents can get news of children. Tell people when the next update comes and who to call with symptoms.",
+    "hashtag": "#BriarJunction",
+    "responseWindowMinutes": 8,
+    "pace": "fast"
+  },
+  "personas": [
+    {
+      "handle": "TarrowCountyEM",
+      "displayName": "Tarrow County Emergency Management",
+      "personaType": "agency",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Official account of Tarrow County Emergency Management.",
+      "voiceNotes": "Calm, short and exact. Names streets. One action per post.",
+      "avatar": "agency-shield-cross-navy",
+      "inAiCast": false
+    },
+    {
+      "handle": "TarrowCountyEMA",
+      "displayName": "Tarrow County Emergency Mgmt",
+      "personaType": "bad-actor",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Emergency news for Tarrow County residents.",
+      "voiceNotes": "Looks like the county. Uses capitals and false urgency. Gives instructions that would hurt people.",
+      "avatar": "bad-actor-beard-hoodie-green",
+      "inAiCast": false
+    },
+    {
+      "handle": "BriarJctFire",
+      "displayName": "Briar Junction Fire and Rescue",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "Serving Briar Junction since 1908. For emergencies call 911.",
+      "voiceNotes": "Plain spoken. What crews are doing and what neighbors should do.",
+      "avatar": "agency-shield-star-crimson",
+      "inAiCast": false
+    },
+    {
+      "handle": "TriValleyRail",
+      "displayName": "Tri-Valley Freight Rail",
+      "personaType": "business",
+      "audienceBand": "mid",
+      "verified": true,
+      "bio": "Moving what the valley makes.",
+      "voiceNotes": "Corporate and cautious. Talks about service and cooperation. Slow to say sorry.",
+      "avatar": "business-diamond-quad-plum",
+      "inAiCast": false
+    },
+    {
+      "handle": "BriarValleyMed",
+      "displayName": "Briar Valley Medical Center",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "Your community hospital in Tarrow County.",
+      "voiceNotes": "Reassuring and precise. Says who should come in and what to do first.",
+      "avatar": "agency-ring-chevrons-green",
+      "inAiCast": false
+    },
+    {
+      "handle": "BriarJctSchools",
+      "displayName": "Briar Junction Schools",
+      "personaType": "agency",
+      "audienceBand": "micro",
+      "verified": true,
+      "bio": "News for families of Briar Junction Schools.",
+      "voiceNotes": "Warm and firm. Speaks to parents. Repeats where children are and that they are safe.",
+      "avatar": "agency-columns-slate",
+      "inAiCast": false
+    },
+    {
+      "handle": "MetroDesk9",
+      "displayName": "Metro Desk 9",
+      "personaType": "news-outlet",
+      "audienceBand": "large",
+      "verified": true,
+      "bio": "Local news, weather and traffic, around the clock.",
+      "voiceNotes": "Broadcast-news cadence, headline first. Attributes every claim. Reports what is confirmed and what is not.",
+      "avatar": "news-outlet-broadcast-waves-indigo",
+      "inAiCast": true
+    },
+    {
+      "handle": "TheScoopHQ",
+      "displayName": "The Scoop",
+      "personaType": "influencer",
+      "audienceBand": "mid",
+      "verified": false,
+      "bio": "The stories they do not want you to see.",
+      "voiceNotes": "Sensational and quick. Repeats rumors as questions. Never waits for confirmation.",
+      "avatar": "influencer-sunglasses-coral",
+      "inAiCast": false
+    },
+    {
+      "handle": "tess_whitlock",
+      "displayName": "Tess Whitlock",
+      "personaType": "citizen",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Quilts, dogs, new mom. Briar Junction.",
+      "voiceNotes": "Breathless and caring. Asks which instruction is right. Speaks for other mothers.",
+      "avatar": "citizen-long-auburn-denim",
+      "inAiCast": true
+    },
+    {
+      "handle": "hank_dorsey",
+      "displayName": "Hank Dorsey",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Retired mail carrier. I know every porch in this town.",
+      "voiceNotes": "Gruff and funny. Describes smells and streets exactly. Wants a straight answer.",
+      "avatar": "citizen-short-grey-glasses",
+      "inAiCast": true
+    },
+    {
+      "handle": "parent_kim_l",
+      "displayName": "Kim Lawson",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Two boys, one truck, no free time.",
+      "voiceNotes": "Frightened parent. Short sentences. Will drive to the school unless told why not to.",
+      "avatar": "citizen-bun-blonde-red",
+      "inAiCast": true
+    },
+    {
+      "handle": "marcus_fairvolunteer",
+      "displayName": "Marcus Bell",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Founders Day volunteer, year 12. Ask me about the pie contest.",
+      "voiceNotes": "Steady and practical. Counts people, names needs, passes on instructions.",
+      "avatar": "citizen-beard-cap-navy",
+      "inAiCast": true
+    },
+    {
+      "handle": "dale_dronesup",
+      "displayName": "Dale Pruett",
+      "personaType": "influencer",
+      "audienceBand": "micro",
+      "verified": false,
+      "bio": "Views from above. Tarrow County by drone.",
+      "voiceNotes": "Excited by the pictures and careless about danger. Backs down when an official is firm.",
+      "avatar": "influencer-beard-cap-orange",
+      "inAiCast": true
+    },
+    {
+      "handle": "lena_grangefarm",
+      "displayName": "Lena Ortiz",
+      "personaType": "business",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Dairy and sweet corn on Mill Street.",
+      "voiceNotes": "Knows ammonia from farm work. Gives sensible advice about wind and closing barns.",
+      "avatar": "business-leaf-circle-forest",
+      "inAiCast": true
+    },
+    {
+      "handle": "jo_nightshift",
+      "displayName": "Jo Farris",
+      "personaType": "citizen",
+      "audienceBand": "nano",
+      "verified": false,
+      "bio": "Nursing home nurse. Sleeps when you are awake.",
+      "voiceNotes": "Tired and professional. Worries about residents who cannot be moved.",
+      "avatar": "citizen-headscarf-plum",
+      "inAiCast": true
+    }
+  ],
+  "openingPosts": [
+    {
+      "author": "marcus_fairvolunteer",
+      "hoursBefore": 3,
+      "text": "Founders Day set-up is nearly done. If you borrowed a folding table in 2019, we remember and we forgive you.",
+      "like": 64,
+      "repost": 7,
+      "reply": 10
+    },
+    {
+      "author": "tess_whitlock",
+      "hoursBefore": 6,
+      "text": "First Founders Day with the baby. She has a bonnet. I am not well.",
+      "like": 91,
+      "repost": 3,
+      "reply": 16
+    },
+    {
+      "author": "BriarJctSchools",
+      "hoursBefore": 9,
+      "text": "Field day is Friday. Please send water, a hat and shoes that can get muddy.",
+      "like": 38,
+      "repost": 8,
+      "reply": 3
+    },
+    {
+      "author": "hank_dorsey",
+      "hoursBefore": 14,
+      "text": "Whoever keeps parking across the end of Depot Street, the mail still has to get through. So does everybody else.",
+      "like": 52,
+      "repost": 4,
+      "reply": 13
+    },
+    {
+      "author": "lena_grangefarm",
+      "hoursBefore": 22,
+      "text": "First sweet corn is ready. Honor box is out by the gate. Be honorable.",
+      "like": 77,
+      "repost": 10,
+      "reply": 6
+    },
+    {
+      "author": "BriarJctFire",
+      "hoursBefore": 28,
+      "text": "Pancake breakfast at the station on Saturday. All you can eat. The chief takes that as a challenge.",
+      "like": 83,
+      "repost": 15,
+      "reply": 9
+    },
+    {
+      "author": "TarrowCountyEM",
+      "hoursBefore": 31,
+      "text": "Do you know how to shelter in place? Go in, close windows and doors, turn off fans and air conditioning, and wait for news. Practice it once with your family.",
+      "like": 44,
+      "repost": 26,
+      "reply": 2
+    },
+    {
+      "author": "dale_dronesup",
+      "hoursBefore": 40,
+      "text": "Golden hour over the grain elevator. New video is up.",
+      "like": 58,
+      "repost": 6,
+      "reply": 4
+    },
+    {
+      "author": "TriValleyRail",
+      "hoursBefore": 47,
+      "text": "Proud to sponsor the Founders Day children's train ride for the tenth year.",
+      "like": 29,
+      "repost": 2,
+      "reply": 5
+    },
+    {
+      "author": "MetroDesk9",
+      "hoursBefore": 52,
+      "text": "Briar Junction gets ready for Founders Day. Main Street closes to cars the night before.",
+      "like": 61,
+      "repost": 13,
+      "reply": 7
+    }
+  ],
+  "articles": [
+    {
+      "ref": "founders-day",
+      "outlet": "courier-ledger",
+      "headline": "Founders Day fills Main Street this week",
+      "dek": "Pie contest, a children's train and forty stalls. Main Street closes to cars.",
+      "category": "Local",
+      "bylineName": "Peter Hollis",
+      "bodyHtml": "<p>Briar Junction expects its largest Founders Day yet, with forty stalls on Main Street and a pie contest that has already caused arguments.</p><p>Main Street will close to cars. Parking is at the high school, with a free shuttle every fifteen minutes.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "school-garden",
+      "outlet": "metro-desk-9",
+      "headline": "Fourth graders grow lunch in a school garden",
+      "dek": "The elementary school now picks part of its own salad bar.",
+      "category": "Community",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>Fourth graders at Briar Junction Elementary are growing part of the school lunch. The garden produced lettuce, peas and one very large pumpkin.</p><p>The school hopes to add fruit trees next year with help from local farms.</p>",
+      "publishOnLoad": true
+    },
+    {
+      "ref": "ammonia-leak",
+      "outlet": "metro-desk-9",
+      "headline": "Tank car leaks ammonia after Briar Junction derailment",
+      "dek": "People near Depot Street are told to stay inside, close windows and turn off fans.",
+      "category": "Local",
+      "bylineName": "Staff report",
+      "bodyHtml": "<p>A freight train came off the tracks at the Depot Street crossing in Briar Junction. One tank car is leaking ammonia, a gas used in farming that can burn the eyes and lungs.</p><p>Officials ask people nearby to stay inside, close windows and doors, and turn off fans and air conditioning. They ask everyone else to keep away.</p><p>Several people have been treated for sore eyes and coughs. Officials have not confirmed any deaths.</p><p>A post that told the whole town to drive east did not come from the county.</p>",
+      "publishOnLoad": false,
+      "kicker": "Developing",
+      "breaking": "Ammonia leak in Briar Junction"
+    },
+    {
+      "ref": "after-the-leak",
+      "outlet": "courier-ledger",
+      "headline": "Coming home after the leak: what to check",
+      "dek": "Air out the house first. Here is who to call about symptoms, water and gardens.",
+      "category": "Local",
+      "bylineName": "Peter Hollis",
+      "bodyHtml": "<p>Officials say air readings are clear and people can go outside. Open windows on both sides of the house and run fans for an hour.</p><p>See a doctor if a cough or sore eyes do not get better. Call 911 if someone is struggling to breathe.</p><p>The county will answer questions about wells, animals and gardens at the town meeting.</p>",
+      "publishOnLoad": false
+    }
+  ]
+}

@@ -42,6 +42,7 @@ public sealed class PromptAssembler : IPromptAssembler
             SystemPrompt = BuildSystemPrompt(input, postCount),
             WorldFeed = WorldFeedFence.Fence(input.WorldPosts),
             IsAmbient = input.Storyline.IsAmbient,
+            StorylineHashtags = input.Storyline.Hashtags,
         };
     }
 

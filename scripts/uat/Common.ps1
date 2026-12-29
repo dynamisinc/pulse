@@ -22,7 +22,7 @@ function Invoke-Az {
         }
     }
     if ($LASTEXITCODE -ne 0) {
-        throw "az $($args[0]) $($args[1]) failed: $($stderr -join ' ') — check 'az login' and access to the Shared SandBox subscription."
+        throw "az $($args[0]) $($args[1]) failed: $($stderr -join ' ') — check 'az login' and access to the subscription (UAT: Shared SandBox)."
     }
     return ($stdout -join "`n")
 }

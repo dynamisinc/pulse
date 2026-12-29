@@ -10,7 +10,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Identity;
+using Pulse.WebApi.Features.Identity.Sessions;
+using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Injects;
 
 /// <summary>
@@ -20,6 +24,9 @@ public static class CadenceLinkEndpoints
 {
     /// <summary>The console's route for the key.</summary>
     public const string StaffRoute = "/api/staff/cadence-link";
+
+    /// <summary>The route the browser exchanges a sign-on code at. Pre-auth: the code is the credential.</summary>
+    public const string SignOnRoute = "/api/auth/staff/cadence";
 
     /// <summary>Registers the services. The run sheet and its import must be registered too.</summary>
     /// <param name="services">The services.</param>
@@ -35,6 +42,13 @@ public static class CadenceLinkEndpoints
         services.TryAddScoped<ExerciseFactsReader>();
         services.TryAddScoped<CadenceLinkService>();
         services.TryAddScoped<CadencePushService>();
+        services.TryAddScoped<CadenceResponseService>();
+        services.TryAddScoped<TimelineService>();
+
+        services.Configure<CadenceSignOnOptions>(configuration.GetSection(CadenceSignOnOptions.SectionName));
+        services.TryAddSingleton<JoinUrlBuilder>();
+        services.TryAddSingleton<CadenceStatementReader>();
+        services.TryAddScoped<CadenceSignOnService>();
         return services;
     }
 
@@ -69,6 +83,15 @@ public static class CadenceLinkEndpoints
         cadence.MapGet(string.Empty, GetExerciseAsync);
         cadence.MapPost("/injects", PushAsync);
         cadence.MapPost("/fire", FireAsync).RequireRateLimiting(InjectFireRateLimiterPolicy.PolicyName);
+        cadence.MapGet("/responses", GetResponsesAsync).AddEndpointFilter<NoStoreEndpointFilter>();
+        cadence.MapGet("/timeline", GetTimelineAsync).AddEndpointFilter<NoStoreEndpointFilter>();
+        cadence.MapPost("/sign-on", IssueSignOnAsync).AddEndpointFilter<NoStoreEndpointFilter>();
+
+        endpoints.MapPost(SignOnRoute, RedeemSignOnAsync)
+            .AddEndpointFilter<NoStoreEndpointFilter>()
+            .RequireRateLimiting(StaffAuthEndpoints.StaffLoginRateLimitPolicy)
+            .WithLoginBodyLimit()
+            .AllowAnonymousPreAuth();
 
         return endpoints;
     }
@@ -117,6 +140,72 @@ public static class CadenceLinkEndpoints
         CancellationToken cancellationToken) =>
         await facts.GetAsync(exerciseContext.CurrentExerciseId ?? Guid.Empty, cancellationToken) is { } exercise
             ? Results.Json(new CadenceLinkedExerciseDto { ExerciseName = exercise.Name })
+            : Results.Unauthorized();
+
+    private static async Task<IResult> GetResponsesAsync(CadenceResponseService service, CancellationToken cancellationToken) =>
+        await service.GetAsync(cancellationToken) is { } responses ? Results.Json(responses) : Results.Unauthorized();
+
+    private static async Task<IResult> GetTimelineAsync(
+        HttpContext context, TimelineService service, CancellationToken cancellationToken)
+    {
+        // Staff can search and filter, but those look at withdrawn text as well: a row that matches would give it away.
+        if (context.Request.Query.Keys.Any(key => key is not ("limit" or "before")))
+        {
+            return Results.Problem(
+                detail: "Only limit and before can be used here.", statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");
+        }
+
+        if (!TimelineQuery.TryParse(context.Request.Query, out var query, out var error))
+        {
+            return Results.Problem(detail: error, statusCode: StatusCodes.Status400BadRequest, title: "Invalid timeline query");
+        }
+
+        return (await service.ReadAsync(query, cancellationToken)).Page is { } page
+            ? Results.Json(CadenceTimelineMapper.ToDto(page))
+            : Results.Unauthorized();
+    }
+
+    private static async Task<IResult> IssueSignOnAsync(
+        CadenceSignOnRequest? request,
+        HttpContext context,
+        IExerciseContext exerciseContext,
+        CadenceStatementReader reader,
+        CadenceSignOnService service,
+        IOptionsSnapshot<CadenceSignOnOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var exerciseId = exerciseContext.CurrentExerciseId ?? Guid.Empty;
+        if (!options.Value.Enabled)
+        {
+            await service.RecordRefusalAsync(exerciseId, CadenceSignOnRefusals.Off, cancellationToken);
+            return Refuse(CadenceSignOnRefusals.Off);
+        }
+
+        var key = context.Request.Headers[CadenceLinkMiddleware.KeyHeaderName].ToString().Trim();
+        if (await reader.ReadAsync(request?.Statement, key) is not { } statement)
+        {
+            await service.RecordRefusalAsync(exerciseId, CadenceSignOnRefusals.BadStatement, cancellationToken);
+            return Refuse(CadenceSignOnRefusals.BadStatement);
+        }
+
+        var outcome = await service.IssueAsync(exerciseId, statement, cancellationToken);
+        return outcome.Url is { } url
+            ? Results.Json(new CadenceSignOnDto { Url = url })
+            : Refuse(outcome.Refusal ?? CadenceSignOnRefusals.BadStatement);
+
+        static IResult Refuse(string code) => Results.Problem(
+            detail: CadenceSignOnRefusals.MessageFor(code),
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { [CadenceFireRefusals.CodeExtension] = code });
+    }
+
+    // One empty 401 for every refusal, as for every sign-in.
+    private static async Task<IResult> RedeemSignOnAsync(
+        CadenceSignOnCodeRequest? request,
+        CadenceSignOnService service,
+        CancellationToken cancellationToken) =>
+        await service.RedeemAsync(request?.Code, cancellationToken) is { } session
+            ? Results.Ok(StaffLoginResponseDto.From(session.Issued, session.IsLead))
             : Results.Unauthorized();
 
     private static async Task<IResult> PushAsync(

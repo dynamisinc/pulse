@@ -60,6 +60,8 @@ export interface ChannelRegistration {
   readonly element: ReactNode
   /** The channel's theme/skin scope, mounted inside its route subtree only. */
   readonly themeScope: ComponentType<{ readonly children: ReactNode }>
+  /** Fetches the channel's code ahead of time, when it is loaded on demand (`lazyChannel`). */
+  readonly preload?: () => Promise<void>
   /** Root channel only: whether the channel serves `pathname` (see the header). */
   readonly claimsPath?: (pathname: string) => boolean
 }

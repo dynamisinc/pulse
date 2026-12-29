@@ -43,6 +43,7 @@ import {
 } from './roles'
 import { USE_MOCK_DATA } from '../config/mockData'
 import { SessionExpiredError } from './sessionExpiredError'
+import { getRefreshToken } from './tokenStore'
 import { MOCK_SESSION_BASE } from './mockSession'
 
 /** Fields every session carries, whatever its scope. */
@@ -203,6 +204,20 @@ function normalizeBody(
 export function isSessionExpired(session: Session, now: Date): boolean {
   const expiry = Date.parse(session.expiresAt)
   return Number.isNaN(expiry) || expiry <= now.getTime()
+}
+
+/**
+ * True when `session` is past its expiry AND this browser holds nothing to renew it with.
+ *
+ * The render-time gates ask this, never `isSessionExpired`. `expiresAt` is stamped once, when the
+ * session was resolved, and the silent refresh (`core/services/api.ts`) renews the sign-in about
+ * hourly without re-stamping it. Judged on `expiresAt` alone, a page open for more than an hour
+ * looks signed out at its next re-render: a controller pressing End exercise in hour two was sent
+ * to the sign-in page. While a refresh token is stored the server decides: a refused renewal
+ * clears the pair, and then this answers true.
+ */
+export function isSessionOver(session: Session, now: Date): boolean {
+  return isSessionExpired(session, now) && getRefreshToken() === null
 }
 
 export interface ResolveSessionOptions {

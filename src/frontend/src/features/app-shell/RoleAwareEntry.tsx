@@ -100,7 +100,7 @@ import {
   useSession,
   useRole,
   isParticipantRole,
-  isSessionExpired,
+  isSessionOver,
 } from '@/core/auth'
 import { useResolvedScope } from '@/core/exerciseContext'
 import { cobraTheme } from '@/theme/cobraTheme'
@@ -185,11 +185,12 @@ function RoleRouter({
 
   // Defense-in-depth expiry re-check (the provider already rejects an
   // already-expired session at resolve time; a session can still cross its TTL
-  // after mount). Wall-clock is correct here: session lifetime is a real-time
+  // after mount, and one that can still be renewed is not over: see
+  // `isSessionOver`). Wall-clock is correct here: session lifetime is a real-time
   // auth concern, exempt from the participant scenario-time rule and never shown
   // in-fiction (see core/auth/sessionResolver.ts). `app-shell/` is intentionally
   // outside the participant wall-clock lint ban.
-  if (isSessionExpired(session, new Date())) {
+  if (isSessionOver(session, new Date())) {
     return <Navigate to={LOGIN_PATH} replace />
   }
 

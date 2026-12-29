@@ -26,11 +26,17 @@ assume or build a shared cast module.
 ## Stories (planned)
 | # | Story | Requirement(s) | Status | Issue |
 |---|-------|----------------|--------|-------|
-| 01 | Monitoring board — live activity stream, filter by participant/org/channel | CTL-030 | Not Started | #30 |
+| 01 | Monitoring board — live activity stream, filter by participant/org/channel | CTL-030 | In Progress: partial (LIVE WORLD) | #30 |
 | 02 | Watchlist columns (hashtag / rumor thread / persona) | CTL-031 | Not Started | #31 |
 | 03 | Expected-action tracking — fired-vs-responded at a glance | CTL-032 | Not Started | #32 |
-| 04 | Queue-pressure meter (demand ≤6/min, not performance) | CTL-034 / D5-014/2.7 | Not Started | #33 |
+| 04 | Queue-pressure meter (demand ≤6/min, not performance) | CTL-034 / D5-014/2.7 | In Progress: partial | #33 |
 | — | Evaluator read-only monitoring variant *(backlog — steering absent)* | CTL-033 | Not Started | — |
+
+**Status (24 Dec 2026).** These are Controller Console features, not the evaluator dashboard. 01 is
+partly met by `features/controller/liveWorld` (one filterable column, social posts only, so CTL-031
+columns in 02 are not started). 03 has nothing built. 04 is partly met by `useDemandMeter` in
+`EngineControlBar`, which does not count queue fires or response-match prompts. ACs were not
+verified and none is ticked.
 
 ## Dependencies
 E2 activity/telemetry stream (XC-004) for the board and columns; E1 exercise-context; the SignalR

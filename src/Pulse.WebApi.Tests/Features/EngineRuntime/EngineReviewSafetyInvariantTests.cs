@@ -126,6 +126,25 @@ public sealed class EngineReviewSafetyInvariantTests
         Action((await harness.ReviewedEventsAsync(item.DraftId)).Should().ContainSingle().Subject).Should().Be("auto-send");
     }
 
+    [Theory]
+    [InlineData("completed")]
+    [InlineData("archived")]
+    public async Task AutoHold_AfterTheExerciseEnded_HoldsEvenUnderSwampedMode(string status)
+    {
+        var exerciseId = Guid.NewGuid();
+        var item = Countdown(exerciseId, started: 0, minutes: 3);
+        using var harness = new Harness(exerciseId, [item], status: status);
+        var state = harness.Registry.GetOrCreate(exerciseId);
+        state.SetStorylineOverride(item.StorylineId, AutonomyLevel.DelayedAuto, "lead-1", 0);
+        state.SetSwampedMode(enabled: true, "lead-1", 0);
+        harness.Advance(minutes: 4);
+
+        await harness.Service.EvaluateAutoHoldAsync();
+
+        harness.Publisher.Bursts.Should().BeEmpty("nothing is published after the exercise ends (#640)");
+        item.Disposition.Should().NotBe(DraftDisposition.Published);
+    }
+
     [Fact]
     public async Task AutoHold_SwampedModeButEffectiveOnlySuggest_Holds_NeverSends()
     {
@@ -183,6 +202,38 @@ public sealed class EngineReviewSafetyInvariantTests
             .Which.DraftId.Should().Be(itemB.DraftId);
         itemB.Disposition.Should().Be(DraftDisposition.Published);
         Action((await harnessB.ReviewedEventsAsync(itemB.DraftId)).Should().ContainSingle().Subject).Should().Be("auto-send");
+    }
+
+    [Theory]
+    [InlineData(0)] // off before the tick
+    [InlineData(1)] // switched off between the tick's first read and the publish
+    public async Task AutoHold_LiveAiSwitchedOff_HoldsEvenUnderSwampedMode(int allowedReads)
+    {
+        var exerciseId = Guid.NewGuid();
+        var item = Countdown(exerciseId, started: 0, minutes: 3);
+        var liveAi = new SwitchLiveAiPolicy { AllowedReads = allowedReads };
+        using var harness = new Harness(exerciseId, new[] { item }, liveAi: liveAi);
+        var state = harness.Registry.GetOrCreate(exerciseId);
+        state.SetStorylineOverride(item.StorylineId, AutonomyLevel.DelayedAuto, "lead-1", 0);
+        state.SetSwampedMode(enabled: true, "lead-1", 0);
+        harness.Advance(minutes: 4);
+
+        await harness.Service.EvaluateAutoHoldAsync();
+
+        harness.Publisher.Bursts.Should().BeEmpty("AI is off, so a waiting AI draft needs a human");
+        item.Disposition.Should().Be(DraftDisposition.Held);
+    }
+
+    [Fact]
+    public async Task Settings_WhileLiveAiIsOff_SaySo_InsteadOfNamingAProvider()
+    {
+        var exerciseId = Guid.NewGuid();
+        using var harness = new Harness(exerciseId, [], liveAi: new SwitchLiveAiPolicy { AllowedReads = 0 });
+
+        var settings = (await harness.Service.GetSettingsAsync()).Settings!;
+
+        settings.LiveAiOff.Should().BeTrue();
+        settings.EffectiveProvider.Should().Be("Off");
     }
 
     [Fact]
@@ -863,7 +914,9 @@ public sealed class EngineReviewSafetyInvariantTests
             Guid exerciseId,
             EngineReviewItemEntity[] items,
             GenerationProviderCutRegistry? providerCut = null,
-            bool timeoutAutoSendAuthorized = true)
+            bool timeoutAutoSendAuthorized = true,
+            ILiveAiPolicy? liveAi = null,
+            string status = "live")
         {
             _exerciseId = exerciseId;
             var context = new ExerciseContext { CurrentExerciseId = exerciseId };
@@ -872,6 +925,9 @@ public sealed class EngineReviewSafetyInvariantTests
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .Options;
             Db = new HookedPulseDbContext(options, context);
+            Db.Exercises.Add(new Exercise { Id = exerciseId, OrganizationId = Organization.DefaultOrganizationId, Name = "Safety", Hostname = "safety.example.com", TimeZone = "UTC", Status = status });
+            Db.SaveChanges();
+            Db.ChangeTracker.Clear();
 
             _time = new ManualTimeProvider(ScenarioStart);
             var clock = new ExerciseClockService(_time);
@@ -898,7 +954,8 @@ public sealed class EngineReviewSafetyInvariantTests
                 ProviderCut,
                 NullLogger<EngineReviewService>.Instance,
                 ambientPolicy: null,
-                governance: Options.Create(new EngineAmbientGovernanceOptions { TimeoutAutoSendAuthorized = timeoutAutoSendAuthorized }));
+                governance: Options.Create(new EngineAmbientGovernanceOptions { TimeoutAutoSendAuthorized = timeoutAutoSendAuthorized }),
+                liveAi: liveAi);
         }
 
         public EngineReviewService Service { get; }

@@ -23,7 +23,7 @@
  * registered element passes none.
  */
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import './skins'
@@ -34,11 +34,6 @@ import styles from './containers/containers.module.css'
 
 export interface NewsChannelProps {
   readonly options?: Pick<NewsRouteViewProps, 'stream' | 'useViewTelemetry'>
-}
-
-/** No channel-wide skin: each outlet route mounts its own `OutletSkinScope`. */
-export function NewsThemeScope({ children }: { readonly children: ReactNode }) {
-  return <>{children}</>
 }
 
 export function NewsChannel({ options }: NewsChannelProps) {

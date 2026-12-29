@@ -81,7 +81,10 @@ import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.te
 import type { RoleAwareEntryProps, StaffSurfaceRole } from './features/app-shell'
 import { resolveDefaultStaffRoute, staffRoutesForRole } from './features/app-shell'
 import { STAFF_ROUTE_REGISTRY } from './features/staff'
-import { EvaluatorDashboardRoute, PlannerWorkspaceRoute } from './App'
+import './App'
+import { EvaluatorDashboardRoute } from './features/evaluator'
+import { PlannerWorkspaceRoute } from './features/planner'
+import { PlannerWorkspaceRoute as LazyPlannerWorkspaceRoute } from './features/staff/staffSurfaces'
 
 // Story 17: the settings page is planner-only; the mock resolver gives a participant session, so
 // stand in a planner session (only `useOptionalSession` is replaced).
@@ -328,7 +331,7 @@ describe('App route table — the staff route registry handed to createRoleAware
     // Identity, not just presence: swapping the planner surface for another
     // staff page — or for a participant element — fails here too.
     expect(isValidElement(planner)).toBe(true)
-    expect(isValidElement(planner) ? planner.type : undefined).toBe(PlannerWorkspaceRoute)
+    expect(isValidElement(planner) ? planner.type : undefined).toBe(LazyPlannerWorkspaceRoute)
   })
 
   it('mounts a surface for every staff-surface role RoleAwareEntry can route', () => {

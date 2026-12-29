@@ -176,6 +176,12 @@ public static class StaffAuthEndpoints
         // other body takes the exercise-bound path below, unchanged.
         if (OrgStaffLoginService.IsOrgShape(request))
         {
+            // #1020: with no slug the host decides the organization, so a host lookup that failed is not "no host exercise".
+            if (httpContext.HasScopeLookupFailed() && string.IsNullOrWhiteSpace(request.OrgSlug))
+            {
+                return ScopeLookupUnavailable.RejectResult(httpContext);
+            }
+
             // identity-auth-roles/27: the host-resolved exercise (if any) implies the organization when no slug is sent.
             var orgResult = await orgLoginService.LoginAsync(
                 request,

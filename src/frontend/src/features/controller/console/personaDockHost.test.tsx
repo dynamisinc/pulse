@@ -21,6 +21,8 @@ import { cobraTheme } from '@/theme/cobraTheme'
 // the sibling `.ts`); the slot type from the `.ts`.
 import { PersonaDockHost } from './personaDockHost.tsx'
 import type { PersonaDockSlots } from './personaDockHost'
+import { AttachmentTray } from '../media/AttachmentTray'
+import type { UseAttachmentTrayResult } from '../media/useAttachmentTray'
 
 function renderWithTheme(ui: ReactNode) {
   return render(<ThemeProvider theme={cobraTheme}>{ui}</ThemeProvider>)
@@ -76,6 +78,40 @@ describe('PersonaDockHost', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('asks before Esc or Close throws a typed post away', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderWithTheme(
+      <PersonaDockHost open onClose={onClose} slots={{ composer: <textarea aria-label="Post" /> }} />,
+    )
+    await user.type(screen.getByLabelText('Post'), 'half a thought')
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Keep writing' }))
+    expect(screen.getByLabelText('Post')).toHaveValue('half a thought')
+    await user.click(screen.getByRole('button', { name: 'Close post-as-persona panel' }))
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks before Esc throws attached media away, even with no text', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const tray = {
+      items: [
+        { key: 'a', source: 'library', kind: 'image', name: 'bridge.jpg', status: 'ready', alt: '' },
+      ],
+      attachError: undefined,
+    } as unknown as UseAttachmentTrayResult
+    renderWithTheme(
+      <PersonaDockHost open onClose={onClose} slots={{ composer: <AttachmentTray tray={tray} /> }} />,
+    )
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('moves focus to the close button on open (keyboard users land inside, no pointer required)', async () => {
     // TESTER-added: the module header promises "On open, focus moves to the
     // close button" as part of the NFR-001 keyboard-operability contract, but
@@ -89,5 +125,26 @@ describe('PersonaDockHost', () => {
     await user.click(screen.getByTestId('trigger'))
 
     expect(screen.getByRole('button', { name: 'Close post-as-persona panel' })).toHaveFocus()
+  })
+
+  it('moves focus to the post text when a composer is mounted, and never shrinks a slot', async () => {
+    const user = userEvent.setup()
+    renderWithTheme(
+      <DockHarness
+        slots={{ composer: <textarea aria-label="Post as" />, contextPanel: <p>context</p> }}
+      />,
+    )
+
+    await user.click(screen.getByTestId('trigger'))
+
+    const field = screen.getByLabelText('Post as')
+    expect(field).toHaveFocus()
+    // Space writes; it must not press Close.
+    await user.keyboard('a b')
+    expect(screen.getByLabelText('Post as')).toHaveValue('a b')
+    // The composer leads, and the reference panel keeps its full height below it.
+    const context = screen.getByText('context')
+    expect(field.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(getComputedStyle(context).flexShrink).toBe('0')
   })
 })

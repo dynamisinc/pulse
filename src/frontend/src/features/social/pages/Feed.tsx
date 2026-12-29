@@ -207,7 +207,7 @@ import { scenarioNow } from '@/core/clock'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import { buildAndEmit } from '@/core/telemetry'
 import {
-  PostCard, type ParticipantPostView, type PostView,
+  PostCard, toParticipantView, type ParticipantPostView, type PostView,
 } from '@/features/social'
 import { usePersonas, type Persona } from '@/features/personas'
 import { invalidatePersonas } from '@/features/personas/personaService'
@@ -215,7 +215,9 @@ import {
   useShellContext,
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
-import { compareNewestFirst, toPostView, type FeedScope } from '../services/feedService'
+import {
+  compareNewestFirst, resolveFeed, toPostView, type FeedScope,
+} from '../services/feedService'
 import { FEED_PAGE_SIZE, useFeed } from '../hooks/useFeed'
 import type { RefreshedPage } from '../hooks/usePostPages'
 import { useFeedStream } from '../hooks/useFeedStream'
@@ -230,6 +232,9 @@ import { LoadOlder } from '../components/LoadOlder'
 import styles from './Feed.module.css'
 
 type CardVariant = 'full' | 'readOnly'
+
+/** The longest a feed waits before it reads what a lost connection missed. */
+const RECOVERY_READ_SPREAD_MS = 1500
 
 /** A fresh first page, read because the stream had missed posts (module header, OLDER POSTS). */
 interface CatchUp extends RefreshedPage {
@@ -459,8 +464,12 @@ export function Feed({
   // Stable identity - `isFollowing` and `isFollowed` are stable for the component's
   // life and `ownPostStore.has` / `removedPosts.has` are read at call time - so this
   // predicate never re-subscribes the stream, not even when the reader follows someone.
+  // A post already on screen never counts either: a recovery read shows posts the stream may
+  // still deliver.
+  const renderedIdsRef = useRef<ReadonlySet<string>>(new Set())
   const admitArrival = useCallback(
     (post: ParticipantPostView) =>
+      !renderedIdsRef.current.has(post.id) &&
       !ownPostStore.has(post.id) &&
       !removedPosts.has(post.id) &&
       (!isFollowing || isFollowed(post.authorPersonaId)),
@@ -471,11 +480,14 @@ export function Feed({
   // observer/read-only session (D1-011) — nothing streams there. The stream is
   // top-level only (replies never raise the pill - `feedStreamSource`).
   const streamEnabled = affordances
+  const [recoveries, setRecoveries] = useState(0)
+  const onRecovered = useCallback(() => setRecoveries(count => count + 1), [])
   const {
     newCount, loadBuffered, discard, requeue, missedPosts, beginCatchUp,
   } = useFeedStream({
     enabled: streamEnabled,
     admit: admitArrival,
+    onRecovered,
   })
 
   // The viewer's own just-published posts (ownPostStore), newest-registered first.
@@ -495,6 +507,8 @@ export function Feed({
   const [ownPostsBelow, setOwnPostsBelow] = useState<ReadonlySet<string>>(new Set())
 
   const sectionRef = useRef<HTMLElement>(null)
+  /** Bumped by each load of waiting posts; the layout effect below then scrolls to the top. */
+  const [scrollRequest, setScrollRequest] = useState(0)
 
   // Taken-down posts (C5): the session's removed ids, a stable snapshot that changes only when
   // a removal is recorded. Everything displayed below is filtered through it.
@@ -604,6 +618,32 @@ export function Feed({
     return ids
   }, [ownViews, liveViews, posts, older])
 
+  // The connection is back after a loss: put the posts it missed behind the pill now, not when the
+  // next one happens to arrive. The newest page is enough to raise the pill, and a tap then reads
+  // everything (`missedPosts()`). The random wait spreads the reads of a whole room of people.
+  useLayoutEffect(() => { renderedIdsRef.current = renderedIds }, [renderedIds])
+  useEffect(() => {
+    if (recoveries === 0 || !streamEnabled) return
+    let current = true
+    const timer = setTimeout(() => {
+      resolveFeed(effectiveScope, { page: { take: FEED_PAGE_SIZE } }).then(
+        page => {
+          if (!current) return
+          requeue(page
+            .map(toParticipantView)
+            .filter(post => post.inReplyTo == null && admitArrival(post)))
+        },
+        () => {
+          // Still unreachable. The next recovery, or the next post, tries again.
+        },
+      )
+    }, Math.random() * RECOVERY_READ_SPREAD_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [recoveries, streamEnabled, effectiveScope, requeue, admitArrival])
+
   // The reply button: remember that this thread is being opened to reply, then
   // open it (works through whatever navigation the shell owns - replyIntent).
   const handleReply = useCallback((postId: string) => {
@@ -690,13 +730,8 @@ export function Feed({
 
     setLiveViews(prev => sortNewestFirst([...resolved, ...prev]))
 
-    // Scroll the feed to the top (AC2) without stealing focus — `scrollIntoView`
-    // moves the viewport, never the focus ring. Guarded for environments (jsdom)
-    // where it is not implemented.
-    const node = sectionRef.current
-    if (node !== null && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'start' })
-    }
+    // Scroll the feed to the top (AC2), once the loaded posts are in the page (below).
+    setScrollRequest(request => request + 1)
 
     // XC-004: ONE event when the reader loads buffered posts. Reuses the 'view'
     // type + feed target the mount view uses (open `eventType`/`entityId`, no new
@@ -717,6 +752,18 @@ export function Feed({
     loadBuffered, requeue, personaById, renderedIds, exerciseId, timeZone, session.accountId,
     feedEntityId,
   ])
+
+  // Runs in the commit that rendered the loaded posts. Scrolling any earlier measured the OLD
+  // list: when the feed was already scrolled (a phone, where the composer sits above it), the
+  // browser then held the old first post in place and the new ones stayed hidden above it.
+  // `scrollIntoView` moves the viewport, never focus. Guarded for jsdom, which lacks it.
+  useLayoutEffect(() => {
+    if (scrollRequest === 0) return
+    const node = sectionRef.current
+    if (node !== null && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'start' })
+    }
+  }, [scrollRequest])
 
   // The catch-up read outlives the render that started it, so it calls the current version.
   const loadWaitingRef = useRef(loadWaiting)

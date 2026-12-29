@@ -158,6 +158,27 @@ public class SessionAuthenticationMiddlewareTests
         context.Response.StatusCode.Should().Be((int)HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("participant", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("staff", HttpStatusCode.OK)]
+    public async Task HostLookupFailed_OnlyAHostBoundSessionIsStopped_With503(string kind, HttpStatusCode expected)
+    {
+        var sessionExercise = Guid.NewGuid();
+        var exerciseContext = new ExerciseContext();
+        var nextCalled = false;
+        var middleware = CreateMiddleware(_ => { nextCalled = true; return Task.CompletedTask; });
+
+        var context = ContextWith(SampleToken, hostResolvedExerciseId: null);
+        context.SetScopeLookupFailed();
+        await middleware.InvokeAsync(context, new StubAuthenticator(Session(sessionExercise, kind)), exerciseContext);
+
+        var honored = expected == HttpStatusCode.OK;
+        context.Response.StatusCode.Should().Be((int)expected);
+        nextCalled.Should().Be(honored);
+        exerciseContext.CurrentExerciseId.Should().Be(
+            honored ? sessionExercise : null, "a session whose address could not be checked must never set the scope (COR-001)");
+    }
+
     private static AuthenticatedSession Session(Guid exerciseId, string kind) => new()
     {
         SessionId = Guid.NewGuid(),

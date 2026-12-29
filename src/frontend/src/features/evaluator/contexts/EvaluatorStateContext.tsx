@@ -42,7 +42,6 @@ import type {
   EvaluatorView,
   PlaybackSpeed,
   ReplayMode,
-  TimelineFilters,
   WorldChannel,
 } from '../types'
 import { ARC_DURATION_MINUTES, TIME_JUMP_T, scenarioClock } from '../services/scenarioTime'
@@ -68,7 +67,8 @@ interface State {
   speed: PlaybackSpeed;
   toastAt: number | null;
 
-  timelineFilters: TimelineFilters;
+  /** Mock-only timeline filter; the storyline board sets it too. */
+  timelineStoryline: string;
 
   annotationPopoverOpen: boolean;
   annotationNote: string;
@@ -81,14 +81,6 @@ interface State {
   exporting: boolean;
   exportPct: number;
   exportDone: boolean;
-}
-
-const initialTimelineFilters: TimelineFilters = {
-  channel: 'All',
-  origin: 'All',
-  storyline: 'All',
-  range: 'All',
-  actorQuery: '',
 }
 
 const initialState: State = {
@@ -107,7 +99,7 @@ const initialState: State = {
   speed: 4,
   toastAt: null,
 
-  timelineFilters: initialTimelineFilters,
+  timelineStoryline: 'All',
 
   annotationPopoverOpen: false,
   annotationNote: '',
@@ -137,7 +129,7 @@ type Action =
   | { type: 'TICK' }
   | { type: 'SET_SPEED'; speed: PlaybackSpeed }
   | { type: 'CLEAR_TOAST' }
-  | { type: 'SET_TIMELINE_FILTER'; key: keyof TimelineFilters; value: string }
+  | { type: 'SET_TIMELINE_STORYLINE'; storyline: string }
   | { type: 'OPEN_ANNOTATION'; anchor: string }
   | { type: 'CLOSE_ANNOTATION' }
   | { type: 'SET_ANNOTATION_NOTE'; note: string }
@@ -161,11 +153,7 @@ function reducer(state: State, action: Action): State {
     case 'SET_VIEW':
       return { ...state, view: action.view }
     case 'FILTER_TIMELINE_BY_STORYLINE':
-      return {
-        ...state,
-        view: 'timeline',
-        timelineFilters: { ...state.timelineFilters, storyline: action.storyline },
-      }
+      return { ...state, view: 'timeline', timelineStoryline: action.storyline }
     case 'SET_REPLAY_MODE':
       return { ...state, replayMode: action.mode }
     case 'SET_WORLD_CHANNEL':
@@ -204,10 +192,8 @@ function reducer(state: State, action: Action): State {
       return { ...state, speed: action.speed }
     case 'CLEAR_TOAST':
       return { ...state, toastAt: null }
-    case 'SET_TIMELINE_FILTER': {
-      const merged = { ...state.timelineFilters, [action.key]: action.value }
-      return { ...state, timelineFilters: merged as TimelineFilters }
-    }
+    case 'SET_TIMELINE_STORYLINE':
+      return { ...state, timelineStoryline: action.storyline }
     case 'OPEN_ANNOTATION':
       return {
         ...state,
@@ -306,9 +292,9 @@ export interface EvaluatorStateValue {
   jumpToReplayMoment: (t: number, channel: WorldChannel) => void;
   showScenarioAdvancedToast: boolean;
 
-  // Timeline filters
-  timelineFilters: TimelineFilters;
-  setTimelineFilter: (key: keyof TimelineFilters, value: string) => void;
+  // Timeline storyline filter (mock data only; other timeline filters are local to it)
+  timelineStoryline: string;
+  setTimelineStoryline: (storyline: string) => void;
 
   // Annotation capture (D6-003)
   annotations: Annotation[];
@@ -442,7 +428,10 @@ export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps
       }
       const currentView: EvaluatorView = stateRef.current.view
         ?? (stateRef.current.exerciseState === 'hotwash' ? 'replay' : 'live')
-      if (e.key === ' ' && currentView === 'replay') {
+      // Space on a focused control is that control's own key (WCAG 2.1.1), never the shortcut.
+      const onControl = e.target instanceof Element
+        && e.target.closest('button, a[href], [role="button"]') !== null
+      if (e.key === ' ' && currentView === 'replay' && !onControl) {
         e.preventDefault()
         dispatch({ type: 'TOGGLE_PLAY' })
       }
@@ -483,8 +472,8 @@ export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps
     jumpToReplayMoment: (t, channel) => dispatch({ type: 'JUMP_TO_REPLAY_MOMENT', t, channel }),
     showScenarioAdvancedToast,
 
-    timelineFilters: state.timelineFilters,
-    setTimelineFilter: (key, val) => dispatch({ type: 'SET_TIMELINE_FILTER', key, value: val }),
+    timelineStoryline: state.timelineStoryline,
+    setTimelineStoryline: storyline => dispatch({ type: 'SET_TIMELINE_STORYLINE', storyline }),
 
     annotations: state.annotations,
     annotationPopoverOpen: state.annotationPopoverOpen,

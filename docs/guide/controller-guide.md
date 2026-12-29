@@ -35,7 +35,8 @@ What this means for you:
   role label appear only in the console.
 - **Never show the console to participants.** If you need to see what they see, use **Preview as participant**
   (below), or keep a separate participant device signed in.
-- **The console header has a classification line** (`UNCLASSIFIED // FOUO`) and the words **Controller Console**.
+- **The console header has a classification line** (the exercise's top banner text, or `UNCLASSIFIED // FOUO`
+  when none is set) and the words **Controller Console**.
   If you can see those, you are looking at the staff world.
 
 ### Scenario time and wall-clock time
@@ -51,6 +52,15 @@ The console shows both, Cadence-style:
   scenario time is stamped on the post.
 - The run sheet and Live world show scenario times (Live world names the time zone: **SCENARIO TIME · …**).
 
+How **SCENARIO** compares with real time in the exercise's time zone:
+
+- **Before the clock starts**, it shows real time. It is not counting scenario time yet.
+- **When the clock starts**, it starts at the current date and time. You cannot set a fictional scenario date,
+  and there is no control to set the clock or jump it forward.
+- **After a Freeze**, it is behind real time by the length of the freeze, because frozen time does not count.
+- **LOCAL** uses your own device's time zone, so it can differ from **SCENARIO** by whole hours. That gap is
+  expected.
+
 > **Tip:** When you brief a time to players or evaluators, use the scenario clock in the header, never your
 > watch.
 
@@ -58,11 +68,27 @@ The console shows both, Cadence-style:
 
 To check what participants are seeing without leaving the console:
 
-1. Select **Preview as participant** in the staff header.
-2. The console is replaced by a read-only copy of the participant app, labelled
-   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real feed. You can open threads, profiles and
-   hashtags, but you cannot post, like or follow from it.
-3. Select **Exit preview** to return to the console.
+1. Select **Preview as participant** in the staff header. The button is on the console, on **Portal Setup**
+   and on the **Top Stories** board.
+2. The work area is replaced by a read-only copy of the participant app, labelled
+   **PREVIEW AS PARTICIPANT — READ-ONLY**. It shows the exercise's real content and alert bar. You can open
+   posts, profiles, pages and materials, but you cannot post, like or follow, and nothing you do is recorded
+   as participant activity.
+3. Choose **Social** or **Portal** at the top. The console opens on Social; Portal setup and Top Stories open
+   on Portal. The choice appears only where Portal is available.
+4. Select **Exit preview** to return to where you were.
+
+What to expect:
+
+- **Saved settings only.** The preview shows what has been saved. Anything you have typed but not saved is not
+  shown, and is still there when you exit.
+- **Links stay in the preview.** A link to Social, News or Weather opens that channel inside the preview, and
+  **Back in preview** returns. If the channel is off or not available, you see the participants' "not found" page and the
+  bar says why.
+- **Some links do not open**, for example the alerts history and links to other websites. The bar names what
+  it did not open.
+- **Portal turned off.** You can still preview it; the bar reads **Portal is off for this exercise:
+  participants cannot open it**.
 
 ## 2. Signing in and the console tour
 
@@ -72,12 +98,12 @@ To check what participants are seeing without leaving the console:
    address ends in `/staff/login`.
 2. Sign in the way your account was set up:
    - **Email and password.** This is how staff who were invited by an org admin sign in. On an exercise's address
-     the page opens on **Username** and **Secret**: select **Sign in with email instead**, then enter your
+     the page opens on **Username** and **Password**: select **Sign in with email instead**, then enter your
      **Email** and **Password**.
-   - **Username and secret** for one exercise. Enter your **Username** and **Secret**.
+   - **Username and password** for one exercise. Enter your **Username** and **Password**.
 3. Select **Sign in**. Pulse opens the **Controller Console** for the exercise you are assigned to.
 
-There is no exercise field to fill in. With a username and secret, the exercise is set by the address you sign in
+There is no exercise field to fill in. With a username and password, the exercise is set by the address you sign in
 at. For first-time sign-in with an invite link, choosing a password, and signing in to an organization, see
 [Signing in as staff](getting-started.md#signing-in-as-staff). To leave, select **Sign out** in the staff header.
 
@@ -97,7 +123,10 @@ If you have only one assignment the panel does not appear; the exercise name in 
 ### Other staff surfaces
 
 The **PULSE** lockup at the top left opens a menu of the staff surfaces your role can reach. For a controller these
-are **Controller Console**, **Exercise Management**, **Participants** and **Exercise Report**. Exercise Management
+are **Controller Console**, **Exercise Management**, **Participants**, **Exercise Report**,
+**Evaluator Dashboard**, **Channel content**, **Weather Zones**, **Persona Library**, **Portal Setup**
+and **Top Stories**. Portal Setup's
+[starter stories](#starter-stories) are covered in section 3. Exercise Management
 and Participants are covered in the [Planner guide](planner-guide.md).
 
 ### Console tour
@@ -128,6 +157,22 @@ every control that changes the exercise is absent. They can still export posts a
 ([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
 evaluators keep their notes outside Pulse.
 
+**The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
+launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
+takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+
+- The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
+  marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
+  **SETUP** marks backdated set-up posts.
+- Removed rows keep their original text and are marked **TAKEN DOWN** or **RETRACTED**. An **EDITED** post
+  shows the text as first posted.
+- The list checks for new rows every 10 seconds. If you have scrolled down or are in the list, new rows wait
+  behind an **N new** button. **Load earlier** goes further back.
+- One limit: a post backdated during conduct to before the newest page of rows does not appear on
+  its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
+- Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
+  turn on **Show noise**.
+
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
@@ -150,12 +195,43 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | Media the injects need (photos, videos) is in the library | Composer → **From library** |
 | ☐ | **White noise** is at the level you want for the opening (often **Off** until StartEx) | Steering row |
 | ☐ | The pause tier is what you expect. Many teams rest at **ENGINE PAUSED** before StartEx; it must **never** be **WORLD FROZEN** when players arrive | **Pause** pill |
+| ☐ | **SCENARIO** and **LOCAL** match, allowing for the time zone. If the clock is already running and well behind, tell Dynamis support before StartEx | Staff header ([Scenario time](#scenario-time-and-wall-clock-time)) |
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
+| ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
 | ☐ | Evaluators know they are view-only and that StartEx/EndEx are controller actions | Briefing |
 
 > **Note:** For a demo or a rehearsal, your Pulse administrator can also run a readiness check and reset the
 > demo content between runs. Ask them before the first rehearsal of the day.
+
+### Starter stories
+
+Starter stories fill the news pages with ordinary local news, so that the world is not only about the
+incident and quiet stretches do not look empty. To add them, open **Portal Setup** from the menu at the
+top left, go to **Starter stories** and select **Add starter stories**.
+
+It adds 14 everyday local-news stories:
+
+- 4 are published straight away.
+- 10 are scheduled, one for each scenario hour.
+- All are tagged **background**, so staff can tell them apart. Participants see ordinary news.
+
+Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
+if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
+
+**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+you add them, but they are published only while the exercise is live. Any scheduled story whose time
+passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
+about 10 hours of scenario time, the later stories never appear.
+
+- **Pressing the button again is safe.** It adds nothing twice and never overwrites edits.
+- **Removed or retracted stories are not restored** by pressing it again.
+- **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
+  To fix it, open **Channel content** from the menu at the top left, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
+  add the outlet, so a planner needs to ask you.
+
+Controllers and planners can add starter stories. Evaluators cannot.
 
 ### Starting the exercise (StartEx)
 
@@ -186,10 +262,11 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   in the header before you begin. If the scenario clock is well behind (allow for the time zone), tell Dynamis support.
 > - The pause pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so that
 >   it does not react to the opening posts. To let the engine run, open the pause pill (it reads **ENGINE
->   PAUSED**) and select **Resume**. Do not select **Pause**: that applies a pause tier again. Then check that the
+>   PAUSED**) and select **Resume**. Do not select **Change**: that applies a pause tier again. Then check that the
 >   engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set a white noise level if you want
 >   background chatter.
-> - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
+> - **End exercise** is greyed out with a lock and "End is turned off for this exercise." If it has no lock, do
+>   not press it, and tell Dynamis support (see [Ending the exercise](#ending-the-exercise-endex)).
 
 Next to **Start exercise** a short line shows the planner's readiness check, for example "Readiness: all
 blocking items done" or "Readiness: 2 blocking items open — starting is still allowed". It is information
@@ -200,12 +277,21 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 
 ### Ending the exercise (EndEx)
 
-> **Warning: never press End exercise in the shared demo exercise.** EndEx cannot be undone, and the demo reset
-> does not restore an ended exercise: it puts back the content, the clock and the pause state, but not the
-> exercise state. An ended demo stays ended for everyone who uses it afterwards. To finish a demo or a training
-> session, select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to **Off**. If you
-> froze the world during the session, **Resume** before you leave: the scenario clock does not advance while the
-> world is frozen.
+> **In the shared demo exercise, End is turned off.** EndEx cannot be undone, and the demo reset does not restore
+> an ended exercise: it puts back the content, the clock and the pause state, but not the exercise state. So
+> Dynamis operations protect the demo exercise: **End exercise** is greyed out with a lock icon, and the line
+> beside it reads "End is turned off for this exercise." Pressing it does nothing, and the server refuses End
+> however it is asked. Everything else in the console works as normal.
+>
+> **Finishing a demo session.** EndEx is spoken, not pressed: the exercise director announces it, and the
+> exercise stays **LIVE** (players see no ended banner and can still post). Then either **Freeze world** to hold
+> the screens still, or select **Pause engine** ([section 9](#9-pausing-and-freezing)) and set white noise to
+> **Off**. If you froze the world, **Resume** before you leave: the scenario clock does not advance while the
+> world is frozen. Tell Dynamis staff the session is over, so they can reset the demo before the next one.
+>
+> **If End has no lock in the demo exercise**, the protection is not active there. Do not press it, and tell
+> Dynamis support. Any other exercise used for a demo or rehearsal is protected only if Dynamis operations
+> have listed it.
 
 1. Select **End exercise**.
 2. In **End the exercise?**, read the exercise name, then type `END` in **Type END to confirm**.
@@ -223,19 +309,16 @@ write. Anyone who opens or reloads Pulse after EndEx sees the same read-only vie
 what happened. On the staff side, white noise stops (its status line reads **Stopped: the exercise has ended**),
 ambient chatter stops, and a Freeze is refused.
 
-**What EndEx does not stop.** EndEx closes the exercise to players. It does not stop the staff side or the AI
-engine:
+**What stops with it.** Once the exercise ends, Pulse publishes no more injects and no more AI posts:
 
-- The scenario clock keeps running.
-- A burst that is still firing keeps posting its remaining posts.
-- **Fire**, **Fire next** and **Retry** on the run sheet still publish.
-- **Post as a persona** still publishes.
-- The AI engine keeps drafting. **Approve** still publishes, and while **Swamped mode** is on, an undecided burst
-  still posts when its countdown ends.
+- A burst that is still firing stops where it is.
+- **Fire**, **Fire next** and **Retry** are refused, with the reason. That includes an inject fired from Cadence.
+- The AI stops drafting. A draft whose countdown ends is held, and **Approve** is refused.
 
-A post made after EndEx is not pushed into a page a player already has open, but it is saved in the exercise, so a
-player who reloads or opens Pulse afterwards can see it. Close out by hand before you end (the steps are in the
-**Important** box below), and stop firing and posting once the pill reads **ENDEX**.
+**What EndEx does not stop.** The scenario clock keeps running, and **Post as a persona** still publishes. Stop posting
+as a persona once the pill reads **ENDEX**: a player who reloads or opens Pulse afterwards can see it.
+
+The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has ended.
 
 #### On a tablet
 
@@ -247,18 +330,13 @@ once, so a double tap or a stray touch cannot end the exercise. The typed `END`,
 log entry are the same as on a desktop. **Cancel** (or Esc on a hardware keyboard) closes the dialog and puts you
 back on **End exercise**.
 
-> **Important: EndEx does not stop injects or the AI engine on its own.** A burst that is still firing, an inject
-> you fire late, a burst you approve late, or one Swamped mode auto-sends is still published after EndEx. The
-> exceptions are **white noise** and **ambient chatter**: both stop at EndEx ([section 10](#ambient-chatter)).
+> **Important: let your last burst finish first.** EndEx cuts off a burst that is still **Firing**.
 >
-> Close out by hand, in this order:
+> Close out in this order:
 >
 > 1. Let any burst that is still **Firing** finish, or **Hold** it ([section 5](#5-the-run-sheet)).
-> 2. Set **white noise** to **Off** ([section 8](#8-white-noise-background-chatter)).
-> 3. Stop the engine: **Pause engine** ([section 9](#9-pausing-and-freezing)) and set the engine switch to
->    **ENGINE · STOPPED** ([section 10](#10-the-ai-engine)). Turn **Swamped mode** off. Do this before EndEx.
-> 4. Select **End exercise** as above.
-> 5. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
+> 2. Select **End exercise** as above.
+> 3. Announce EndEx in the room or on your bridge. Players do not need to reload: their open tabs switch to the
 >    read-only view with the "exercise has ended" banner.
 
 ### Who can start and end
@@ -647,7 +725,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 
 > **Note: no pause tier stops you approving a draft.** "The engine stops" means that the engine writes no new
 > drafts and ambient chatter does not publish. It does not lock the review queue. In every tier, **WORLD FROZEN**
-> included, **Approve**, **Edit** with **Send in-character**, and **Batch approve** still publish the draft at
+> included, **Approve**, **Edit** with **Send in-character**, and **Approve all** still publish the draft at
 > once. A draft approved during a Freeze goes into the frozen world, stamped with the minute the clock froze at,
 > and is in the feed when you resume. Leave the review queue alone until you resume, unless you mean the post to
 > be there.
@@ -684,8 +762,8 @@ frozen time does not count.
 - **A server restart does not undo a pause.** If Pulse restarts mid-exercise, the pause tier, the scenario clock and
   the holding page come back exactly as they were. A running clock counts the downtime as elapsed scenario time; a
   frozen clock stays at its frozen minute.
-- **The engine settings do not survive a restart.** After a restart, check the engine switch and autonomy
-  ([section 10](#10-the-ai-engine)).
+- **A restart never makes the AI bolder.** A stopped engine stays stopped and a switch to the offline generator stays in
+  place. Automatic sending, Swamped mode and ambient chatter go back to off ([section 10](#10-the-ai-engine)).
 - A director-only "break fiction" broadcast to all participants is not yet available. Use **Freeze world** with
   the out-of-fiction page instead.
 
@@ -718,7 +796,7 @@ For each card:
 | **Edit** | <kbd>E</kbd> | Opens the draft for rewriting; **Send in-character** publishes your version |
 | **Re-roll** | <kbd>R</kbd> | Asks the engine for a fresh draft |
 
-Use <kbd>↑</kbd>/<kbd>↓</kbd> to move between cards and <kbd>Space</kbd> to select several. **Batch approve [B]**
+Use <kbd>↑</kbd>/<kbd>↓</kbd> to move between cards and <kbd>Space</kbd> to select several. **Approve all [B]** (or **Approve N selected [B]**)
 approves the selected cards, or all outstanding ones if none are selected.
 
 ### Autonomy: Suggest and Delayed-auto
@@ -842,6 +920,10 @@ The **ENGINE** panel shows **RUNNING ON:** and the provider in use. **Cut to Fak
 offline generator without a restart; it is greyed out today because the exercise is already on Fake. The **USAGE**
 tool shows the provider, model and call counts; select **Refresh** to update it.
 
+If the panel reads **LIVE AI IS OFF for this exercise or organization**, the engine drafts nothing and expired
+countdowns are held for you. An organization administrator or a planner controls this; see
+[Live AI](planner-guide.md#live-ai).
+
 While the exercise is cut to Fake, Swamped mode does not post anything on its own: a burst whose countdown ends is
 **held** for you, as if Swamped mode were off. Bursts you approve still post. A burst held during a cut stays held
 after you restore the provider; approve or veto it yourself.
@@ -852,8 +934,9 @@ The escalation dial in the steering row shows each storyline's actual intensity 
 arrow keys on the track to set a **TARGET**; the engine moves the storyline toward it while it is in the Escalating
 or Peak phase.
 
-> **Note:** The engine settings, the engine switch and Swamped mode reset if the Pulse server restarts. After any
-> restart, check the engine bar before you carry on.
+> **Note:** If the Pulse server restarts, the AI carries on with the same story. A stopped engine stays stopped, and a
+> switch to the offline generator stays in place. Everything that lets the AI post without you (automatic sending,
+> Swamped mode, ambient chatter) goes back to off. After any restart, check the engine bar before you carry on.
 
 ## 11. Personas
 
@@ -1154,7 +1237,7 @@ queue is docked below them.*
 - **Always visible in the header:** the exercise name and your role (for example **CONTROLLER**), the
   **SCENARIO** clock, the state
   pill (**LIVE**, **INJECTS PAUSED**, **ENGINE PAUSED**, **WORLD FROZEN**; it always has a dot and
-  words, never colour alone) and `UNCLASSIFIED // FOUO`. On a narrow portrait screen the state pill
+  words, never colour alone) and the classification line. On a narrow portrait screen the state pill
   and the marking stack in one cell.
 - **The ⋯ (More header options) button:** below 1280 px the **LOCAL** wall clock, the staff presence
   avatars (with their names listed) and **Preview as participant** live behind this button. While a
@@ -1206,7 +1289,7 @@ included), <kbd>Ctrl</kbd> on Windows, Linux and Android. On a touch screen the 
 | <kbd>↑</kbd> <kbd>↓</kbd> | Review queue | Tap a card. It is focused and shows its buttons. |
 | <kbd>Space</kbd> | Review queue | The tick box on the card |
 | <kbd>A</kbd> / <kbd>V</kbd> / <kbd>E</kbd> / <kbd>R</kbd> | Review queue, focused card | **Approve** / **Veto** / **Edit** / **Re-roll** on the card |
-| <kbd>B</kbd> | Review queue | **Batch approve** at the top |
+| <kbd>B</kbd> | Review queue | **Approve all** or **Approve N selected** at the top |
 | <kbd>J</kbd> / <kbd>K</kbd> | Live world | Scroll, or tap a row |
 | <kbd>R</kbd> | Live world, focused row | **Reply as…** on the row |
 | <kbd>N</kbd> | Live world | The **N new** pill |

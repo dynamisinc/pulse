@@ -68,20 +68,24 @@ import {
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
-import { ControllerConsoleRoute } from '@/features/controller'
-import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
-import { ExerciseReportPage } from '@/features/controller/report'
-import { PortalSetupRoute } from '@/features/controller/portalSetup' // portal 16
-import { TopStoriesBoardRoute } from '@/features/controller/topStoriesBoard' // portal 22
-import { PressApprovalRoute } from '@/features/controller/pressSettings' // press 14
-import { EvaluatorDashboardRoute } from '@/features/evaluator'
-import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
-import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
-import { ParticipantAdminSurface } from '@/features/participantAdmin'
-import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLibrary'
-import { PlannerWorkspaceRoute } from '@/features/planner'
-import { WeatherTimelineRoute } from '@/features/weather/staff/timeline' // weather 12
-import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
+import { CONTENT_AUTHORING_ROUTE } from '@/features/controller/content/routeMeta'
+import { PERSONA_LIBRARY_PATH } from '@/features/personaLibrary/paths'
+import {
+  ContentAuthoringRoute,
+  ControllerConsoleRoute,
+  EvaluatorDashboardRoute,
+  ExerciseManagementRoute,
+  ExerciseReportPage,
+  OrgDirectoryRoute,
+  ParticipantAdminSurface,
+  PersonaLibraryRoute,
+  PlannerWorkspaceRoute,
+  PortalSetupRoute,
+  PressApprovalRoute,
+  TopStoriesBoardRoute,
+  WeatherTimelineRoute, // weather 12
+  WeatherZoneAdminRoute,
+} from './staffSurfaces'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 
@@ -102,6 +106,7 @@ const REGISTRY_TABLE = [
     label: 'Exercise Settings',
     icon: faGear,
     element: <PlannerWorkspaceRoute />,
+    preload: PlannerWorkspaceRoute.preload,
     allowedRoles: ['planner'],
     isDefaultFor: ['planner'],
     group: 'plan',
@@ -113,6 +118,7 @@ const REGISTRY_TABLE = [
     label: 'Controller Console',
     icon: faSliders,
     element: <ControllerConsoleRoute />,
+    preload: ControllerConsoleRoute.preload,
     // Seam S-3 (demo-feedback DF-14): evaluators may open the console READ-ONLY. Story 11's
     // `useCanControl()` removes every write control for them; the console is still nobody's
     // home page for the controller AND the evaluator: the read-only console is the evaluator's
@@ -126,19 +132,20 @@ const REGISTRY_TABLE = [
     allowedRoles: ['controller', 'evaluator', 'planner'],
     isDefaultFor: ['controller', 'evaluator'],
     group: 'conduct',
-    description: 'Drive the simulated world: personas, injects, steering and the review queue.',
+    description: 'Run the exercise: post as personas, fire injects, pause, and review AI drafts.',
   },
   {
-    // MOCK-ONLY (see MOCK_ONLY_ROUTE_IDS): canned data, notes lost on reload. Nobody's home page;
-    // the evaluator lands on the read-only console. Absent from non-mock builds.
+    // Real builds show the live Timeline only (evaluation-timeline 06); mock builds keep every
+    // view. Nobody's home page; the evaluator lands on the read-only console.
     id: 'evaluator-dashboard',
     path: '/staff/evaluate',
     label: 'Evaluator Dashboard',
     icon: faClipboardCheck,
     element: <EvaluatorDashboardRoute />,
-    allowedRoles: ['evaluator'],
+    preload: EvaluatorDashboardRoute.preload,
+    allowedRoles: ['evaluator', 'controller'],
     group: 'evaluate',
-    description: 'Observe and score the exercise: annotations, expected actions and AAR export.',
+    description: 'Read the exercise timeline: what was posted, published, fired and taken down.',
   },
   {
     // SURFACE #4, and the first one TWO roles may open (COR-074/075/076).
@@ -160,12 +167,13 @@ const REGISTRY_TABLE = [
     label: 'Exercise Management',
     icon: faFolderOpen,
     element: <ExerciseManagementRoute />,
+    preload: ExerciseManagementRoute.preload,
     // Seam S-4 (demo-feedback DF-20, Tom 10/15): controllers list and create exercises too.
     // Story 15 widens the server's `ExerciseAdminRoles.ExerciseAdministrators` to match.
     allowedRoles: ['planner', 'orgAdmin', 'controller'],
     isDefaultFor: ['orgAdmin'],
     group: 'administer',
-    description: 'Create exercises and see every run your organization owns.',
+    description: 'See every exercise your organization owns. Org admins create them here.',
   },
   {
     // SURFACE #5 (easy-login, Gate-2 W-3): the roster, "Today's word" and the printable
@@ -188,6 +196,7 @@ const REGISTRY_TABLE = [
     label: 'Participants',
     icon: faUsers,
     element: <ParticipantAdminSurface />,
+    preload: ParticipantAdminSurface.preload,
     allowedRoles: ['planner', 'controller'],
     group: 'administer',
     description: 'Who can sign in: the roster, personal links, today\'s word and printable cards.',
@@ -205,6 +214,7 @@ const REGISTRY_TABLE = [
     label: 'Exercise Report',
     icon: faFilePdf,
     element: <ExerciseReportPage />,
+    preload: ExerciseReportPage.preload,
     allowedRoles: ['controller', 'evaluator', 'planner'],
     group: 'conduct',
     description: 'A printable record of the posts, metrics and charts, to save as a PDF.',
@@ -225,6 +235,7 @@ const REGISTRY_TABLE = [
     ...CONTENT_AUTHORING_ROUTE,
     icon: faNewspaper,
     element: <ContentAuthoringRoute />,
+    preload: ContentAuthoringRoute.preload,
   },
   {
     // SURFACE #8 (weather 13, #764): the exercise's weather zones (named counties and cities a
@@ -240,6 +251,7 @@ const REGISTRY_TABLE = [
     label: 'Weather Zones',
     icon: faMapLocationDot,
     element: <WeatherZoneAdminRoute />,
+    preload: WeatherZoneAdminRoute.preload,
     allowedRoles: ['controller', 'evaluator', 'planner'],
     group: 'conduct',
     description: 'Add, rename, reorder and remove the zones weather products are issued for.',
@@ -264,6 +276,7 @@ const REGISTRY_TABLE = [
     label: 'Press Approval',
     icon: faStamp,
     element: <PressApprovalRoute />,
+    preload: PressApprovalRoute.preload,
     allowedRoles: ['controller', 'evaluator', 'planner'],
     group: 'conduct',
     description: 'Whether participant press releases need approval, and who approves them.',
@@ -274,6 +287,7 @@ const REGISTRY_TABLE = [
     label: 'People',
     icon: faAddressBook,
     element: <OrgDirectoryRoute />,
+    preload: OrgDirectoryRoute.preload,
     allowedRoles: ['orgAdmin'],
     group: 'administer',
     description: 'See your organization\'s people, grant org admin, disable and reset passwords.',
@@ -289,6 +303,7 @@ const REGISTRY_TABLE = [
     label: 'Persona Library',
     icon: faIdCard,
     element: <PersonaLibraryRoute />,
+    preload: PersonaLibraryRoute.preload,
     allowedRoles: ['planner', 'controller', 'evaluator', 'orgAdmin'],
     group: 'administer',
     description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
@@ -305,6 +320,7 @@ const REGISTRY_TABLE = [
       label: 'Portal Setup',
       icon: faTableCellsLarge,
       element: <PortalSetupRoute />,
+      preload: PortalSetupRoute.preload,
       allowedRoles: ['controller', 'planner'],
       group: 'plan',
       description: 'Set the portal\'s masthead, modules and resources.',
@@ -321,6 +337,7 @@ const REGISTRY_TABLE = [
       label: 'Top Stories',
       icon: faRankingStar,
       element: <TopStoriesBoardRoute />,
+      preload: TopStoriesBoardRoute.preload,
       allowedRoles: ['controller', 'planner'],
       group: 'conduct',
       description: 'See what the portal leads with, and pin or reorder news stories.',
@@ -336,7 +353,8 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
  * left out of a real (non-mock) build, so the launcher never offers them and a typed URL falls
  * through to the unknown-path redirect to the role's default surface.
  */
-const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
+// Empty on purpose: no surface is mock-only today. Kept (with its filter below) for the next one.
+const MOCK_ONLY_ROUTE_IDS: readonly string[] = []
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
 const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = {
