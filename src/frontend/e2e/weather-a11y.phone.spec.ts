@@ -7,8 +7,11 @@
  * critical violation, nothing scrolls sideways, and no wall-clock date shows. Keyboard alone
  * reaches the zone selector, every alert link and a permalink.
  *
+ * Complements `accessibility.spec.ts`, which already runs axe and reflow on `/weather` at 320 px
+ * (and 1280), so that one combination is not repeated here. Runs nightly, not on PRs.
+ *
  * The spec sets its own widths, so it runs under ONE project (phone-390), not all three.
- * The mock has `weather` disabled: the kit's `seedChannels` (`pulse.guideShots.channels`) turns it on.
+ * The mock has `weather` disabled: the kit's `seedChannels` turns it on.
  */
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -86,8 +89,10 @@ for (const width of [320, 390, 768]) {
     for (const { name, path, ready } of PAGES) {
       test(`${name}: axe, no sideways scroll, scenario time only`, async ({ page }) => {
         await open(page, path, ready)
-        await expectNoHorizontalScroll(page)
         await expectNoWallClock(page)
+        // accessibility.spec.ts owns axe and reflow for `/weather` at 320 px.
+        if (path === '/weather' && width === 320) return
+        await expectNoHorizontalScroll(page)
         expect(await seriousViolations(page)).toEqual([])
       })
     }
