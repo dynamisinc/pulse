@@ -14,9 +14,10 @@
  *   text       the monospace NWS product text (`ProductText`; the narrative is plain text)
  *   areas      the affected zone names (zones list; a zone no longer listed keeps a readable name)
  *   imagery    each image through `ProductImagery`, which ALWAYS reserves the EXERCISE watermark
- *              slot and applies the exercise bands; alt text is required by `ContentMedia`. A page
- *              with no imagery is still the shell's exercise chrome (the banner is outside
- *              the app).
+ *              slot and applies the exercise bands; alt text is required by `ContentMedia`.
+ *   mark       a WARNING product with no imagery reserves the same `WatermarkSlot` in its own
+ *              header row, under the headline (NFR-008 names weather warning products; story 14),
+ *              so a text-only warning still carries EXERCISE when the banners are off.
  *   changes    the visible `update` / `correction` revisions, scenario time + their notes. A silent
  *              rewrite has no revision entry and so shows nothing (FC-9.5).
  *
@@ -40,7 +41,7 @@ import { scenarioNow as readScenarioNow, useScenarioTime } from '@/core/clock'
 import { isWallMirroringExerciseClock } from '@/core/clock/exerciseClock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useContentViewTelemetry } from '@/features/channels/data'
-import { ScenarioDateline } from '@/features/channels/primitives'
+import { ScenarioDateline, WatermarkSlot } from '@/features/channels/primitives'
 import { SkinContext } from '@/features/channels/skin/skinContext'
 import type { WeatherProductDto, WeatherSiteDto, WeatherZoneDto } from '@/features/weather/contract'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -106,6 +107,12 @@ export function ProductPage({ product, zones, site, statusZoneSlug }: ProductPag
           <SeverityChip productType={payload.productType} />
         </div>
         <h1 className={styles.headline}>{product.headline}</h1>
+        {payload.productType === 'warning' && product.media.length === 0 && (
+          // By the headline, so a cropped screenshot keeps it; its own row, so it covers no words.
+          <div className={styles.mark} data-testid="weather-product-mark">
+            <WatermarkSlot />
+          </div>
+        )}
         <ProductStanding
           standing={standing}
           zoneHref={statusZoneSlug === undefined ? undefined : weatherZonePath(statusZoneSlug)}
