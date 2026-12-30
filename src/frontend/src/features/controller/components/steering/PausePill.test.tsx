@@ -35,6 +35,12 @@ import { ThemeProvider } from '@mui/material/styles'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { usePauseState, type PauseState, type PauseTier } from '../../hooks/usePauseState'
 import { PausePill } from './PausePill'
+import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/session')>()),
+  useOptionalSession: (await import('@/core/auth/rolePermissions.testUtils')).stubbedSession,
+}))
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
 // session, and this suite mounts none, so the read-only gate is fixed to "controller" here.
@@ -78,6 +84,8 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
     // asks for it, so every pre-existing expectation here is unchanged.
     refusal: null,
     dismissRefusal: vi.fn(),
+    engineAfterResume: null,
+    holdsEngine: false,
     ...overrides,
   }
 }
@@ -578,5 +586,48 @@ describe('PausePill after the exercise has ended', () => {
       expect(screen.queryByTestId('pause-pill')).not.toBeInTheDocument()
       unmount()
     }
+  })
+})
+
+describe('PausePill says what Resume does to the AI engine before the press (#1103)', () => {
+  async function openWith(overrides: Partial<PauseState>, tier: PauseTier = 'engine') {
+    mockedUsePauseState.mockReturnValue(stub(tier, overrides))
+    renderWithTheme(<PausePill />)
+    await userEvent.setup().click(screen.getByTestId('pause-pill'))
+  }
+
+  it.each([
+    ['live', /When you resume, the AI engine starts writing again\./],
+    ['suggest-only', /starts again in Suggest-only: every draft waits for review/],
+    ['stop', /is stopped and stays stopped when you resume/],
+    ['unknown', /has not read the AI engine.s state yet/],
+  ] as const)('%s', async (engineAfterResume, words) => {
+    resetStubSession()
+    await openWith({ engineAfterResume, holdsEngine: true })
+    // On the Resume button too, so a screen reader hears it with the button.
+    expect(screen.getByTestId('pause-resume')).toHaveAccessibleDescription(words)
+  })
+
+  it('tells a controller who is not the lead that the engine stays stopped', async () => {
+    setStubSession({ role: 'controller', isLead: false })
+    await openWith({ engineAfterResume: 'live', holdsEngine: true })
+    expect(screen.getByTestId('pause-engine-after-resume')).toHaveTextContent(
+      'The AI engine stays stopped when you resume. Only the lead controller can start it again.',
+    )
+    resetStubSession()
+  })
+
+  it('a Freeze that never stopped the engine lets it carry on, lead or not', async () => {
+    setStubSession({ role: 'controller', isLead: false })
+    await openWith({ engineAfterResume: 'live', holdsEngine: false }, 'freeze')
+    expect(screen.getByTestId('pause-engine-after-resume')).toHaveTextContent(
+      'When you resume, the AI engine starts writing again.',
+    )
+    resetStubSession()
+  })
+
+  it('says nothing when no pause holds the engine', async () => {
+    await openWith({ engineAfterResume: null }, 'injects')
+    expect(screen.queryByTestId('pause-engine-after-resume')).not.toBeInTheDocument()
   })
 })

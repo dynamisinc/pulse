@@ -138,7 +138,7 @@ From top to bottom, left to right:
 | Area | What it is |
 |---|---|
 | **Staff header** (navy bar) | Surface menu, exercise name with your role beneath it (for example **CONTROLLER**), **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, your name on the account button (**Edit my name**), **Sign out** |
-| **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
+| **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**, or **ENGINE · PAUSED** while a pause holds it), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
 | **Title row** | **CONTROLLER CONSOLE**, **Start exercise** / **End exercise**, **Export posts**, **Exercise report**, your role |
 | **Shortcut strip** | A reminder: <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> **Post as a persona** |
 | **Steering row** | The **Pause** pill, the **White noise** control, and the storyline escalation dial |
@@ -709,7 +709,8 @@ The noise posts themselves (the "pool") are written before the exercise; see the
 ## 9. Pausing and freezing
 
 The **Pause** pill in the steering row shows the current state in words: **RUNNING**, **INJECTS PAUSED**,
-**ENGINE PAUSED** or **WORLD FROZEN**. The header state pill shows the same.
+**ENGINE PAUSED** or **WORLD FROZEN**. The header state pill shows the same, on every staff page of the exercise (on
+pages other than the console it can take up to 15 seconds to change).
 
 ![The pause tiers popover: Pause injects, Pause engine, Freeze world, and the participant pause page choice](img/freeze-controls.png)
 
@@ -771,7 +772,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > - **Freeze world:** a **Delayed-auto** countdown runs on the scenario clock, so it stops with the clock. Nothing
 >   is auto-sent during a Freeze, even with **Swamped mode** on. The countdown carries on when you resume.
 > - **Pause engine:** the scenario clock keeps running, so countdowns keep running. Choosing **Pause engine**
->   also sets the engine switch to **ENGINE · STOPPED**. While it reads that, a countdown that runs out is held for
+>   also stops the engine: the engine switch reads **ENGINE · PAUSED**. While it reads that, a countdown that runs out is held for
 >   you and not posted, even with **Swamped mode** on.
 
 #### On a tablet
@@ -786,7 +787,14 @@ freezing. Esc on a hardware keyboard closes the whole popover without freezing.
 ### To resume
 
 1. Select the **Pause** pill.
-2. Select **Resume**.
+2. Read the line above the buttons. It says what the AI engine will do when you resume (see the note below).
+3. Select **Resume**.
+
+> **Note: Resume puts the AI engine back where it was.** After **Pause engine** or a Freeze, the popover says whether the
+> engine starts writing again, starts again in **Suggest-only**, or stays stopped. An engine that someone stopped by hand
+> before the pause stays stopped. After **Pause engine**, only the lead controller's Resume puts it back to
+> **ENGINE · LIVE**. If the console did not see where the engine was before the pause, because the page was reloaded or another controller paused
+> it, the engine stays stopped and the lead starts it with the engine switch.
 
 The holding page clears for participants without a refresh. The scenario clock continues **from the minute it froze**:
 frozen time does not count.

@@ -56,6 +56,7 @@ const refetchMock = vi.fn()
 function controlResult(overrides: Partial<UseEngineControlResult> = {}): UseEngineControlResult {
   return {
     mode: 'live',
+    modeKnown: true,
     effective: runningAutonomy(AutonomyLevel.DelayedAuto),
     degraded: false,
     degradedReason: null,
