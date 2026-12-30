@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
-import { ActiveAlertsStrip } from './ActiveAlertsStrip'
+import { ActiveAlertsStrip, OUTCOME_SHOWN_MS } from './ActiveAlertsStrip'
 import * as service from './staffAlertsService'
 import { isStaffAlert, staffAlertsMock } from './staffAlertsService'
 import { makeStaffAlert } from './staffAlerts.testUtils'
@@ -48,6 +48,30 @@ describe('ActiveAlertsStrip', () => {
     fireEvent.click(await screen.findByTestId('clear-alert-dialog-confirm'))
     await waitFor(() => expect(screen.queryByTestId('active-alert')).toBeNull())
     expect(screen.getByTestId('active-alerts-outcome')).toHaveTextContent('Alert cleared.')
+  })
+
+  it('takes no space again a while after the last alert was cleared', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      staffAlertsMock.set([makeStaffAlert()])
+      renderStrip()
+      fireEvent.click(await screen.findByTestId('clear-alert'))
+      fireEvent.click(await screen.findByTestId('clear-alert-dialog-confirm'))
+      await waitFor(() =>
+        expect(screen.getByTestId('active-alerts-outcome')).toHaveTextContent('Alert cleared.'))
+      act(() => { vi.advanceTimersByTime(OUTCOME_SHOWN_MS) })
+      expect(screen.getByTestId('active-alerts').textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not call an alert that the weather product put back up a staff action', async () => {
+    staffAlertsMock.set([
+      makeStaffAlert({ sourceChannel: 'weather', actingHumanId: 'weather-lifecycle' }),
+    ])
+    renderStrip()
+    expect(await screen.findByTestId('active-alert')).toHaveTextContent('by the weather forecast')
   })
 
   it('warns that a weather alert comes back while its product asks for one', async () => {

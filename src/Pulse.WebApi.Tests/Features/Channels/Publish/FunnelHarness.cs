@@ -419,21 +419,29 @@ internal sealed class FakeAlertRaiser : IAlertRaiser
 
     public bool Throw { get; set; }
 
-    public Task<AlertDto> RaiseAsync(AlertRaise raise, ContentCaller caller, CancellationToken cancellationToken = default)
+    /// <summary>Runs before the alert is stored: what another request did meanwhile.</summary>
+    public Func<Task>? BeforeRaise { get; set; }
+
+    public async Task<AlertDto> RaiseAsync(AlertRaise raise, ContentCaller caller, CancellationToken cancellationToken = default)
     {
+        if (BeforeRaise is not null)
+        {
+            await BeforeRaise();
+        }
+
         if (Throw)
         {
             throw new InvalidOperationException("alert store down");
         }
 
         Raised.Add((raise, caller));
-        return Task.FromResult(new AlertDto
+        return new AlertDto
         {
             Id = Guid.NewGuid().ToString(),
             Severity = raise.Severity,
             Message = raise.Headline,
             ScenarioTime = "2033-09-04T08:00:00.0000000+00:00",
-        });
+        };
     }
 
     public List<(Guid Id, ContentCaller Caller)> Cleared { get; } = [];

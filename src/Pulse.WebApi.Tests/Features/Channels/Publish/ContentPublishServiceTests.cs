@@ -759,6 +759,30 @@ public sealed class ContentPublishServiceTests
         }
     }
 
+    [Fact]
+    public async Task AnItemRetractedBeforeItsAlertIsStored_DoesNotKeepTheAlert()
+    {
+        using var harness = FunnelHarness.Create();
+        var draft = await harness.CreateAsync();
+        var id = Guid.Parse(draft.Id);
+        harness.AlertRaiser = new FakeAlertRaiser
+        {
+            BeforeRaise = async () =>
+            {
+                using var other = harness.InA();
+                var retracted = await other.Funnel.RetractAsync(id, FunnelHarness.Controller);
+                retracted.Outcome.Should().Be(ContentPublishOutcome.Ok);
+            },
+        };
+
+        using var scope = harness.InA();
+        var result = await scope.Funnel.PublishAsync(
+            id, new PublishOptions { Alert = new PublishAlertOptions() }, FunnelHarness.Controller);
+
+        result.SideEffectWarnings.Should().Contain(ContentPublishService.AlertTakenDownMessage);
+        harness.AlertRaiser.Cleared.Should().ContainSingle();
+    }
+
     // ---- Options resolution and persistence (FC-7a) ---------------------------------------------------------------
 
     [Fact]

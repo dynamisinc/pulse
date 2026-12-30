@@ -14,7 +14,7 @@
  *    comes back within a minute (weather story 04). The dialog says so and points at the product.
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Box } from '@mui/material'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -66,10 +66,17 @@ function SeverityTag({ severity }: { severity: StaffAlertSeverity }) {
   )
 }
 
+/** The server's own actor when a weather product, not a person, puts its alert back up. */
+const WEATHER_LIFECYCLE_ACTOR = 'weather-lifecycle'
+
+/** How long the confirmation stays, so an empty bar takes no space again. */
+export const OUTCOME_SHOWN_MS = 10_000
+
 /** "by Dana Reyes", "by a scheduled item", ... The name wins; an unknown one gets a plain word. */
 function raisedBy(alert: StaffAlert, nameOf: (id: string) => string | undefined): string {
   const name = nameOf(alert.actingHumanId)
   if (name) return `by ${name}`
+  if (alert.actingHumanId === WEATHER_LIFECYCLE_ACTOR) return 'by the weather forecast'
   if (alert.origin === 'inject') return 'by a run sheet item'
   if (alert.origin === 'engine') return 'by the engine'
   return 'by a staff member'
@@ -85,6 +92,12 @@ export function ActiveAlertsStrip() {
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<readonly string[]>([])
   const [outcome, setOutcome] = useState('')
+
+  useEffect(() => {
+    if (outcome === '') return undefined
+    const timer = window.setTimeout(() => setOutcome(''), OUTCOME_SHOWN_MS)
+    return () => window.clearTimeout(timer)
+  }, [outcome])
 
   const ask = (alert: StaffAlert): void => {
     setErrors([])
