@@ -39,6 +39,12 @@ export interface ReleaseListProps {
   readonly outlets: readonly OutletDto[]
   readonly emptyTitle: string
   readonly emptyText: string
+  /**
+   * A sentence of the PAGE's state from outside the list (the wire's "Your drafts did not
+   * load", F3), said in the list's region, the page's one polite region. The list's own
+   * failures take precedence.
+   */
+  readonly say?: string
   /** Rows before the public ones, given the ids already public. */
   readonly lead?: (publicPermalinks: ReadonlySet<string>) => ReactNode
   /** Test seam: an injected stream connection (stable identity). */
@@ -50,7 +56,7 @@ const NOUN = { one: 'release', other: 'releases' } as const
 const OLDER_FAILED = 'Older releases did not load.'
 
 export function ReleaseList({
-  outletSlug, outlets, emptyTitle, emptyText, lead, stream,
+  outletSlug, outlets, emptyTitle, emptyText, say = '', lead, stream,
 }: ReleaseListProps) {
   const list = useContentList({ channelId: 'press', outletSlug }, { stream })
   const ready = list.status === 'ready'
@@ -62,7 +68,7 @@ export function ReleaseList({
   const { region } = usePressRegion({
     arrivals,
     noun: NOUN,
-    say: list.status === 'error' ? LOAD_FAILED_SAID : olderFailed ? OLDER_FAILED : '',
+    say: list.status === 'error' ? LOAD_FAILED_SAID : olderFailed ? OLDER_FAILED : say,
   })
   // After "Show N new releases" the button is gone: focus goes to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null)

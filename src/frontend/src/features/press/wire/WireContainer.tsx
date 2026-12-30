@@ -30,6 +30,7 @@ import { PressState } from '../shared/PressStates'
 import { useScheduledReleases } from '../shared/scheduledReleases'
 import styles from '../shared/press.module.css'
 import { DraftReleases } from './DraftReleases'
+import { DRAFTS_FAILED_SAID, useDraftReleases } from './useDraftReleases'
 import { NewReleaseLink } from './NewReleaseLink'
 import { ReleaseList } from './ReleaseList'
 import { ReturnedRow, ScheduledRow } from './ReleaseRow'
@@ -59,6 +60,8 @@ function Wire({ outlets, stream }: {
   // Story 10: the author's own releases an approver sent back.
   const returned = useReturnedReleases(DESK_POLL_MS)
   const returnedIds = new Set(returned.map(r => r.id))
+  // F3: the author's drafts. A failure is said in the list's region (one polite region).
+  const drafts = useDraftReleases()
 
   return (
     <PressFrame outlet={wireRoomOf(outlets)}>
@@ -86,7 +89,7 @@ function Wire({ outlets, stream }: {
           </label>
           <NewReleaseLink />
         </div>
-        <DraftReleases outletId={org?.id} excludeIds={returnedIds} />
+        <DraftReleases drafts={drafts} outletId={org?.id} excludeIds={returnedIds} />
         <ReleaseList
           key={org?.slug ?? ''}
           outletSlug={org?.slug}
@@ -94,6 +97,7 @@ function Wire({ outlets, stream }: {
           stream={stream}
           emptyTitle="No releases yet"
           emptyText="Releases appear here as organizations issue them."
+          say={drafts.status === 'error' ? DRAFTS_FAILED_SAID : ''}
           lead={publicPermalinks => {
             const rows = scheduled.releases.flatMap(release => {
               const releaseOrg = scheduled.orgs.find(o => o.personaId === release.orgPersonaId)

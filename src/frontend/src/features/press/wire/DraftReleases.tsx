@@ -4,13 +4,16 @@
  * "Your drafts" on the wire (press fault F3): the author's way back to a release they started
  * but never sent. Before this, a draft that was never submitted could only be reached by its
  * address once the composer was closed. Shown only to someone "New release" shows for
- * (`useDraftReleases` is `hidden` for everyone else, who never asks for the list).
+ * (`useDraftReleases` is `hidden` for everyone else, who never asks for the list). The page
+ * owns the hook and passes its state in, so it can also SAY a failure (below).
  *
  * Each row: the org's letterhead, the headline (or "Untitled draft") linking back into the
  * composer, and when it was last saved, in SCENARIO time (COR-053) through the channel's
  * `ScenarioDateline`. A release already shown as returned is left out (`excludeIds`), and the
  * wire's organization filter applies (`outletId`). Loading, failure (with a retry) and "no
- * drafts" are said in words; the list's polite region stays the page's one live region.
+ * drafts" are shown in words. A failure is also SPOKEN, but not from here: the page passes
+ * `DRAFTS_FAILED_SAID` to the release list's region, the press page's one polite region
+ * (NFR-001, #1043), which takes it back once it no longer holds.
  *
  * World: participant. Press skin (CSS Module over skin variables), FontAwesome, no COBRA, no MUI.
  */
@@ -23,20 +26,22 @@ import { ScenarioDateline } from '@/features/channels'
 import { composePath } from '../pages/composePath'
 import { Letterhead } from '../shared/Letterhead'
 import styles from '../shared/press.module.css'
-import { useDraftReleases } from './useDraftReleases'
+import { DRAFTS_FAILED_SAID, type DraftReleasesState } from './useDraftReleases'
 
 export const UNTITLED_DRAFT = 'Untitled draft'
 
 export interface DraftReleasesProps {
+  /** `useDraftReleases()`, read by the page. */
+  readonly drafts: DraftReleasesState
   /** The wire's organization filter: only that newsroom's drafts. */
   readonly outletId?: string
   /** Releases already listed elsewhere on the page (returned), never repeated here. */
   readonly excludeIds?: ReadonlySet<string>
 }
 
-export function DraftReleases({ outletId, excludeIds }: DraftReleasesProps) {
+export function DraftReleases({ drafts: state, outletId, excludeIds }: DraftReleasesProps) {
   const headingId = useId()
-  const { status, drafts, orgs, refetch } = useDraftReleases()
+  const { status, drafts, orgs, refetch } = state
   if (status === 'hidden') return null
 
   const rows = drafts.flatMap(release => {
@@ -64,7 +69,7 @@ export function DraftReleases({ outletId, excludeIds }: DraftReleasesProps) {
       {status === 'error'
         ? (
           <div data-testid="press-drafts-error">
-            <p className={styles.meta}>Your drafts did not load.</p>
+            <p className={styles.meta}>{DRAFTS_FAILED_SAID}</p>
             <button type="button" className={styles.button} onClick={() => void refetch()}>
               Try again
               <span className={styles.srOnly}> to load your drafts</span>

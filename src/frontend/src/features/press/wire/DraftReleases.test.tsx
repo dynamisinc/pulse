@@ -1,9 +1,10 @@
 /**
  * Press fault F3: "Your drafts" on the wire. A PIO finds and reopens their org's never-submitted
  * drafts; nobody else sees the section or sends the request. Scenario time only (COR-053),
- * loading / failure / empty said in words, no release shown twice, axe clean.
+ * loading / failure / empty said in words, a failure spoken in the page's ONE polite region,
+ * a refusal hides the section without retrying, no release shown twice, axe clean.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosRequestConfig } from 'axios'
@@ -18,18 +19,29 @@ import {
   setPressMockScenario,
 } from '../mocks'
 import { installReadHarness, mountPress } from '../testing/readHarness'
+import { DRAFTS_FAILED_SAID } from './useDraftReleases'
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
   return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
 })
+const session = vi.hoisted(() => ({ isReadOnly: false }))
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
-  useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
-  useSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: session.isReadOnly }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: session.isReadOnly }),
 }))
 
 installReadHarness()
+
+beforeEach(() => {
+  session.isReadOnly = false
+})
+
+const REGIONS = '[aria-live], [role="status"], [role="alert"]'
+const regions = () => Array.from(document.querySelector('[data-press-channel]')
+  ?.querySelectorAll<HTMLElement>(REGIONS) ?? [])
+const spoken = () => regions().map(region => region.textContent ?? '').join('|')
 
 function draft(over: Partial<ReleaseAuthorDto>): ReleaseAuthorDto {
   return {
@@ -124,6 +136,31 @@ describe('your drafts on the wire', () => {
     expect(draftReads(get)).toBe(0)
   })
 
+  it('shows nothing, and never asks, in a shared read-only session (as for New release)', async () => {
+    session.isReadOnly = true
+    const get = stubDrafts(() => ok([SHELTER]))
+    mountPress('/press')
+    await screen.findAllByTestId('release-row')
+    await waitFor(() => expect(get.mock.calls.some(([url]) => url === '/press/orgs')).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.queryByRole('link', { name: 'New release' })).toBeNull()
+    expect(screen.queryByTestId('press-drafts')).toBeNull()
+    expect(draftReads(get)).toBe(0)
+  })
+
+  it.each([403, 404])('hides the section on a %i refusal, without retrying it', async status => {
+    const get = stubDrafts(() => Promise.reject(axiosError(status)))
+    mountPress('/press')
+    await screen.findAllByTestId('release-row')
+    await waitFor(() => expect(draftReads(get)).toBe(1))
+    await waitFor(() => expect(screen.queryByTestId('press-drafts')).toBeNull())
+    // Past the first retry delay (1 s): a refusal is never asked again, and says nothing.
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    expect(draftReads(get)).toBe(1)
+    expect(screen.queryByTestId('press-drafts-error')).toBeNull()
+    expect(spoken()).not.toContain(DRAFTS_FAILED_SAID)
+  }, 10_000)
+
   it('never shows another org\'s draft, even if the server over-returns it', async () => {
     setPressMockScenario('harborOnly')
     stubDrafts(() => ok([SHELTER]))
@@ -158,6 +195,21 @@ describe('your drafts on the wire', () => {
     fail = false
     await userEvent.click(within(error).getByRole('button', { name: /Try again/ }))
     expect(await screen.findByRole('link', { name: SHELTER.headline })).toBeTruthy()
+  }, 15_000)
+
+  it('speaks a failure in the page\'s one polite region, and takes it back once loaded', async () => {
+    let fail = true
+    stubDrafts(() => (fail ? Promise.reject(axiosError(500)) : ok([SHELTER])))
+    mountPress('/press')
+    const error = await screen.findByTestId('press-drafts-error', {}, { timeout: 8000 })
+    await waitFor(() => expect(spoken()).toContain(DRAFTS_FAILED_SAID))
+    expect(regions()).toHaveLength(1)
+    expect(error.closest(REGIONS)).toBeNull()
+    fail = false
+    await userEvent.click(within(error).getByRole('button', { name: /Try again/ }))
+    await screen.findByRole('link', { name: SHELTER.headline })
+    await waitFor(() => expect(spoken()).not.toContain(DRAFTS_FAILED_SAID))
+    expect(regions()).toHaveLength(1)
   }, 15_000)
 
   it('never repeats a returned or pending release as a draft', async () => {

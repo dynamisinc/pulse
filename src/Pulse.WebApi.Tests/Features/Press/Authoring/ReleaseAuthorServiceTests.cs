@@ -443,39 +443,57 @@ public sealed class ReleaseAuthorServiceTests
 
     /// <summary>
     /// Press fault F3: a draft has no <c>updatedScenarioTime</c> (only a visible revise stamps it), so the author view carries
-    /// <c>savedScenarioTime</c>: the creation time for a never-edited draft, then the latest revision's scenario time.
+    /// <c>savedScenarioTime</c>: the creation time for a never-edited draft, then the latest revision's scenario time. The
+    /// exercise clock is STARTED, so scenario time (2033) is not the wall clock (2026): a wall-clock regression fails here.
+    /// Every way in is checked: the create answer (staff view only), the list and the read (the row's own creation time).
     /// </summary>
     [Fact]
-    public async Task TheAuthorDto_OfADraft_CarriesItsLastSavedScenarioTime()
+    public async Task TheAuthorDto_OfADraft_CarriesItsLastSavedScenarioTime_NeverTheWallClock()
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
         var created = await world.CreateAsync(request: Write(world.Org, headline: "Never submitted"));
         var id = Guid.Parse(created.Id);
-        string createdAt;
+        string createdAt, createdWall;
         using (var scope = world.Press.InA())
         {
-            createdAt = ContentProjector.Iso((await scope.Db.ContentItems.SingleAsync(i => i.Id == id)).CreatedScenarioTime);
+            var row = await scope.Db.ContentItems.SingleAsync(i => i.Id == id);
+            (createdAt, createdWall) = (ContentProjector.Iso(row.CreatedScenarioTime), ContentProjector.Iso(row.CreatedWallClock));
+            (await scope.Db.ContentItemRevisions.CountAsync(r => r.ContentItemId == id)).Should().Be(0, "a never-edited draft");
         }
 
+        createdAt.Should().NotBe(createdWall, "the clock is running, so scenario time is not the wall clock");
         created.UpdatedScenarioTime.Should().BeNull("a draft has no participant-visible update");
-        created.SavedScenarioTime.Should().Be(createdAt, "a never-edited draft was last saved when it was created");
+        created.SavedScenarioTime.Should().Be(createdAt, "a never-edited draft was last saved when it was created")
+            .And.NotBe(createdWall);
         using (var scope = world.Press.InA())
         {
-            (await Service(scope).ListAsync(Author, null, PressVocabulary.StateDraft)).Value!.Single().SavedScenarioTime
-                .Should().Be(createdAt, "the list carries it too");
+            var service = Service(scope);
+            (await service.ListAsync(Author, null, PressVocabulary.StateDraft)).Value!.Single().SavedScenarioTime
+                .Should().Be(createdAt, "the list uses each row's own creation time");
+            (await service.GetAsync(Author, id)).Value!.SavedScenarioTime.Should().Be(createdAt, "and so does the read");
         }
 
         world.Press.Funnel.Time.Advance(TimeSpan.FromMinutes(5));
         var edited = (await world.UpdateAsync(OrgMate, created.Id, Write(world.Org, headline: "Edited", version: created.Version))).Value!;
-        string revisedAt;
+        string revisedAt, revisedWall;
         using (var scope = world.Press.InA())
         {
-            revisedAt = ContentProjector.Iso(await scope.Db.ContentItemRevisions
-                .Where(r => r.ContentItemId == id).OrderByDescending(r => r.Number).Select(r => r.ScenarioTime).FirstAsync());
+            var latest = await scope.Db.ContentItemRevisions
+                .Where(r => r.ContentItemId == id).OrderByDescending(r => r.Number).FirstAsync();
+            (revisedAt, revisedWall) = (ContentProjector.Iso(latest.ScenarioTime), ContentProjector.Iso(latest.WallClock));
         }
 
-        edited.SavedScenarioTime.Should().Be(revisedAt).And.NotBe(createdAt, "an edit moves the last-saved time");
+        revisedAt.Should().NotBe(revisedWall);
+        edited.SavedScenarioTime.Should().Be(revisedAt, "an edit moves the last-saved time to the latest revision")
+            .And.NotBe(createdAt).And.NotBe(revisedWall);
         edited.UpdatedScenarioTime.Should().BeNull();
+        using (var scope = world.Press.InA())
+        {
+            var service = Service(scope);
+            (await service.ListAsync(Author, null, PressVocabulary.StateDraft)).Value!.Single().SavedScenarioTime.Should().Be(revisedAt);
+            (await service.GetAsync(Author, id)).Value!.SavedScenarioTime.Should().Be(revisedAt);
+        }
     }
 
     [Fact]

@@ -279,7 +279,8 @@ function createDraft(body: Candidate): [number, unknown] {
     media: [],
     scheduledScenarioTime: null,
     updatedScenarioTime: null,
-    savedScenarioTime: null,
+    // Like the server: a new draft's saved time is its creation (scenario time).
+    savedScenarioTime: scenarioNow().toISOString(),
     lastEditedBy: null,
     returnNote: null,
     permalink: null,

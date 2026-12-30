@@ -8,7 +8,8 @@
  * The query runs ONLY when "New release" shows: the person may release as some org
  * (`useReleaseOrgs` is `ready`) and may write (`useCanWrite`: not after EndEx, not read-only).
  * Everyone else never sends it and gets `hidden`. A refusal (403 / 404: the grant went away) is
- * `hidden` too. Read again on every mount, so the wire is fresh after leaving the composer.
+ * `hidden` too, with no retry. Read again on every mount, so the wire is fresh after leaving
+ * the composer. A failure being retried is `loading` again, so a second failure is said again.
  * Keyed by exercise (XC-001), never sent.
  *
  * World: participant (data only). No UI.
@@ -42,10 +43,13 @@ export async function fetchDraftReleases(
   }
 }
 
+/** What the page's one polite region says while the drafts failed to load (F3 review S-004). */
+export const DRAFTS_FAILED_SAID = 'Your drafts did not load.'
+
 const isDenied = (error: unknown) =>
   error instanceof PressApiError && [401, 403, 404].includes(error.status ?? 0)
 
-export interface DraftReleases {
+export interface DraftReleasesState {
   /** `hidden`: not an author right now (no request is made). */
   readonly status: 'hidden' | 'loading' | 'ready' | 'error'
   /** The drafts of orgs this person may release as, as the server ordered them (newest first). */
@@ -54,7 +58,7 @@ export interface DraftReleases {
   readonly refetch: () => Promise<unknown>
 }
 
-export function useDraftReleases(): DraftReleases {
+export function useDraftReleases(): DraftReleasesState {
   const { exerciseId } = useExerciseContext()
   const canWrite = useCanWrite()
   const membership = useReleaseOrgs()
@@ -70,9 +74,9 @@ export function useDraftReleases(): DraftReleases {
   const drafts = author
     ? (query.data ?? []).filter(r => r.state === 'draft' && mine.has(r.orgPersonaId))
     : []
-  let status: DraftReleases['status'] = 'loading'
+  let status: DraftReleasesState['status'] = 'loading'
   if (!author || (query.isError && isDenied(query.error))) status = 'hidden'
   else if (query.data !== undefined) status = 'ready'
-  else if (query.isError) status = 'error'
+  else if (query.isError && !query.isFetching) status = 'error'
   return { status, drafts, orgs: membership.orgs, refetch: query.refetch }
 }
