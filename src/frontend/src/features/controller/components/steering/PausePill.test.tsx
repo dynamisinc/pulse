@@ -609,9 +609,12 @@ describe('PausePill says what Resume does to the AI engine before the press (#11
     expect(screen.getByTestId('pause-resume')).toHaveAccessibleDescription(words)
   })
 
-  it('tells a controller who is not the lead that the engine stays stopped', async () => {
+  it.each([
+    'live',
+    'suggest-only',
+  ] as const)('tells a non-lead that the engine stays stopped (%s before)', async before => {
     setStubSession({ role: 'controller', isLead: false })
-    await openWith({ engineAfterResume: 'live', holdsEngine: true })
+    await openWith({ engineAfterResume: before, holdsEngine: true })
     expect(screen.getByTestId('pause-engine-after-resume')).toHaveTextContent(
       'The AI engine stays stopped when you resume. Only the lead controller can start it again.',
     )

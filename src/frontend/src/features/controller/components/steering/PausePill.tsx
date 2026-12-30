@@ -232,6 +232,10 @@ function engineAfterResumeNote(
   holdsEngine: boolean,
   isLead: boolean,
 ): string | null {
+  // Leaving Pause engine lifts a stop, which only the lead may do; a Freeze alone never set one.
+  if ((after === 'live' || after === 'suggest-only') && holdsEngine && !isLead) {
+    return 'The AI engine stays stopped when you resume. Only the lead controller can start it again.'
+  }
   switch (after) {
     case null:
       return null
@@ -244,10 +248,7 @@ function engineAfterResumeNote(
     case 'suggest-only':
       return 'When you resume, the AI engine starts again in Suggest-only: every draft waits for review.'
     case 'live':
-      // Leaving Pause engine lifts a stop, which only the lead may do; a Freeze alone never set one.
-      return holdsEngine && !isLead
-        ? 'The AI engine stays stopped when you resume. Only the lead controller can start it again.'
-        : 'When you resume, the AI engine starts writing again.'
+      return 'When you resume, the AI engine starts writing again.'
   }
 }
 
