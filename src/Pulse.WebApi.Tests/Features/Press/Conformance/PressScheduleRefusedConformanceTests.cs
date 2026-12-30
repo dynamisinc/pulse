@@ -23,7 +23,7 @@ using Xunit;
 /// </summary>
 public sealed class PressScheduleRefusedConformanceTests
 {
-    private const string StaffReason = "Held by the controller: brief the mayor first (staff note 91c2).";
+    private const string StaffReason = "Held by the controller: brief the mayor first (staff note qz91).";
 
     [Fact]
     public async Task ARefusedEmbargo_ReadsBackToItsAuthor_WithTheDueTimeOnly_AndRetiresOnTheNextAttempt()
@@ -94,7 +94,7 @@ public sealed class PressScheduleRefusedConformanceTests
                 .Should().Be(DateTimeOffset.Parse(PressConformanceWorld.FarFuture, System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        refused.Should().NotContain(StaffReason).And.NotContain("91c2").And.NotContain("was refused");
+        refused.Should().NotContain(StaffReason).And.NotContain("qz91").And.NotContain("was refused");
 
         using (var otherOrg = await world.ClientAsync(PressCaller.OtherOrgPio))
         using (var cross = await otherOrg.GetAsync(new Uri($"/api/press/releases/{draft.Id}", UriKind.Relative)))

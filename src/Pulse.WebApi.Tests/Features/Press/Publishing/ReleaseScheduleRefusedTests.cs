@@ -30,7 +30,7 @@ using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
 public sealed class ReleaseScheduleRefusedTests
 {
     /// <summary>A refusal reason with staff detail in it: it must never reach the author view.</summary>
-    private const string StaffReason = "Held by moderation: controller note 7f3a, do not release before the briefing.";
+    private const string StaffReason = "Held by moderation: controller note qz7f, do not release before the briefing.";
 
     private static readonly DateTimeOffset Due = FunnelHarness.ScenarioStart.AddMinutes(10);
 
@@ -60,7 +60,7 @@ public sealed class ReleaseScheduleRefusedTests
         }
 
         json.Should().NotContain(StaffReason)
-            .And.NotContain("7f3a")
+            .And.NotContain("qz7f")
             .And.NotContain("moderation")
             .And.NotContain("was refused")
             .And.NotContainEquivalentOf("lastError");
