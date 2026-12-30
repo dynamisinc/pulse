@@ -13,6 +13,8 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type SessionRole } from '@/core/auth'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
+import { staffAlertsMock } from '@/features/controller/alerts'
+import { makeStaffAlert } from '@/features/controller/alerts/staffAlerts.testUtils'
 import { ControllerConsoleRoute } from '@/features/controller/ControllerConsoleRoute'
 import { StaffDirectMessagesRoute } from '@/features/controller/directMessages'
 import { resetSessionRole, setSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
@@ -52,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetSessionRole()
+  staffAlertsMock.set([])
   postStore.resetForTests()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -89,6 +92,16 @@ describe('staff screens: no serious or critical axe violation', () => {
     renderStaff(<ControllerConsoleRoute />)
     await screen.findByTestId('controller-console')
     expect(await screen.findByTestId('run-sheet-panel')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('controller console with an active alert, and the dialog that clears it', async () => {
+    staffAlertsMock.set([makeStaffAlert(), makeStaffAlert({ id: 'alert-2', severity: 'emergency' })])
+    renderStaff(<ControllerConsoleRoute />)
+    const [clear] = await screen.findAllByRole('button', { name: /^Clear alert/ })
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+    await userEvent.setup({ delay: null }).click(clear as HTMLElement)
+    expect(await screen.findByRole('dialog', { name: 'Clear this alert?' })).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

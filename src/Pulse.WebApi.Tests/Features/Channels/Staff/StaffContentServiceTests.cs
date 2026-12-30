@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Staff;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -281,6 +282,57 @@ public sealed class StaffContentServiceTests
         deleted.Value.Should().BeOfType<ContentActionWarningsResponse>().Which.SideEffectWarnings.Should().Equal("noted: retracted");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retract_ClearsTheItemsOwnUnclearedAlerts_OnlyWhenAsked(bool clear)
+    {
+        // #1101: retracting an article left its alert on every participant's bar.
+        using var t = Harness.Create();
+        t.F.AlertRaiser = new FakeAlertRaiser();
+        var id = Guid.Parse((await t.CreatePublishedAsync()).Id);
+        var mine = await t.AddAlertAsync(id);
+        await t.AddAlertAsync(id, cleared: true);
+        await t.AddAlertAsync(source: null);
+        await t.AddAlertAsync(Guid.NewGuid());
+
+        var retracted = await t.OkAsync(s => s.RetractAsync(id, new ContentRetractRequest { ClearAlerts = clear }));
+
+        retracted.Status.Should().Be("retracted");
+        t.F.AlertRaiser.Cleared.Select(c => c.Id).Should().Equal(clear ? [mine] : []);
+        t.F.AlertRaiser.Cleared.Should().NotContain(c => c.Caller.ActingHumanId != StaffUserId.ToString());
+    }
+
+    [Fact]
+    public async Task Retract_WhenTheAlertCannotBeCleared_StillRetracts_AndSaysSo()
+    {
+        using var t = Harness.Create();
+        var id = Guid.Parse((await t.CreatePublishedAsync()).Id);
+        await t.AddAlertAsync(id);
+        t.F.AlertRaiser = new FakeAlertRaiser { Throw = true };
+
+        var result = await t.RunAsync(s => s.RetractAsync(id, new ContentRetractRequest { ClearAlerts = true }));
+
+        var body = result.Value.Should().BeOfType<JsonObject>().Subject;
+        body["status"]!.GetValue<string>().Should().Be("retracted");
+        body["sideEffectWarnings"]!.AsArray().Select(node => node!.GetValue<string>())
+            .Should().Equal(StaffContentService.AlertNotClearedMessage);
+    }
+
+    [Fact]
+    public async Task Retract_ThatIsRefused_ClearsNothing()
+    {
+        using var t = Harness.Create();
+        t.F.AlertRaiser = new FakeAlertRaiser();
+        var draft = await t.CreateAsync();
+        await t.AddAlertAsync(draft);
+
+        (await t.RunAsync(s => s.RetractAsync(draft, new ContentRetractRequest { ClearAlerts = true })))
+            .Outcome.Should().Be(StaffContentOutcome.Conflict);
+
+        t.F.AlertRaiser.Cleared.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task AnItemWithWarnings_IsTheItemsOwnJson_PlusOneArray()
     {
@@ -470,6 +522,29 @@ public sealed class StaffContentServiceTests
         {
             var id = await CreateAsync(headline);
             return await OkAsync(s => s.PublishAsync(id, null));
+        }
+
+        public async Task<Guid> AddAlertAsync(Guid? source, bool cleared = false)
+        {
+            using var scope = F.InA();
+            var now = F.Time.GetUtcNow();
+            var alert = new ChannelAlert
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = F.ExerciseId,
+                Severity = "advisory",
+                Headline = "Bridge closed",
+                SourceChannel = "news",
+                SourceContentId = source,
+                IssuedScenarioTime = now,
+                ClearedScenarioTime = cleared ? now : null,
+                Origin = "controller",
+                ActingHumanId = StaffUserId.ToString(),
+                Version = 1,
+            };
+            scope.Db.ChannelAlerts.Add(alert);
+            await scope.Db.SaveChangesAsync();
+            return alert.Id;
         }
 
         public async Task<Guid> CreateInOtherExerciseAsync()

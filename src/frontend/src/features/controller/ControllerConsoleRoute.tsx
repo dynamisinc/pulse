@@ -129,6 +129,7 @@ import { pauseStatePillConfig } from '@/features/staffShell/components/statePill
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { PreviewProvider, usePreview } from '@/features/staffShell/previewContext'
 import { PreviewAsParticipant } from '@/features/staffShell/components/PreviewAsParticipant'
+import { ActiveAlertsStrip } from './alerts/ActiveAlertsStrip'
 import { ExerciseLifecycleControl } from './lifecycle'
 import { usePauseState } from './hooks/usePauseState'
 import { postStore } from '@/features/social/services/postStore'
@@ -344,7 +345,13 @@ function ConsoleWorkArea() {
   const { active } = usePreview()
   return active
     ? <PreviewAsParticipant defaultChannel="social" />
-    : <ControllerConsoleContent />
+    : (
+      // The alerts strip takes no height while nothing is on the bar; the console fills the rest.
+      <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <ActiveAlertsStrip />
+        <Box sx={{ flex: 1, minHeight: 0 }}><ControllerConsoleContent /></Box>
+      </Box>
+    )
 }
 
 /**

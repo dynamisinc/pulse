@@ -142,7 +142,8 @@ export interface ContentService {
   publish(id: string, options: PublishOptions | null): Promise<ContentPublishResponse>
   schedule(id: string, body: ContentScheduleBody): Promise<ChannelContentStaffDto>
   unschedule(id: string): Promise<ChannelContentStaffDto>
-  retract(id: string): Promise<ChannelContentStaffDto>
+  /** `clearAlerts` also takes the alerts this item raised off the bar. */
+  retract(id: string, clearAlerts?: boolean): Promise<ChannelContentStaffDto>
   restore(id: string): Promise<ChannelContentStaffDto>
   revise(id: string, body: ContentReviseBody): Promise<ChannelContentStaffDto>
   feature(id: string, rank: number | null): Promise<ChannelContentStaffDto>
