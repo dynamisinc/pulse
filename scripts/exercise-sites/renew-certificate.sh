@@ -71,9 +71,10 @@ if [ "${2:-}" = force ] || [ -z "$expires" ] || [ "$(days_until "$expires")" -lt
   echo "A new certificate for *.$DOMAIN is stored. It is valid until $(openssl x509 -enddate -noout -in "$work/config/live/$NAME/cert.pem" | cut -d= -f2)."
 fi
 
-# Any name does: they all share the certificate.
+# Any name does: they all share the certificate. No exercise can take this one (ExerciseBaseDomain.ReservedLabels).
 site="certificate-check.$DOMAIN"
 if ! getent hosts "$site" >/dev/null; then
+  [ "${SERVING:-}" != true ] || stop "*.$DOMAIN has no DNS record any more, so no exercise address opens."
   echo "::warning::*.$DOMAIN has no DNS record, so there is no live certificate to check. This is expected until the addresses are switched on."
   exit 0
 fi

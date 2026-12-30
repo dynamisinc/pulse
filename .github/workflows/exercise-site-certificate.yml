@@ -30,7 +30,7 @@ concurrency:
 jobs:
   renew:
     name: Renew (${{ matrix.environment }})
-    if: vars.EXERCISE_SITE_ENVIRONMENTS != ''
+    if: vars.EXERCISE_SITE_ENVIRONMENTS != '' && vars.EXERCISE_SITE_ENVIRONMENTS != '[]' # an empty matrix is an error
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

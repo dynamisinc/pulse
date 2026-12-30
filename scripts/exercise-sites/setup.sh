@@ -35,7 +35,7 @@ case "$MODE" in prepare | certificate | finish | check) ;; *) stop "$usage" ;; e
 GROUP="rg-pulse-$SHORT-centralus" APP="app-pulse-sites-$SHORT-dynamis" API="app-pulse-api-$SHORT-dynamis"
 VAULT="kv-pulse-$SHORT-dynamis" IDENTITY="id-pulse-certificates-$SHORT" ZONE="_acme-challenge.$DOMAIN"
 RENEWAL="exercise-sites-$SHORT" # the renewal job's own GitHub environment
-SITE="certificate-check.$DOMAIN" # any name does
+SITE="certificate-check.$DOMAIN" # reserved, so it is never an exercise
 
 # --- Sign in and read what is there -------------------------------------------------
 for tool in az gh jq curl dig; do command -v "$tool" >/dev/null || stop "$tool is not installed. Use Azure Cloud Shell."; done
