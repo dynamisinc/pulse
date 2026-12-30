@@ -546,6 +546,13 @@ export function settingsReadAt(settings: EngineSettingsDto | null): number | und
   return settings === null ? undefined : readAt.get(settings)
 }
 
+/** Keeps the read time on a snapshot this store changed itself: the rest is still that old. */
+function withStampOf(source: EngineSettingsDto, changed: EngineSettingsDto): EngineSettingsDto {
+  const revision = readAt.get(source)
+  if (revision !== undefined) readAt.set(changed, revision)
+  return changed
+}
+
 /** Runs one settings request and records when it was asked for. */
 function stamped(
   exerciseId: string,
@@ -1200,10 +1207,10 @@ function executeSwampedMode(
           // "could not re-read" message stays until a GET lands.
           const confirmed =
             applied !== null && latest.settings
-              ? {
+              ? withStampOf(latest.settings, {
                 ...latest.settings,
                 autonomy: { ...latest.settings.autonomy, swampedMode: applied },
-              }
+              })
               : latest.settings
           setFor(exerciseId, {
             ...latest,

@@ -18,14 +18,16 @@ import {
 } from './useEngineSettings'
 
 /**
- * The engine mode as the SERVER reports it, built from the settings snapshot: stopped, else a
- * clamp with no degraded reason (the kill switch's Suggest-only), else live. `null` before the
- * first read: a guess would be worse than silence.
+ * The engine mode as the SERVER reports it, built from the settings snapshot: stopped, else any
+ * safety clamp (Suggest-only), else live. A clamp with a degraded reason counts too: the server
+ * does not say whether somebody had also chosen Suggest-only, and a pause that remembered LIVE
+ * would lift their choice on Resume. `null` before the first read: a guess would be worse than
+ * silence.
  */
 export function serverModeOf(autonomy: EngineSettingsAutonomy | null): EngineMode | null {
   if (!autonomy) return null
   if (autonomy.generationStopped) return 'stop'
-  if (autonomy.safetyClampActive && autonomy.degradedReason === null) return 'suggest-only'
+  if (autonomy.safetyClampActive) return 'suggest-only'
   return 'live'
 }
 

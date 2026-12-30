@@ -67,6 +67,7 @@ public sealed partial class EngineReviewEndpointsTests
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/swamped-mode").Should().Be(1);
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/kill-switch").Should().Be(1);
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/restore").Should().Be(1);
+        CountRoutes(dataSource, "POST", "/api/engine/autonomy/restore-to-suggest").Should().Be(1);
     }
 
     [RequiresDockerFact]
@@ -331,6 +332,31 @@ public sealed partial class EngineReviewEndpointsTests
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("safetyClampActive").GetBoolean().Should().BeFalse("restore lifts the kill-switch clamp");
         doc.RootElement.GetProperty("generationStopped").GetBoolean().Should().BeFalse("restore resumes generation");
+    }
+
+    [RequiresDockerFact]
+    public async Task RestoreToSuggest_EndsAFullStop_ButKeepsTheClamp_AndTheKillSwitchSaysWhatItReplaced()
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        async Task<JsonElement> PostAsync(string route, object body)
+        {
+            using var response = await host.Client.PostAsJsonAsync(new Uri($"/api/engine/autonomy/{route}", UriKind.Relative), body);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        var stopped = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode = "full-stop" });
+        stopped.GetProperty("previousPosture").GetString().Should().Be("running");
+
+        var dropped = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode = "drop-to-suggest" });
+        dropped.GetProperty("previousPosture").GetString().Should().Be("stopped");
+        dropped.GetProperty("generationStopped").GetBoolean().Should().BeTrue("the kill switch only lowers");
+
+        var resumed = await PostAsync("restore-to-suggest", new { actingHumanId = "lead-1" });
+        resumed.GetProperty("generationStopped").GetBoolean().Should().BeFalse("the engine drafts again");
+        resumed.GetProperty("safetyClampActive").GetBoolean().Should().BeTrue("every draft still waits for a person");
+        resumed.GetProperty("effectiveLevel").GetString().Should().Be("suggest");
     }
 
     [RequiresDockerFact]

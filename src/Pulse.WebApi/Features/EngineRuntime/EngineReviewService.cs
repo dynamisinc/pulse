@@ -548,7 +548,51 @@ public sealed partial class EngineReviewService
             await RecordKillSwitchEngagedAsync(exerciseId, input, mode, fromPosture, state);
         }
 
-        return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state));
+        return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state, fromPosture));
+    }
+
+    /// <summary>
+    /// Ends a full stop at Suggest-only (#1103): the engine drafts again and the safety clamp stays. The console's Resume
+    /// uses it when the engine was at Suggest-only before "Pause engine"; the kill switch only lowers, so it cannot end a
+    /// stop. With no stop active this is the kill switch's drop to Suggest, which lowers and never raises.
+    /// </summary>
+    /// <remarks>Ending a stop is a raise: the session person's lead is re-checked after the write (Tier-2 M-1).</remarks>
+    /// <param name="input">The acting human (COR-018) + optional telemetry zone.</param>
+    /// <param name="sessionPersonId">The verified session's person, whose lead is re-checked.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The resulting autonomy snapshot, or a fail-closed/invalid/forbidden outcome.</returns>
+    public async Task<EngineAutonomyResult> RestoreToSuggestAsync(
+        EngineReviewActionInput input,
+        Guid sessionPersonId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryResolveScope(out var exerciseId))
+        {
+            return EngineAutonomyResult.ScopeUnresolved();
+        }
+
+        if (string.IsNullOrWhiteSpace(input.ActingHumanId))
+        {
+            return EngineAutonomyResult.Invalid("actingHumanId is required (COR-018).");
+        }
+
+        var state = _autonomy.GetOrCreate(exerciseId);
+        if (!state.ResumeToSuggest(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId)))
+        {
+            return await EngageKillSwitchAsync(KillSwitchMode.DropToSuggest, input, cancellationToken);
+        }
+
+        if (!await IsStillLeadAsync(exerciseId, sessionPersonId, CancellationToken.None))
+        {
+            state.EngageKillSwitch(
+                KillSwitchMode.FullStop, ExerciseCallerRole.NoLeadActor, _clock.CurrentScenarioMinute(exerciseId));
+            await PersistSafetyAsync(exerciseId);
+            return EngineAutonomyResult.Forbidden();
+        }
+
+        await PersistSafetyAsync(exerciseId);
+        await RecordAutonomyRestoredAsync(exerciseId, input, lifted: true, wasStopped: true, state);
+        return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state, EngineSteeringLeverRecords.PostureStopped));
     }
 
     /// <summary>
@@ -2067,10 +2111,19 @@ public sealed class EngineAutonomyStateDto
     [System.Text.Json.Serialization.JsonConverter(typeof(NullableAutonomyLevelJsonConverter))]
     public required AutonomyLevel? EffectiveLevel { get; init; }
 
+    /// <summary>
+    /// The safety posture this change replaced (<c>running</c>, <c>clamped</c> or <c>stopped</c>), or <c>null</c> where
+    /// the action does not report it. The kill switch does, so a console that pauses the engine puts back the position
+    /// the server was really in, not the one it last read (#1103).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("previousPosture")]
+    public string? PreviousPosture { get; init; }
+
     /// <summary>Projects the built autonomy state to the staff wire snapshot.</summary>
     /// <param name="state">The exercise's autonomy state.</param>
+    /// <param name="previousPosture">The posture the change replaced, if the action reports it.</param>
     /// <returns>The wire snapshot.</returns>
-    public static EngineAutonomyStateDto From(EngineAutonomyState state)
+    public static EngineAutonomyStateDto From(EngineAutonomyState state, string? previousPosture = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -2087,6 +2140,7 @@ public sealed class EngineAutonomyStateDto
             DegradedReason = state.DegradedReason,
             ExerciseDefaultLevel = state.ExerciseDefault,
             EffectiveLevel = effective.GenerationStopped ? null : effective.Level,
+            PreviousPosture = previousPosture,
         };
     }
 }

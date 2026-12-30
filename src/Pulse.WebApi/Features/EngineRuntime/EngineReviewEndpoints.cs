@@ -142,7 +142,7 @@ public static class EngineReviewEndpoints
         steering.MapPost("/api/engine/review/{draftId:guid}/veto", VetoAsync);
         steering.MapPost("/api/engine/review/{draftId:guid}/re-roll", ReRollAsync);
         steering.MapPost("/api/engine/review/batch-approve", BatchApproveAsync);
-        // identity-auth-roles/17 (ADMIN-IDENTITY-MODEL §12, Option A): the five autonomy RAISES additionally need the
+        // identity-auth-roles/17 (ADMIN-IDENTITY-MODEL §12, Option A): the autonomy RAISES additionally need the
         // LEAD controller (LeadControllerRaiseFilter, read live); lowering — swamped off, autonomy down, the kill switch,
         // cut-to-fake — stays open to any controller. For autonomy-default and tier-policy the filter is a cheap first
         // line: the service re-judges the raise atomically with its compare-and-set write (Gate-1 WR-001).
@@ -150,6 +150,8 @@ public static class EngineReviewEndpoints
             .AddEndpointFilter(LeadControllerRaiseFilter.SwampedMode);
         steering.MapPost("/api/engine/autonomy/kill-switch", EngageKillSwitchAsync);
         steering.MapPost("/api/engine/autonomy/restore", RestoreAsync)
+            .AddEndpointFilter(LeadControllerRaiseFilter.AlwaysRaise);
+        steering.MapPost("/api/engine/autonomy/restore-to-suggest", RestoreToSuggestAsync)
             .AddEndpointFilter(LeadControllerRaiseFilter.AlwaysRaise);
         steering.MapPost("/api/engine/settings/autonomy-default", SetAutonomyDefaultAsync)
             .AddEndpointFilter(LeadControllerRaiseFilter.AutonomyDefault);
@@ -432,6 +434,27 @@ public static class EngineReviewEndpoints
         var caller = await ExerciseCallerRole.ResolveAsync(httpContext);
         var result = await service.RestoreFromSafetyAsync(input, caller.PersonId, cancellationToken);
         return MapAutonomy(result);
+    }
+
+    /// <summary><c>POST /api/engine/autonomy/restore-to-suggest</c> — ends a full stop and keeps the Suggest-only clamp (#1103). Lead only, like the restore.</summary>
+    private static async Task<IResult> RestoreToSuggestAsync(
+        EngineReviewActionRequest? request,
+        EngineReviewService service,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return Results.BadRequest("A JSON restore body is required.");
+        }
+
+        if (await AttributeToSessionAsync(httpContext, request.ToInput()) is not { } input)
+        {
+            return Results.Unauthorized();
+        }
+
+        var caller = await ExerciseCallerRole.ResolveAsync(httpContext);
+        return MapAutonomy(await service.RestoreToSuggestAsync(input, caller.PersonId, cancellationToken));
     }
 
     /// <summary>

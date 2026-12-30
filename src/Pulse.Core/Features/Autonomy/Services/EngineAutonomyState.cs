@@ -222,6 +222,25 @@ public sealed class EngineAutonomyState : IEngineSafetySwitch
             ExerciseId, AutonomyScope.Exercise, null, fromDefault, _default, AutonomyChangeCause.Human, validatedActor, minute);
     }
 
+    /// <summary>
+    /// Ends a full stop but keeps the safety clamp, so the engine drafts again and every draft waits for a person
+    /// (Suggest-only). A raise from "no generation", so it is an explicit human action like
+    /// <see cref="RestoreFromSafety"/>; <see cref="EngageKillSwitch"/> only lowers and never ends a stop. The degraded
+    /// alert, if any, stays. Returns whether a stop was ended; with none active nothing changes.
+    /// </summary>
+    public bool ResumeToSuggest(string actor, int scenarioMinute)
+    {
+        ValidateActorAndMinute(actor, scenarioMinute);
+        if (!_stopped)
+        {
+            return false;
+        }
+
+        ImposeClamp(AutonomyLevels.Floor);
+        _stopped = false;
+        return true;
+    }
+
     /// <inheritdoc />
     public AutonomyLevelChanged? DegradeToSuggest(string reason, int scenarioMinute)
     {

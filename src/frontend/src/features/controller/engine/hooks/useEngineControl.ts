@@ -284,6 +284,11 @@ function deriveEffective(state: EngineControlState): EffectiveAutonomy {
 /** Options a composing caller can pass to `setMode`. */
 export interface SetEngineModeOptions {
   /**
+   * Invoked (live mode only) when the kill switch landed, with the position it replaced on the
+   * server. Another controller may have moved it since this console last read it.
+   */
+  readonly onReplaced?: (previous: EngineMode) => void
+  /**
    * Invoked (live mode only) after a rejected kill-switch/restore POST has been
    * reverted, so a caller with COUPLED state can undo it too — see the module
    * header. Never called in mock mode, and never called for a no-op.
@@ -379,8 +384,14 @@ export function useEngineControl(): UseEngineControlResult {
       // shown), but not reconciled. Reconciling needs the frontend/backend
       // autonomy-model alignment tracked separately.
       trackModePost(exerciseId, 1)
-      liveSetMode(mode, { actingHumanId: identity.actingHumanId, timeZone })
-        .then(() => {
+      const fromStop = mode === 'suggest-only' && current.mode === 'stop'
+      liveSetMode(mode, {
+        actingHumanId: identity.actingHumanId,
+        timeZone,
+        ...(fromStop ? { fromStop } : {}),
+      })
+        .then(previous => {
+          if (previous) options?.onReplaced?.(previous)
           trackModePost(exerciseId, -1)
           // Settled successfully. Bump the settle signal (autonomy-safety
           // story 06) so `<EngineControlBar>`'s engine-settings refetch fires

@@ -920,6 +920,36 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     },
   )
 
+  it.each([
+    ['stop', 'stop', ['stop']],
+    ['suggest-only', 'suggest-only', ['stop', 'suggest-only']],
+    ['live', 'live', ['stop', 'live']],
+  ] as const)(
+    'when another controller had already moved the engine to %s, Resume leaves it on %s',
+    async (replaced, after, posted) => {
+      engineControlStore.followServerMode('ex-mock-0001', 'live') // the last this console read
+      mockedLiveEngineSetMode.mockResolvedValueOnce(replaced)
+      const { result } = renderBothSurfaces()
+
+      await act(async () => {
+        result.current.pause.setTier('engine')
+        await flushMicrotasks()
+      })
+      expect(result.current.pause.engineAfterResume).toBe(after)
+
+      await act(async () => {
+        result.current.pause.resume()
+        await flushMicrotasks()
+      })
+      expect(result.current.engine.mode).toBe(after)
+      expect(mockedLiveEngineSetMode.mock.calls.map(([mode]) => mode)).toEqual(posted)
+      if (after === 'suggest-only') {
+        // The kill switch only lowers; ending the stop needs the call that says so.
+        expect(mockedLiveEngineSetMode.mock.lastCall?.[1]).toMatchObject({ fromStop: true })
+      }
+    },
+  )
+
   it('leaves the engine stopped when its position before the pause was never read', async () => {
     const { result } = renderBothSurfaces()
     await act(async () => {
@@ -1010,7 +1040,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     let rejectKillSwitch: ((reason: Error) => void) | undefined
     mockedLiveEngineSetMode.mockImplementationOnce(
       () =>
-        new Promise<void>((_resolve, reject) => {
+        new Promise<undefined>((_resolve, reject) => {
           rejectKillSwitch = reject
         }),
     )
@@ -1265,6 +1295,28 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     await poll()
 
     expect(result.current.tier).toBe('freeze')
+  })
+
+  it('never polls while its own change is unanswered, when the server may give the old tier', async () => {
+    const { result } = renderHook(() => usePauseState())
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    let answer: (state: PauseTierServerState) => void = () => undefined
+    mockedSetPauseTier.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    act(() => result.current.setTier('injects'))
+    mockedFetchPauseTier.mockClear()
+    mockedFetchPauseTier.mockResolvedValue(serverState('running', false))
+    await poll()
+    expect(mockedFetchPauseTier).not.toHaveBeenCalled()
+    expect(result.current.tier).toBe('injects')
+
+    await act(async () => {
+      answer(serverState('injects', false))
+      await flushMicrotasks()
+    })
+    await poll()
+    expect(result.current.tier).toBe('running')
   })
 
   it('a controller action DURING a poll drops that one result, and the next poll adopts again', async () => {

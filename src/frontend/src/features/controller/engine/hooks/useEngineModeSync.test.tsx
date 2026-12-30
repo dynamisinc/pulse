@@ -51,7 +51,7 @@ describe('serverModeOf', () => {
     [autonomy(), 'live'],
     [autonomy({ generationStopped: true, safetyClampActive: true }), 'stop'],
     [autonomy({ safetyClampActive: true }), 'suggest-only'],
-    [autonomy({ safetyClampActive: true, degradedReason: 'provider down' }), 'live'],
+    [autonomy({ safetyClampActive: true, degradedReason: 'provider down' }), 'suggest-only'],
   ] as const)('%o reads %s', (input, expected) => {
     expect(serverModeOf(input)).toBe(expected)
   })
@@ -75,7 +75,9 @@ describe('useEngineModeSync', () => {
 
   it('ignores a read that lands while this console\'s own press is unanswered', async () => {
     let answer: () => void = () => undefined
-    vi.mocked(liveActions.setMode).mockReturnValue(new Promise<void>(done => { answer = done }))
+    vi.mocked(liveActions.setMode).mockReturnValue(new Promise(done => {
+      answer = () => done(undefined)
+    }))
     const refresh = vi.fn()
     const { result, rerender } = renderHook(
       ({ settings }) => {

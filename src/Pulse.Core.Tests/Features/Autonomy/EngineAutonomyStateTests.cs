@@ -186,6 +186,23 @@ public class EngineAutonomyStateTests
         state.ResolveEffective(Guid.NewGuid()).Level.Should().Be(AutonomyLevel.Suggest);
     }
 
+    [Fact]
+    public void ResumeToSuggest_EndsAFullStop_KeepsTheClampAndTheAlert_AndChangesNothingElse()
+    {
+        var state = NewState(AutonomyLevel.DelayedAuto);
+        state.ResumeToSuggest(Controller, 5).Should().BeFalse("nothing was stopped");
+        state.SafetyClampActive.Should().BeFalse();
+
+        state.DegradeToSuggest("provider down", 6);
+        state.EngageKillSwitch(KillSwitchMode.FullStop, Controller, 7);
+        state.ResumeToSuggest(Controller, 8).Should().BeTrue();
+
+        state.IsGenerationStopped.Should().BeFalse();
+        state.SafetyClampActive.Should().BeTrue();
+        state.DegradedReason.Should().Be("provider down");
+        state.ResolveEffective(Guid.NewGuid()).Level.Should().Be(AutonomyLevel.Suggest);
+    }
+
     // ---- Swamped mode is a human toggle only (§8.2, #36) -----------------------------------------
 
     [Fact]

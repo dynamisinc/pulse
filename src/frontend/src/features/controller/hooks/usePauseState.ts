@@ -416,6 +416,22 @@ function setDisplacedEngineMode(mode: EngineMode | null): void {
   emitStoreChange()
 }
 
+/** From least to most AI. */
+const ENGINE_MODE_ORDER: readonly EngineMode[] = ['stop', 'suggest-only', 'live']
+
+/**
+ * The server says which position "Pause engine" really replaced. Another controller may have
+ * lowered the engine since this console last read it, and Resume must not undo that (#1103). It
+ * only ever lowers the remembered position.
+ */
+function lowerDisplacedEngineMode(previous: EngineMode): void {
+  const remembered = storeState.displacedEngineMode
+  if (remembered === null) return
+  if (ENGINE_MODE_ORDER.indexOf(previous) < ENGINE_MODE_ORDER.indexOf(remembered)) {
+    setDisplacedEngineMode(previous)
+  }
+}
+
 /** The server answered, and this controller may not do it (`403`). */
 function isForbidden(reason: unknown): boolean {
   return isAxiosError(reason) && reason.response?.status === 403
@@ -442,7 +458,7 @@ function applyEngineTierMode(
       const { mode, modeKnown } = engineControlStore.getSnapshot(exerciseId)
       setDisplacedEngineMode(modeKnown || USE_MOCK_DATA ? mode : 'stop')
     }
-    setEngineMode('stop', { onRejected })
+    setEngineMode('stop', { onRejected, onReplaced: lowerDisplacedEngineMode })
     return
   }
 
@@ -519,11 +535,13 @@ let supersedeSequence = 0
  * Reads the server's pause tier and adopts it, silently (no telemetry, no POST). The live-mode
  * mount resync below runs it once per runtime; a read-only console (demo-feedback story 11,
  * `access/useReadOnlyRefresh`) also runs it on an interval, because an evaluator never acts and
- * would otherwise keep the tier it saw on load. A no-op under mock data (the mock tier is the
- * in-tab store itself). Never rejects.
+ * would otherwise keep the tier it saw on load, and so does a controller's console
+ * (`usePauseTierRefresh`), because only a freeze is pushed. A no-op under mock data (the mock tier
+ * is the in-tab store itself), and while this console's own change is unanswered, when the server
+ * may still give the old tier. Never rejects.
  */
 export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
-  if (USE_MOCK_DATA) return Promise.resolve()
+  if (USE_MOCK_DATA || pendingTierPosts > 0) return Promise.resolve()
   const startedAt = supersedeSequence
   noteServerFreeze()
   const freezeChangesAtStart = freezeChanges
@@ -735,10 +753,10 @@ export function usePauseState(): PauseState {
    */
   const reconcileAfterFailure = useCallback(
     (transition: PauseTransition, sequence: number) => {
-      if (!isLatest(sequence)) return
-      fetchPauseTier()
+      if (!isLatest(sequence)) return undefined
+      return fetchPauseTier()
         .then(server => settleFromServer(server, sequence))
-        .catch(() => revertLocally(transition, sequence))
+        .catch(() => { revertLocally(transition, sequence) })
     },
     [settleFromServer, revertLocally],
   )
@@ -853,9 +871,10 @@ export function usePauseState(): PauseState {
           const refusal = asPauseTierRefusal(error)
           if (refusal) {
             handleRefusal(transition, sequence, refusal.outcome, refusal.reason)
-            return
+            return undefined
           }
-          reconcileAfterFailure(transition, sequence)
+          // Returned, so this change counts as unanswered until the question is settled.
+          return reconcileAfterFailure(transition, sequence)
         })
         .finally(() => {
           if (generation !== sessionGeneration) return

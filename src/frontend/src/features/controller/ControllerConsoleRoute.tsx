@@ -130,9 +130,11 @@ import { pauseStatePillConfig } from '@/features/staffShell/components/statePill
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { PreviewProvider, usePreview } from '@/features/staffShell/previewContext'
 import { PreviewAsParticipant } from '@/features/staffShell/components/PreviewAsParticipant'
+import { useCanControl } from './access'
 import { ActiveAlertsStrip } from './alerts/ActiveAlertsStrip'
 import { ExerciseLifecycleControl } from './lifecycle'
 import { usePauseState } from './hooks/usePauseState'
+import { usePauseTierRefresh } from './hooks/usePauseTierRefresh'
 import { postStore } from '@/features/social/services/postStore'
 import { EngineDraftEditComposer, type ReviewQueueEditSlotProps } from './engine'
 import { ControllerConsole, type ConsoleSlotContext } from './components/ControllerConsole'
@@ -375,6 +377,8 @@ function ConsoleWorkArea() {
  */
 function ConsoleStaffHeader() {
   const { isPaused, label } = usePauseState()
+  // A read-only console re-reads the tier itself, together with the engine settings.
+  usePauseTierRefresh(useCanControl())
   const { status } = useExerciseContext()
   const { active, toggle } = usePreview()
   const showTier = isPaused && WORLD_RUNNING_STATUSES.includes(status)
