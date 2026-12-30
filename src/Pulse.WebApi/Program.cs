@@ -368,6 +368,7 @@ builder.Services.AddExerciseSiteCors(builder.Configuration);
 // provider's resilience handler and silently registered nothing (UAT blackout from 2026-10-19).
 // ApplicationInsightsRegistrationTests pins this call against the live provider config; keep it green.
 builder.Services.AddApplicationInsightsTelemetry();
+builder.Services.AddSingleton<Microsoft.ApplicationInsights.Extensibility.ITelemetryInitializer, Pulse.WebApi.Telemetry.SessionTokenTelemetryInitializer>();
 
 var app = builder.Build();
 
