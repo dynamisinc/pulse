@@ -123,7 +123,8 @@ would refuse the request. Ask your organization administrator to create the exer
 4. Select **Create exercise**.
 
 The new exercise starts in **Build**, and Pulse assigns it to you straight away (as its planner). To
-work on it, select the **Organization** badge at the left of the staff header and choose the exercise.
+work on it, select **Open console** in the message that appears, or in the exercise's row in the table.
+The **Organization** badge at the left of the staff header lists your exercises too.
 When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
@@ -330,9 +331,10 @@ the form with unsaved changes, the section list shows a notice.
    - **Locale**: how dates and numbers are written for players, for example `en-US`.
    - **Time zone**: one zone for the whole exercise, written like `America/New_York`. Every date and
      time players read uses this zone. Names such as "Eastern Standard Time" are not accepted.
-   - **Scheduled start (UTC)** and **Scheduled end (UTC)**: the planned StartEx and EndEx. Leave them
-     blank if the dates are not fixed. These are planning dates only. They do not start or end the
-     exercise.
+   - **Scheduled start** and **Scheduled end**: the planned StartEx and EndEx, in the exercise's own
+     **Time zone**, which the text under each field names. Set the time zone first: changing it later
+     keeps the clock time you typed. A start is **required before you can stage**. These are planning
+     dates only. They do not start or end the exercise.
 2. Select **Channels**. Under **Enabled channels**, tick the channels players can use. At least one
    must be on. *Social, Portal, News and Weather are available. The Press Room is not available yet.*
 3. Select **Theming & outlets** and set:

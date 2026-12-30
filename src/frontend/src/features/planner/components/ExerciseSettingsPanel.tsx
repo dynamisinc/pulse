@@ -76,9 +76,9 @@
  * anywhere, so stored markup can never execute in the console.
  *
  * SCENARIO TIME (COR-053): not applicable. This is the staff world; the two
- * schedule fields are absolute planning instants, edited and labeled
- * explicitly in UTC so a staff planner is never guessing which clock a stored
- * instant belongs to.
+ * schedule fields are absolute planning instants, edited in the exercise's own
+ * time zone, which their helper text names. That is the clock a planner has the
+ * start time in. Changing the zone keeps the clock time that was typed.
  *
  * ============================================================================
  * THREE SECTIONS, **ONE FORM** — THE THING TO NOT BREAK
@@ -162,6 +162,7 @@ import {
 import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
 import CobraStyles from '@/theme/CobraStyles'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
+import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { FieldGrid } from './FieldGrid'
 import { MissingOutletNote } from './MissingOutletNote'
 import { PanelSaveBar } from './PanelSaveBar'
@@ -203,9 +204,9 @@ interface ExerciseSettingsFormValues {
   readonly participantName: string
   readonly locale: string
   readonly timeZone: string
-  /** `datetime-local` value in UTC (`yyyy-MM-ddTHH:mm:ss`), or `''`. */
+  /** `datetime-local` value in `timeZone` (`yyyy-MM-ddTHH:mm`), or `''`. */
   readonly scheduledStartAt: string
-  /** `datetime-local` value in UTC (`yyyy-MM-ddTHH:mm:ss`), or `''`. */
+  /** `datetime-local` value in `timeZone` (`yyyy-MM-ddTHH:mm`), or `''`. */
   readonly scheduledEndAt: string
   readonly enabledChannelIds: readonly string[]
   readonly brandName: string
@@ -254,25 +255,49 @@ function sectionsWithErrors(errors: FieldErrors): readonly ExerciseSettingsSecti
   return EXERCISE_SETTINGS_SECTION_ORDER.filter(section => hit.has(section))
 }
 
+/** The zone the schedule is shown and read in. An id this runtime does not know falls back to UTC. */
+function scheduleZone(zone: string): string {
+  const trimmed = zone.trim()
+  return isIanaZone(trimmed) ? trimmed : 'UTC'
+}
+
 /**
- * Renders a stored ISO instant as a UTC `datetime-local` value.
+ * Renders a stored ISO instant as a `datetime-local` value in the exercise's time zone.
  *
  * An unparseable stored value is passed through verbatim rather than dropped —
  * losing it would let a full replace clear a schedule the planner never touched.
  */
-function toDateTimeInput(instant: string | null): string {
+function toDateTimeInput(instant: string | null, zone: string): string {
   if (instant === null || instant.trim().length === 0) return ''
   const parsed = new Date(instant)
   if (Number.isNaN(parsed.getTime())) return instant
-  return parsed.toISOString().slice(0, 19)
+  return instantToZonedLocal(parsed, scheduleZone(zone))
 }
 
-/** Parses a UTC `datetime-local` value back to an ISO instant (`''` -> `null`). */
-function fromDateTimeInput(value: string): string | null {
+/** Reads a `datetime-local` value in the exercise's time zone; `null` when it is not a date. */
+function parseDateTimeInput(value: string, zone: string): Date | null {
+  return zonedLocalToInstant(value.trim().slice(0, 16), scheduleZone(zone))
+}
+
+/**
+ * Turns a `datetime-local` value back into an ISO instant (`''` -> `null`).
+ *
+ * What the planner did not touch is sent back exactly as stored: the input has no seconds, and the
+ * hour that repeats when the clocks go back reads the same twice.
+ */
+function fromDateTimeInput(
+  value: string,
+  zone: string,
+  stored: string | null,
+  storedZone: string,
+): string | null {
   const trimmed = value.trim()
   if (trimmed.length === 0) return null
-  const parsed = new Date(trimmed.endsWith('Z') ? trimmed : `${trimmed}Z`)
-  return Number.isNaN(parsed.getTime()) ? trimmed : parsed.toISOString()
+  if (stored !== null && zone.trim() === storedZone && trimmed === toDateTimeInput(stored, storedZone)) {
+    const parsed = new Date(stored)
+    return Number.isNaN(parsed.getTime()) ? stored : parsed.toISOString()
+  }
+  return parseDateTimeInput(trimmed, zone)?.toISOString() ?? trimmed
 }
 
 /** `null` (not configured) renders as an EMPTY box — never as the fallback. */
@@ -308,8 +333,8 @@ function toFormValues(settings: ExerciseSettings): ExerciseSettingsFormValues {
     participantName: toText(settings.participantName),
     locale: toText(settings.locale),
     timeZone: settings.timeZone,
-    scheduledStartAt: toDateTimeInput(settings.scheduledStartAt),
-    scheduledEndAt: toDateTimeInput(settings.scheduledEndAt),
+    scheduledStartAt: toDateTimeInput(settings.scheduledStartAt, settings.timeZone),
+    scheduledEndAt: toDateTimeInput(settings.scheduledEndAt, settings.timeZone),
     enabledChannelIds: settings.channels.filter(c => c.enabled).map(c => c.id),
     brandName: toText(settings.brandName),
     brandPrimary: toText(settings.brandPrimary),
@@ -327,7 +352,10 @@ function toFormValues(settings: ExerciseSettings): ExerciseSettingsFormValues {
  * compile while omitting a field — that is the structural guarantee that saving
  * one setting never clears another (see the module header, rule 1).
  */
-function toUpdate(values: ExerciseSettingsFormValues): ExerciseSettingsUpdate {
+function toUpdate(
+  values: ExerciseSettingsFormValues,
+  settings: ExerciseSettings,
+): ExerciseSettingsUpdate {
   const outletNames: Record<string, string> = {}
   for (const [key, value] of Object.entries(values.outletNames)) {
     const trimmed = value.trim()
@@ -340,8 +368,18 @@ function toUpdate(values: ExerciseSettingsFormValues): ExerciseSettingsUpdate {
     participantName: fromText(values.participantName),
     locale: fromText(values.locale),
     timeZone: values.timeZone.trim(),
-    scheduledStartAt: fromDateTimeInput(values.scheduledStartAt),
-    scheduledEndAt: fromDateTimeInput(values.scheduledEndAt),
+    scheduledStartAt: fromDateTimeInput(
+      values.scheduledStartAt,
+      values.timeZone,
+      settings.scheduledStartAt,
+      settings.timeZone,
+    ),
+    scheduledEndAt: fromDateTimeInput(
+      values.scheduledEndAt,
+      values.timeZone,
+      settings.scheduledEndAt,
+      settings.timeZone,
+    ),
     // Never `[]` — an empty list is a 400 (the server refuses to blank the
     // participant world), and validation blocks submission before we get here.
     enabledChannels: values.enabledChannelIds,
@@ -368,7 +406,8 @@ function toUpdate(values: ExerciseSettingsFormValues): ExerciseSettingsUpdate {
  * warning — the safe direction for an unsaved-changes prompt.
  */
 function isDirty(values: ExerciseSettingsFormValues, settings: ExerciseSettings): boolean {
-  return JSON.stringify(toUpdate(values)) !== JSON.stringify(toUpdate(toFormValues(settings)))
+  return JSON.stringify(toUpdate(values, settings))
+    !== JSON.stringify(toUpdate(toFormValues(settings), settings))
 }
 
 /** True when `zone` is an IANA id this runtime recognizes (a Windows id throws). */
@@ -437,19 +476,14 @@ function validate(values: ExerciseSettingsFormValues): FieldErrors {
 
   const start = values.scheduledStartAt.trim()
   const end = values.scheduledEndAt.trim()
-  const startInstant = start.length > 0 ? new Date(`${start}Z`) : null
-  const endInstant = end.length > 0 ? new Date(`${end}Z`) : null
-  if (startInstant !== null && Number.isNaN(startInstant.getTime())) {
+  const startInstant = parseDateTimeInput(start, values.timeZone)
+  const endInstant = parseDateTimeInput(end, values.timeZone)
+  if (start.length > 0 && startInstant === null) {
     errors.scheduledStartAt = 'Enter a valid start date and time, or leave it empty.'
   }
-  if (endInstant !== null && Number.isNaN(endInstant.getTime())) {
+  if (end.length > 0 && endInstant === null) {
     errors.scheduledEndAt = 'Enter a valid end date and time, or leave it empty.'
-  } else if (
-    startInstant !== null &&
-    endInstant !== null &&
-    !Number.isNaN(startInstant.getTime()) &&
-    endInstant.getTime() < startInstant.getTime()
-  ) {
+  } else if (startInstant !== null && endInstant !== null && endInstant < startInstant) {
     errors.scheduledEndAt = 'The end must not come before the start.'
   }
 
@@ -610,7 +644,7 @@ function ExerciseSettingsForm({
     }
     // ONE call, ONE complete body — every managed field from every section,
     // every time, whether or not it is currently rendered.
-    save.mutate(toUpdate(values))
+    save.mutate(toUpdate(values, settings))
   }
 
   const handleRevert = () => {
@@ -740,24 +774,26 @@ function ExerciseSettingsForm({
             <CobraTextField
               {...textFieldProps(
                 'scheduledStartAt',
-                'Planned StartEx, in UTC. Leave it blank if the date is not fixed yet.',
+                `Planned StartEx, in ${scheduleZone(values.timeZone)} time. Required before the exercise `
+                + 'can be staged.',
               )}
-              label="Scheduled start (UTC)"
+              label="Scheduled start"
               type="datetime-local"
               value={values.scheduledStartAt}
               onChange={event => setField('scheduledStartAt', event.target.value)}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 1 } }}
+              slotProps={{ inputLabel: { shrink: true } }}
             />
             <CobraTextField
               {...textFieldProps(
                 'scheduledEndAt',
-                'Planned EndEx, in UTC. It cannot be earlier than the start.',
+                `Planned EndEx, in ${scheduleZone(values.timeZone)} time. It cannot be earlier than the `
+                + 'start.',
               )}
-              label="Scheduled end (UTC)"
+              label="Scheduled end"
               type="datetime-local"
               value={values.scheduledEndAt}
               onChange={event => setField('scheduledEndAt', event.target.value)}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 1 } }}
+              slotProps={{ inputLabel: { shrink: true } }}
             />
           </FieldGrid>
         </>

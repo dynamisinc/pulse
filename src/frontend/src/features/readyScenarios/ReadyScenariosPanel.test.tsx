@@ -57,7 +57,7 @@ function renderPanel() {
   return { ...view, invalidate }
 }
 
-async function confirmLoad(name = 'Load Operation Dark Switch') {
+async function confirmLoad(name = 'Load scenario: Operation Dark Switch') {
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name }))
   const dialog = await screen.findByRole('alertdialog')
@@ -76,7 +76,7 @@ describe('ReadyScenariosPanel', () => {
     post.mockResolvedValue({ data: LOADED })
     const { invalidate } = renderPanel()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Load Operation Dark Switch' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Load scenario: Operation Dark Switch' }))
     expect(post).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Load scenario' }))
 
@@ -87,9 +87,9 @@ describe('ReadyScenariosPanel', () => {
     expect(invalidate).toHaveBeenCalledWith()
     // The loaded one can be finished or repeated; the other one no longer fits here.
     await waitFor(() => expect(
-      screen.getByRole('button', { name: 'Load Operation Dark Switch again' }),
+      screen.getByRole('button', { name: 'Load again: Operation Dark Switch' }),
     ).toHaveFocus())
-    expect(screen.queryByRole('button', { name: 'Load Operation Red Signal' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load scenario: Operation Red Signal' })).not.toBeInTheDocument()
     expect(screen.getByText('Breaking headline')).toBeInTheDocument()
   })
 
@@ -101,7 +101,7 @@ describe('ReadyScenariosPanel', () => {
     } })
     renderPanel()
 
-    await confirmLoad('Load Operation Dark Switch again')
+    await confirmLoad('Load again: Operation Dark Switch')
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(
       'Everything was already here, so nothing was added. This exercise already had its own AI scenario',

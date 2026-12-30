@@ -798,6 +798,46 @@ describe('ExerciseSettingsPanel — accessibility (NFR-001)', () => {
   })
 })
 
+describe('ExerciseSettingsPanel — schedule in the exercise time zone', () => {
+  it('shows the stored start in the exercise time zone, and names the zone', async () => {
+    await renderLoadedPanel({ section: 'identity' })
+
+    const start = screen.getByLabelText(/scheduled start/i)
+    // 13:00 UTC on 1 March is 08:00 in New York.
+    expect(start).toHaveValue('2026-03-01T08:00')
+    expect(describedByText(start)).toMatch(/America\/New_York/)
+    expect(describedByText(start)).toMatch(/required before the exercise can be staged/i)
+  })
+
+  it('saves what was typed as the time in that zone', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    fireEvent.change(screen.getByLabelText(/scheduled start/i), { target: { value: '2027-01-12T09:00' } })
+    fireEvent.change(screen.getByLabelText(/scheduled end/i), { target: { value: '2027-07-12T09:00' } })
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    // Standard time in January, daylight time in July.
+    expect(submittedBody()).toMatchObject({
+      scheduledStartAt: '2027-01-12T14:00:00.000Z',
+      scheduledEndAt: '2027-07-12T13:00:00.000Z',
+    })
+  })
+
+  it('keeps the clock time when the zone changes', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    fireEvent.change(screen.getByLabelText(/^time zone/i), { target: { value: 'America/Los_Angeles' } })
+    expect(screen.getByLabelText(/scheduled start/i)).toHaveValue('2026-03-01T08:00')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().scheduledStartAt).toBe('2026-03-01T16:00:00.000Z')
+  })
+})
+
 describe('ExerciseSettingsPanel — participant-facing name (story 09)', () => {
   it('shows the field with helper text saying participants never see the internal name', async () => {
     await renderLoadedPanel({ section: 'identity' })

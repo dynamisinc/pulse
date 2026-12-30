@@ -29,6 +29,7 @@
  */
 
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
+import { STAFF_ASSIGNMENTS_QUERY_KEY } from '@/features/staff/hooks/useStaffAssignments'
 import { createOrgExercise, type OrgExerciseError } from '../services/orgExercisesService'
 import type { CreateExerciseInput, CreateExerciseResult } from '../types'
 import { ORG_EXERCISES_QUERY_KEY } from './useOrgExercises'
@@ -52,7 +53,11 @@ export function useCreateExercise(): UseMutationResult<
   return useMutation<CreateExerciseResult, OrgExerciseError, CreateExerciseInput>({
     mutationFn: createOrgExercise,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
+        // The creator now holds a role in it, so the header's exercise menu lists it too.
+        queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
+      ])
     },
   })
 }

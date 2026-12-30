@@ -51,6 +51,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import { usePermissions } from '@/core/auth'
 import { DEVICE_CHECK_PATH } from '@/features/app-shell/constants'
 import CobraStyles from '@/theme/CobraStyles'
 import { useReadiness } from '../hooks/useReadiness'
@@ -72,7 +73,15 @@ interface FixLink {
 const PLAN_PATH = '/staff/plan'
 const PARTICIPANT_ADMIN_PATH = '/staff/participant-admin'
 
+const STAFF_LINK: FixLink = {
+  label: 'Open staff',
+  to: { pathname: PLAN_PATH, search: '?section=staff' },
+}
+
 const FIX_LINKS: Readonly<Record<string, FixLink>> = {
+  'controller-enrolled': STAFF_LINK,
+  'evaluator-enrolled': STAFF_LINK,
+  'lead-controller': STAFF_LINK,
   'schedule-set': {
     label: 'Set the schedule',
     to: { pathname: PLAN_PATH, search: '?section=identity' },
@@ -145,7 +154,10 @@ function summaryText(ready: boolean, openBlocking: number): string {
 function ReadinessRow({ item }: { item: ReadinessItem }) {
   const navigate = useNavigate()
   const presentation = STATUS_PRESENTATION[item.status]
-  const fix = item.status === 'ok' ? undefined : FIX_LINKS[item.id]
+  const { can } = usePermissions()
+  const link = item.status === 'ok' ? undefined : FIX_LINKS[item.id]
+  // The Staff section is hidden from anyone who can't assign staff, so don't send them there.
+  const fix = link === STAFF_LINK && !can('assignStaff') ? undefined : link
 
   return (
     <Box

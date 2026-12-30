@@ -236,6 +236,7 @@ Controllers and planners can add starter stories. Evaluators cannot.
 ### Starting the exercise (StartEx)
 
 1. In the title row, select **Start exercise**. The button is offered only while the exercise is **STAGED**.
+   Before that, the title row says that a planner still has to stage it.
 2. The button reads **Starting…** for a moment, then the header state pill changes from **STAGED** to **LIVE**.
 
 Start moves the exercise to **Live**. That does three things: the scenario clock runs, ambient chatter can now
