@@ -1394,6 +1394,7 @@ Describe 'Test-DemoReady.ps1' {
         It 'frozen is reported on every path: <Name>' -ForEach @(
             @{ Name = 'no pack post in the feed'; Status = 'WARN'; Setup = { $global:ReadyFake.Routes['GET /api/feed'].Body = @() }; Extra = @{} }
             @{ Name = 'the pack did not load'; Status = 'FAIL'; Setup = { }; Extra = @{ PackPath = 'missing' } }
+            @{ Name = 'the nearest pack post has no readable time (WARN, not SKIP)'; Status = 'WARN'; Setup = { $global:ReadyFake.Routes['GET /api/feed'].Body[0].scenarioTime = 'not-a-date' }; Extra = @{} }
         ) {
             Set-Clock -Started $true -Frozen $true
             & $Setup
@@ -1402,6 +1403,14 @@ Describe 'Test-DemoReady.ps1' {
             $result = Get-Result (Invoke-Ready -Extra $arguments) 9 'Scenario clock'
             $result.status | Should -Be $Status
             $result.detail | Should -Match 'the server''s clock is FROZEN'
+        }
+
+        It 'the nearest pack post has no readable time and the clock runs: SKIP' {
+            $global:ReadyFake.Routes['GET /api/feed'].Body[0].scenarioTime = 'not-a-date'
+            $result = Get-Result (Invoke-Ready) 9 'Scenario clock'
+            $result.status | Should -Be 'SKIP'
+            $result.detail | Should -Match 'has no readable scenarioTime'
+            $result.detail | Should -Not -Match 'FROZEN'
         }
 
         It 'not started, then started during the wait: PASS after the reads it took, and no more' {

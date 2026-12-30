@@ -114,8 +114,8 @@ down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
 pin, personal pin; check 7 seeded item fired / missing, unknown pending item, armable msel copy, unknown spent item
 (WARN), spent earlier copies; check 8 ranged GET without the token, 403, wrong content type, no video; check 9 (GET /api/clock) started and inside
-the window, the window judged from the server's scenario time and not the wall clock, 13 h old (WARN), frozen (WARN,
-on every path), not started (7 reads 5 s apart, then FAIL with the console remedy), started during the wait, not
+the window, the window judged from the server's scenario time and not the wall clock, 13 h old (WARN), frozen (reported on
+every path: WARN, or added to a FAIL), not started (7 reads 5 s apart, then FAIL with the console remedy), started during the wait, not
 started on a staged exercise (WARN, one read), the route failing (404, 500, 401, bad body, no answer: FAIL, one read); check 10 edits 404 (WARN), seeded post id, pinned 404 (FAIL); the real
 script's exit code (1 on FAIL, 0 on WARN only); `-Json` contents and nothing written without it; no secret, token or
 SAS link in any stream (with `-Verbose -Debug`), the JSON file or `$Error`.

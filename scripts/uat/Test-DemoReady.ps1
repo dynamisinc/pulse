@@ -44,7 +44,7 @@
          clock and leaving Freeze runs it; ending on Pause engine keeps check 2's tier (Resume runs it too, but
          leaves the tier running). The server refuses a Freeze unless the exercise is live: on a STAGED exercise
          (check 11) the clock does not run until StartEx, which starts it, so an unstarted clock there is a WARN,
-         read once. WARN when the clock is FROZEN, on every path. Then the window: the seed's anchor comes from the feed (a pack post's scenarioTime plus its
+         read once. A FROZEN clock is reported on every path: a WARN, or added to a FAIL. Then the window: the seed's anchor comes from the feed (a pack post's scenarioTime plus its
          minutesBeforeAnchor), and the server's scenario time must fall 0 to 720 minutes after it (Trending counts
          12 hours). WARN otherwise.
      10. Wave 3 and 4 routes answer (not 404): GET /api/feed/pinned, and GET /api/posts/{a seeded post}/edits. A
