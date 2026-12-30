@@ -131,6 +131,22 @@ describe('usePauseState while the server clock is not started (F4)', () => {
     expect(result.current.label).toBe('CLOCK NOT STARTED')
   })
 
+  it('reads WORLD FROZEN while a Freeze after a not-started read waits for the push', () => {
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    const { result } = renderHook(() => usePauseState())
+
+    act(() => result.current.setTier('freeze'))
+
+    expect(result.current.label).toBe('WORLD FROZEN') // the tier's own label: the pause is real
+    expect(result.current.clockStatus).toBe('notStarted') // no wall instant held as scenario time
+    act(() => serverExerciseClock.apply({
+      started: true, frozen: true, scenarioTime: SERVER_SCENARIO, serverTime: '2026-10-21T15:00:00.000Z',
+    }))
+    expect(result.current.clockStatus).toBe('started')
+    expect(result.current.label).toBe('WORLD FROZEN')
+  })
+
   it('keeps the clock unknown when Freeze is pressed before the first read, until the push lands', () => {
     serverExerciseClock.reset()
     setExerciseClock(serverExerciseClock)

@@ -2,9 +2,9 @@
  * features/controller/components/steering/PausePill.readout.test.tsx
  * ---------------------------------------------------------------------------
  * The non-controller pause READOUT while the scenario clock is still being read (F4): it is
- * not a live region until the status is known, and it is mounted afresh then, so a screen
- * reader does not hear "CHECKING CLOCK" turn into "RUNNING" on every load. Later changes
- * (a pause) are still announced through the same live region.
+ * not a live region until the status is known (unless a pause tier is active), and it is
+ * mounted afresh then, so a screen reader does not hear "CHECKING CLOCK" turn into "RUNNING"
+ * on every load. Later changes (a pause) are still announced through the same live region.
  */
 import type { ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
@@ -48,13 +48,18 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
   }
 }
 
+/** The running tier while the server clock has not been read yet. */
+function checkingClock(): PauseState {
+  return stub('running', { label: 'CHECKING CLOCK', clockStatus: 'unknown' })
+}
+
 function Wrapper({ children }: { children: ReactNode }) {
   return <ThemeProvider theme={cobraTheme}>{children}</ThemeProvider>
 }
 
 describe('PausePill readout while the scenario clock is being read (F4)', () => {
-  it('is not a live region while the clock is unknown', () => {
-    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CHECKING CLOCK', clockStatus: 'unknown' }))
+  it('is not a live region while the clock is unknown and nothing is paused', () => {
+    mockedUsePauseState.mockReturnValue(checkingClock())
     render(<PausePill />, { wrapper: Wrapper })
 
     const readout = screen.getByTestId('pause-readout')
@@ -63,8 +68,16 @@ describe('PausePill readout while the scenario clock is being read (F4)', () => 
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
-  it('arrives as a NEW live region holding its text once the clock is known, then announces changes in place', () => {
-    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CHECKING CLOCK', clockStatus: 'unknown' }))
+  it('is a live region from its first appearance when a pause tier is active, even while unknown', () => {
+    mockedUsePauseState.mockReturnValue(stub('injects', { clockStatus: 'unknown' }))
+    render(<PausePill />, { wrapper: Wrapper })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Pause state: INJECTS PAUSED')
+  })
+
+  it('arrives as a NEW live region holding its text once the clock is known, then announces '
+    + 'changes in place', () => {
+    mockedUsePauseState.mockReturnValue(checkingClock())
     const { rerender } = render(<PausePill />, { wrapper: Wrapper })
     const reading = screen.getByTestId('pause-readout')
 

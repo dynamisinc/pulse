@@ -53,14 +53,20 @@ describe('server exercise clock', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
-  it('is not notStarted under an optimistic Freeze, and forgets it on reset', () => {
+  it('stays notStarted under an optimistic Freeze until the push, and forgets it on reset', () => {
     const { clock } = harness()
     clock.apply(state({ started: false, scenarioTime: null }))
 
-    clock.optimisticFreeze() // a Freeze on a cold clock starts it server-side
-    expect(clock.notStarted).toBe(false)
+    // The server starts a cold clock at the exercise's own scenario start, not at wall time,
+    // so there is no instant to hold here: the push brings it.
+    clock.optimisticFreeze()
+    expect(clock.notStarted).toBe(true)
+    expect(clock.isFrozen).toBe(false)
     clock.clearOptimistic()
     expect(clock.notStarted).toBe(true)
+    clock.apply(state({ frozen: true }))
+    expect(clock.notStarted).toBe(false)
+    expect(clock.scenarioNow().toISOString()).toBe('2026-10-21T14:00:00.000Z')
 
     clock.reset()
     expect(clock.notStarted).toBe(false)

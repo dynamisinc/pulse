@@ -332,11 +332,12 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
   // After End nobody can pause, and the last recorded tier (often RUNNING) describes nothing.
   if (!canControl || ended) {
     const held = isPaused && !ended
-    // While the clock is still being read the readout is not a live region, and it is mounted
-    // afresh once the status is known: the live region then arrives WITH its text, which is not
-    // announced, so a screen reader never hears "CHECKING CLOCK" turn into "RUNNING" on every
-    // load (F4). Every change after that (a pause, a resume) is announced as before.
-    const reading = !ended && clockStatus === 'unknown'
+    // While the clock is still being read, a RUNNING-tier readout ("CHECKING CLOCK") is not a
+    // live region, and it is mounted afresh once the status is known: the live region then
+    // arrives WITH its text, which is not announced, so a screen reader never hears "CHECKING
+    // CLOCK" turn into "RUNNING" on every load (F4). A pause tier is a live region from its first
+    // appearance, and every change after that (a pause, a resume) is announced as before.
+    const reading = !ended && clockStatus === 'unknown' && tier === 'running'
     return (
       <Box
         key={reading ? 'reading' : 'known'}

@@ -34,10 +34,11 @@
  *
  * ## Optimistic local freeze (controller Pause)
  * `optimisticFreeze()` / `optimisticResume()` flip the clock locally the instant
- * the controller acts, so the header clock stops at once (not before the first
- * read: with no scenario instant to hold, a Freeze leaves the clock unknown). The override lasts
- * only until the NEXT applied server state (the push, or a read), which always
- * wins; `clearOptimistic()` drops it early (the server refused the change).
+ * the controller acts, so the header clock stops at once (not while the clock is
+ * unread or not started: with no scenario instant to hold, a Freeze leaves it as
+ * it is). The override lasts only until the NEXT applied server state (the push,
+ * or a read), which always wins; `clearOptimistic()` drops it early (the server
+ * refused the change).
  *
  * The wall source is injectable so tests assert the math without real timing.
  */
@@ -203,11 +204,12 @@ export function createServerExerciseClock(
     },
 
     optimisticFreeze(): void {
-      // Never read (first load, or after a session-switch reset): there is no scenario instant
-      // to hold, only wall time, and holding it would show frozen WALL digits as scenario time
-      // (F4). Leave the clock unknown; the Freeze request still goes to the server, whose push
+      // No scenario instant to hold: never read (first load, a session-switch reset) or read as
+      // not started. Holding wall time would show frozen WALL digits as scenario time (F4), and
+      // a cold Freeze does not start the server clock at wall time anyway. Leave the status as
+      // it is (unknown / not started); the Freeze request still goes to the server, whose push
       // or next read brings the real frozen instant.
-      if (server.kind === 'wall' && !serverNotStarted) return
+      if (server.kind === 'wall') return
       // Reverting an earlier optimistic resume first: the server state is the base.
       optimistic = null
       if (server.kind !== 'frozen') optimistic = { kind: 'frozen', heldMs: nowMs(server) }
