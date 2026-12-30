@@ -45,6 +45,7 @@ import { ForecastPreview } from '../components/preview'
 import { WEATHER_DESK_SKIN_KEY } from '../skin/weatherDeskTokens'
 import { fetchWeatherSite } from '../services/weatherSiteService'
 import { useStaffZones } from './hooks/useStaffZones'
+import { useStartingZone } from './hooks/useStartingZone'
 import { ConditionPicker } from './components/ConditionPicker'
 import { ProblemText, ReadinessSummary, ServerValidation } from './components/FieldProblem'
 import { ImageryField } from './components/ImageryField'
@@ -86,7 +87,7 @@ function isBlankForm(form: ForecastForm): boolean {
 function ForecastEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
-  const zones = useStaffZones()
+  const zones = useStaffZones({ freshOnMount: props.newDraftStart !== undefined })
   const [form, setForm] = useState<ForecastForm>(() => readForecastForm(draft.payload, timeZone))
   const [storedZones] = useState<readonly string[]>(() => (form.zoneSlug === '' ? [] : [form.zoneSlug]))
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
@@ -120,12 +121,36 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
 
   const zoneName = zones.zones?.find(zone => zone.slug === form.zoneSlug)?.name ?? form.zoneSlug
 
+  const nameOf = (slug: string) => zones.zones?.find(zone => zone.slug === slug)?.name
+  const generatedHeadline = (name: string) => `Forecast for ${name}`
+  // Link drafts only: the exact line generated with the link's zone, while it still follows the
+  // zone. `null` everywhere else, and for good once the controller has edited the headline.
+  const [followedLine, setFollowedLine] = useState<string | null>(null)
+  /** A blank headline gets a plain starting line; any other headline is left alone. */
+  const headlineFor = (name: string | undefined) => (
+    draft.headline.trim() === '' && name !== undefined ? { headline: generatedHeadline(name) } : {}
+  )
   const setZone = (slug: string) => {
-    const name = zones.zones?.find(zone => zone.slug === slug)?.name
-    // A blank headline gets a plain starting line the controller can edit.
-    const extra = draft.headline.trim() === '' && name !== undefined ? { headline: `Forecast for ${name}` } : {}
+    if (readOnly) return
+    // The controller's own choice ends the link's request.
+    props.newDraftStart?.settle()
+    const name = nameOf(slug)
+    let extra = headlineFor(name)
+    // Clearing the zone (no name) keeps both the headline and the followed line.
+    if (name !== undefined && draft.headline === followedLine) {
+      extra = { headline: generatedHeadline(name) }
+      setFollowedLine(extra.headline)
+    }
     commit({ ...form, zoneSlug: slug }, extra)
   }
+  useStartingZone(props.newDraftStart, zones, readOnly, zone => {
+    if (form.zoneSlug !== '') return undefined
+    const next: ForecastForm = { ...form, zoneSlug: zone.slug }
+    setForm(next)
+    const extra = headlineFor(zone.name)
+    setFollowedLine(extra.headline ?? null)
+    return { ...extra, payload: writeForecastPayload(next, timeZone) }
+  })
 
   const doClone = async () => {
     setClone('loading')
@@ -236,7 +261,10 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
             helperText={error('headline')
               ? <ProblemText message={error('headline') ?? ''} />
               : `${codePoints(draft.headline.trim())} of ${WEATHER_LIMITS.headlineMaxLength}. Stored and shown exactly as typed.`}
-            onChange={event => commit(form, { headline: event.target.value })}
+            onChange={event => {
+              if (event.target.value !== followedLine) setFollowedLine(null)
+              commit(form, { headline: event.target.value })
+            }}
             onBlur={touch('headline')}
             slotProps={{ htmlInput: { readOnly, 'data-testid': 'forecast-headline' } }}
           />
