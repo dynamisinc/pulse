@@ -190,6 +190,7 @@ import {
 } from '../engine'
 import { effectiveTimeoutAutoSend } from '../engine/models/effectiveTimeoutAutoSend'
 import { useSwampedSettingsPoll } from '../engine/hooks/useSwampedSettingsPoll'
+import { useEngineModeSync } from '../engine/hooks/useEngineModeSync'
 import type { ReplyTarget } from '@/features/social'
 import {
   SLOT_SPLIT_MIN_WIDTH_PX,
@@ -398,6 +399,8 @@ export function ControllerConsole(
   const swampedMode = effectiveTimeoutAutoSend(serverSwampedMode, consoleEngineSettings.settings)
   // No settings push exists: poll the settings in the BACKGROUND (and on tab-visible).
   useSwampedSettingsPoll(consoleEngineSettings.refreshInBackground)
+  // The kill switch follows the same reads, so a stop made by hand is known after a reload (#1103).
+  useEngineModeSync(consoleEngineSettings.settings, consoleEngineSettings.refreshInBackground)
   const engineControl = useEngineControl()
   const draftTimerCtx = useMemo(
     () => ({ exerciseId, timeZone, actingHumanId: identity.actingHumanId }),

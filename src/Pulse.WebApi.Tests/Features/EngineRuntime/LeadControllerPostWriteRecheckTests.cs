@@ -259,6 +259,22 @@ public sealed class LeadControllerPostWriteRecheckTests
     }
 
     [RequiresDockerFact]
+    public async Task RestoreToSuggest_LeadDemotedAfterTheGate_StopsTheEngineAgain_Returns403_AndRecordsNothing()
+    {
+        var harness = Build();
+        await using var _ = harness;
+        var state = harness.Autonomy.GetOrCreate(harness.ExerciseId);
+        state.EngageKillSwitch(KillSwitchMode.FullStop, "lead", 0);
+        harness.ArmClock(harness.DemoteLead);
+
+        var result = await harness.Service.RestoreToSuggestAsync(Input(harness.Lead), harness.Lead);
+
+        result.Outcome.Should().Be(EngineReviewOutcome.Forbidden);
+        state.IsGenerationStopped.Should().BeTrue("the stop is put back");
+        harness.Records.Should().BeEmpty("nothing net changed");
+    }
+
+    [RequiresDockerFact]
     public async Task Restore_LeadDemotedAfterTheGate_ReimposesTheDegradedClampWithItsReason_Returns403()
     {
         var harness = Build();

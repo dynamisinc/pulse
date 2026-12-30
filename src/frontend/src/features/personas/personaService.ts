@@ -205,7 +205,11 @@ const staffMockAdapter: AxiosAdapter = config => {
   return Promise.resolve({
     data: SEEDED_PERSONAS
       .filter(persona => includeArchived || persona.archived !== true)
-      .map(withMockFollowEdges),
+      .map(withMockFollowEdges)
+      // The one mock persona that a participant plays (`personaLifecycleMock`).
+      .map(persona => (persona.handle === 'dreyes_fh'
+        ? { ...persona, heldByParticipant: true }
+        : persona)),
     status: 200,
     statusText: 'OK',
     headers: {},
@@ -291,13 +295,15 @@ export async function resolvePersonas(): Promise<Persona[]> {
 }
 
 /**
- * True for an account the server made for a participant when they were added to the roster: a
- * bare, uncastable human nobody on staff wrote (`CitizenPersonaFactory`). The contract has no
- * explicit flag, so this only decides ORDER; never gate behaviour on it.
+ * True for a participant's account in the ORDER below: one that somebody plays now, or one the
+ * server made for a participant (a bare, uncastable human nobody on staff wrote,
+ * `CitizenPersonaFactory`), who may have been removed since. For anything but order, read
+ * `heldByParticipant`.
  */
 function looksLikeParticipantAccount(persona: StaffPersona): boolean {
-  return persona.kind === 'human' && persona.castable === false
-    && persona.createdByStaff !== true && !persona.bio
+  return persona.heldByParticipant === true
+    || (persona.kind === 'human' && persona.castable === false
+      && persona.createdByStaff !== true && !persona.bio)
 }
 
 /**

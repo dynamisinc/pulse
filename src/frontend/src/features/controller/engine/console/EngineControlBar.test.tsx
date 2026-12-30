@@ -16,7 +16,7 @@
  * Rendered through the REAL `ExerciseContextProvider` (mirrors
  * `ReviewQueue.test.tsx`).
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThemeProvider } from '@mui/material/styles'
 import { cobraTheme } from '@/theme/cobraTheme'
@@ -30,6 +30,8 @@ import { engineControlStore } from '../hooks/useEngineControl'
 import { engineSettingsStore, type EngineSettingsDto } from '../hooks/useEngineSettings'
 import { ReviewQueue } from '../components/ReviewQueue'
 import { EngineControlBar } from './EngineControlBar'
+import { PausePill } from '../../components/steering/PausePill'
+import { resetPauseStateForTest } from '../../hooks/usePauseState'
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
 // session, and this suite mounts none, so the read-only gate is fixed to "controller" here.
@@ -209,5 +211,59 @@ describe('EngineControlBar — the "Live" label honestly states the TRUE effecti
     const killSwitch = screen.getByTestId('engine-kill-switch')
     expect(killSwitch).toHaveTextContent('ENGINE · LIVE (SUGGEST)')
     expect(killSwitch).not.toHaveTextContent('DELAYED-AUTO')
+  })
+})
+
+describe('EngineControlBar and the pause pill use one name for one state (#1103)', () => {
+  afterEach(() => resetPauseStateForTest())
+
+  async function pauseWith(tier: 'engine' | 'freeze') {
+    fireEvent.click(screen.getByTestId('pause-pill'))
+    fireEvent.click(within(screen.getByTestId(`pause-tier-option-${tier}`)).getByRole('radio'))
+    fireEvent.click(screen.getByTestId('pause-apply'))
+    if (tier === 'freeze') fireEvent.click(screen.getByTestId('pause-freeze-confirm-button'))
+  }
+
+  function renderBarAndPill() {
+    render(
+      <ThemeProvider theme={cobraTheme}>
+        <ExerciseContextProvider><EngineControlBar /><PausePill /></ExerciseContextProvider>
+      </ThemeProvider>,
+    )
+  }
+
+  it('Pause engine reads PAUSED, not STOPPED, and points to Resume', async () => {
+    renderBarAndPill()
+    const killSwitch = await screen.findByTestId('engine-kill-switch')
+    await pauseWith('engine')
+
+    expect(screen.getByTestId('pause-pill')).toHaveTextContent('ENGINE PAUSED')
+    expect(killSwitch).toHaveTextContent('ENGINE · PAUSED')
+    expect(killSwitch).toHaveAccessibleName('ENGINE · PAUSED — resume with the pause control')
+    expect(killSwitch).toBeDisabled()
+  })
+
+  it('an engine a person had stopped still reads STOPPED under a pause', async () => {
+    renderBarAndPill()
+    const killSwitch = await screen.findByTestId('engine-kill-switch')
+    fireEvent.click(killSwitch)
+    fireEvent.click(killSwitch)
+    await pauseWith('engine')
+
+    expect(screen.getByTestId('pause-pill')).toHaveTextContent('ENGINE PAUSED')
+    expect(killSwitch).toHaveTextContent('ENGINE · STOPPED')
+    expect(killSwitch).toBeDisabled()
+    expect(killSwitch).toHaveAttribute('title', expect.stringContaining('stays stopped'))
+  })
+
+  it('a Freeze says the engine is paused and still lets it be stopped before Resume', async () => {
+    renderBarAndPill()
+    const killSwitch = await screen.findByTestId('engine-kill-switch')
+    await pauseWith('freeze')
+
+    expect(killSwitch).toHaveTextContent('ENGINE · LIVE (PAUSED)')
+    fireEvent.click(killSwitch)
+    fireEvent.click(killSwitch)
+    expect(killSwitch).toHaveTextContent('ENGINE · STOPPED')
   })
 })

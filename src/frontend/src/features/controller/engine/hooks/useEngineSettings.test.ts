@@ -40,7 +40,8 @@ import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { useControllerIdentity, type ControllerIdentity } from '../../identity/controllerIdentity'
 import * as engineSettingsActions from '../services/engineSettingsActions'
 import type { EngineSettingsDto } from '../services/engineSettingsActions'
-import { engineSettingsStore, useEngineSettings } from './useEngineSettings'
+import { engineControlStore } from './useEngineControl'
+import { engineSettingsStore, settingsReadAt, useEngineSettings } from './useEngineSettings'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: vi.fn(),
@@ -252,6 +253,20 @@ describe('useEngineSettings — per-exercise scoping (COR-001)', () => {
 describe('useEngineSettings — live mode (USE_MOCK_DATA=false)', () => {
   beforeEach(() => {
     mockFlag.useMockData = false
+  })
+
+  it('records the kill switch\'s revision at the moment a read is asked for, not when it lands', async () => {
+    mockFlag.useMockData = false
+    let answer: (settings: EngineSettingsDto) => void = () => undefined
+    mockedGetSettings.mockReturnValue(new Promise(done => { answer = done }))
+    const revision = vi.spyOn(engineControlStore, 'modeRevision').mockReturnValue(3)
+
+    const { result } = renderHook(() => useEngineSettings())
+    revision.mockReturnValue(5) // the switch is pressed, and answered, while the read is out
+    await act(async () => { answer(dto()) })
+
+    expect(settingsReadAt(result.current.settings)).toBe(3)
+    revision.mockRestore()
   })
 
   it('fetches GET /api/engine/settings once per exercise, reflecting loading then ready', async () => {

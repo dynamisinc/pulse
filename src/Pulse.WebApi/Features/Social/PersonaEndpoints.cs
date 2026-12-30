@@ -515,6 +515,14 @@ public sealed class StaffPersonaResponseDto
     public required bool Castable { get; init; }
 
     /// <summary>
+    /// Whether a participant plays this persona: an active <c>participant</c> or <c>pio</c> enrollment names it (#1102).
+    /// Staff lists keep such accounts apart from the simulated cast, so a pick by mistake cannot put words in a real
+    /// person's mouth. STAFF-ONLY (XC-002): a participant never learns which accounts are people.
+    /// </summary>
+    [JsonPropertyName("heldByParticipant")]
+    public required bool HeldByParticipant { get; init; }
+
+    /// <summary>
     /// Projects a persisted <see cref="Data.Entities.Persona"/> to the staff shape — the participant fields
     /// plus the authoring fields, including <see cref="Data.Entities.Persona.Castable"/> (#971).
     /// </summary>
@@ -523,13 +531,15 @@ public sealed class StaffPersonaResponseDto
     /// <param name="outboundFollowEdges">The persona's REAL outbound follow-edge count.</param>
     /// <param name="avatarUrl">The signed avatar URL, or <c>null</c> when the persona has no avatar.</param>
     /// <param name="bannerUrl">The signed banner URL, or <c>null</c> when the persona has no banner.</param>
+    /// <param name="heldByParticipant">Whether an active participant enrollment names the persona (#1102).</param>
     /// <returns>The staff-facing projection of <paramref name="persona"/>.</returns>
     public static StaffPersonaResponseDto FromPersona(
         Data.Entities.Persona persona,
         int inboundFollowEdges = 0,
         int outboundFollowEdges = 0,
         string? avatarUrl = null,
-        string? bannerUrl = null)
+        string? bannerUrl = null,
+        bool heldByParticipant = false)
     {
         ArgumentNullException.ThrowIfNull(persona);
 
@@ -560,6 +570,7 @@ public sealed class StaffPersonaResponseDto
             Backstory = persona.Backstory,
             Archived = persona.ArchivedAt is not null,
             Castable = persona.Castable,
+            HeldByParticipant = heldByParticipant,
         };
     }
 }

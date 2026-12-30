@@ -11,14 +11,15 @@ using Pulse.WebApi.Features.Identity.RoleMatrix;
 /// <summary>
 /// The LEAD-controller gate on the engine's autonomy RAISES (identity-auth-roles/17; ADMIN-IDENTITY-MODEL §1.1, §8.2 and
 /// §12 Option A, signed off by Tom 2026-10-16) — a sibling of <see cref="EngineCockpitControllerRoleFilter"/>, composed
-/// AFTER it on the five covered routes: <c>POST /api/engine/autonomy/swamped-mode</c>, <c>/api/engine/autonomy/restore</c>,
+/// AFTER it on the covered routes: <c>POST /api/engine/autonomy/swamped-mode</c>, <c>/api/engine/autonomy/restore</c>,
+/// <c>/api/engine/autonomy/restore-to-suggest</c>,
 /// <c>/api/engine/settings/autonomy-default</c>, <c>/api/engine/settings/tier-policy</c> and
 /// <c>/api/engine/generation-provider/restore</c>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Raise-only.</b> Swamped mode ON (any <c>enabled:true</c>, whatever the current state), an autonomy default above
-/// the current one, a tier policy towards more engine autonomy, and either restore are RAISES and need the lead. For
+/// the current one, a tier policy towards more engine autonomy, and any restore are RAISES and need the lead. For
 /// the autonomy default and the tier policy this filter is only a cheap first line: the service re-judges the raise
 /// against the state it then compare-and-sets (Gate-1 WR-001), so a concurrent lower between this read and the write
 /// cannot slip a non-lead raise through. Everything else — swamped off, autonomy down, a no-op, and the never-gated kill switch and
@@ -92,7 +93,7 @@ public sealed class LeadControllerRaiseFilter : IEndpointFilter
         return registry is null || RankTier(requested) > RankTier(registry.GetMode(exerciseId));
     });
 
-    /// <summary><c>autonomy/restore</c> and <c>generation-provider/restore</c>: always a raise.</summary>
+    /// <summary><c>autonomy/restore</c>, <c>autonomy/restore-to-suggest</c> and <c>generation-provider/restore</c>: always a raise.</summary>
     public static LeadControllerRaiseFilter AlwaysRaise { get; } = new((_, _) => true);
 
     /// <inheritdoc />

@@ -73,7 +73,7 @@
  * `kill-switch`/`restore` wiring.
  *
  * Leaving the tier RESTORES THE DISPLACED POSITION, not a hard-coded `'live'`:
- * entering remembers whatever the kill switch was on (`engineModeBeforePause`)
+ * entering remembers whatever the kill switch was on (`displacedEngineMode`)
  * and any exit weaker than `freeze` puts it back. So a controller who had chosen
  * SUGGEST-ONLY gets SUGGEST-ONLY back (never an automatic autonomy RAISE, §8.2
  * "only humans raise"), and `engine -> freeze -> running` cannot strand the bar
@@ -269,6 +269,19 @@ export interface PauseState {
   readonly refusal: PauseRefusal | null
   /** Dismisses the current refusal notice (the controller has read it). */
   readonly dismissRefusal: () => void
+  /**
+   * Where Resume will leave the AI engine (#1103), so the console can say it BEFORE the press:
+   * the position the pause displaced, else the engine's own current one. `'unknown'` until the
+   * position has been read from the server; `null` when no pause holds the engine.
+   */
+  readonly engineAfterResume: EngineMode | 'unknown' | null
+  /** The pause (not a person at the kill switch) is what holds the engine stopped. */
+  readonly holdsEngine: boolean
+  /**
+   * The pause found the engine already stopped by a person, or could not tell. Resume leaves it
+   * stopped, so the engine bar keeps saying STOPPED rather than PAUSED.
+   */
+  readonly stoppedBeforePause: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +293,16 @@ interface PauseStoreState {
   readonly overlayRegister: OverlayRegister
   /** The last server refusal to surface, or `null`. Ambient like the tier itself. */
   readonly refusal: PauseRefusal | null
+  /**
+   * The kill-switch position the pause machine displaced when it stopped the
+   * engine, or `null` when it owes no restore. Non-null means "the `engine` tier
+   * (possibly since escalated to `freeze`) is holding the engine stopped and must
+   * put this position back on the way out", so Resume restores the controller's
+   * OWN pre-pause choice (e.g. SUGGEST-ONLY, or a stop made by hand) rather than
+   * raising the engine to LIVE, and `engine -> freeze -> running` cannot leave the
+   * bar stuck at STOP while the pill reads RUNNING.
+   */
+  readonly displacedEngineMode: EngineMode | null
 }
 
 /** A completed tier transition, returned so the hook can emit telemetry with context. */
@@ -302,6 +325,7 @@ let storeState: PauseStoreState = {
   tier: 'running',
   overlayRegister: 'out-of-fiction',
   refusal: null,
+  displacedEngineMode: null,
 }
 const storeListeners = new Set<() => void>()
 
@@ -385,20 +409,48 @@ function currentOverlayRegister(): OverlayRegister {
   return storeState.overlayRegister
 }
 
-/**
- * The kill-switch position the pause machine displaced when it stopped the
- * engine, or `null` when it owes no restore. Non-null means "the `engine` tier
- * (possibly since escalated to `freeze`) is holding the engine stopped and must
- * put this position back on the way out" — so Resume restores the controller's
- * OWN pre-pause choice (e.g. SUGGEST-ONLY) rather than automatically raising the
- * engine to LIVE, and `engine -> freeze -> running` cannot leave the bar stuck
- * at STOP while the pill reads RUNNING.
- */
-let engineModeBeforePause: EngineMode | null = null
+/** Records (or clears) the kill-switch position the pause machine owes back. */
+function setDisplacedEngineMode(mode: EngineMode | null): void {
+  if (storeState.displacedEngineMode === mode) return
+  storeState = { ...storeState, displacedEngineMode: mode }
+  emitStoreChange()
+}
 
-/** The server answered, and this controller may not do it (`403`). */
-function isForbidden(reason: unknown): boolean {
-  return isAxiosError(reason) && reason.response?.status === 403
+/** From least to most AI. */
+const ENGINE_MODE_ORDER: readonly EngineMode[] = ['stop', 'suggest-only', 'live']
+
+/**
+ * The server says which position "Pause engine" really replaced. Another controller may have
+ * lowered the engine since this console last read it, and Resume must not undo that (#1103). It
+ * only ever lowers the remembered position.
+ */
+function lowerDisplacedEngineMode(previous: EngineMode | undefined): void {
+  const remembered = storeState.displacedEngineMode
+  if (remembered === null || previous === undefined) return
+  if (ENGINE_MODE_ORDER.indexOf(previous) < ENGINE_MODE_ORDER.indexOf(remembered)) {
+    setDisplacedEngineMode(previous)
+  }
+}
+
+/** "Pause engine" has stopped the engine here, and the server has not answered yet. */
+let pauseStopUnanswered = false
+
+/**
+ * A Resume pressed before that answer. It waits, because the answer says which position the pause
+ * replaced: restoring earlier could start an engine another controller had just stopped (#1103).
+ */
+let restoreOnAnswer: (() => void) | null = null
+
+/** The kill-switch press "Pause engine" made. Resume lifts that one, never a stop made since. */
+let pauseStopStamp: string | undefined
+
+/**
+ * The server keeps the engine stopped: this controller may not start it (`403`), or somebody has
+ * stopped it again since the pause (`409`).
+ */
+function leavesEngineStopped(reason: unknown): boolean {
+  const status = isAxiosError(reason) ? reason.response?.status : undefined
+  return status === 403 || status === 409
 }
 
 /**
@@ -416,18 +468,60 @@ function applyEngineTierMode(
   onRejected?: (reason: unknown) => void,
 ): void {
   if (transition.to === 'engine') {
-    engineModeBeforePause ??= engineControlStore.getSnapshot(exerciseId).mode
-    setEngineMode('stop', { onRejected })
+    if (storeState.displacedEngineMode === null) {
+      // A position this console never read is not remembered as LIVE: Resume would then start AI
+      // that somebody had stopped (#1103). Unknown means "leave it stopped".
+      const { mode, modeKnown } = engineControlStore.getSnapshot(exerciseId)
+      setDisplacedEngineMode(modeKnown || USE_MOCK_DATA ? mode : 'stop')
+    }
+    restoreOnAnswer = null
+    // Already stopped here: nothing is posted, so there is no (new) answer to wait for.
+    const posts = !USE_MOCK_DATA && engineControlStore.getSnapshot(exerciseId).mode !== 'stop'
+    if (posts) {
+      pauseStopUnanswered = true
+      pauseStopStamp = undefined
+    }
+    const generation = sessionGeneration
+    const answered = (): void => {
+      if (generation !== sessionGeneration) return
+      pauseStopUnanswered = false
+      const restore = restoreOnAnswer
+      restoreOnAnswer = null
+      // Not when somebody has used the engine switch here meanwhile: that press is newer.
+      if (engineControlStore.getSnapshot(exerciseId).mode === 'stop') restore?.()
+      else if (restore) setDisplacedEngineMode(null)
+    }
+    setEngineMode('stop', {
+      onApplied: receipt => {
+        if (generation === sessionGeneration) {
+          pauseStopStamp = receipt?.stamp
+          lowerDisplacedEngineMode(receipt?.replaced)
+        }
+        answered()
+      },
+      onRejected: reason => {
+        answered()
+        onRejected?.(reason)
+      },
+    })
+    return
+  }
+
+  if (transition.to === 'freeze') {
+    restoreOnAnswer = null
     return
   }
 
   // Any tier that is not `engine` and not `freeze` means the pause machine no
   // longer holds the engine down — hand the controller's own position back.
-  if (transition.to !== 'freeze' && engineModeBeforePause !== null) {
-    const restore = engineModeBeforePause
-    engineModeBeforePause = null
-    setEngineMode(restore, { onRejected })
+  const restore = (): void => {
+    const mode = storeState.displacedEngineMode
+    if (mode === null) return
+    setDisplacedEngineMode(null)
+    setEngineMode(mode, { onRejected, ifStamp: pauseStopStamp })
   }
+  if (pauseStopUnanswered) restoreOnAnswer = restore
+  else restore()
 }
 
 /**
@@ -494,11 +588,13 @@ let supersedeSequence = 0
  * Reads the server's pause tier and adopts it, silently (no telemetry, no POST). The live-mode
  * mount resync below runs it once per runtime; a read-only console (demo-feedback story 11,
  * `access/useReadOnlyRefresh`) also runs it on an interval, because an evaluator never acts and
- * would otherwise keep the tier it saw on load. A no-op under mock data (the mock tier is the
- * in-tab store itself). Never rejects.
+ * would otherwise keep the tier it saw on load, and so does a controller's console
+ * (`usePauseTierRefresh`), because only a freeze is pushed. A no-op under mock data (the mock tier
+ * is the in-tab store itself), and while this console's own change is unanswered, when the server
+ * may still give the old tier. Never rejects.
  */
 export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
-  if (USE_MOCK_DATA) return Promise.resolve()
+  if (USE_MOCK_DATA || pendingTierPosts > 0) return Promise.resolve()
   const startedAt = supersedeSequence
   noteServerFreeze()
   const freezeChangesAtStart = freezeChanges
@@ -516,29 +612,13 @@ export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
       const adopted = applyTierSequenced(authoritativeTier(server))
       if (!adopted) return
 
-      if (adopted.transition.to === 'engine') {
-        // KNOWN GAP (world-steering follow-up, out of scope here): a FRESH
-        // console has no memory of the position another controller's
-        // Pause-engine displaced, so `engineModeBeforePause` seeds from this
-        // runtime's own default ('live'). A later Resume from this console can
-        // therefore restore 'live' over a suggest-only that predated it. Fixing
-        // it needs the kill-switch position itself to be server-authoritative
-        // (the frontend/backend autonomy-model alignment tracked separately),
-        // not more local memory.
-        engineModeBeforePause ??= engineControlStore.getSnapshot(exerciseId).mode
-        engineControlStore.adoptServerMode(exerciseId, 'stop')
-      } else if (
-        adopted.transition.to !== 'freeze' &&
-        (engineModeBeforePause !== null || adopted.transition.from === 'engine')
-      ) {
-        // The server LEFT the engine tier (story 11 Gate-1 L-B; a read-only console polls this):
-        // the silent mirror of `applyEngineTierMode`'s restore. The pause payload carries no
-        // kill-switch position, so the engine goes back to the position the engine tier
-        // displaced, or `live` when this runtime never saw it (a console opened mid-pause).
-        // `freeze` keeps the engine stopped and the debt, exactly as the controller path does.
-        const restore = engineModeBeforePause ?? 'live'
-        engineModeBeforePause = null
-        engineControlStore.adoptServerMode(exerciseId, restore)
+      // The pause payload carries no kill-switch position, so nothing about the engine is
+      // assumed from it (#1103): the console re-reads the engine settings on every tier change
+      // (`useEngineModeSync`), and that read says whether the engine is stopped. A position this
+      // console owed back is dropped once somebody else ended the pause, because the restore was
+      // theirs to make.
+      if (adopted.transition.to === 'running' || adopted.transition.to === 'injects') {
+        setDisplacedEngineMode(null)
       }
     })
     .catch(() => {
@@ -592,12 +672,19 @@ function followServerFreeze(exerciseId: string): void {
 export function resetPauseStateForTest(): void {
   if (storeState.tier === 'freeze') pausableExerciseClock.resume()
   serverExerciseClock.clearOptimistic()
-  storeState = { tier: 'running', overlayRegister: 'out-of-fiction', refusal: null }
+  storeState = {
+    tier: 'running',
+    overlayRegister: 'out-of-fiction',
+    refusal: null,
+    displacedEngineMode: null,
+  }
   resyncStarted = false
   supersedeSequence = 0
-  engineModeBeforePause = null
   transitionSequence = 0
   pendingTierPosts = 0
+  pauseStopUnanswered = false
+  pauseStopStamp = undefined
+  restoreOnAnswer = null
   lastFrozen = null
   followInFlight = false
   emitStoreChange()
@@ -614,11 +701,18 @@ export function resetPauseStateForTest(): void {
 function resetPauseStateForSession(): void {
   if (storeState.tier === 'freeze') pausableExerciseClock.resume()
   serverExerciseClock.clearOptimistic()
-  storeState = { tier: 'running', overlayRegister: 'out-of-fiction', refusal: null }
+  storeState = {
+    tier: 'running',
+    overlayRegister: 'out-of-fiction',
+    refusal: null,
+    displacedEngineMode: null,
+  }
   resyncStarted = false
-  engineModeBeforePause = null
   sessionGeneration++
   pendingTierPosts = 0
+  pauseStopUnanswered = false
+  pauseStopStamp = undefined
+  restoreOnAnswer = null
   followInFlight = false
   lastFrozen = null
   transitionSequence++
@@ -647,7 +741,7 @@ export function usePauseState(): PauseState {
 
   // The #337 kill switch — composed, not duplicated, so ENGINE PAUSED and
   // <EngineControlBar> read the ONE engineControlStore snapshot (see header).
-  const { setMode: setEngineMode } = useEngineControl()
+  const { setMode: setEngineMode, mode: engineMode, modeKnown } = useEngineControl()
 
   const state = useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot)
 
@@ -718,10 +812,10 @@ export function usePauseState(): PauseState {
    */
   const reconcileAfterFailure = useCallback(
     (transition: PauseTransition, sequence: number) => {
-      if (!isLatest(sequence)) return
-      fetchPauseTier()
+      if (!isLatest(sequence)) return undefined
+      return fetchPauseTier()
         .then(server => settleFromServer(server, sequence))
-        .catch(() => revertLocally(transition, sequence))
+        .catch(() => { revertLocally(transition, sequence) })
     },
     [settleFromServer, revertLocally],
   )
@@ -786,9 +880,10 @@ export function usePauseState(): PauseState {
       // under a pill still reading ENGINE PAUSED is exactly the contradiction AC3
       // forbids, so the two must still move together.
       applyEngineTierMode(exerciseId, transition, setEngineMode, reason => {
-        // Only the lead may start the engine again. Anyone else's Resume still stands, with the
-        // engine left stopped: taking the tier back would freeze the world again under everybody.
-        if (transition.to !== 'engine' && isForbidden(reason)) return
+        // Only the lead may start the engine again, and nobody's Resume undoes a newer stop. The
+        // Resume still stands, with the engine left stopped: taking the tier back would freeze the
+        // world again under everybody.
+        if (transition.to !== 'engine' && leavesEngineStopped(reason)) return
 
         const reverted = revertLocally(transition, sequence)
         if (!reverted || USE_MOCK_DATA) return
@@ -836,9 +931,10 @@ export function usePauseState(): PauseState {
           const refusal = asPauseTierRefusal(error)
           if (refusal) {
             handleRefusal(transition, sequence, refusal.outcome, refusal.reason)
-            return
+            return undefined
           }
-          reconcileAfterFailure(transition, sequence)
+          // Returned, so this change counts as unanswered until the question is settled.
+          return reconcileAfterFailure(transition, sequence)
         })
         .finally(() => {
           if (generation !== sessionGeneration) return
@@ -897,6 +993,14 @@ export function usePauseState(): PauseState {
     setRefusal(null)
   }, [])
 
+  const engineHalted = state.tier === 'engine' || state.tier === 'freeze'
+  const engineAfterResume = !engineHalted
+    ? null
+    : state.displacedEngineMode ?? (modeKnown ? engineMode : 'unknown')
+  const holdsEngine = state.tier === 'engine'
+    || (state.tier === 'freeze' && state.displacedEngineMode !== null)
+  const stoppedBeforePause = holdsEngine && state.displacedEngineMode === 'stop'
+
   return useMemo<PauseState>(
     () => ({
       tier: state.tier,
@@ -909,6 +1013,9 @@ export function usePauseState(): PauseState {
       setOverlayRegister,
       refusal: state.refusal,
       dismissRefusal,
+      engineAfterResume,
+      holdsEngine,
+      stoppedBeforePause,
     }),
     [
       state.tier,
@@ -918,6 +1025,9 @@ export function usePauseState(): PauseState {
       resume,
       setOverlayRegister,
       dismissRefusal,
+      engineAfterResume,
+      holdsEngine,
+      stoppedBeforePause,
     ],
   )
 }

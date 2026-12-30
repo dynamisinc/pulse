@@ -413,6 +413,7 @@ public sealed class RoleMatrixTests
         Probe("POST /api/engine/generation-provider/cut-to-fake", ControllerOnly, $"{{{Acting}}}");
         Probe("POST /api/engine/autonomy/swamped-mode", LeadOnly, $"{{\"enabled\":true,{Acting}}}");
         Probe("POST /api/engine/autonomy/restore", LeadOnly, $"{{{Acting}}}");
+        Probe("POST /api/engine/autonomy/restore-to-suggest", LeadOnly, $"{{{Acting}}}");
         Probe("POST /api/engine/settings/autonomy-default", LeadOnly, $"{{\"level\":\"delayed-auto\",{Acting}}}");
         Probe("POST /api/engine/settings/tier-policy", LeadOnly, $"{{\"mode\":\"auto\",{Acting}}}", tierBefore: TierPolicyMode.Ambient);
         Probe("POST /api/engine/generation-provider/restore", LeadOnly, $"{{{Acting}}}");

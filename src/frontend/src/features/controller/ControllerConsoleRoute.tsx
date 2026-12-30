@@ -121,17 +121,20 @@
 
 import { memo, useCallback, useMemo } from 'react'
 import type { ReplyTarget } from '@/features/social'
-import { useExerciseContext, type ExerciseStatus } from '@/core/exerciseContext'
+import { useExerciseContext } from '@/core/exerciseContext'
 import { ToolstripProvider, useToolstrip } from '@/features/staffShell/toolRegistry'
 import { StaffShellFrame } from '@/features/staffShell/StaffShellFrame'
 import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
+import { WORLD_RUNNING_STATUSES } from '@/features/staffShell/components/useHeaderPauseTier'
 import { pauseStatePillConfig } from '@/features/staffShell/components/statePillConfig'
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { PreviewProvider, usePreview } from '@/features/staffShell/previewContext'
 import { PreviewAsParticipant } from '@/features/staffShell/components/PreviewAsParticipant'
+import { useCanControl } from './access'
 import { ActiveAlertsStrip } from './alerts/ActiveAlertsStrip'
 import { ExerciseLifecycleControl } from './lifecycle'
 import { usePauseState } from './hooks/usePauseState'
+import { usePauseTierRefresh } from './hooks/usePauseTierRefresh'
 import { postStore } from '@/features/social/services/postStore'
 import { EngineDraftEditComposer, type ReviewQueueEditSlotProps } from './engine'
 import { ControllerConsole, type ConsoleSlotContext } from './components/ControllerConsole'
@@ -355,21 +358,13 @@ function ConsoleWorkArea() {
 }
 
 /**
- * The lifecycle statuses in which the WORLD IS RUNNING - the only ones a pause tier describes. A
- * tier (INJECTS / ENGINE PAUSED, WORLD FROZEN) means "the exercise is live but held"; before
- * StartEx there is nothing to hold (the server refuses a Freeze then) and after EndEx there is
- * nothing left running. `paused` is the lifecycle's own held state and `active` its legacy alias.
- */
-const WORLD_RUNNING_STATUSES: readonly ExerciseStatus[] = ['live', 'paused', 'active']
-
-/**
  * The staff header for the console: the shared `StaffHeader` with its exercise-
  * state pill driven by the world-steering tiered-pause tier (D7-010) — while a
  * tier is active AND THE WORLD IS RUNNING the pill shows INJECTS PAUSED / ENGINE
  * PAUSED / WORLD FROZEN (amber), otherwise the lifecycle status (LIVE / STAGED /
- * ENDEX / …). Reads `usePauseState()` here (inside the provider stack) rather
- * than in the shared header, so the header stays free of the controller-only
- * pause/identity seam.
+ * ENDEX / …). Reads `usePauseState()` here (inside the provider stack), so
+ * the pill moves at once with this console's own pause control; other staff pages
+ * let the shared header read the tier from the server (#1103).
  *
  * WHY THE TIER ONLY OVERRIDES WHILE THE WORLD IS RUNNING (Gate-2 W-2). The override wins over the
  * lifecycle status, and a tier set before EndEx is still recorded after it - so without this rule
@@ -382,13 +377,15 @@ const WORLD_RUNNING_STATUSES: readonly ExerciseStatus[] = ['live', 'paused', 'ac
  */
 function ConsoleStaffHeader() {
   const { isPaused, label } = usePauseState()
+  // A read-only console re-reads the tier itself, together with the engine settings.
+  usePauseTierRefresh(useCanControl())
   const { status } = useExerciseContext()
   const { active, toggle } = usePreview()
   const showTier = isPaused && WORLD_RUNNING_STATUSES.includes(status)
   return (
     <StaffHeader
       surfaceName="Controller Console"
-      stateOverride={showTier ? pauseStatePillConfig(label) : undefined}
+      stateOverride={showTier ? pauseStatePillConfig(label) : null}
       previewActive={active}
       onTogglePreview={toggle}
     />
