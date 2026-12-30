@@ -7,14 +7,14 @@ import { useEffect } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/core/auth'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { api } from '@/core/services/api'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
-import { registerChannel } from '@/features/channels/routing'
+import { getRegisteredChannels, registerChannel } from '@/features/channels/routing'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import { ChannelRouter } from '@/features/participant-shell/channelRouter'
 import { isWatermarkRequired } from '@/features/participant-shell/chromeConfig'
@@ -83,6 +83,15 @@ for (const id of ['social', 'news'] as const) {
 const realGet = api.get.bind(api)
 let portalFails = false
 let portalCalls = 0
+
+// The portal page loads on demand. Compiling it inside a test's 5 s `findBy*` wait is slow on a
+// loaded machine, so it is loaded here, under its own timeout, and the page renders straight away.
+// `preload` never rejects: a failed load leaves the page to load on demand, as in the app.
+beforeAll(async () => {
+  const preload = getRegisteredChannels().find(channel => channel.id === 'portal')?.preload
+  if (preload === undefined) throw new Error('The portal channel is not registered with a preload')
+  await preload()
+}, 60_000)
 
 beforeEach(() => {
   state.session = SHARED

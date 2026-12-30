@@ -11,7 +11,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runSessionResets } from '@/core/auth/sessionReset'
 import { api } from '@/core/services/api'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
@@ -83,6 +83,15 @@ stubChannel('news')
 stubChannel('press')
 stubChannel('weather')
 registerFixtureModules()
+
+// The portal page loads on demand. Compiling it inside a test's 5 s `findBy*` wait is slow on a
+// loaded machine, so it is loaded here, under its own timeout, and the page renders straight away.
+// `preload` never rejects: a failed load leaves the page to load on demand, as in the app.
+beforeAll(async () => {
+  const preload = getRegisteredChannels().find(channel => channel.id === 'portal')?.preload
+  if (preload === undefined) throw new Error('The portal channel is not registered with a preload')
+  await preload()
+}, 60_000)
 
 beforeEach(() => {
   session.current = { accountId: 'acct-17', actingHumanId: 'human-17', isReadOnly: false }
