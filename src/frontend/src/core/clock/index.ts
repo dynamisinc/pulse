@@ -20,7 +20,7 @@ export {
   formatScenarioTime,
   useScenarioTime,
   useRelativeScenarioTime,
-  useScenarioClockNotStarted,
+  useScenarioClockStatus,
 } from './scenarioTime'
 export type {
   ScenarioTimeFormat,
@@ -33,9 +33,9 @@ export {
   setExerciseClock,
   resetExerciseClock,
   isWallMirroringExerciseClock,
-  isScenarioClockNotStarted,
+  getScenarioClockStatus,
 } from './exerciseClock'
-export type { IExerciseClock } from './exerciseClock'
+export type { IExerciseClock, ScenarioClockStatus } from './exerciseClock'
 
 export {
   serverExerciseClock,

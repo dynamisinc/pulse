@@ -68,6 +68,7 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
   return {
     tier,
     label: labels[tier],
+    clockStatus: 'started',
     isPaused: tier !== 'running',
     isFrozen: tier === 'freeze',
     overlayRegister: 'out-of-fiction',
@@ -83,8 +84,19 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
 }
 
 describe('PausePill — active-tier display (NFR-001: text + icon, never colour-only)', () => {
+  it('says CHECKING CLOCK, with a clock icon, while the server clock has not been read yet (F4)', () => {
+    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CHECKING CLOCK', clockStatus: 'unknown' }))
+    renderWithTheme(<PausePill />)
+
+    const pill = screen.getByTestId('pause-pill')
+    expect(pill).toHaveTextContent('CHECKING CLOCK')
+    expect(pill).not.toHaveTextContent('RUNNING')
+    expect(pill.querySelector('svg[data-icon="clock"]')).not.toBeNull()
+    expect(pill.querySelector('svg[data-icon="play"]')).toBeNull()
+  })
+
   it('says CLOCK NOT STARTED, with a clock icon rather than play, while the scenario clock has not started (F4)', () => {
-    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CLOCK NOT STARTED' }))
+    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CLOCK NOT STARTED', clockStatus: 'notStarted' }))
     renderWithTheme(<PausePill />)
 
     const pill = screen.getByTestId('pause-pill')

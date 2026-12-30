@@ -496,9 +496,7 @@ describe('StaffHeader — primary-emphasis text INHERITS its color rather than h
 
     const pulseLabel = screen.getByText('PULSE')
     const exerciseNameLabel = await screen.findByText('Bay Shield 2026')
-    const scenarioClockDigits = screen
-      .getByTestId('staff-header-scenario-clock')
-      .querySelector('[aria-labelledby="staff-header-scenario-clock-label"]')
+    const scenarioClockDigits = screen.queryByTestId('staff-header-scenario-clock-value')
 
     expect(scenarioClockDigits).not.toBeNull()
     expect(getComputedStyle(pulseLabel).color).toBe('rgb(10, 20, 30)')
@@ -577,9 +575,10 @@ describe('StaffHeader — a scenario clock the server has not started (F4)', () 
     expect(slot).toHaveTextContent('SCENARIO')
     expect(slot).toHaveTextContent('Clock not started')
     expect(slot).not.toHaveTextContent('10:00:00')
-    // Named by its SCENARIO label, so a screen reader hears "SCENARIO, Clock not started".
+    // The SCENARIO label names the group holding the value (ARIA 1.2: never a <p>).
+    expect(screen.getByRole('group', { name: 'SCENARIO' })).toHaveTextContent('Clock not started')
     expect(screen.getByTestId('staff-header-scenario-clock-not-started'))
-      .toHaveAttribute('aria-labelledby', 'staff-header-scenario-clock-label')
+      .not.toHaveAttribute('aria-labelledby')
   })
 
   it('shows the scenario time as soon as the server reports the clock started', () => {
@@ -604,7 +603,40 @@ describe('StaffHeader — a scenario clock the server has not started (F4)', () 
     expect(slot).not.toHaveTextContent('Clock not started')
   })
 
-  it('keeps the digits before the first read and on a clock with no server source (mock mode)', () => {
+  it('shows a neutral --:--:-- before the first read, never the wall time', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
+    serverExerciseClock.reset()
+    setExerciseClock(serverExerciseClock)
+    mockScope({ timeZone: 'UTC' })
+
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    const group = screen.getByRole('group', { name: 'SCENARIO' })
+    expect(screen.getByTestId('staff-header-scenario-clock-pending')).toHaveTextContent('--:--:--')
+    expect(group).toHaveTextContent('Checking the scenario clock') // what a screen reader hears
+    expect(group).not.toHaveTextContent('10:00:00')
+    expect(group).not.toHaveTextContent('Clock not started')
+  })
+
+  it('goes back to the placeholder when the clock is reset on a session switch', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply({
+      started: true, frozen: true, scenarioTime: '2033-09-04T08:15:30.000Z', serverTime: '2026-07-16T10:00:00.000Z',
+    })
+    mockScope({ timeZone: 'UTC' })
+    render(<StaffHeader surfaceName="Controller Console" />)
+    expect(screen.getByTestId('staff-header-scenario-clock')).toHaveTextContent('08:15:30')
+
+    act(() => serverExerciseClock.reset())
+
+    expect(screen.getByTestId('staff-header-scenario-clock-pending')).toBeInTheDocument()
+    expect(screen.getByTestId('staff-header-scenario-clock')).not.toHaveTextContent('10:00:00')
+  })
+
+  it('keeps the digits on a clock with no server source (mock mode)', () => {
     setExerciseClock({ scenarioNow: () => new Date('2031-11-20T21:42:37Z') })
     mockScope({ timeZone: 'UTC' })
 
@@ -612,5 +644,6 @@ describe('StaffHeader — a scenario clock the server has not started (F4)', () 
 
     expect(screen.getByTestId('staff-header-scenario-clock')).toHaveTextContent('21:42:37')
     expect(screen.queryByTestId('staff-header-scenario-clock-not-started')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('staff-header-scenario-clock-pending')).not.toBeInTheDocument()
   })
 })

@@ -41,6 +41,7 @@ function stub(tier: PauseTier): PauseState {
   return {
     tier,
     label: 'RUNNING',
+    clockStatus: 'started',
     isPaused: tier !== 'running',
     isFrozen: tier === 'freeze',
     overlayRegister: 'out-of-fiction',

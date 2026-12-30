@@ -69,6 +69,12 @@ public sealed class BootstrapStartsClockTests
         clock.CurrentScenarioTime(exerciseId)!.Value.Offset.Should().Be(TimeSpan.FromHours(-5),
             "the exercise's own time zone (January in New York)");
 
+        await using (var stored = _fixture.CreateContext())
+        {
+            (await stored.Exercises.AsNoTracking().SingleAsync(e => e.Id == exerciseId)).FirstLiveAt.Should().Be(
+                WallStart, "FirstLiveAt and the clock's minute 0 come from the same server clock");
+        }
+
         time.Advance(TimeSpan.FromMinutes(4));
         ScenarioClockDto.Read(clock, time, exerciseId).ScenarioTime.Should().Be(
             ScenarioClockDto.FormatUtc(WallStart.AddMinutes(4)), "and it advances");
@@ -245,7 +251,8 @@ public sealed class BootstrapStartsClockTests
             new OpsPersonaResolver(context),
             new PersonaCastSwitch(context, TimeProvider.System),
             ExerciseBaseDomain.None,
-            liveClockStarter: new StartClockOnLiveObserver(clock, time, NullLogger<StartClockOnLiveObserver>.Instance));
+            liveClockStarter: new StartClockOnLiveObserver(clock, time, NullLogger<StartClockOnLiveObserver>.Instance),
+            timeProvider: time);
 
         var result = await service.BootstrapAsync(
             new BootstrapExerciseRequest { Hostname = hostname, ExerciseName = "Setup", TimeZone = timeZone }, Secret);

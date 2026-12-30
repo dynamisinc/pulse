@@ -46,8 +46,10 @@
  *      ticking ~1s — staff surfaces are EXEMPT from the participant
  *      scenario-time-only lint ban, see eslint.config.js). While the server
  *      says the scenario clock has not started (F4), the SCENARIO slot reads
- *      "Clock not started" in text — the exercise clock is then wall time, and
- *      wall time must never sit under the SCENARIO label.
+ *      "Clock not started" in text, and while a server clock has no read yet it
+ *      shows a neutral --:--:-- — the exercise clock is wall time in both, and
+ *      wall time must never sit under the SCENARIO label. Each clock is a
+ *      `role="group"` named by its own label (SCENARIO / LOCAL).
  *   4. Exercise state pill — dot + TEXT, never color-only (NFR-001).
  *   5. Classification tag — `STAFF_CLASSIFICATION`, persistent, mono,
  *      config-driven in exactly one place (D7-010: no separate exercise bar).
@@ -102,7 +104,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useResolvedScope } from '@/core/exerciseContext'
 import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
-import { useScenarioClockNotStarted, useScenarioTime } from '@/core/clock'
+import { visuallyHidden } from '@mui/utils'
+import { useScenarioClockStatus, useScenarioTime } from '@/core/clock'
 import { endSession } from '@/core/auth'
 import type { StaffRouteRegistry, StaffSurfaceRole } from '@/features/app-shell'
 import {
@@ -267,9 +270,10 @@ export function StaffHeader({
   const navigate = useNavigate()
 
   const { now: scenarioInstant } = useScenarioTime(timeZone, CLOCK_TICK_MS)
-  // F4: with the server clock not started, `scenarioInstant` is wall time. Say so instead of
-  // showing it under the SCENARIO label.
-  const scenarioNotStarted = useScenarioClockNotStarted()
+  // F4: unless the clock is started, `scenarioInstant` is wall time, so it never goes under the
+  // SCENARIO label: "Clock not started" when the server says so, a neutral placeholder while a
+  // server clock has no read yet (first load, or a session switch). Mock mode is `started`.
+  const scenarioClockStatus = useScenarioClockStatus()
   const wallInstant = useWallClockNow()
 
   // Sign-out (point 8, module header). See the inline note below for the
@@ -314,6 +318,8 @@ export function StaffHeader({
   const scenarioClock = exerciseScope === null ? null : (
     <Stack
       data-testid="staff-header-scenario-clock"
+      role="group"
+      aria-labelledby="staff-header-scenario-clock-label"
       sx={{ alignItems: 'flex-start', lineHeight: 1, gap: '3px', flex: 'none' }}
     >
       <Typography
@@ -327,9 +333,8 @@ export function StaffHeader({
       >
         SCENARIO
       </Typography>
-      {scenarioNotStarted ? (
+      {scenarioClockStatus === 'notStarted' ? (
         <Typography
-          aria-labelledby="staff-header-scenario-clock-label"
           data-testid="staff-header-scenario-clock-not-started"
           sx={{
             fontSize: 13,
@@ -342,14 +347,19 @@ export function StaffHeader({
         </Typography>
       ) : (
         <Typography
-          aria-labelledby="staff-header-scenario-clock-label"
+          data-testid="staff-header-scenario-clock-value"
           sx={{
             fontFamily: staffShellTokens.classificationTag.fontFamily,
             fontSize: 20,
             fontWeight: 700,
           }}
         >
-          {scenarioTimeText}
+          {scenarioClockStatus === 'unknown' ? (
+            <>
+              <span aria-hidden="true" data-testid="staff-header-scenario-clock-pending">--:--:--</span>
+              <Box component="span" sx={visuallyHidden}>Checking the scenario clock</Box>
+            </>
+          ) : scenarioTimeText}
         </Typography>
       )}
     </Stack>
@@ -358,6 +368,8 @@ export function StaffHeader({
   const wallClock = (
     <Stack
       data-testid="staff-header-wall-clock"
+      role="group"
+      aria-labelledby="staff-header-wall-clock-label"
       sx={{ alignItems: 'flex-start', lineHeight: 1, gap: '3px' }}
     >
       <Typography
@@ -373,7 +385,6 @@ export function StaffHeader({
         LOCAL · {wallDateText}
       </Typography>
       <Typography
-        aria-labelledby="staff-header-wall-clock-label"
         sx={{
           fontFamily: staffShellTokens.classificationTag.fontFamily,
           fontSize: 13,

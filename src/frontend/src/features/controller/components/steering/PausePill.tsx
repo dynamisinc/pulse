@@ -109,7 +109,6 @@ import {
 } from '@mui/material'
 import { CobraLinkButton, CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import {
-  CLOCK_NOT_STARTED_LABEL,
   PAUSE_TIER_LABELS,
   usePauseState,
   type OverlayRegister,
@@ -233,6 +232,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
   const {
     tier,
     label,
+    clockStatus,
     isPaused,
     overlayRegister,
     setTier,
@@ -241,8 +241,8 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
     refusal,
     dismissRefusal,
   } = usePauseState()
-  // F4: not paused, but the scenario clock is not running either, so no "play" icon.
-  const restingIcon = label === CLOCK_NOT_STARTED_LABEL ? faClock : faPlay
+  // F4: not paused, but the scenario clock is not running (or not known to be), so no "play" icon.
+  const restingIcon = clockStatus === 'started' ? faPlay : faClock
 
   // The selected participant pause page, restated on the Freeze confirm step so the
   // guarded action names exactly what participants will see.

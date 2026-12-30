@@ -119,6 +119,7 @@ public sealed class BootstrapService
     private readonly IExerciseSiteDirectory? _sites;
     private readonly JoinUrlBuilder? _joinUrls;
     private readonly StartClockOnLiveObserver? _liveClockStarter;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates the bootstrap service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context every seed row is written through in one unit of work.</param>
@@ -135,6 +136,10 @@ public sealed class BootstrapService
     /// Starts the scenario clock of an exercise this call creates already live (F4), by the rule going live uses. The real
     /// host always supplies it (<c>AddExerciseClock</c>); it is optional only for test hosts that have no clock.
     /// </param>
+    /// <param name="timeProvider">
+    /// The server wall clock every row is stamped from, the same source the scenario clock starts from, so
+    /// <c>FirstLiveAt</c> and minute 0 agree. Defaults to <see cref="TimeProvider.System"/>.
+    /// </param>
     public BootstrapService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
@@ -146,7 +151,8 @@ public sealed class BootstrapService
         ExerciseBaseDomain baseDomain,
         IExerciseSiteDirectory? sites = null,
         JoinUrlBuilder? joinUrls = null,
-        StartClockOnLiveObserver? liveClockStarter = null)
+        StartClockOnLiveObserver? liveClockStarter = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -167,6 +173,7 @@ public sealed class BootstrapService
         _sites = sites;
         _joinUrls = joinUrls;
         _liveClockStarter = liveClockStarter;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -295,7 +302,7 @@ public sealed class BootstrapService
         bool provisionSharedCredential,
         CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
 
         // exercise-isolation/11 (COR-010): every Exercise and StaffUser belongs to exactly one customer
         // Organization, and the write-guard refuses an empty one — so the tenant must be resolved BEFORE any

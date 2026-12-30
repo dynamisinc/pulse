@@ -110,6 +110,19 @@ describe('staff screens: no serious or critical axe violation', () => {
     }
   })
 
+  it('controller console before the scenario clock has been read (F4)', async () => {
+    setExerciseClock({ scenarioNow: () => new Date(), awaitingServer: true })
+    try {
+      renderStaff(<ControllerConsoleRoute />)
+      await screen.findByTestId('controller-console')
+      expect(await screen.findByTestId('staff-header-scenario-clock-pending')).toHaveTextContent('--:--:--')
+      expect(screen.getByTestId('pause-pill')).toHaveTextContent('CHECKING CLOCK')
+      expect(await seriousAxeViolations(document.body)).toEqual([])
+    } finally {
+      resetExerciseClock()
+    }
+  })
+
   it('controller console with an active alert, and the dialog that clears it', async () => {
     staffAlertsMock.set([makeStaffAlert(), makeStaffAlert({ id: 'alert-2', severity: 'emergency' })])
     renderStaff(<ControllerConsoleRoute />)

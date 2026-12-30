@@ -37,9 +37,11 @@ describe('server exercise clock', () => {
     const listener = vi.fn()
     clock.subscribe(listener)
     expect(clock.notStarted).toBe(false) // nothing read yet: unknown, not "not started"
+    expect(clock.awaitingServer).toBe(true)
 
     clock.apply(state({ started: false, scenarioTime: null }))
     expect(clock.notStarted).toBe(true)
+    expect(clock.awaitingServer).toBe(false)
     expect(listener).toHaveBeenCalledTimes(1) // wall before and after, but now known
 
     clock.apply(state({ started: false, scenarioTime: null })) // the periodic resync
@@ -47,6 +49,7 @@ describe('server exercise clock', () => {
 
     clock.apply(state())
     expect(clock.notStarted).toBe(false)
+    expect(clock.awaitingServer).toBe(false)
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
@@ -60,6 +63,14 @@ describe('server exercise clock', () => {
     expect(clock.notStarted).toBe(true)
 
     clock.reset()
+    expect(clock.notStarted).toBe(false)
+    expect(clock.awaitingServer).toBe(true) // a session switch: unknown again until the next read
+  })
+
+  it('is not awaitingServer under an optimistic Freeze before the first read', () => {
+    const { clock } = harness()
+    clock.optimisticFreeze()
+    expect(clock.awaitingServer).toBe(false)
     expect(clock.notStarted).toBe(false)
   })
 

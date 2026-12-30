@@ -16,8 +16,9 @@
  *   - NOT STARTED / UNREACHABLE (nothing applied yet, or `started: false`):
  *     `scenarioNow()` is the wall clock and `mirrorsWallClock` is true — exactly
  *     today's behaviour, so the participant dateline still renders nothing.
- *     `notStarted` is true only after the server actually said `started: false`
- *     (not before the first read), so the staff header can say so (F4).
+ *     `notStarted` is true only after the server actually said `started: false`;
+ *     before the first read (and after `reset()`) `awaitingServer` is true
+ *     instead, so the staff header can say which (F4).
  *   - RUNNING: `scenarioNow() = Date.now() + offset`, with
  *     `offset = scenarioTime - serverTime` (the contract's formula).
  *   - FROZEN: `scenarioNow()` is the constant `scenarioTime`.
@@ -150,6 +151,9 @@ export function createServerExerciseClock(
     },
     get notStarted(): boolean {
       return serverNotStarted && current().kind === 'wall'
+    },
+    get awaitingServer(): boolean {
+      return !serverNotStarted && current().kind === 'wall'
     },
 
     scenarioNow(): Date {

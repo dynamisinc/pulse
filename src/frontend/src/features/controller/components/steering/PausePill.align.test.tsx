@@ -31,6 +31,7 @@ function stub(): PauseState {
   return {
     tier: 'running',
     label: 'RUNNING',
+    clockStatus: 'started',
     isPaused: false,
     isFrozen: false,
     overlayRegister: 'out-of-fiction',

@@ -115,7 +115,20 @@ describe('usePauseState while the server clock is not started (F4)', () => {
 
     expect(result.current.tier).toBe('running')
     expect(result.current.label).toBe('CLOCK NOT STARTED')
+    expect(result.current.clockStatus).toBe('notStarted')
     expect(result.current.isPaused).toBe(false)
+  })
+
+  it('labels the running tier CHECKING CLOCK before the first read, neither RUNNING nor not started', () => {
+    serverExerciseClock.reset()
+    setExerciseClock(serverExerciseClock)
+    const { result } = renderHook(() => usePauseState())
+
+    expect(result.current.label).toBe('CHECKING CLOCK')
+    expect(result.current.clockStatus).toBe('unknown')
+
+    act(() => serverExerciseClock.apply(notStarted))
+    expect(result.current.label).toBe('CLOCK NOT STARTED')
   })
 
   it('keeps a pause tier\'s own label: a pause is still a pause', () => {
@@ -138,5 +151,6 @@ describe('usePauseState while the server clock is not started (F4)', () => {
     }))
 
     expect(result.current.label).toBe('RUNNING')
+    expect(result.current.clockStatus).toBe('started')
   })
 })

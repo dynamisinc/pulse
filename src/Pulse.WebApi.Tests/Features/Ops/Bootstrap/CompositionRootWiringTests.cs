@@ -80,9 +80,9 @@ public sealed class CompositionRootWiringTests
         using var scope = factory.Services.CreateScope();
 
         var service = scope.ServiceProvider.GetRequiredService<BootstrapService>();
-        var starter = typeof(BootstrapService)
-            .GetField("_liveClockStarter", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(service);
+        var field = typeof(BootstrapService).GetField("_liveClockStarter", BindingFlags.Instance | BindingFlags.NonPublic);
+        field.Should().NotBeNull("this guard reads BootstrapService._liveClockStarter; if it was renamed, update the guard");
+        var starter = field!.GetValue(service);
 
         starter.Should().BeOfType<StartClockOnLiveObserver>(
             "without it, an exercise bootstrapped straight to live never starts its scenario clock, so nothing scheduled publishes");

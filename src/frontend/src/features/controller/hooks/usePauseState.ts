@@ -186,7 +186,8 @@ import {
   isServerClockInstalled,
   serverExerciseClock,
   setExerciseClock,
-  useScenarioClockNotStarted,
+  useScenarioClockStatus,
+  type ScenarioClockStatus,
 } from '@/core/clock'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { buildAndEmit } from '@/core/telemetry'
@@ -218,6 +219,7 @@ export type PauseLabel =
   | 'ENGINE PAUSED'
   | 'WORLD FROZEN'
   | typeof CLOCK_NOT_STARTED_LABEL
+  | typeof CLOCK_UNKNOWN_LABEL
 
 /**
  * The `running` tier's label while the server says the scenario clock has not started (F4):
@@ -225,6 +227,13 @@ export type PauseLabel =
  * be untrue. The pause tiers keep their own labels — a pause is still a pause.
  */
 export const CLOCK_NOT_STARTED_LABEL = 'CLOCK NOT STARTED'
+
+/**
+ * The `running` tier's label while the server clock has no read yet (first load, a session
+ * switch): whether the scenario clock runs is not known, so neither RUNNING nor CLOCK NOT
+ * STARTED would be true.
+ */
+export const CLOCK_UNKNOWN_LABEL = 'CHECKING CLOCK'
 
 /**
  * Which register `participant-shell` renders a triggered overlay in — an
@@ -239,6 +248,12 @@ export const PAUSE_TIER_LABELS: Readonly<Record<PauseTier, PauseLabel>> = {
   injects: 'INJECTS PAUSED',
   engine: 'ENGINE PAUSED',
   freeze: 'WORLD FROZEN',
+}
+
+/** The display label: a pause tier's own, or the running tier's as the clock allows (F4). */
+function runningLabel(tier: PauseTier, clockStatus: ScenarioClockStatus): PauseLabel {
+  if (tier !== 'running' || clockStatus === 'started') return PAUSE_TIER_LABELS[tier]
+  return clockStatus === 'notStarted' ? CLOCK_NOT_STARTED_LABEL : CLOCK_UNKNOWN_LABEL
 }
 
 /**
@@ -262,9 +277,12 @@ export interface PauseState {
   readonly tier: PauseTier
   /**
    * The active tier's display label (INJECTS PAUSED / ENGINE PAUSED / WORLD FROZEN / RUNNING), or
-   * CLOCK NOT STARTED for the running tier while the server's scenario clock has not started (F4).
+   * CLOCK NOT STARTED / CHECKING CLOCK for the running tier while the server's scenario clock has
+   * not started, or has not been read yet (F4).
    */
   readonly label: PauseLabel
+  /** The scenario clock's status, so a control picks its icon without parsing `label` (F4). */
+  readonly clockStatus: ScenarioClockStatus
   /** Whether any pause tier is active (i.e. `tier !== 'running'`). */
   readonly isPaused: boolean
   /** Whether the world (and the scenario clock) is frozen. */
@@ -908,7 +926,7 @@ export function usePauseState(): PauseState {
   )
 
   const resume = useCallback(() => setTier('running'), [setTier])
-  const clockNotStarted = useScenarioClockNotStarted()
+  const clockStatus = useScenarioClockStatus()
 
   const setOverlayRegister = useCallback((register: OverlayRegister) => {
     applyOverlayRegister(register)
@@ -921,9 +939,8 @@ export function usePauseState(): PauseState {
   return useMemo<PauseState>(
     () => ({
       tier: state.tier,
-      label: state.tier === 'running' && clockNotStarted
-        ? CLOCK_NOT_STARTED_LABEL
-        : PAUSE_TIER_LABELS[state.tier],
+      label: runningLabel(state.tier, clockStatus),
+      clockStatus,
       isPaused: state.tier !== 'running',
       isFrozen: state.tier === 'freeze',
       overlayRegister: state.overlayRegister,
@@ -935,7 +952,7 @@ export function usePauseState(): PauseState {
     }),
     [
       state.tier,
-      clockNotStarted,
+      clockStatus,
       state.overlayRegister,
       state.refusal,
       setTier,

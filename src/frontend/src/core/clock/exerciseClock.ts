@@ -69,7 +69,26 @@ export interface IExerciseClock {
    * Not set before the first read, or by a clock with no server source.
    */
   readonly notStarted?: boolean
+  /**
+   * Optional: `true` while the clock HAS a server source but no read has landed
+   * yet (just installed, or reset on a session switch). `scenarioNow()` is then
+   * the wall clock and whether the clock is running is unknown, so a surface
+   * showing "now" as scenario time shows a neutral placeholder. Never set by a
+   * clock with no server source (the mock), which keeps rendering its time.
+   */
+  readonly awaitingServer?: boolean
 }
+
+/**
+ * What a surface may say about the active clock (F4):
+ *  - `started`: `scenarioNow()` is scenario time (a running or frozen server
+ *    clock, or a clock with no server source such as the mock);
+ *  - `notStarted`: the server said the scenario clock has not started;
+ *  - `unknown`: a server clock with no read yet.
+ * Under the last two `scenarioNow()` is wall time and must not be shown as
+ * scenario time.
+ */
+export type ScenarioClockStatus = 'started' | 'notStarted' | 'unknown'
 
 /**
  * Default Wave-0 mock: scenario time mirrors wall-clock time until story 01
@@ -138,12 +157,13 @@ export function isWallMirroringExerciseClock(): boolean {
 }
 
 /**
- * True while the active clock's source says scenario time has not begun
- * (`notStarted`): today, the server clock after a `started: false` read. See
- * {@link useScenarioClockNotStarted} for the React form.
+ * The active clock's {@link ScenarioClockStatus}. See `useScenarioClockStatus`
+ * for the React form.
  */
-export function isScenarioClockNotStarted(): boolean {
-  return activeClock.notStarted === true
+export function getScenarioClockStatus(): ScenarioClockStatus {
+  if (activeClock.notStarted === true) return 'notStarted'
+  if (activeClock.awaitingServer === true) return 'unknown'
+  return 'started'
 }
 
 /** Restores the default Wave-0 mock (wall-clock-mirroring) exercise clock. */
