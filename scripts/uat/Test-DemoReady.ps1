@@ -86,9 +86,8 @@
          as one (castable).
      17. Starter stories (GET /api/content-items?channel=news; skipped with -SkipNews): Portal set-up's starter stories (news articles,
          ExternalSource pulse-filler-v1), with how many are published, scheduled (and the next one's scenario time)
-         and draft. WARN when there are none (fine if they are seeded later) and when any is a draft, which never
-         publishes by itself. Archived ones are not visible: a reset archives them, and then Portal set-up adds none
-         again (README-seed.md).
+         and draft. WARN when there are none (fine if they are seeded later: a reset archives them and frees them,
+         so Portal set-up seeds a fresh set) and when any is a draft, which never publishes by itself.
      Auto-confirm (listed under check 4): no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the
      server does not apply it, so when the reset runs this pre-flight as its step 6 it passes -AutoConfirmApplied
      and the line is a PASS that names the reset's step 2 as its evidence. Run on its own, the line is a SKIP. A
@@ -1050,8 +1049,8 @@ function Test-ScheduledItems {
 function Test-StarterStories {
     <#
         Check 17 (#945): Portal's starter stories (seeded in Portal set-up, ExternalSource pulse-filler-v1): news articles,
-        the first ones published, the rest scheduled an hour apart. Archived ones are not in the staff list, so this cannot
-        see whether a reset archived them (which stops Portal set-up from adding them again: README-seed.md).
+        the first ones published, the rest scheduled an hour apart. A reset archives them and frees them for the next
+        seed (Clear-DemoContent.ps1), so after a reset there are none until Portal set-up seeds them again.
     #>
     param([string] $BaseUrl, [string] $Token)
     $expected = 'expected the Portal starter stories (Portal set-up, close to go-live)'
@@ -1061,14 +1060,14 @@ function Test-StarterStories {
     $stories = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
     $more = if ($all.Count -ge 200) { ' (the list holds 200 news items: there may be more)' } else { '' }
     if (-not $stories.Count) {
-        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later. If they were seeded before a reset, the reset archived them and Portal set-up adds none again: see README-seed.md"
+        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Seed starter stories again"
         return
     }
     $count = { param([string] $Status) @($stories | Where-Object { $_['status'] -eq $Status }).Count }
     $next = @($stories | Where-Object { $_['status'] -eq 'scheduled' } | ForEach-Object { ConvertTo-Instant $_['scheduledScenarioTime'] } | Where-Object { $_ } | Sort-Object) | Select-Object -First 1
     $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft"
     $drafts = & $count 'draft'
-    if ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself: it was unscheduled (a reset does that), and Portal set-up does not schedule it again" }
+    if ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself: a reset with -SkipNews unscheduled it and kept it, and Portal set-up does not schedule it again. Run the reset without -SkipNews, then seed them again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }
 

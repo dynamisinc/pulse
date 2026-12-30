@@ -77,16 +77,23 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   changes nothing: it waits for the API and its database as step 1 does, signs in as the controller, reads the list
   once and signs out, so it needs the same staff secret as the reset. The demo seeds schedule nothing, so check 15
   fails on any scheduled item except a Portal starter story, which is scheduled on purpose.
-- **Portal starter stories (1 and 3, check 17): seed them after the last reset.** Portal set-up (**Seed starter
+- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Seed starter
   stories**, `POST /api/portal/filler/seed`) adds news articles marked `pulse-filler-v1`: the first few published, the
-  rest scheduled an hour apart. A reset after that seed loses them: step 1 puts the scheduled ones back to draft, step
-  3 archives every news article, starter stories too, and **Portal set-up then adds none again**. It counts an
-  archived starter story as already seeded (checked on a local database: seed 14, reset, seed again → created 0,
-  skipped 14). With `-SkipNews` step 3 keeps news, but the unscheduled ones stay drafts: the seed does not schedule an
-  item again once it was changed. Only the clear's undo command brings archived ones back, and the ones step 1
-  unscheduled come back as drafts. So run Portal set-up once, after the last reset before the demo. Check 17 counts
-  them (published, scheduled and the next one's scenario time, draft): a WARN when there are none (fine before that
-  seed) or when one is a draft. It cannot see archived ones, so it cannot tell you a seed would be refused.
+  rest scheduled an hour apart from the clock at that time. A reset takes them away with the rest of the rehearsal:
+  step 1 puts the scheduled ones back to draft and step 3 archives every news article. The seed counts an archived
+  starter story as already seeded, so step 3 also **frees** every archived one of the exercise (its source becomes
+  `pulse-filler-v1@<archive time>`); the next **Seed starter stories** then adds a fresh set, timed from the clock
+  then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
+  created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
+  them (published, scheduled and the next one's scenario time, draft), with a WARN when there are none or one is a
+  draft. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
+  an item again once it was changed, and deleting one in the console archives it without freeing it): reset without
+  `-SkipNews`, then seed. The clear's
+  undo puts a restored starter story's source back; if a newer set holds the same stories by then, the whole restore
+  is refused and changes nothing (restore with `-KeepNews`, or clear first).
+- **Ready-made scenarios (Load a ready scenario): don't reset an exercise built from one.** A ready pack loads only
+  while the exercise is in Build or Staged. The reset archives its stories and opening posts, and a live exercise
+  has no way to load them again, so the reset would leave that exercise without them.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product

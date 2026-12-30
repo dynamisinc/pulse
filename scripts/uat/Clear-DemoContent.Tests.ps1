@@ -33,6 +33,13 @@
         runs no news statement; the restore first counts the live news (a pinned SELECT in the transaction) and
         refuses the news part when any is live, leaving the rest of the restore as it is, unless
         -RestoreNewsOverLive;
+      - Portal starter stories (#945): the preview lists them (archived already, or archived by this clear); the
+        clear retags every archived one of this exercise and the news channel whose source is exactly
+        pulse-filler-v1, in one pinned UPDATE after the news archive and in its transaction, and the manifest counts
+        them; -KeepNews runs no starter statement; a failed retag rolls everything back. A restore reads first, then
+        writes: it puts the source back on the rows it un-archives, and refuses the WHOLE restore before any write
+        when a newer starter story holds the same reference (live with -RestoreNewsOverLive, or archived in the
+        console so the news guard passes);
       - weather (the third Describe, #945): products and weather alerts, scoped to this exercise and the weather
         channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement;
       - direct messages (the fourth Describe, direct-messages story 11): the preview counts them; the archive is one
@@ -98,6 +105,11 @@ BeforeAll {
             NewNews       = 0
             NewsRestored  = 0        # rows the news restore UPDATE reports
             LiveNews      = 0        # the restore guard's count: news articles live in the exercise now
+            # Portal starter stories (#945): none by default, for the same reason.
+            Starter       = @()      # the preview's rows { Headline; Status; Archived }
+            StarterRetagged = -1     # rows the retag UPDATE reports (-1: as many as the preview listed)
+            StarterTaken  = 0        # the restore's check: starter stories whose reference a newer row holds
+            StarterBack   = 0        # rows the restore's source UPDATE reports
             # Weather (#945): none by default, for the same reason.
             Weather       = @()      # the preview's products { Status; Headline; CreatedBefore }
             WeatherAlerts = 0        # alerts to archive
@@ -174,6 +186,10 @@ BeforeAll {
             '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
+            '^SELECT Headline, Status, CASE WHEN DeletedAt IS NULL' { return $fake.Starter }
+            '^UPDATE ContentItems\s+SET ExternalSource = CONCAT' { if ($fake.StarterRetagged -ge 0) { return $fake.StarterRetagged }; return @($fake.Starter).Count }
+            '^SELECT COUNT\(\*\) FROM ContentItems AS r' { return $fake.StarterTaken }
+            '^UPDATE ContentItems SET ExternalSource = @starter' { return $fake.StarterBack }
             '^SELECT CASE WHEN OBJECT_ID\(N''dbo\.DmMessages''\) IS NULL THEN 0 ELSE 1 END$' { return $(if ($fake.DmTable) { 1 } else { 0 }) }
             # Without the table, SQL Server fails any statement on it; so does the fake.
             '\b(FROM|UPDATE) DmMessages\b' { if (-not $fake.DmTable) { throw "Invalid object name 'DmMessages'." } }
@@ -210,7 +226,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1, [int] $Starter = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -219,6 +235,7 @@ BeforeAll {
         $manifest['vetoedDrafts'] = @([ordered]@{ id = "$script:DraftQueued"; from = 0 })
         if ($null -ne $Items) { $manifest['importedItems'] = $Items }
         if ($News -ge 0) { $manifest['newsArchived'] = $News }
+        if ($Starter -ge 0) { $manifest['starterStoriesRetagged'] = $Starter }
         if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
         if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
         if ($Dm -ge 0) { $manifest['dmMessagesArchived'] = $Dm }
@@ -694,9 +711,9 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
 
             $onContent = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' })
-            $onContent.Count | Should -Be 5      # counts by status, kept, archive; then the restore's guard read and the restore
+            $onContent.Count | Should -Be 8      # counts by status, kept, starter stories, archive; then the restore's guard read, starter check, restore, starter source
             foreach ($call in $onContent) {
-                $call.Sql | Should -Match 'ExerciseId = @ex AND ChannelId = @channel' -Because $call.Sql
+                $call.Sql | Should -Match 'ExerciseId = @ex AND (r\.)?ChannelId = @channel' -Because $call.Sql
                 $call.Parameters['@ex'] | Should -Be $script:ExerciseId
                 $call.Parameters['@channel'] | Should -BeExactly 'news'
             }
@@ -804,7 +821,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
 
             Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
 
-            $guard = @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems')
+            $guard = @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems WHERE')
             $guard.Count | Should -Be 1
             Format-Sql $guard[0].Sql | Should -BeExactly 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL'
             $guard[0].Parameters.Count | Should -Be 2
@@ -877,7 +894,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             $restore = @(Get-Call '^UPDATE ContentItems SET DeletedAt = NULL')
             $restore.Count | Should -Be 1
             Format-Sql $restore[0].Sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
-            @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems').Count | Should -Be 1 -Because 'the count is still read, to say how many were live'
+            @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems WHERE').Count | Should -Be 1 -Because 'the count is still read, to say how many were live'
             $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
             $run.Text | Should -Match '9 news article\(s\) were already live \(-RestoreNewsOverLive\): a story may now be live twice'
         }
@@ -917,6 +934,231 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             Invoke-Clear | Out-Null
 
             Get-Call 'DeletedAt IS NULL$' | Where-Object Sql -Match '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: Portal starter stories (#945)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        # Seed, rehearse, clear: 4 published and 10 scheduled stories are archived now; 2 were archived by an older clear.
+        $global:ClearFake.News = @([pscustomobject]@{ Status = 'draft'; Items = 10 }, [pscustomobject]@{ Status = 'published'; Items = 4 })
+        $global:ClearFake.Starter = @(
+            [pscustomobject]@{ Headline = 'Library extends weekend hours'; Status = 'published'; Archived = 1 }
+            [pscustomobject]@{ Headline = 'Farmers market opens'; Status = 'draft'; Archived = 1 }
+            [pscustomobject]@{ Headline = 'Bridge painting begins'; Status = 'published'; Archived = 0 }
+            [pscustomobject]@{ Headline = "Ferry`u{202E}timetable"; Status = 'draft'; Archived = 0 }
+        )
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+        $script:Tag = 'pulse-filler-v1@20261020T113000Z'      # New-RestoreManifest's archiveStamp, as a tag
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll {
+        Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    Context 'Clear' {
+        It '-WhatIf lists the starter stories it would free (archived already, and the ones this clear archives) and writes nothing' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'Portal starter stories to free for Portal set-up:\s+4\s+\(archived already: 2; the rest are in the news above\)'
+            $run.Text | Should -Match 'archived: Library extends weekend hours'
+            $run.Text | Should -Match 'published: Bridge painting begins'
+            $run.Text | Should -Match 'draft: Ferry timetable' -Because 'control and format characters in a headline are blanked'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'begin'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+
+        It 'the preview reads only this exercise''s news, the exact source, archived or about to be' {
+            Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+            $read = @(Get-Call '^SELECT Headline, Status, CASE WHEN DeletedAt IS NULL')
+            $read.Count | Should -Be 1
+            Format-Sql $read[0].Sql | Should -BeExactly 'SELECT Headline, Status, CASE WHEN DeletedAt IS NULL THEN 0 ELSE 1 END AS Archived FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND ExternalSource COLLATE Latin1_General_BIN2 = @starter AND (DeletedAt IS NOT NULL OR CreatedWallClock < @before) ORDER BY Archived DESC, CreatedWallClock'
+            $read[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $read[0].Parameters['@channel'] | Should -BeExactly 'news'
+            $read[0].Parameters['@starter'] | Should -BeExactly 'pulse-filler-v1'
+            $read[0].Parameters['@before'] | Should -Be $script:Before
+        }
+
+        It 'retags after the news archive, in its transaction and before the commit: a pinned UPDATE on archived rows only' {
+            Invoke-Clear | Out-Null
+
+            $fake = $global:ClearFake
+            @($fake.Log | Where-Object { $_ -match '^(begin|commit|UPDATE ContentItems)' }) | Should -Be @(
+                'begin'
+                'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+                'UPDATE ContentItems'
+                'commit'
+            )
+            $retag = @(Get-Call '^UPDATE ContentItems\s+SET ExternalSource = CONCAT')
+            $retag.Count | Should -Be 1
+            # The whole statement, pinned. Checked against a real SQL Server (LocalDB with the EF schema: seed, reset,
+            # seed, reset, seed), so a change here needs that check again.
+            Format-Sql $retag[0].Sql | Should -BeExactly "UPDATE ContentItems SET ExternalSource = CONCAT(@starter, N'@', REPLACE(REPLACE(CONVERT(nvarchar(19), SWITCHOFFSET(DeletedAt, '+00:00'), 126), N'-', N''), N':', N''), N'Z'), Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NOT NULL AND ExternalSource COLLATE Latin1_General_BIN2 = @starter"
+            $retag[0].Parameters.Count | Should -Be 3
+            $retag[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $retag[0].Parameters['@channel'] | Should -BeExactly 'news'
+            $retag[0].Parameters['@starter'] | Should -BeExactly 'pulse-filler-v1'
+            [object]::ReferenceEquals($retag[0].Transaction, $fake.Transaction) | Should -BeTrue
+            $retag[0].NonQuery | Should -BeTrue
+        }
+
+        It 'the manifest records how many were freed, and the summary says Portal set-up adds a fresh set' {
+            $run = Invoke-Clear
+
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).starterStoriesRetagged | Should -Be 4
+            $run.Text | Should -Match 'Freed 4 archived Portal starter stories \(source retagged\): Portal set-up''s Seed starter stories adds a fresh set, timed from the clock when it runs\.'
+        }
+
+        It 'no starter story: no retag statement, the manifest records 0 and the summary says nothing of them' {
+            $global:ClearFake.Starter = @()
+
+            $run = Invoke-Clear
+
+            Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).starterStoriesRetagged | Should -Be 0
+            $run.Text | Should -Not -Match 'Freed'
+        }
+
+        It 'starter stories archived by an earlier clear are enough to clear: they are freed even with nothing else to archive' {
+            $global:ClearFake.OldPosts = 0
+            $global:ClearFake.Drafts = @(); $global:ClearFake.VetoedDrafts = @()
+            $global:ClearFake.ImportedItems = @(); $global:ClearFake.ArchivedItems = @()
+            $global:ClearFake.News = @()
+            $global:ClearFake.Starter = @([pscustomobject]@{ Headline = 'Library extends weekend hours'; Status = 'published'; Archived = 1 })
+
+            $run = Invoke-Clear
+
+            $run.Text | Should -Not -Match 'Nothing to clear'
+            Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp' | Should -BeNullOrEmpty
+            @(Get-Call '^UPDATE ContentItems\s+SET ExternalSource = CONCAT').Count | Should -Be 1
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It '-KeepNews runs no starter statement at all, neither the read nor the retag' {
+            Invoke-Clear -Arguments @{ KeepNews = $true } | Out-Null
+
+            Get-Call '^SELECT Headline, Status, CASE' | Should -BeNullOrEmpty
+            Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).starterStoriesRetagged | Should -Be 0
+        }
+
+        It 'a failing retag rolls the whole clear back (the news archive too) and leaves no manifest' {
+            $global:ClearFake.Fail = 'SET ExternalSource = CONCAT'
+
+            $run = Invoke-Clear -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Restore' {
+        It 'puts the source back on the rows it un-archives (its own stamp and tag): after the reads, before the news restore' {
+            $global:ClearFake.NewsRestored = 14
+            $global:ClearFake.StarterBack = 14
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14) }
+
+            $back = @(Get-Call '^UPDATE ContentItems SET ExternalSource = @starter')
+            $back.Count | Should -Be 1
+            Format-Sql $back[0].Sql | Should -BeExactly 'UPDATE ContentItems SET ExternalSource = @starter WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag'
+            $back[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $back[0].Parameters['@channel'] | Should -BeExactly 'news'
+            $back[0].Parameters['@starter'] | Should -BeExactly 'pulse-filler-v1'
+            $back[0].Parameters['@tag'] | Should -BeExactly $script:Tag
+            $back[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+            [object]::ReferenceEquals($back[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            $log = @($global:ClearFake.Log)
+            $firstWrite = ($log | Select-String -Pattern '^UPDATE' | Select-Object -First 1).LineNumber - 1
+            $log.IndexOf('SELECT COUNT(*) FROM ContentItems AS r') | Should -BeLessThan $firstWrite -Because 'every read comes before any write'
+            # It finds its rows by DeletedAt = the stamp, which the news restore clears: so it must run first (a LocalDB
+            # run caught the other order restoring the news with the tag left on).
+            $log.IndexOf('UPDATE ContentItems SET ExternalSource = @starter WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag') | Should -BeLessThan $log.IndexOf(($log -like 'UPDATE ContentItems SET DeletedAt = NULL*')[0])
+            $run.Text | Should -Match '14 of them are Portal starter stories: their source is pulse-filler-v1 again'
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It 'the check for a newer set is pinned: same exercise, any row (archived too) holding the reference under the real source' {
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14) } | Out-Null
+
+            $check = @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems AS r')
+            $check.Count | Should -Be 1
+            Format-Sql $check[0].Sql | Should -BeExactly 'SELECT COUNT(*) FROM ContentItems AS r WHERE r.ExerciseId = @ex AND r.ChannelId = @channel AND r.DeletedAt = @stamp AND r.ExternalSource COLLATE Latin1_General_BIN2 = @tag AND EXISTS (SELECT 1 FROM ContentItems AS o WHERE o.ExerciseId = r.ExerciseId AND o.Id <> r.Id AND o.ExternalSource = @starter AND o.ExternalRef = r.ExternalRef)'
+            $check[0].Sql | Should -Not -Match 'o\.DeletedAt' -Because 'the unique index covers archived rows: an archived newer story blocks too'
+            $check[0].Parameters['@tag'] | Should -BeExactly $script:Tag
+            $check[0].Scalar | Should -BeTrue
+            [object]::ReferenceEquals($check[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        }
+
+        It 'a newer set holds the references and no news is live (it was archived in the console): refused before any write, nothing changed' {
+            $global:ClearFake.StarterTaken = 14
+            $global:ClearFake.Restore = @{ "$script:ItemA" = 'pending' }
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14 -Items @([ordered]@{ id = "$script:ItemA"; externalRef = 'INJ-001'; status = 'pending' })) } -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            "$($run.Error)" | Should -Match 'RESTORE REFUSED, nothing was changed: 14 Portal starter stories in this manifest share a reference with a starter story seeded since that clear'
+            "$($run.Error)" | Should -Match 'run this restore again with -KeepNews'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty -Because 'posts, drafts, run-sheet items and news all stay as they are'
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+        }
+
+        It 'a newer set is live and -RestoreNewsOverLive is passed: still refused before any write' {
+            $global:ClearFake.LiveNews = 14
+            $global:ClearFake.StarterTaken = 14
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14); RestoreNewsOverLive = $true } -AllowError
+
+            "$($run.Error)" | Should -Match 'RESTORE REFUSED, nothing was changed'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+        }
+
+        It 'live news without -RestoreNewsOverLive: the news guard refuses the news as before; the starter check and source are left alone' {
+            $global:ClearFake.LiveNews = 14
+            $global:ClearFake.StarterTaken = 14
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14) }
+
+            $run.Code | Should -Be 2
+            Get-Call '^SELECT COUNT\(\*\) FROM ContentItems AS r' | Should -BeNullOrEmpty
+            Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty -Because 'the starter stories stay archived, so they stay freed'
+            $run.Text | Should -Match 'News: NOT restored'
+        }
+
+        It '-KeepNews on a restore runs no starter statement: they stay archived and freed' {
+            $global:ClearFake.StarterTaken = 14
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14); KeepNews = $true }
+
+            $run.Error | Should -BeNullOrEmpty
+            Get-Call 'ContentItems AS r' | Should -BeNullOrEmpty
+            Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It 'an older manifest (no starterStoriesRetagged) restores as before: the check finds no tagged row and the source UPDATE changes none' {
+            $global:ClearFake.NewsRestored = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            $run.Error | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
+            $run.Text | Should -Not -Match 'Portal starter'
         }
     }
 }

@@ -50,6 +50,14 @@
          for (this script reads only MSEL-imported run-sheet items) and would fail if fired: delete it in the
          console. And, unlike the staff page's Delete, SQL sends no live "retracted" push: a news page that
          is already open keeps showing the article until it is refreshed.
+         Portal's STARTER STORIES (Portal set-up's Seed starter stories: news articles with ExternalSource
+         'pulse-filler-v1') are archived with the news, and then FREED: Portal set-up counts an archived one as
+         already seeded, so without this it would add none again. Every archived starter story of this exercise
+         (this clear's, an earlier clear's, or one deleted in the console) gets its source retagged
+         'pulse-filler-v1@<its archive time, UTC>', in the same transaction; the next Seed starter stories then
+         adds a fresh set, the first ones published and the rest scheduled from the clock at that time. Only
+         archived rows of this exercise and the news channel whose source is exactly 'pulse-filler-v1'. -WhatIf
+         lists them; -KeepNews leaves them alone too.
       5. ARCHIVES the exercise's WEATHER products (ContentItems with ChannelId 'weather') created before -Before,
          whatever their status, the same way as the news, and every weather ALERT (ChannelAlerts with
          SourceChannel 'weather'), active or already cleared, except one raised by a product that is kept. Posts
@@ -74,8 +82,8 @@
          table: OBJECT_ID returns NULL for both) it reports 0 direct messages, says why, and
          runs no DM statement; a restore there warns and skips the messages.
       7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
-         vetoed and the items it archived, and the numbers of news articles, weather products, weather
-         alerts and direct messages) under
+         vetoed and the items it archived, and the numbers of news articles, starter stories freed, weather
+         products, weather alerts and direct messages) under
          $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
          -RestoreManifest to put everything back. A restore refuses a manifest from another database. An
          archived item whose Inject # a live item holds by then (a newer import) stays archived and is
@@ -87,7 +95,11 @@
          copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
          one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
          to restore the news too, and it ends with exit code 2 (not a clean restore).
-         -RestoreNewsOverLive restores the news anyway. Weather has no such guard, because the
+         -RestoreNewsOverLive restores the news anyway. A starter story the restore un-archives gets its source
+         back, so Portal set-up counts it as seeded again. If a starter story seeded since that clear holds the
+         same reference (live, or archived in the console and not yet freed by a clear), the unique index would
+         refuse it: the WHOLE restore is then refused before any write, and the message says what to do (restore
+         with -KeepNews, or clear first). Weather has no such guard, because the
          reset does not seed it again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
          the restore says how many there are. Direct messages have no guard either: a restored message goes back
          into its own conversation, at its own number, before any message sent since the clear.
@@ -225,6 +237,41 @@ $RestoreNewsSql = 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version +
 # The restore's guard: the news articles live in this exercise right now (a read, same exercise and channel).
 $LiveNewsSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL'
 
+# Portal's starter stories (#945): news articles Portal set-up seeds (FillerSeedService) with ExternalSource
+# 'pulse-filler-v1' and a reference per story. The seed counts an ARCHIVED one as already seeded, and the unique index
+# (ExerciseId, ExternalSource, ExternalRef) covers archived rows, so once a clear has archived them Portal set-up adds
+# none again. So every archived starter story of this exercise (this clear's, an earlier clear's, or one deleted in the
+# console) gets its source retagged 'pulse-filler-v1@<its DeletedAt, UTC, yyyyMMddTHHmmssZ>' (32 characters: the
+# column's limit): the seed and the index then treat it as absent, and the next seed adds a fresh set from the
+# current clock. Only rows of this exercise, the news channel, archived, whose source is exactly 'pulse-filler-v1'
+# (binary collation: no look-alike in another case). The tag holds the row's own archive time, so it is unique per
+# reference, and a restore by stamp puts the source back on exactly the rows it un-archives.
+$StarterSource = 'pulse-filler-v1'
+$StarterSql = @'
+SELECT Headline, Status, CASE WHEN DeletedAt IS NULL THEN 0 ELSE 1 END AS Archived
+FROM ContentItems
+WHERE ExerciseId = @ex AND ChannelId = @channel AND ExternalSource COLLATE Latin1_General_BIN2 = @starter
+  AND (DeletedAt IS NOT NULL OR CreatedWallClock < @before)
+ORDER BY Archived DESC, CreatedWallClock
+'@
+$RetagStarterSql = @'
+UPDATE ContentItems
+SET ExternalSource = CONCAT(@starter, N'@', REPLACE(REPLACE(CONVERT(nvarchar(19), SWITCHOFFSET(DeletedAt, '+00:00'), 126), N'-', N''), N':', N''), N'Z'),
+    Version = Version + 1
+WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NOT NULL AND ExternalSource COLLATE Latin1_General_BIN2 = @starter
+'@
+# The restore puts the source back on the rows it un-archives (this run's stamp, so this run's tag), first checking
+# that no row of this exercise holds the same reference under the real source by then: a set seeded since that clear,
+# live or archived by hand. The index would refuse the second one, so the whole restore is refused before any write.
+$StarterTakenSql = @'
+SELECT COUNT(*) FROM ContentItems AS r
+WHERE r.ExerciseId = @ex AND r.ChannelId = @channel AND r.DeletedAt = @stamp AND r.ExternalSource COLLATE Latin1_General_BIN2 = @tag
+  AND EXISTS (SELECT 1 FROM ContentItems AS o
+              WHERE o.ExerciseId = r.ExerciseId AND o.Id <> r.Id AND o.ExternalSource = @starter AND o.ExternalRef = r.ExternalRef)
+'@
+$RestoreStarterSql = 'UPDATE ContentItems SET ExternalSource = @starter WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag'
+function Get-StarterTag([DateTimeOffset] $Stamp) { "$StarterSource@$($Stamp.UtcDateTime.ToString('yyyyMMddTHHmmssZ', [cultureinfo]::InvariantCulture))" }
+
 # Weather (#945). The same soft delete, scoped to this exercise and the weather channel. An alert has no wall-clock
 # column, so its age is its product's: an alert is kept only when a live product created since -Before raised it.
 # Archiving product and alert in one transaction keeps the API's WeatherAlertReconcileSweeper out of it: it looks
@@ -328,6 +375,25 @@ try {
         if ([Guid] $manifest.exerciseId -ne [Guid] $exerciseId) { throw "That manifest is for exercise $($manifest.exerciseId), not $exerciseId." }
         $archiveStamp = [DateTimeOffset] $manifest.archiveStamp
         $transaction = $connection.BeginTransaction()
+        # Reads first, writes after, so a refusal changes nothing. Guard: news is restored only into an exercise with
+        # NO live news article, unless -RestoreNewsOverLive. A seed (or a person) since that clear has put the same
+        # stories back; restoring the old copies beside them would leave two of each live. The count is read inside
+        # the transaction. A manifest written before this script archived news, or by a -KeepNews run, has no
+        # newsArchived: none to restore, and no news statement is run.
+        $liveNews = 0
+        $newsGoes = $false
+        $starterParameters = @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp; '@starter' = $StarterSource; '@tag' = (Get-StarterTag $archiveStamp) }
+        if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
+            $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
+            $newsGoes = $liveNews -eq 0 -or $RestoreNewsOverLive
+        }
+        if ($newsGoes) {
+            # A Portal starter story this run retagged gets its source back only if no row holds that reference now.
+            $taken = [int] (Invoke-Sql $StarterTakenSql $starterParameters -Transaction $transaction -Scalar)
+            if ($taken -gt 0) {
+                throw "RESTORE REFUSED, nothing was changed: $taken Portal starter stor$(if ($taken -eq 1) { 'y' } else { 'ies' }) in this manifest share a reference with a starter story seeded since that clear (live, or archived in the console), and the unique index allows one row per reference, archived or not. To restore everything except the news, run this restore again with -KeepNews. To restore the news too, clear first (Clear-DemoContent.ps1 archives the newer set and frees its references), then restore this manifest."
+            }
+        }
         $posts = Invoke-Sql 'UPDATE Posts SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp' @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
         $drafts = 0
         foreach ($draft in $manifest.vetoedDrafts) {
@@ -350,20 +416,15 @@ try {
             $notes.Add("Not restored: Inject # $($item.externalRef) (item $($item.id)): $why.")
         }
         if ($items -gt 0) { [void] (Invoke-Sql $BumpQueueSql @{ '@ex' = $exerciseId } -Transaction $transaction -NonQuery) }
-        # A manifest written before this script archived news, or by a -KeepNews run, has no newsArchived: none
-        # to restore, and no news statement is run. The rows are found by this exercise, the news channel and the
-        # run's own archive stamp, so an article archived by another run, or deleted in the staff page, stays so.
-        # Guard: news is restored only into an exercise with NO live news article, unless -RestoreNewsOverLive. A
-        # seed (or a person) since that clear has put the same stories back; restoring the old copies beside
-        # them would leave two of each live. The count is read inside the transaction, just before the write.
+        # The news rows are found by this exercise, the news channel and the run's own archive stamp, so an article
+        # archived by another run, or deleted in the staff page, stays so (the guard is read above).
         $news = 0
-        $liveNews = 0
+        $starterBack = 0
         $newsRefused = $false
-        if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
-            $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
-            if ($liveNews -eq 0 -or $RestoreNewsOverLive) {
-                $news = Invoke-Sql $RestoreNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
-            }
+        if ($newsGoes) {
+            # The source first: it finds its rows by DeletedAt = the stamp, which the news restore then clears.
+            $starterBack = Invoke-Sql $RestoreStarterSql $starterParameters -Transaction $transaction -NonQuery
+            $news = Invoke-Sql $RestoreNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
         }
         # A manifest written before this script archived weather has neither count: no weather statement is run.
         $weatherBack = @()
@@ -392,6 +453,7 @@ try {
             }
             else {
                 Write-Host "  Restored $news of $([int] $manifest.newsArchived) news article(s)." -ForegroundColor $(if ($news -eq [int] $manifest.newsArchived) { 'Green' } else { 'Yellow' })
+                if ($starterBack -gt 0) { Write-Host "  $starterBack of them are Portal starter stories: their source is pulse-filler-v1 again, so Portal set-up counts them as seeded." -ForegroundColor Green }
                 if ($liveNews -gt 0) { Write-Host "  $liveNews news article(s) were already live (-RestoreNewsOverLive): a story may now be live twice. Delete the copies you do not want in /staff/content before seeding again." -ForegroundColor Yellow }
             }
         }
@@ -436,11 +498,13 @@ try {
     $newsRows = @()
     $newsCount = 0
     $keptNews = 0
+    $starterRows = @()
     if (-not $KeepNews) {
         $newsParameters = @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@before' = $Before }
         $newsRows = @(Invoke-Sql $NewsCountsSql $newsParameters)
         $newsCount = [int] (($newsRows | Measure-Object -Property Items -Sum).Sum)
         $keptNews = Invoke-Sql $NewsKeptSql $newsParameters -Scalar
+        $starterRows = @(Invoke-Sql $StarterSql ($newsParameters + @{ '@starter' = $StarterSource }))
     }
 
     $weatherReadParameters = @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@before' = $Before }
@@ -475,6 +539,9 @@ try {
     else {
         Write-Host "  News articles to archive (channel news, any status):       $newsCount   (kept, created since: $keptNews)"
         if ($newsCount -gt 0) { Write-Host "    by status: $(($newsRows | ForEach-Object { "$($_.Status) $($_.Items)" }) -join ', ')" }
+        $starterArchived = @($starterRows | Where-Object Archived -eq 1).Count
+        Write-Host "  Portal starter stories to free for Portal set-up:          $($starterRows.Count)   (archived already: $starterArchived; the rest are in the news above)"
+        foreach ($story in $starterRows) { Write-Host "    $(if ($story.Archived -eq 1) { 'archived' } else { $story.Status }): $(([string] $story.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
     }
     Write-Host "  Weather products to archive (any status, drafts too):      $($weatherToArchive.Count)   (kept, created since: $($weatherRows.Count - $weatherToArchive.Count))"
     foreach ($product in $weatherToArchive) { Write-Host "    $($product.Status): $(([string] $product.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
@@ -483,7 +550,7 @@ try {
     else { Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))" }
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
-    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
+    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $starterRows.Count -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
 
     # Microsecond-truncated so the stamp round-trips exactly through datetimeoffset(7) and the manifest.
     $stamp = [DateTimeOffset]::FromUnixTimeMilliseconds([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -497,6 +564,11 @@ try {
     $newsArchived = 0
     if (-not $KeepNews -and $newsCount -gt 0) {
         $newsArchived = Invoke-Sql $ArchiveNewsSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@channel' = $NewsChannel; '@before' = $Before } -Transaction $transaction -NonQuery
+    }
+    # After the archive, in its transaction: every archived starter story, this run's and earlier ones.
+    $starterRetagged = 0
+    if (-not $KeepNews -and $starterRows.Count -gt 0) {
+        $starterRetagged = Invoke-Sql $RetagStarterSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@starter' = $StarterSource } -Transaction $transaction -NonQuery
     }
     $weatherParameters = @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@before' = $Before }
     $weatherArchived = 0
@@ -517,6 +589,7 @@ try {
         vetoedDrafts  = @($vetoedRows | ForEach-Object { [ordered]@{ id = "$($_.DraftId)"; from = [int] $_.Disposition } })
         importedItems = @($itemRows | ForEach-Object { [ordered]@{ id = "$($_.Id)"; externalRef = "$($_.ExternalRef)"; status = "$($_.Status)" } })
         newsArchived  = [int] $newsArchived
+        starterStoriesRetagged = [int] $starterRetagged
         weatherArchived       = [int] $weatherArchived
         weatherAlertsArchived = [int] $weatherAlertsArchived
         dmMessagesArchived    = [int] $dmArchived
@@ -532,6 +605,7 @@ try {
 
     Write-Host "Archived $archived post(s) and $($itemRows.Count) imported run-sheet item(s); vetoed $($vetoedRows.Count) stale draft(s)." -ForegroundColor Green
     if (-not $KeepNews) { Write-Host "Archived $newsArchived news article(s). Seed them again with Seed-DemoNews.ps1." -ForegroundColor Green }
+    if ($starterRetagged -gt 0) { Write-Host "Freed $starterRetagged archived Portal starter stor$(if ($starterRetagged -eq 1) { 'y' } else { 'ies' }) (source retagged): Portal set-up's Seed starter stories adds a fresh set, timed from the clock when it runs." -ForegroundColor Green }
     Write-Host "Archived $weatherArchived weather product(s) and $weatherAlertsArchived weather alert(s)." -ForegroundColor Green
     Write-Host "Archived $dmArchived direct message(s)." -ForegroundColor Green
     Write-Host "Undo with:  $undo"

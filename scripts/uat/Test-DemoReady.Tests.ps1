@@ -820,14 +820,14 @@ Describe 'Test-DemoReady.ps1' {
                 $script:Filler = $filler
             }
 
-            It 'none: a WARN that says it is fine if they are seeded later, and how a reset blocks them' {
+            It 'none: a WARN that says it is fine if they are seeded later, and to seed again after a reset' {
                 $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
                 $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
                 $run = Invoke-Ready
                 $run.Code | Should -Be 0
                 $result = Get-Result $run 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got none\. Fine if they are seeded later\. If they were seeded before a reset, the reset archived them and Portal set-up adds none again'
+                $result.detail | Should -Match 'got none\. Fine if they are seeded later: after a reset, run Portal set-up''s Seed starter stories again'
             }
 
             It 'seeded: a PASS counting published and scheduled, with the next one''s scenario time' {
@@ -844,7 +844,7 @@ Describe 'Test-DemoReady.ps1' {
                 $result.detail | Should -Match 'got 4: 2 published, 2 scheduled \(the next at scenario time 2027-01-12 20:00 UTC\), 0 draft$'
             }
 
-            It 'a draft starter story (a reset unscheduled it) is a WARN: it never publishes by itself' {
+            It 'a draft starter story (a -SkipNews reset unscheduled and kept it) is a WARN: it never publishes by itself' {
                 $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
                 $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
                 $route.Body += @(
@@ -852,7 +852,7 @@ Describe 'Test-DemoReady.ps1' {
                 )
                 $result = Get-Result (Invoke-Ready) 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got 2: 1 published, 0 scheduled, 1 draft\. A draft starter story never publishes by itself'
+                $result.detail | Should -Match 'got 2: 1 published, 0 scheduled, 1 draft\. A draft starter story never publishes by itself: a reset with -SkipNews unscheduled it and kept it'
             }
 
             It 'the demo-ready exercise: only the starter stories count, not the seed''s pack articles or a person''s story' {
