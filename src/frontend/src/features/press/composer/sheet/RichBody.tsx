@@ -62,6 +62,10 @@ export const LINK_ERROR =
 
 interface ToolItem {
   readonly id: string
+  /**
+   * The accessible name. A button that shows `text` must have each of its words in its name, in
+   * order (WCAG 2.5.3 Label in Name): "H2 Heading", not "Heading". Headings match the staff editor.
+   */
   readonly label: string
   readonly icon?: IconDefinition
   readonly text?: string
@@ -72,9 +76,9 @@ interface ToolItem {
 const TOOLS: readonly ToolItem[] = [
   { id: 'bold', label: 'Bold', icon: faBold, shortcut: 'Control+B', toggle: true },
   { id: 'italic', label: 'Italic', icon: faItalic, shortcut: 'Control+I', toggle: true },
-  { id: 'h2', label: 'Heading', text: 'H2', toggle: true },
-  { id: 'h3', label: 'Subheading', text: 'H3', toggle: true },
-  { id: 'h4', label: 'Minor heading', text: 'H4', toggle: true },
+  { id: 'h2', label: 'H2 Heading', text: 'H2', toggle: true },
+  { id: 'h3', label: 'H3 Subheading', text: 'H3', toggle: true },
+  { id: 'h4', label: 'H4 Heading', text: 'H4', toggle: true },
   { id: 'bulletList', label: 'Bulleted list', icon: faListUl, toggle: true },
   { id: 'orderedList', label: 'Numbered list', icon: faListOl, toggle: true },
   { id: 'quote', label: 'Quote', icon: faQuoteLeft, toggle: true },
@@ -89,7 +93,7 @@ const TABLE_TOOLS: readonly ToolItem[] = [
   { id: 'addColumn', label: 'Add a column to the right', text: '+ Column', toggle: false },
   { id: 'deleteRow', label: 'Delete this row', text: '\u2212 Row', toggle: false },
   { id: 'deleteColumn', label: 'Delete this column', text: '\u2212 Column', toggle: false },
-  { id: 'deleteTable', label: 'Delete the table', text: 'Delete table', toggle: false },
+  { id: 'deleteTable', label: 'Delete table', text: 'Delete table', toggle: false },
 ]
 
 export function RichBody({

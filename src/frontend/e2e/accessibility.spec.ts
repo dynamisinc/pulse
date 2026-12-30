@@ -134,18 +134,48 @@ const SCREENS: readonly Screen[] = [
 /** Accepted violations: `"<screen name>: <axe rule id>"` to the issue that tracks it. */
 const BASELINE: Readonly<Record<string, string>> = {}
 
+/**
+ * Elements a person reviewed and accepted for one rule (audit section 4). Narrower than BASELINE:
+ * the rule still runs on the rest of the screen. Same list as `SOCIAL_LABEL_IN_NAME` in
+ * `src/test/a11y/participantScreens.a11y.test.tsx`; keep the two in step.
+ */
+const ACCEPTED_ELEMENTS: ReadonlyArray<{ readonly rule: string, readonly selector: string }> = [
+  // Shows "1.4K"; named "Like, 1.4 thousand (1,450)". Audit: Like and Reply counts.
+  {
+    rule: 'label-content-name-mismatch',
+    selector: 'button[data-action][aria-label*=" thousand ("], button[data-action][aria-label*=" million ("]',
+  },
+  // Shows the badge "2" before "Notifications"; named "Notifications, 2 unread". Messages too.
+  {
+    rule: 'label-content-name-mismatch',
+    selector: 'a[href="/notifications"][aria-label$=" unread"], a[href="/messages"][aria-label$=" unread"]',
+  },
+]
+
 async function seriousViolations(page: Page): Promise<string[]> {
   await page.addScriptTag({ path: AXE_PATH })
-  const results = await page.evaluate(() =>
-    (window as unknown as { axe: { run: (o: object) => Promise<AxeResults> } }).axe.run({
+  const violations = await page.evaluate(async accepted => {
+    const results = await (window as unknown as {
+      axe: { run: (o: object) => Promise<AxeResults> }
+    }).axe.run({
       runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
-      // Experimental in axe, and reviewed by hand (audit section 4): it fires on names that hold
-      // more than the visible count, such as "Like, 1 thousand (1,000)".
-      rules: { 'label-content-name-mismatch': { enabled: false } },
-    }))
-  return results.violations
-    .filter(v => v.impact === 'serious' || v.impact === 'critical')
-    .map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)
+      elementRef: true,
+      // WCAG 2.5.3 Label in Name. On (it is in wcag21a); it was turned off here, which let a
+      // toolbar button showing "H4" be named "Minor heading" (F5).
+      rules: { 'label-content-name-mismatch': { enabled: true } },
+    })
+    return results.violations
+      .filter(v => v.impact === 'serious' || v.impact === 'critical')
+      .map(v => ({
+        id: v.id,
+        targets: v.nodes
+          .filter(n => !accepted.some(a =>
+            a.rule === v.id && (n.element as Element | undefined)?.matches(a.selector)))
+          .map(n => n.target.join(' ')),
+      }))
+      .filter(v => v.targets.length > 0)
+  }, ACCEPTED_ELEMENTS)
+  return violations.map(v => `${v.id}: ${v.targets.slice(0, 3).join(' | ')}`)
 }
 
 for (const [label, viewport] of [

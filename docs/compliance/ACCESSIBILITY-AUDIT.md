@@ -67,8 +67,11 @@ Automated rules find only part of the possible WCAG failures. A pass is not conf
 
 Accepted after review:
 
-- `label-content-name-mismatch` (an experimental axe rule) on Like and Reply counts, the
+- `label-content-name-mismatch` (WCAG 2.5.3 Label in Name) on Like and Reply counts, the
   notifications badge, and the review buttons ("Approve (A)"). The name holds the visible word.
+  Both gates run this rule and excuse only the counts and the unread badges, by selector (the
+  review buttons pass, since axe ignores the bracketed key). The per-PR gate did not
+  run it until F5: in jsdom the rule needs a canvas, and axe skipped it without failing.
 - Portal social posts are shortened to two lines. Each links to the full post.
 
 Still open, minor or moderate:
