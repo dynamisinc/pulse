@@ -18,26 +18,34 @@ internal static class ParticipantSessionBinding
     /// <summary>
     /// Takes the row lock on an account's enrollment for the rest of the caller's transaction. Changes nothing.
     /// </summary>
-    internal static Task<int> LockEnrollmentAsync(
-        PulseDbContext dbContext, Guid exerciseId, Guid accountId, CancellationToken cancellationToken) =>
+    internal static async Task<int> LockEnrollmentAsync(
+        PulseDbContext dbContext, Guid exerciseId, Guid accountId, CancellationToken cancellationToken)
+    {
+        var enrollmentId = await EnrollmentIdAsync(dbContext, exerciseId, accountId, cancellationToken);
+
         // org-scope-exempt(ResolvedScope): both ids come from the server-resolved exercise and an account inside it.
-        dbContext.Enrollments
+        return await dbContext.Enrollments
             .IgnoreQueryFilters()
-            .Where(e => e.ExerciseId == exerciseId
-                && dbContext.Accounts.IgnoreQueryFilters().Any(
-                    a => a.Id == accountId && a.ExerciseId == exerciseId && a.EnrollmentId == e.Id))
+            .Active()
+            .Where(e => e.ExerciseId == exerciseId && e.Id == enrollmentId)
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Role, e => e.Role), cancellationToken);
+    }
 
     /// <summary>The persona and role an account's enrollment holds now, or <c>null</c> when there is none.</summary>
-    internal static Task<HeldPersona?> ReadAsync(
-        PulseDbContext dbContext, Guid exerciseId, Guid accountId, CancellationToken cancellationToken) =>
-        // org-scope-exempt(ResolvedScope): as above.
-        dbContext.Accounts
+    internal static async Task<HeldPersona?> ReadAsync(
+        PulseDbContext dbContext, Guid exerciseId, Guid accountId, CancellationToken cancellationToken)
+    {
+        var enrollmentId = await EnrollmentIdAsync(dbContext, exerciseId, accountId, cancellationToken);
+
+        // org-scope-exempt(ResolvedScope): the exercise id is server-resolved, and the account id is one inside it.
+        return await dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .AsNoTracking()
-            .Where(a => a.Id == accountId && a.ExerciseId == exerciseId)
-            .Select(a => new HeldPersona(a.Enrollment.PersonaId, a.Enrollment.Role))
+            .Where(e => e.ExerciseId == exerciseId && e.Id == enrollmentId)
+            .Select(e => new HeldPersona(e.PersonaId, e.Role))
             .FirstOrDefaultAsync(cancellationToken);
+    }
 
     /// <summary>Sets every session of the account that is still usable to the persona and role its enrollment holds.</summary>
     /// <returns>How many sessions changed.</returns>
@@ -67,6 +75,19 @@ internal static class ParticipantSessionBinding
 
         return moved;
     }
+
+    /// <summary>
+    /// The account's enrollment, which never changes. Read on its own: a statement that ignores the filters names one table.
+    /// </summary>
+    private static Task<Guid?> EnrollmentIdAsync(
+        PulseDbContext dbContext, Guid exerciseId, Guid accountId, CancellationToken cancellationToken) =>
+        // org-scope-exempt(ResolvedScope): the exercise id is server-resolved, and the account id is one inside it.
+        dbContext.Accounts
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(a => a.Id == accountId && a.ExerciseId == exerciseId)
+            .Select(a => (Guid?)a.EnrollmentId)
+            .FirstOrDefaultAsync(cancellationToken);
 }
 
 /// <summary>The persona and role an enrollment holds.</summary>

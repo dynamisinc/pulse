@@ -448,7 +448,9 @@ public sealed class OrganizationScopeSweepTests
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own
         // active participant/PIO enrollments name (never cast), confined to the exercise the seed request host-resolved.
-        ["ResolvedScope"] = 2,
+        // #1099: +2 — ParticipantSessionBinding's row lock and its read of what the enrollment holds, each confined to one
+        // server-resolved exercise and to the enrollment of one account inside it (sign-in has no exercise context yet).
+        ["ResolvedScope"] = 4,
 
         // SessionService.IsLeadAsync: the caller's own enrollment, by the person + exercise on their own session row.
         ["OwnIdentity"] = 1,
