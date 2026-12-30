@@ -68,7 +68,20 @@ import type {
 interface FixLink {
   readonly label: string
   readonly to: { readonly pathname: string; readonly search?: string }
+  /**
+   * Shown only when this holds for the open item: for an id whose remedy depends on the cause,
+   * which the server states only in the detail. Absent: shown whenever the item is not done.
+   */
+  readonly when?: (item: ReadinessItem) => boolean
 }
+
+/**
+ * A detail containing `phrase`. The phrases are the server's own wording
+ * (`ExerciseReadinessService`); both test suites pin the exact strings, so a rewording breaks a
+ * test rather than silently dropping (or wrongly offering) the link.
+ */
+const detailSays = (phrase: string) => (item: ReadinessItem): boolean =>
+  item.detail?.includes(phrase) === true
 
 const PLAN_PATH = '/staff/plan'
 const PARTICIPANT_ADMIN_PATH = '/staff/participant-admin'
@@ -92,10 +105,19 @@ const FIX_LINKS: Readonly<Record<string, FixLink>> = {
   // the view-only/day-word access is managed - the screen that actually fixes both.
   'participant-access': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
   'personas-bound': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
-  // Press (listed only when Press is on). A new press release offers to add The Wire Room; a PIO is
-  // a participant given an organization persona on the roster.
-  'press-wire-room': { label: 'Open channel content', to: { pathname: CHANNEL_CONTENT_PATH } },
-  'press-publisher': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
+  // Press (listed only when Press is on). The link is offered only where it is the remedy:
+  // Channel content adds a never-created Wire Room (not a deleted one), and the roster fixes
+  // "no PIO" (not a missing Wire Room or a newsroom that only support can bring back).
+  'press-wire-room': {
+    label: 'Open channel content',
+    to: { pathname: CHANNEL_CONTENT_PATH },
+    when: detailSays('a controller starts a new press release'),
+  },
+  'press-publisher': {
+    label: 'Open participants',
+    to: { pathname: PARTICIPANT_ADMIN_PATH },
+    when: detailSays('On the participant roster'),
+  },
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +173,8 @@ function summaryText(ready: boolean, openBlocking: number): string {
 function ReadinessRow({ item }: { item: ReadinessItem }) {
   const navigate = useNavigate()
   const presentation = STATUS_PRESENTATION[item.status]
-  const fix = item.status === 'ok' ? undefined : FIX_LINKS[item.id]
+  const mapped = item.status === 'ok' ? undefined : FIX_LINKS[item.id]
+  const fix = mapped?.when === undefined || mapped.when(item) ? mapped : undefined
 
   return (
     <Box

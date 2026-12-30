@@ -473,11 +473,17 @@ public sealed class ExerciseReadinessService
     }
 
     /// <summary>The <c>press-publisher</c> detail for an open item: the remedy for its cause.</summary>
+    /// <remarks>
+    /// The planner's readiness panel offers its roster link only when the detail contains "On the participant roster"
+    /// (the no-PIO cause), and its channel-content link for <c>press-wire-room</c> only when that detail contains "a
+    /// controller starts a new press release" (the never-created case). Keep those phrases, or change both sides
+    /// together (<c>ReadinessPanel.tsx</c> <c>FIX_LINKS</c>; both test suites pin the strings).
+    /// </remarks>
     private static string PublisherDetail(PressPublisher publisher) => publisher switch
     {
         PressPublisher.NoWireRoom => "No organization can publish until The Wire Room exists (see above).",
         PressPublisher.NewsroomSwitchedOff =>
-            "Press is on but every PIO's organization newsroom is switched off, and Pulse will not create another. "
+            "Press is on but a PIO's organization newsroom is switched off, and Pulse will not create another. "
                 + "Contact support to switch it back on.",
         PressPublisher.NewsroomDeleted =>
             "Press is on but every PIO's organization newsroom was deleted, and Pulse will not create another. "

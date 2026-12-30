@@ -44,6 +44,13 @@ public sealed class ExerciseReadinessServiceTests
 
     private const string NoWireRoomPublisherDetail = "No organization can publish until The Wire Room exists (see above).";
 
+    private const string SwitchedOffDetail =
+        "Press is on but a PIO's organization newsroom is switched off, and Pulse will not create another. "
+            + "Contact support to switch it back on.";
+
+    private const string NotUnderWireRoomDetail =
+        "Press is on but no PIO's organization has a newsroom under The Wire Room. Contact support.";
+
     private readonly MsSqlContainerFixture _fixture;
 
     public ExerciseReadinessServiceTests(MsSqlContainerFixture fixture) => _fixture = fixture;
@@ -661,15 +668,14 @@ public sealed class ExerciseReadinessServiceTests
     [RequiresDockerTheory]
     [InlineData(
         "switched-off",
-        "Press is on but every PIO's organization newsroom is switched off, and Pulse will not create another. "
-            + "Contact support to switch it back on.")]
+        SwitchedOffDetail)]
     [InlineData(
         "deleted-but-enabled",
         "Press is on but every PIO's organization newsroom was deleted, and Pulse will not create another. "
             + "Contact support to restore it.")]
     [InlineData(
         "not-under-the-wire-room",
-        "Press is on but no PIO's organization has a newsroom under The Wire Room. Contact support.")]
+        NotUnderWireRoomDetail)]
     [InlineData("under-a-deleted-wire-room", NoWireRoomPublisherDetail)]
     public async Task PressPublisher_IsOpen_WhenThePiosOnlyNewsroomCannotBeFiledUnder(string flaw, string detail)
     {
@@ -691,6 +697,33 @@ public sealed class ExerciseReadinessServiceTests
         var publisher = Warning(await ReadAsync(exerciseId), "press-publisher");
         publisher.Status.Should().Be(ReadinessItemStatuses.Open);
         publisher.Detail.Should().Be(detail, "the detail names the remedy for this cause");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("switched-off+deleted", SwitchedOffDetail)]
+    [InlineData("deleted+not-under-the-wire-room", NotUnderWireRoomDetail)]
+    public async Task PressPublisher_MixedCauses_NameTheRightRemedy(string mix, string detail)
+    {
+        // Two PIOs, neither can publish, for different reasons: a switched-off newsroom wins over a deleted one, and a
+        // deleted one does not make the whole set "deleted" while another org's outlet is live (catches All -> Any).
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room");
+        var first = await AddPioAsync(exerciseId);
+        var second = await AddPioAsync(exerciseId);
+        if (mix == "switched-off+deleted")
+        {
+            await AddOutletAsync(exerciseId, "off-newsroom", parentOutletId: wireRoomId, pairedPersonaId: first, enabled: false);
+            await AddOutletAsync(exerciseId, "gone-newsroom", parentOutletId: wireRoomId, pairedPersonaId: second, deleted: true);
+        }
+        else
+        {
+            await AddOutletAsync(exerciseId, "gone-newsroom", parentOutletId: wireRoomId, pairedPersonaId: first, deleted: true);
+            await AddOutletAsync(exerciseId, "stray-desk", parentOutletId: null, pairedPersonaId: second);
+        }
+
+        var publisher = Warning(await ReadAsync(exerciseId), "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Open);
+        publisher.Detail.Should().Be(detail);
     }
 
     [RequiresDockerFact]
