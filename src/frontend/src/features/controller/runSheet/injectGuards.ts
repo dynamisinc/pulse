@@ -104,6 +104,7 @@ export function isInjectItemDto(value: unknown): value is InjectItemDto {
     typeof value.id === 'string' && value.id.length > 0 &&
     typeof value.title === 'string' &&
     (value.kind === 'post' || value.kind === 'burst') &&
+    (isAbsent(value.isReserve) || typeof value.isReserve === 'boolean') &&
     isInjectStatus(value.status) &&
     typeof value.order === 'number' &&
     typeof value.version === 'number' &&

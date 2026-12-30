@@ -236,6 +236,7 @@ const WRITE_CONTROLS: ReadonlyArray<readonly [string, () => HTMLElement[]]> = [
   ['Run sheet row: Delete', () => all('row-delete')],
   // Demo-feedback story 23 (DF-36).
   ['Run sheet row: Mark fired', () => all('row-mark-fired')],
+  ['Run sheet row: To Reserve', () => all('row-move-reserve')],
   ['Run sheet row: Move up', () => all('row-move-up')],
   ['Run sheet row: Move down', () => all('row-move-down')],
   [
@@ -550,6 +551,7 @@ describe('a controller sees no change at all', () => {
  * The controller console's controls with the seed above, recorded on `feature/demo-feedback-w3`
  * @ e5b8d76c (before any story 11 gating). If this list changes, the controller's console changed.
  * Since then, deliberately: story 23 (DF-36) adds "Mark fired" on pending / held / failed rows.
+ * And #681 adds "To Reserve" on rows that have not been released.
  *
  * Later addition: the header identity badge is now the exercise-switcher menu button (the dev mock
  * seam returns 2+ assignments), so it appears first. It is not a story-11 gated control. Its name
@@ -683,6 +685,7 @@ const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
   'button|row-skip|Skip Pending one',
   'button|row-mark-fired|Mark fired Pending one',
   'button|row-open|Edit Pending one',
+  'button|row-move-reserve|Move Pending one to Reserve',
   'button|row-delete|Delete Pending one',
   'button|row-move-up|Move Pending one up',
   'button|row-move-down|Move Pending one down',
@@ -691,6 +694,7 @@ const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
   'button|row-skip|Skip Pending two',
   'button|row-mark-fired|Mark fired Pending two',
   'button|row-open|Edit Pending two',
+  'button|row-move-reserve|Move Pending two to Reserve',
   'button|row-delete|Delete Pending two',
   'button|row-move-up|Move Pending two up',
   'button|row-move-down|Move Pending two down',
@@ -698,11 +702,13 @@ const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
   'button|row-skip|Skip Held three',
   'button|row-mark-fired|Mark fired Held three',
   'button|row-open|Edit Held three',
+  'button|row-move-reserve|Move Held three to Reserve',
   'button|row-delete|Delete Held three',
   'button|row-move-up|Move Held three up',
   'button|row-move-down|Move Held three down',
   'button|row-unskip|Unskip Skipped four',
   'button|row-open|View Skipped four',
+  'button|row-move-reserve|Move Skipped four to Reserve',
   'button|row-delete|Delete Skipped four',
   'button|row-move-up|Move Skipped four up',
   'button|row-move-down|Move Skipped four down',

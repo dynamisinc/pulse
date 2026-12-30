@@ -1124,6 +1124,9 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.Notes).HasMaxLength(1024);
             entity.Property(e => e.Error).HasMaxLength(1024);
 
+            // PDF-13: existing rows are all on the timeline.
+            entity.Property(e => e.IsReserve).HasDefaultValue(false);
+
             // demo-feedback/01 (DF-10): the MSEL `Inject #` an item was imported from — the import's idempotency key.
             // Unique per exercise among LIVE items only: a soft-deleted item (XC-010) frees its reference, and console
             // items (NULL) never collide. Scope leads the key (COR-001).

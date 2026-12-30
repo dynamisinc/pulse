@@ -1010,6 +1010,7 @@ Pulse uses these Cadence columns:
 | **Scenario Day**, **Scenario Time**, **Scheduled Time** | No | The planned scenario time |
 | **Notes** | No | Controller notes |
 | **Responsible Controller** | No | Who the item is assigned to. If no match is found, the item is left unassigned with a warning. |
+| **Reserve** | No | "Yes" makes it a back-pocket inject: it goes to **Reserve** instead of the timeline |
 
 Pulse also reads some optional columns of its own that you can add to the file:
 
@@ -1017,6 +1018,12 @@ Pulse also reads some optional columns of its own that you can add to the file:
   1 video.
 - **Pulse Media Alt**: alt text for each media file, separated by `|`, in the same order.
 - **Pulse Likes**, **Pulse Reposts**, **Pulse Replies**: starting engagement counts for the post.
+
+**About the Reserve column.** "Yes", "Y", "True", "1", "X" and "Reserve" all mean yes. A blank cell, "No", "N",
+"False" or "0" means the item belongs on the timeline. Anything else fails the row, so a typing mistake is not
+missed. A Reserve row gets no planned time, and it does not affect the start time worked out from the other rows. If
+the file has no **Reserve** column, importing it again leaves each item where it is. See
+[Back-pocket injects](controller-guide.md#to-keep-back-pocket-injects-in-reserve).
 
 Pulse ignores any other columns. Files can be `.xlsx` or `.csv`, up to 2 MB and 2,000 rows. In a
 workbook, Pulse reads the sheet named `MSEL`, or the first sheet if there is none with that name.

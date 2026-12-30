@@ -34,7 +34,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Box, FormControlLabel, Radio, RadioGroup } from '@mui/material'
+import { Box, Checkbox, FormControlLabel, Radio, RadioGroup } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faFloppyDisk, faPlus, faXmark } from '@fortawesome/free-solid-svg-icons'
 import type { StaffPersona } from '@/features/personas'
@@ -196,7 +196,7 @@ export function InjectItemEditor({
         options.push({
           value: post.id,
           label:
-            `${plannedLabel(other.plannedMinute)} · ${other.title} · #${post.sequence} ` +
+            `${other.isReserve ? 'Reserve' : plannedLabel(other.plannedMinute)} · ${other.title} · #${post.sequence} ` +
             `@${persona(post.personaId)}: ${excerpt(post.text, 40)}`,
         })
       }
@@ -444,6 +444,28 @@ export function InjectItemEditor({
             <option value={draft.assigneeId}>{item?.assigneeName ?? draft.assigneeId}</option>
           ) : null}
         </RunSheetField>
+      </Box>
+
+      <Box>
+        <FormControlLabel
+          disabled={readOnly || kindLocked}
+          sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 12.5, color: chrome.ink } }}
+          control={
+            <Checkbox
+              size="small"
+              checked={draft.isReserve}
+              onChange={event => patch({ isReserve: event.target.checked })}
+              slotProps={{ input: { 'aria-describedby': `${ID}-reserve-hint` } }}
+              sx={{ color: chrome.inkMuted, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue } }}
+            />
+          }
+          label="Keep in Reserve"
+        />
+        <Box id={`${ID}-reserve-hint`} sx={{ fontSize: 11.5, color: chrome.inkMuted }}>
+          {draft.isReserve
+            ? 'Off the timeline: fire it when play slows down. T+N is not used.'
+            : 'For an extra item with no planned time, to fire if play slows down.'}
+        </Box>
       </Box>
 
       <RunSheetField

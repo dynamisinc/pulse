@@ -81,6 +81,7 @@ function usePrintScoping(overlayRef: React.RefObject<HTMLDivElement | null>): vo
  */
 function isEmptyExercise(report: ExerciseReport): boolean {
   return report.exercise.latestDay === null && report.summary.posts === 0
+    && (report.reserveInjects ?? []).length === 0
 }
 
 export function ExerciseReportPage() {

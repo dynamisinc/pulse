@@ -121,6 +121,8 @@ export interface ContentEditorViewProps {
   readonly canControl: boolean
   /** Opens the preview straight away (the run sheet's Preview link, the row's Preview button). */
   readonly startWithPreview?: boolean
+  /** A scenario instant (ISO) the FIRST Schedule dialog of this view offers; later ones do not. */
+  readonly firstScheduleTime?: string | null
   readonly onBack: () => void
   /** A calm one-line outcome for the shell's status line ("Published.", warnings ...). */
   readonly onNotice: (message: string) => void
@@ -202,11 +204,13 @@ export function ContentEditorView({
   outlets,
   canControl,
   startWithPreview = false,
+  firstScheduleTime = null,
   onBack,
   onNotice,
 }: ContentEditorViewProps) {
   const channelOutlets = outlets.filter(outlet => outlet.channelId === KIND_CHANNEL[kind])
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [scheduleDefault, setScheduleDefault] = useState(firstScheduleTime)
   // True from the click on Publish / Schedule until its dialog opens (saving, re-reading).
   const [opening, setOpening] = useState(false)
   // What the last re-read found when a dialog opened (see `reread`).
@@ -391,6 +395,8 @@ export function ContentEditorView({
 
   const close = (): void => {
     liveDialog.current = null
+    // The first Schedule dialog has been used (confirmed or cancelled): later ones start as usual.
+    if (dialog?.type === 'schedule') setScheduleDefault(null)
     setDialog(null)
   }
 
@@ -859,6 +865,7 @@ export function ContentEditorView({
           item={dialogItem}
           notice={staleNotice('schedule')}
           blocked={staleBlocked}
+          defaultScenarioTime={scheduleDefault}
           ownsDeliveryOptions={ownsDelivery}
           suggestedSeverity={suggestedSeverity}
           outletHandle={outletHandle}

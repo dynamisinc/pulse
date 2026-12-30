@@ -218,8 +218,9 @@ public sealed class ExerciseReportSeed
     /// <param name="externalRef">The MSEL Inject #.</param>
     /// <param name="firedMinute">Scenario minutes after the start when it fired, or <c>null</c> for unfired.</param>
     /// <param name="deleted">Whether the item is deleted.</param>
+    /// <param name="reserve">Whether the item is held in Reserve.</param>
     /// <returns>The item id.</returns>
-    public async Task<Guid> InjectAsync(Guid exerciseId, string title, string? externalRef = null, int? firedMinute = 0, bool deleted = false)
+    public async Task<Guid> InjectAsync(Guid exerciseId, string title, string? externalRef = null, int? firedMinute = 0, bool deleted = false, bool reserve = false)
     {
         var id = Guid.NewGuid();
         await using var seed = _fixture.CreateContext();
@@ -230,7 +231,8 @@ public sealed class ExerciseReportSeed
             Kind = "post",
             Title = title,
             ExternalRef = externalRef,
-            Status = "fired",
+            Status = firedMinute is null ? "pending" : "fired",
+            IsReserve = reserve,
             CreatedByHumanId = Guid.NewGuid(),
             CreatedAt = PostExportSeed.WallStart,
             UpdatedAt = PostExportSeed.WallStart,
