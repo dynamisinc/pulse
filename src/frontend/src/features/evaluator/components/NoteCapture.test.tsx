@@ -325,6 +325,23 @@ describe('NoteCapture', () => {
     expect(field()).toHaveValue('Saved body')
   })
 
+  it('treats a 504 like no answer: may have been saved, and re-reads', async () => {
+    post.mockImplementationOnce(() => {
+      items = [noteRow, ...items]
+      return Promise.reject(new AxiosError('refused', 'ERR_BAD_RESPONSE', undefined, null, {
+        status: 504, data: '', statusText: '', headers: {},
+        config: { headers: new AxiosHeaders() },
+      }))
+    })
+    const { user } = await renderExplorer()
+    await user.click(rowButton('b'))
+    await user.type(field(), 'Saved body{Enter}')
+
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('may have been saved')
+    expect(await screen.findByTestId('timeline-row-note:n1')).toBeInTheDocument()
+    expect(field()).toHaveValue('Saved body')
+  })
+
   it('fails, and does not stick on "Saving…", when the browser is offline', async () => {
     post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'))
     const { user } = await renderExplorer()

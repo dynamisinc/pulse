@@ -29,7 +29,7 @@ export interface NoteCaptureProps {
   fieldRef: RefObject<HTMLTextAreaElement | null>
   onCancel: () => void
   onSaved: (id: string) => void
-  /** A save got no answer: re-read the timeline, in case it was saved. */
+  /** A save got no answer, or a gateway's: re-read the timeline, in case it was saved. */
   onUnconfirmed: () => void
 }
 

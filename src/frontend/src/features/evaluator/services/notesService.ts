@@ -151,9 +151,16 @@ export async function createNote(draft: NoteDraft): Promise<string> {
   return id
 }
 
-/** No answer at all (a timeout, a network error): the server may still have saved the note. */
+/** Gateway answers that App Service can send after the server has already written the note. */
+const GATEWAY_STATUSES: readonly number[] = [502, 503, 504]
+
+/**
+ * No answer at all (a timeout, a network error) or only the gateway's: the server may still have
+ * saved the note.
+ */
 export function isLostResponse(error: unknown): boolean {
-  return isAxiosError(error) && !error.response
+  if (!isAxiosError(error)) return false
+  return !error.response || GATEWAY_STATUSES.includes(error.response.status)
 }
 
 /** A readable reason a save failed. Never the server's own text. */
