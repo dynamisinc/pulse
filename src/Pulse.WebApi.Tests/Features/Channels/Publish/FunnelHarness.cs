@@ -436,7 +436,18 @@ internal sealed class FakeAlertRaiser : IAlertRaiser
         });
     }
 
-    public Task<bool> ClearAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    public List<(Guid Id, ContentCaller Caller)> Cleared { get; } = [];
+
+    public Task<bool> ClearAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default)
+    {
+        if (Throw)
+        {
+            throw new InvalidOperationException("alert store down");
+        }
+
+        Cleared.Add((id, caller));
+        return Task.FromResult(true);
+    }
 }
 
 internal sealed class FakePairedPoster : IPairedSocialPoster

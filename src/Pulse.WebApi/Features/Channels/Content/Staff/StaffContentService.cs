@@ -27,7 +27,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 /// exercise + soft-delete filter and restates the predicate, so another exercise's id is the same 404 as an unknown one.
 /// </para>
 /// </remarks>
-public sealed class StaffContentService
+public sealed partial class StaffContentService
 {
     /// <summary>
     /// The list's default page size. Each row is the funnel's full staff projection (outlet, media and revisions: a few
@@ -53,6 +53,8 @@ public sealed class StaffContentService
     private readonly TimeProvider _time;
     private readonly IExerciseClock? _clock;
     private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
+    private readonly IAlertRaiser? _alerts;
+    private readonly ILogger<StaffContentService>? _logger;
 
     /// <summary>Creates the service.</summary>
     /// <param name="db">The exercise-scoped persistence context (reads only; writes go through the funnel).</param>
@@ -65,6 +67,8 @@ public sealed class StaffContentService
     /// <param name="time">The wall clock.</param>
     /// <param name="clock">The native exercise clock (COR-053).</param>
     /// <param name="descriptors">The registered content kinds (the preview's participant payload projection).</param>
+    /// <param name="alerts">The alert source, for clearing a retracted item's alerts.</param>
+    /// <param name="logger">Diagnostics logger.</param>
     public StaffContentService(
         PulseDbContext db,
         IExerciseContext exerciseContext,
@@ -75,7 +79,9 @@ public sealed class StaffContentService
         ExerciseFactsReader exerciseFacts,
         TimeProvider time,
         IExerciseClock? clock = null,
-        IEnumerable<IContentKindDescriptor>? descriptors = null)
+        IEnumerable<IContentKindDescriptor>? descriptors = null,
+        IAlertRaiser? alerts = null,
+        ILogger<StaffContentService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -96,6 +102,8 @@ public sealed class StaffContentService
         _time = time;
         _clock = clock;
         _descriptors = descriptors?.ToList() ?? [];
+        _alerts = alerts;
+        _logger = logger;
     }
 
     /// <summary>
@@ -341,12 +349,36 @@ public sealed class StaffContentService
     public Task<StaffContentResult> UnscheduleAsync(Guid id, CancellationToken cancellationToken = default) =>
         RunAsync(caller => _funnel.UnscheduleAsync(id, caller.Content, cancellationToken), cancellationToken: cancellationToken);
 
-    /// <summary><c>POST /api/content-items/{id}/retract</c>.</summary>
+    /// <summary>The note when an item was retracted but its alert could not be cleared.</summary>
+    public const string AlertNotClearedMessage =
+        "Its alert could not be cleared and may still be on the alert bar. Clear it from the active alerts list.";
+
+    /// <summary>
+    /// <c>POST /api/content-items/{id}/retract</c>, and the alerts the item raised when the controller asked for that
+    /// (#1101). The retract commits first: an alert that cannot be cleared is reported as a warning, never undoes it.
+    /// </summary>
     /// <param name="id">The content item id.</param>
+    /// <param name="request">Whether to clear the item's alerts too, or null for the item alone.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The item or the funnel's refusal.</returns>
-    public Task<StaffContentResult> RetractAsync(Guid id, CancellationToken cancellationToken = default) =>
-        RunAsync(caller => _funnel.RetractAsync(id, caller.Content, cancellationToken), cancellationToken: cancellationToken);
+    public async Task<StaffContentResult> RetractAsync(
+        Guid id, ContentRetractRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        if (await CallerAsync(cancellationToken) is not { } caller)
+        {
+            return StaffContentResult.Unauthorized;
+        }
+
+        var result = await _funnel.RetractAsync(id, caller.Content, cancellationToken);
+        if (result.Outcome == ContentPublishOutcome.Ok
+            && request is { ClearAlerts: true }
+            && !await TryClearAlertsAsync(id, caller.Content))
+        {
+            result = result with { SideEffectWarnings = [.. result.SideEffectWarnings ?? [], AlertNotClearedMessage] };
+        }
+
+        return StaffContentResult.From(result, created: false);
+    }
 
     /// <summary><c>POST /api/content-items/{id}/restore</c>.</summary>
     /// <param name="id">The content item id.</param>
@@ -421,6 +453,52 @@ public sealed class StaffContentService
             ? StaffContentResult.Ok(result.Items)
             : StaffContentResult.Refused(result.Outcome, result.Errors, result.ConflictItem);
     }
+
+    /// <summary>
+    /// Clears every alert item <paramref name="id"/> raised that is not cleared yet. The retract is committed, so this
+    /// takes no request token (a disconnect must not leave the alert up) and never throws.
+    /// </summary>
+    private async Task<bool> TryClearAlertsAsync(Guid id, ContentCaller caller)
+    {
+        if (_alerts is null)
+        {
+            return true; // no alert source: nothing can have been raised
+        }
+
+        try
+        {
+            // The central filter confines this to the resolved exercise (COR-001).
+            var alertIds = await _db.ChannelAlerts
+                .AsNoTracking()
+                .Where(alert => alert.SourceContentId == id && alert.ClearedScenarioTime == null)
+                .Select(alert => alert.Id)
+                .ToListAsync(CancellationToken.None);
+            foreach (var alertId in alertIds)
+            {
+                // False means it ended by itself or someone else cleared it first: either way it is off the bar.
+                await _alerts.ClearAsync(alertId, caller, CancellationToken.None);
+            }
+
+            return true;
+        }
+#pragma warning disable CA1031 // The retract is committed; a failed clear is a warning, never a failed request.
+        catch (Exception ex)
+        {
+            if (_logger is not null)
+            {
+                LogAlertClearFailed(_logger, ex, id);
+            }
+
+            return false;
+        }
+#pragma warning restore CA1031
+    }
+
+    [LoggerMessage(
+        EventId = 1,
+        Level = LogLevel.Warning,
+        Message = "Content item {ContentItemId} was retracted but its alert could not be cleared.")]
+    private static partial void LogAlertClearFailed(ILogger logger, Exception exception, Guid contentItemId);
 
     private async Task<StaffContentResult> RunAsync(
         Func<StaffCaller, Task<ContentPublishResult>> call, bool created = false, CancellationToken cancellationToken = default)

@@ -30,11 +30,12 @@
  * failed without blocking a publish.
  */
 
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faKeyboard, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useCanControl } from '../access'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useInjectAssignees } from '../runSheet/useInjectAssignees'
 import { ContentButton } from './ContentButton'
 import { ContentEditorView } from './ContentEditorView'
@@ -112,6 +113,11 @@ export function ContentAuthoringShell({
   const list = useContentList(filters)
   const outlets = useContentOutlets()
   const { me, nameOf } = useInjectAssignees()
+  const { alerts } = useStaffAlerts()
+  const alertItemIds = useMemo(
+    () => new Set(alerts.flatMap(alert => alert.contentId === null ? [] : [alert.contentId])),
+    [alerts],
+  )
 
   // Re-render when a channel registers its editor after the shell mounted.
   useSyncExternalStore(
@@ -274,6 +280,7 @@ export function ContentAuthoringShell({
             loading={list.isPending}
             failed={list.isError}
             limit={CONTENT_LIST_LIMIT}
+            alertItemIds={alertItemIds}
           />
         </>
       )}

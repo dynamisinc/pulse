@@ -645,6 +645,26 @@ least 44 pixels tall, and the cursor starts on the selected category, not on **C
 about 0.4 seconds after the step opens and acts only once. Pressing and holding does nothing. Nothing is taken down
 until you tap **Confirm take down**, and the row is still kept with its **REMOVED** marker.
 
+### To clear an alert from the alert bar
+
+Taking down or retracting the item behind an alert is not always the same as ending the alert. While
+anything is on the participants' alert bar, a strip across the top of the Controller Console and of
+**Channel content** lists it: how severe it is, the headline participants read, when it was raised, who
+raised it and the item it came from. The strip is not there when the bar is empty.
+
+1. Find the alert in the strip and choose **Clear alert**.
+2. Confirm. It leaves every participant's screen at once, without a refresh. It stays in their alert
+   history, and the evaluator timeline records who cleared it.
+
+When you **retract** a news article whose alert is still up, the Retract window also offers **Also clear
+its alert from the participants' alert bar**, already ticked. In the content list and the editor such an
+article is marked **Alert on the bar**.
+
+A **weather** alert follows its product. If you clear it by hand while the product is in force and still
+asks for an alert, it comes back within a minute. Retract or cancel the product instead.
+
+Evaluators and planners see the strip but cannot clear an alert.
+
 ### What participants see
 
 - The post disappears from open feeds right away, with no refresh.

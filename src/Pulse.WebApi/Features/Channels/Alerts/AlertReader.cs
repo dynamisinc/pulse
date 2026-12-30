@@ -77,6 +77,48 @@ public sealed class AlertReader
         return new ActiveAlertsResponse { Alerts = await ReadActiveAsync(time.KnownScenarioTime, cancellationToken) };
     }
 
+    /// <summary>
+    /// <c>GET /api/alerts/staff</c>: the same active set in the same order, with who raised each one and the item it came
+    /// from. Null when the scope is unresolved (fail closed).
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The active alerts as staff see them.</returns>
+    public async Task<StaffAlertsResponse?> GetActiveForStaffAsync(CancellationToken cancellationToken = default)
+    {
+        if (ResolvedScope() is not { } exerciseId)
+        {
+            return null;
+        }
+
+        var time = await ReadTimeAsync(exerciseId, cancellationToken);
+        var rows = await ReadActiveRowsAsync(time.KnownScenarioTime, cancellationToken);
+        var sourceIds = rows.Select(alert => alert.SourceContentId).OfType<Guid>().Distinct().ToList();
+        var headlines = sourceIds.Count == 0
+            ? []
+            : await _dbContext.ContentItems
+                .AsNoTracking()
+                .Where(item => sourceIds.Contains(item.Id))
+                .Select(item => new { item.Id, item.Headline })
+                .ToDictionaryAsync(item => item.Id, item => item.Headline, cancellationToken);
+
+        return new StaffAlertsResponse
+        {
+            Alerts = rows.Select(alert => new StaffAlertDto
+            {
+                Id = alert.Id.ToString(),
+                Severity = alert.Severity,
+                Message = alert.Headline,
+                ScenarioTime = Iso(alert.IssuedScenarioTime),
+                ExpiresScenarioTime = alert.ExpiresScenarioTime is { } expires ? Iso(expires) : null,
+                SourceChannel = AlertDto.WireSourceChannel(alert.SourceChannel),
+                ContentId = alert.SourceContentId?.ToString(),
+                ContentHeadline = alert.SourceContentId is { } source ? headlines.GetValueOrDefault(source) : null,
+                Origin = alert.Origin,
+                ActingHumanId = alert.ActingHumanId,
+            }).ToList(),
+        };
+    }
+
     /// <summary><c>GET /api/alerts/history</c>: one page of every alert, newest first.</summary>
     /// <param name="cursor">The opaque cursor from the previous page, or null for the first.</param>
     /// <param name="limit">The page size (1..<see cref="MaxHistoryLimit"/>), or null for the default.</param>
@@ -157,6 +199,10 @@ public sealed class AlertReader
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The active alerts.</returns>
     internal async Task<IReadOnlyList<AlertDto>> ReadActiveAsync(
+        DateTimeOffset? scenarioNow, CancellationToken cancellationToken) =>
+        (await ReadActiveRowsAsync(scenarioNow, cancellationToken)).Select(ToDto).ToList();
+
+    private async Task<List<ChannelAlert>> ReadActiveRowsAsync(
         DateTimeOffset? scenarioNow, CancellationToken cancellationToken)
     {
         var rows = await _dbContext.ChannelAlerts
@@ -169,7 +215,6 @@ public sealed class AlertReader
             .OrderByDescending(alert => SeverityRank(alert.Severity))
             .ThenByDescending(alert => alert.IssuedScenarioTime)
             .ThenBy(alert => alert.Id)
-            .Select(ToDto)
             .ToList();
     }
 
