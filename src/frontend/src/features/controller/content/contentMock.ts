@@ -27,6 +27,7 @@ import type {
 } from '@/features/channels/contract'
 import { MOCK_OUTLETS, MOCK_STAFF_CONTENT } from '@/features/channels/mocks'
 import { SEEDED_PERSONAS } from '@/features/personas'
+import { WIRE_ROOM_SLUG } from '@/features/press/contract'
 import { MOCK_ME } from '../runSheet/injectMock'
 import { KIND_CHANNEL } from './contentVocabulary'
 import {
@@ -348,12 +349,15 @@ export const contentMock: ContentService = {
   preview: id => run(() => toParticipant(find(id))),
   outlets: () => run(() => OUTLETS),
   addDefaultOutlets: channelId => run(() => {
-    if (OUTLETS.some(outlet => outlet.channelId === channelId)) return []
+    // Press: the server's catalog default is The Wire Room (a channel with newsrooms may lack it).
+    const press = channelId === 'press'
+    if (OUTLETS.some(outlet => outlet.channelId === channelId
+      && (!press || (outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null)))) return []
     const outlet: StaffOutletDto = {
       id: `mock-default-${channelId}`,
       channelId: channelId as StaffOutletDto['channelId'],
-      slug: `${channelId}-desk`,
-      name: `Standard ${channelId} outlet`,
+      slug: press ? WIRE_ROOM_SLUG : `${channelId}-desk`,
+      name: press ? 'The Wire Room' : `Standard ${channelId} outlet`,
       tagline: null,
       logo: null,
       categories: [],

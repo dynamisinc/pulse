@@ -51,6 +51,18 @@ function wireRoomOf(outlets: readonly StaffOutletDto[]): StaffOutletDto | undefi
   )
 }
 
+/** The Wire Room's name as the standard-outlet catalog creates it (`OutletDefaultsCatalog`). */
+export const WIRE_ROOM_NAME = 'The Wire Room'
+
+/**
+ * `WIRE_ROOM_NAME` when the exercise has no Wire Room, else `null`: every newsroom hangs under it,
+ * so without it no release can be filed and no newsroom created. Registered as the release's
+ * `missingStandardOutlet`, so the shell offers to add it (`POST /api/outlets/defaults`).
+ */
+export function missingWireRoom(outlets: readonly StaffOutletDto[]): string | null {
+  return wireRoomOf(outlets) === undefined ? WIRE_ROOM_NAME : null
+}
+
 function pressChildrenOf(
   outlets: readonly StaffOutletDto[],
   orgPersonaId: string,

@@ -181,6 +181,61 @@ describe('ReadinessPanel', () => {
     expect(within(row('sign-in-methods')).queryByRole('link')).toBeNull()
   })
 
+  describe('Press links, offered only where they are the remedy', () => {
+    // The server's exact details (ExerciseReadinessService, pinned there too): the panel keys its
+    // Press links on phrases in them, so a rewording must break a test on one side or the other.
+    const WIRE = {
+      missing: 'Press is on but The Wire Room is missing, so no organization can publish a release. '
+        + 'In Channel content, a controller starts a new press release and adds it there.',
+      deleted: 'Press is on but The Wire Room was deleted, so no organization can publish a release. '
+        + 'Channel content cannot add it again; contact support to restore it.',
+    }
+    const PUBLISHER = {
+      noPio: 'Press is on but no participant can publish a release. On the participant roster, give a '
+        + 'participant an organization persona to operate (create the persona first if needed).',
+      seeAbove: 'No organization can publish until The Wire Room exists (see above).',
+      switchedOff: 'Press is on but a PIO\'s organization newsroom is switched off, and Pulse will not '
+        + 'create another. Contact support to switch it back on.',
+      deleted: 'Press is on but every PIO\'s organization newsroom was deleted, and Pulse will not create '
+        + 'another. Contact support to restore it.',
+      notUnder: 'Press is on but no PIO\'s organization has a newsroom under The Wire Room. Contact support.',
+    }
+
+    function renderPress(wire: string, publisher: string) {
+      mockGet.mockResolvedValue({
+        ...READY,
+        warnings: [
+          { id: 'press-wire-room', label: 'Press: The Wire Room', status: 'open', detail: wire },
+          { id: 'press-publisher', label: 'Press: publisher', status: 'open', detail: publisher },
+        ],
+      })
+      renderPanel()
+    }
+
+    it('links a never-created Wire Room to channel content and "no PIO" to the roster', async () => {
+      renderPress(WIRE.missing, PUBLISHER.noPio)
+      await screen.findByTestId('readiness-item-press-wire-room')
+
+      expect(within(row('press-wire-room')).getByRole('link')).toHaveAttribute('href', '/staff/content')
+      expect(within(row('press-publisher')).getByRole('link'))
+        .toHaveAttribute('href', '/staff/participant-admin')
+    })
+
+    it.each([
+      ['see above', PUBLISHER.seeAbove],
+      ['switched off', PUBLISHER.switchedOff],
+      ['deleted', PUBLISHER.deleted],
+      ['not under The Wire Room', PUBLISHER.notUnder],
+    ])('offers no link for a deleted Wire Room, nor for a publisher cause of %s', async (_, detail) => {
+      renderPress(WIRE.deleted, detail)
+      await screen.findByTestId('readiness-item-press-wire-room')
+
+      expect(within(row('press-wire-room')).getByText(WIRE.deleted)).toBeInTheDocument()
+      expect(within(row('press-wire-room')).queryByRole('link')).toBeNull()
+      expect(within(row('press-publisher')).queryByRole('link')).toBeNull()
+    })
+  })
+
   it('links the open participant-name item to the Identity section (story 09)', async () => {
     mockGet.mockResolvedValue(MIXED)
     renderPanel()

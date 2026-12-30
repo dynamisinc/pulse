@@ -159,6 +159,13 @@ export interface RegisterContentKindEditorOptions {
    */
   readonly ownsOutlet?: boolean
   /**
+   * For a kind that `ownsOutlet`: the name of the channel's standard outlet when the kind needs it
+   * and the exercise has none, else `null` (the release: its newsrooms hang under The Wire Room).
+   * The shell then offers a new draft the one-click "add the standard outlet" notice, which it
+   * otherwise shows only for a kind whose channel has no outlet at all. Gets the channel's outlets.
+   */
+  readonly missingStandardOutlet?: (channelOutlets: readonly StaffOutletDto[]) => string | null
+  /**
    * The kind's `DefaultAlertMapping` as a SUGGESTION for the publish dialog's "Raise alert" block
    * (D4-010 / FC-7a). The funnel never raises an alert from it; the dialog only pre-fills from it,
    * and the alert stays unchecked. Mirror the server descriptor's `SuggestAlert(item)`; the staff
@@ -184,6 +191,7 @@ export interface RegisteredContentKindEditor {
   readonly component: ContentKindEditorComponent
   readonly ownsDeliveryOptions: boolean
   readonly ownsOutlet: boolean
+  readonly missingStandardOutlet: RegisterContentKindEditorOptions['missingStandardOutlet']
   readonly suggestAlert: RegisterContentKindEditorOptions['suggestAlert']
   readonly isReadyToPublish: RegisterContentKindEditorOptions['isReadyToPublish']
 }
@@ -216,6 +224,7 @@ export function registerContentKindEditor(
     component,
     ownsDeliveryOptions: options.ownsDeliveryOptions === true,
     ownsOutlet: options.ownsOutlet === true,
+    missingStandardOutlet: options.missingStandardOutlet,
     suggestAlert: options.suggestAlert,
     isReadyToPublish: options.isReadyToPublish,
   })
