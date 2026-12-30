@@ -21,7 +21,8 @@ import { JoinPage } from '@/features/login/pages/JoinPage'
 import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInPage'
 import { renderChannel } from '@/features/social/layout/renderChannel.testUtils'
 import { postStore } from '@/features/social/services/postStore'
-import { seriousAxeViolations, type AcceptedAxeFinding } from '../axe'
+import { seriousAxeViolations } from '../axe'
+import { SOCIAL_LABEL_IN_NAME } from './acceptedAxeFindings'
 
 // Whole-screen renders plus axe are slow on a loaded box.
 vi.setConfig({ testTimeout: 60_000 })
@@ -35,26 +36,6 @@ afterEach(() => {
   resetExerciseClock()
   resetTelemetryBuffer()
 })
-
-/**
- * Label in Name findings a person reviewed and accepted (ACCESSIBILITY-AUDIT.md section 4). The
- * name holds the visible word; it says the count the way a screen reader should. Only these
- * elements are excused: the rule still runs on everything else on the social screens.
- */
-const SOCIAL_LABEL_IN_NAME: readonly AcceptedAxeFinding[] = [
-  {
-    // Shows "1.4K"; named "Like, 1.4 thousand (1,450)".
-    rule: 'label-content-name-mismatch',
-    selector: 'button[data-action][aria-label*=" thousand ("], button[data-action][aria-label*=" million ("]',
-    reviewed: 'audit section 4: Like and Reply counts',
-  },
-  {
-    // Shows the badge "2" before "Notifications"; named "Notifications, 2 unread". Messages too.
-    rule: 'label-content-name-mismatch',
-    selector: 'a[href="/notifications"][aria-label$=" unread"], a[href="/messages"][aria-label$=" unread"]',
-    reviewed: 'audit section 4: the notifications badge',
-  },
-]
 
 function renderPage(path: string, route: string, page: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

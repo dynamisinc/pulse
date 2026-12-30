@@ -11,6 +11,9 @@
  */
 
 import axe from 'axe-core'
+import type { AcceptedAxeFinding } from './a11y/acceptedAxeFindings'
+
+export type { AcceptedAxeFinding } from './a11y/acceptedAxeFindings'
 
 /**
  * A 2D canvas context that draws every string the same way, so no text looks like an icon font.
@@ -37,6 +40,7 @@ function plainTextContext(canvas: HTMLCanvasElement): unknown {
 }
 
 async function withPlainTextCanvas<T>(run: () => Promise<T>): Promise<T> {
+  // Global for as long as axe.run takes: any canvas drawn meanwhile gets this stand-in too.
   const original = HTMLCanvasElement.prototype.getContext
   HTMLCanvasElement.prototype.getContext = function getContext(
     this: HTMLCanvasElement,
@@ -55,53 +59,61 @@ async function withPlainTextCanvas<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Rules that cannot run in jsdom however the test is written, so their error is expected here.
- * The nightly browser run (`e2e/accessibility.spec.ts`) is where they run.
+ * Rules that cannot run in jsdom however the test is written, so their error is expected here,
+ * but only that error. The nightly browser run (`e2e/accessibility.spec.ts`) is where they run.
  */
-const NEEDS_A_BROWSER: Readonly<Record<string, () => boolean>> = {
+const NEEDS_A_BROWSER: Readonly<Record<string, (message: string) => boolean>> = {
   // Asks the browser what is drawn at a point; jsdom has no `document.elementFromPoint`.
-  'aria-hidden-focus': () => typeof document.elementFromPoint !== 'function',
+  'aria-hidden-focus': message =>
+    typeof document.elementFromPoint !== 'function' && /elementFromPoint/.test(message),
+}
+
+export interface AxeCheckOptions {
+  /** `'serious'` (default): serious and critical violations only. `'any'`: every impact. */
+  readonly impact?: 'serious' | 'any'
+  /** Rule settings over the defaults (contrast off, Label in Name on). Say why in the test. */
+  readonly rules?: axe.RuleObject
+  /** Run only these rules or tags. */
+  readonly runOnly?: axe.RunOptions['runOnly']
+  /** Reviewed findings to drop, on the elements they name only. */
+  readonly accepted?: readonly AcceptedAxeFinding[]
 }
 
 /**
- * A finding a person reviewed and accepted. Name the rule, the elements, and where the review is
- * written down. It covers only the elements the selector matches; the rule still runs on the rest.
+ * Runs axe over `container`. Returns the violations (serious and critical, or every impact), and
+ * any rule axe could not run, as readable strings. An empty array is a pass.
  */
-export interface AcceptedAxeFinding {
-  readonly rule: string
-  readonly selector: string
-  readonly reviewed: string
-}
-
-/**
- * Runs axe over `container`. Returns the serious / critical violations, and any rule axe could not
- * run, as readable strings. `accepted` drops reviewed findings on the elements it names.
- */
-export async function seriousAxeViolations(
+export async function axeViolations(
   container: Element,
-  accepted: readonly AcceptedAxeFinding[] = [],
+  { impact = 'serious', rules = {}, runOnly, accepted = [] }: AxeCheckOptions = {},
 ): Promise<string[]> {
   const results = await withPlainTextCanvas(() => axe.run(container, {
     elementRef: true,
+    ...(runOnly === undefined ? {} : { runOnly }),
     rules: {
       'color-contrast': { enabled: false },
       // On by default in axe 4.14. Named here so it stays on: it is the rule that catches F5.
       'label-content-name-mismatch': { enabled: true },
+      ...rules,
     },
   }))
   // axe reports a rule that threw as "incomplete" with an `error`. Fail on it, so a rule can
   // never again be skipped without anyone seeing.
   const broken = results.incomplete
-    .filter(result => (result as { error?: unknown }).error !== undefined)
-    .filter(result => !(NEEDS_A_BROWSER[result.id]?.() ?? false))
-    .map(result => `${result.id}: axe could not run this rule (${String(
-      ((result as { error?: { message?: string } }).error)?.message ?? 'unknown error',
-    )})`)
+    .map(result => ({
+      id: result.id,
+      error: (result as { error?: { message?: unknown } }).error,
+    }))
+    .filter(({ error }) => error !== undefined)
+    .map(({ id, error }) => ({ id, message: String(error?.message ?? 'unknown error') }))
+    .filter(({ id, message }) => !(NEEDS_A_BROWSER[id]?.(message) ?? false))
+    .map(({ id, message }) => `${id}: axe could not run this rule (${message})`)
   const isAccepted = (rule: string, element: Element | undefined): boolean =>
     element !== undefined
     && accepted.some(entry => entry.rule === rule && element.matches(entry.selector))
   const violations = results.violations
-    .filter(violation => violation.impact === 'serious' || violation.impact === 'critical')
+    .filter(violation =>
+      impact === 'any' || violation.impact === 'serious' || violation.impact === 'critical')
     .map(violation => ({
       violation,
       nodes: violation.nodes.filter(node => !isAccepted(violation.id, node.element as Element)),
@@ -110,4 +122,15 @@ export async function seriousAxeViolations(
     .map(({ violation, nodes }) =>
       `${violation.id}: ${violation.help} (${nodes.slice(0, 3).map(node => node.target.join(' ')).join(' | ')})`)
   return [...violations, ...broken]
+}
+
+/**
+ * The usual check: no serious or critical violation, and every rule ran. `accepted` drops reviewed
+ * findings on the elements it names.
+ */
+export async function seriousAxeViolations(
+  container: Element,
+  accepted: readonly AcceptedAxeFinding[] = [],
+): Promise<string[]> {
+  return axeViolations(container, { accepted })
 }

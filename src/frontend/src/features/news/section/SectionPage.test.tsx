@@ -5,7 +5,7 @@
  * "All four skins": the two REAL skins (Newsline 7, Courier-Ledger) plus fakes for the other
  * layout enums, as `home/OutletHome.test.tsx` does, until news 12 and 13 land.
  */
-import axe from 'axe-core'
+import { axeViolations } from '@/test/axe'
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -315,19 +315,23 @@ describe('AC Live + burst', () => {
   })
 })
 
+/**
+ * The section renders here without the channel shell around it, so some text sits outside a
+ * landmark in this harness: `region` is waived here only. Every other rule runs, at any impact.
+ */
+const SECTION_RULES = { region: { enabled: false } }
+
 describe('AC Skin, time, isolation, a11y', () => {
   it.each(SKINS)('$name: one h1, one main, and axe clean (every impact, heading order included)', async skin => {
     const { container } = renderSection({ items: [story(1), story(2)], hasMore: true }, skin)
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getAllByRole('main')).toHaveLength(1)
-    const results = await axe.run(container, { rules: { region: { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any', rules: SECTION_RULES })).toEqual([])
   })
 
   it.each(SKINS)('$name: the empty state is axe clean too', async skin => {
     const { container } = renderSection({ items: [] }, skin)
-    const results = await axe.run(container, { rules: { region: { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any', rules: SECTION_RULES })).toEqual([])
   })
 
   it('draws times only through ScenarioDateline (a <time> per row, scenario instant)', () => {

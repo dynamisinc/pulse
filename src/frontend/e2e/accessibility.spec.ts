@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { test, expect, type Page } from '@playwright/test'
 import type { AxeResults } from 'axe-core'
 import { expectNoHorizontalScroll, seedChannels, signInAs, type MockRole } from './kit'
+import { SOCIAL_LABEL_IN_NAME } from '../src/test/a11y/acceptedAxeFindings'
 
 const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 
@@ -136,21 +137,9 @@ const BASELINE: Readonly<Record<string, string>> = {}
 
 /**
  * Elements a person reviewed and accepted for one rule (audit section 4). Narrower than BASELINE:
- * the rule still runs on the rest of the screen. Same list as `SOCIAL_LABEL_IN_NAME` in
- * `src/test/a11y/participantScreens.a11y.test.tsx`; keep the two in step.
+ * the rule still runs on the rest of the screen. The per-PR gate uses the same list.
  */
-const ACCEPTED_ELEMENTS: ReadonlyArray<{ readonly rule: string, readonly selector: string }> = [
-  // Shows "1.4K"; named "Like, 1.4 thousand (1,450)". Audit: Like and Reply counts.
-  {
-    rule: 'label-content-name-mismatch',
-    selector: 'button[data-action][aria-label*=" thousand ("], button[data-action][aria-label*=" million ("]',
-  },
-  // Shows the badge "2" before "Notifications"; named "Notifications, 2 unread". Messages too.
-  {
-    rule: 'label-content-name-mismatch',
-    selector: 'a[href="/notifications"][aria-label$=" unread"], a[href="/messages"][aria-label$=" unread"]',
-  },
-]
+const ACCEPTED_ELEMENTS = SOCIAL_LABEL_IN_NAME.map(({ rule, selector }) => ({ rule, selector }))
 
 async function seriousViolations(page: Page): Promise<string[]> {
   await page.addScriptTag({ path: AXE_PATH })
