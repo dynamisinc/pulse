@@ -70,12 +70,14 @@ step 6 gets `-SkipNews`.
   replaces every exercise setting at once, so the script sends all of them back as it read them and then checks them.
 - **Scheduled items (1 and 1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
   the output. Otherwise it would publish itself during the demo. Unscheduled News and Weather items are then archived
-  by step 3; Press and Portal ones stay as drafts. Nothing is deleted. A press release's embargo is lifted
-  this way without the Press Room's own "embargo cancelled" audit entry. Only the demo exercise's items are touched:
-  the staff session reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and scheduled
-  scenario time) and changes nothing: it signs in as the controller, reads the list once and signs out, so it
-  needs the same staff secret as the reset. The demo seeds schedule nothing, so a ready exercise has none, and check
-  15 fails on any.
+  by step 3; Press releases stay as drafts. Nothing is deleted. A press release's embargo is lifted
+  this way without the Press Room's own "embargo cancelled" audit entry. Portal has no items of its own: the
+  filler stories its set-up seeds are news articles (some scheduled an hour apart), so if anyone ran Portal set-up on
+  the demo exercise, step 1 puts them back to draft and step 3 archives them. Only the demo exercise's items are
+  touched: the staff session reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and
+  scheduled scenario time) and changes nothing: it signs in as the controller, reads the list once and signs out, so
+  it needs the same staff secret as the reset. The demo seeds schedule nothing, so a ready exercise has none, and
+  check 15 fails on any.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product

@@ -761,11 +761,13 @@ Describe 'Test-DemoReady.ps1' {
             (Get-Content -LiteralPath $script:ScriptFile -Raw) | Should -Match 'AutoConfirmApplied = \$AutoConfirmApplied'
         }
 
-        It '15: a clean exercise passes; a leftover <Channel> item is a FAIL naming its channel, kind and scheduled scenario time' -ForEach @(
-            @{ Channel = 'news'; Kind = 'article'; Headline = 'Bridge reopens' }
-            @{ Channel = 'weather'; Kind = 'weather.product'; Headline = 'Flood warning' }
-            @{ Channel = 'press'; Kind = 'press.release'; Headline = 'Sample release' }
-            @{ Channel = 'portal'; Kind = 'notice'; Headline = 'Sample notice' }
+        # The channels that hold content items (ChannelVocabulary.ContentChannelIds: news, press, weather) with their
+        # real kinds. Portal has no items of its own: its setup's filler articles are news items, some scheduled.
+        It '15: a clean exercise passes; a leftover <Case> is a FAIL naming its channel, kind and scheduled scenario time' -ForEach @(
+            @{ Case = 'news article'; Channel = 'news'; Kind = 'article'; Headline = 'Bridge reopens' }
+            @{ Case = 'weather product'; Channel = 'weather'; Kind = 'weather_product'; Headline = 'Flood warning' }
+            @{ Case = 'press release (embargo)'; Channel = 'press'; Kind = 'release'; Headline = 'Sample release' }
+            @{ Case = 'Portal filler article'; Channel = 'news'; Kind = 'article'; Headline = 'Library extends weekend hours' }
         ) {
             $result = Get-Result (Invoke-Ready) 15 'Scheduled items'
             $result.status | Should -Be 'PASS'

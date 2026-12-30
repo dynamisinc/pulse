@@ -935,11 +935,12 @@ Describe 'Invoke-DemoReset.ps1' {
         }
 
         It '-WhatIf lists a leftover in each channel, with channel, kind, headline and scheduled scenario time, and changes nothing' {
+            # The content channels' real kinds; Portal has no items of its own (its setup's filler articles are news).
             $ids = @(
                 Add-Scheduled 'news' 'article' 'Bridge reopens'
-                Add-Scheduled 'weather' 'weather.product' 'Flood warning'
-                Add-Scheduled 'press' 'press.release' 'Sample release'
-                Add-Scheduled 'portal' 'notice' 'Sample notice'
+                Add-Scheduled 'weather' 'weather_product' 'Flood warning'
+                Add-Scheduled 'press' 'release' 'Sample release'
+                Add-Scheduled 'news' 'article' 'Library extends weekend hours'
             )
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Code | Should -Be 0
@@ -947,16 +948,16 @@ Describe 'Invoke-DemoReset.ps1' {
             $global:ResetFake.Drafts | Should -BeNullOrEmpty
             Get-Writes | Should -BeNullOrEmpty
             @($global:ResetFake.Calls | Where-Object { $_.Path -like '*/unschedule' }) | Should -BeNullOrEmpty
-            foreach ($line in "news article 'Bridge reopens'", "weather weather\.product 'Flood warning'", "press press\.release 'Sample release'", "portal notice 'Sample notice'") {
+            foreach ($line in "news article 'Bridge reopens'", "weather weather_product 'Flood warning'", "press release 'Sample release'", "news article 'Library extends weekend hours'") {
                 $run.Text | Should -Match "WhatIf: would unschedule \(back to draft\): $line for 2027-01-12 19:30 UTC \(scenario time\)"
             }
             $run.Text | Should -Match '\[PASS\] 1\. Scheduled items \(preview\) — 4 scheduled: step 1 would put each back to draft'
             $run.Text | Should -Match 'WHATIF DONE'
-            $run.LogText | Should -Match "would unschedule \(back to draft\): weather weather\.product 'Flood warning'" -Because 'the transcript keeps the list'
+            $run.LogText | Should -Match "would unschedule \(back to draft\): weather weather_product 'Flood warning'" -Because 'the transcript keeps the list'
         }
 
         It '-WhatIf whose sign-in is refused: a failed preview, the other previews still run, nothing is written, exit 1' {
-            Add-Scheduled 'weather' 'weather.product' 'Flood warning' | Out-Null
+            Add-Scheduled 'weather' 'weather_product' 'Flood warning' | Out-Null
             $global:ResetFake.StaffLogin = 401
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Code | Should -Be 1
@@ -968,10 +969,10 @@ Describe 'Invoke-DemoReset.ps1' {
         }
 
         It 'another exercise''s scheduled items are never listed or touched: the session is the host''s exercise' {
-            Add-Scheduled 'weather' 'weather.product' 'Ours' | Out-Null
+            Add-Scheduled 'weather' 'weather_product' 'Ours' | Out-Null
             # The other exercise's items, one per channel: only a session signed in to that exercise reaches them,
             # as the server's exercise scoping does.
-            $others = @(foreach ($c in 'news', 'weather', 'press', 'portal') {
+            $others = @(foreach ($c in 'news', 'weather', 'press') {
                     $item = [ordered]@{ id = [guid]::NewGuid().ToString(); channelId = $c; kind = 'k'; headline = "Theirs $c"; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
                     $global:ResetFake.OtherScheduled.Add($item); $item.id
                 })
