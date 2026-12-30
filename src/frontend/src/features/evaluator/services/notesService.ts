@@ -122,15 +122,17 @@ export function noteFromWire(value: unknown): TimelineNote {
 
 /**
  * The body as it is sent and counted: line ends as `\n`, tabs as spaces, other control characters
- * removed (the server refuses them, and a paste can carry them), then trimmed.
+ * removed (the server refuses them, and a paste can carry them), then trimmed. A body with nothing
+ * visible (only whitespace and format characters such as U+200B) is empty, as the server has it.
  */
 export function cleanNoteBody(raw: string): string {
-  return raw
+  const cleaned = raw
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, ' ')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
     .trim()
+  return /[^\s\p{Cf}]/u.test(cleaned) ? cleaned : ''
 }
 
 /** Saves a note and returns its timeline row id. Throws unless the server says it was saved. */

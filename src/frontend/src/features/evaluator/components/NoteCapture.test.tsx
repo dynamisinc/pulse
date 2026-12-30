@@ -256,6 +256,26 @@ describe('NoteCapture', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('treats a body with nothing visible as empty', async () => {
+    const { user } = await renderExplorer()
+    await user.click(toolbarButton())
+    fireEvent.change(field(), { target: { value: ' \u200B\uFEFF\u2060\u200E\u00AD\n ' } })
+
+    expect(within(dialog()).getByText('0 / 500 characters')).toBeInTheDocument()
+    expect(chip(/Save note/)).toBeDisabled()
+    await user.type(field(), '{Enter}')
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('saves a visible character among format characters, trimmed as before', async () => {
+    const { user } = await renderExplorer()
+    await user.click(toolbarButton())
+    fireEvent.change(field(), { target: { value: '  \u200Ba\u00AD  ' } })
+    await user.click(chip(/Save note/))
+
+    expect(sentBody()).toMatchObject({ body: '\u200Ba\u00AD' })
+  })
+
   it('keeps typed text when another "Add note" is used', async () => {
     const { user } = await renderExplorer()
     await user.click(rowButton('b'))
