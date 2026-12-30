@@ -12,7 +12,7 @@ using Pulse.WebApi.Data;
 namespace Pulse.WebApi.Data.Migrations
 {
     [DbContext(typeof(PulseDbContext))]
-    [Migration("20261230152735_Evaluation_EvaluatorNotes")]
+    [Migration("20261230161858_Evaluation_EvaluatorNotes")]
     partial class Evaluation_EvaluatorNotes
     {
         /// <inheritdoc />
@@ -1324,6 +1324,11 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.Property<DateTimeOffset?>("FiredScenarioTime")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsReserve")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("Kind")
                         .IsRequired()
