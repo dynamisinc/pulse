@@ -26,7 +26,7 @@ listed elements that react to a mouse click and cannot take keyboard focus, whic
 **Player screens:** sign in, feed, composer, a post with replies, explore, notifications, pinned,
 alert bar, portal, outlet home, article, weather, press.
 
-**Staff screens:** staff and organization sign in, controller console (live world, run sheet, add
+**Staff screens:** staff and organization sign in, back from a work account, controller console (live world, run sheet, add
 item, Excel import, review queue, persona picker, engine and usage panels), exercise report, exercise
 management, participants, channel content, weather zones, portal setup, top stories, exercise
 settings, evaluator dashboard (four tabs).

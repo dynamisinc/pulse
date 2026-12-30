@@ -29,6 +29,7 @@ using Pulse.WebApi.Features.Identity.PersonalLinks;  // easy-login 03
 using Pulse.WebApi.Features.Identity.Roster;         // easy-login 02
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Identity.Sso;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;         // demo-feedback 03
@@ -322,6 +323,7 @@ builder.Services.AddPostExport();               // demo-feedback 02 GET /api/sta
 builder.Services.AddExerciseReport();           // demo-feedback 29 GET /api/staff/exports/report
 builder.Services.AddEvaluation();               // evaluation-timeline 05 GET /api/evaluation/timeline
 builder.Services.AddInjectImport();             // demo-feedback 03 POST /api/injects/import
+builder.Services.AddWorkAccountSignIn(builder.Configuration); // staff sign in with their employer's account (off unless Sso__Enabled)
 builder.Services.AddCadenceLink(builder.Configuration); // #529 Cadence sends and fires injects (off unless CadenceLink__Enabled)
 builder.Services.AddPostPins();                 // demo-feedback 04 personal + exercise pins, GET /api/feed/pinned
 builder.Services.AddWhiteNoise();               // demo-feedback 05 noise pool + pacer, /api/staff/noise*
@@ -620,6 +622,7 @@ app.MapPostExport();          // demo-feedback 02 GET /api/staff/exports/posts.x
 app.MapExerciseReport();      // demo-feedback 29 GET /api/staff/exports/report (any assigned staff)
 app.MapEvaluation();          // evaluation-timeline 05 GET /api/evaluation/timeline (evaluator, controller)
 app.MapInjectImport();        // demo-feedback 03 POST /api/injects/import (controller)
+app.MapWorkAccountSignIn();   // /api/auth/sso/* (pre-auth)
 app.MapCadenceLink();         // #529 /api/staff/cadence-link (controller); /api/integrations/cadence* (Cadence's key)
 app.MapPostPins();            // demo-feedback 04 GET /api/feed/pinned; PUT/DELETE /api/staff/posts/{id}/pin (controller)
 app.MapWhiteNoise();          // demo-feedback 05 GET /api/staff/noise (any staff); PUT noise + noise/pool (controller)

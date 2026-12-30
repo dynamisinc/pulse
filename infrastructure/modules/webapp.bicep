@@ -36,6 +36,18 @@ param cadenceSignOnPublicKey string = ''
 @description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
 param cadenceSignOnSecondPublicKey string = ''
 
+@secure()
+@description('Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off.')
+param ssoMicrosoftClientId string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:ClientSecret. The secret of that registration.')
+param ssoMicrosoftClientSecret string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains.')
+param ssoMicrosoftTrusted string = ''
+
 // Post media (demo-polish/01, story I1). KEYLESS: the API reaches the private container with its
 // system-assigned identity (below) through DefaultAzureCredential, which holds Storage Blob Data
 // Contributor on the account (modules/storage.bicep). No connection string or account key exists.
@@ -425,6 +437,27 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'CadenceSignOn__PublicKeys__1'
           value: cadenceSignOnSecondPublicKey
+        }
+        // Signing in with a work account. On when there is a registration for it.
+        {
+          name: 'Sso__Enabled'
+          value: empty(ssoMicrosoftClientId) ? 'false' : 'true'
+        }
+        {
+          name: 'Sso__CallbackUrl'
+          value: 'https://${webAppName}.azurewebsites.net/api/auth/sso/callback'
+        }
+        {
+          name: 'Sso__Providers__microsoft__ClientId'
+          value: ssoMicrosoftClientId
+        }
+        {
+          name: 'Sso__Providers__microsoft__ClientSecret'
+          value: ssoMicrosoftClientSecret
+        }
+        {
+          name: 'Sso__Providers__microsoft__Trusted'
+          value: ssoMicrosoftTrusted
         }
         {
           name: 'Authentication__Jwt__AccessTokenMinutes'

@@ -167,6 +167,18 @@ param cadenceSignOnPublicKey string = ''
 @description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
 param cadenceSignOnSecondPublicKey string = ''
 
+@secure()
+@description('Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off.')
+param ssoMicrosoftClientId string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:ClientSecret. The secret of that registration.')
+param ssoMicrosoftClientSecret string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains.')
+param ssoMicrosoftTrusted string = ''
+
 // ============================================================================
 // Size and naming, per environment (defaults are UAT's)
 // ============================================================================
@@ -540,6 +552,9 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     cadenceSignOnEnabled: cadenceSignOnEnabled
     cadenceSignOnPublicKey: cadenceSignOnPublicKey
     cadenceSignOnSecondPublicKey: cadenceSignOnSecondPublicKey
+    ssoMicrosoftClientId: ssoMicrosoftClientId
+    ssoMicrosoftClientSecret: ssoMicrosoftClientSecret
+    ssoMicrosoftTrusted: ssoMicrosoftTrusted
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what

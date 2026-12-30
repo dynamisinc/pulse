@@ -46,6 +46,7 @@ import {
   STAFF_ORG_LOGIN_PATH,
   STAFF_RESET_PATH,
   STAFF_SIGN_ON_PATH,
+  STAFF_WORK_ACCOUNT_PATH,
 } from './constants'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
@@ -136,6 +137,7 @@ describe('createRoleAwareRoutes', () => {
       STAFF_LOGIN_PATH,
       STAFF_ORG_LOGIN_PATH, // #835
       STAFF_SIGN_ON_PATH, // opened from Cadence
+      STAFF_WORK_ACCOUNT_PATH, // back from a work account
       STAFF_RESET_PATH, // #576
       STAFF_INVITE_PATH, // #575b
       STAFF_FORGOT_PATH, // #576

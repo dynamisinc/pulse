@@ -12,6 +12,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.LinkCards;
 using Pulse.WebApi.Features.Identity.LinkEmail;
+using Pulse.WebApi.Features.Identity.Sso;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.ExerciseResolution;
@@ -265,9 +266,11 @@ public sealed class ParticipantFacingNameLeakTests
     [Fact]
     public void EveryEmailTemplate_IsCoveredByThisLeakSuite()
     {
+        // An identity's Subject is the permanent id of an account at an identity provider, not the subject line of a message.
         var templates = typeof(PulseDbContext).Assembly.GetTypes()
             .Where(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Any(method => method.ReturnType.GetProperty("Subject")?.PropertyType == typeof(string)))
+                .Any(method => method.ReturnType != typeof(SsoIdentity)
+                    && method.ReturnType.GetProperty("Subject")?.PropertyType == typeof(string)))
             .ToList();
 
         templates.Should().BeEquivalentTo(

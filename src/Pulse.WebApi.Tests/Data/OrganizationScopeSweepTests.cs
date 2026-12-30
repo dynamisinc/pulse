@@ -203,10 +203,12 @@ public sealed class OrganizationScopeSweepTests
         // preflight, before any tenant is known, reads host names only and tells the caller one yes or no.
         // #322: +1 for ExerciseAddressConflicts, the "is this address taken" check before an exercise is created. Addresses
         // are unique across customers because resolution precedes the tenant; the caller learns one yes or no.
+        // Work accounts: +1 for OrgStaffLoginService.LoginWithWorkAccountAsync, the email-first candidate read again, by email or
+        // connected account, after the identity provider proved who the person is.
         // #679: +1 for ExerciseCreationService.AllocateHostnameAsync, "is this plain name free" before a new exercise takes it,
         // and +1 for JoinUrlBuilder.ReadAddress, "does the shared site resolve to another exercise". Both are existence probes
         // on an address, which is unique across customers; neither returns a row.
-        ["ResolutionRoot"] = 22,
+        ["ResolutionRoot"] = 23,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their

@@ -61,6 +61,9 @@ export const STAFF_LOGIN_PATH = '/staff/login'
 /** Pre-auth landing of "Open in Pulse" in Cadence (`#<one-time code>`). */
 export const STAFF_SIGN_ON_PATH = '/staff/sign-on'
 
+/** Where staff come back to after signing in with a work account. The server knows this path. */
+export const STAFF_WORK_ACCOUNT_PATH = '/staff/sso'
+
 /** Pre-auth set-password landing for a copied reset/invite link (`#token=...`; #576). */
 export const STAFF_RESET_PATH = '/staff/reset'
 

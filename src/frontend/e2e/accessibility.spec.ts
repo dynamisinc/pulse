@@ -71,6 +71,7 @@ const SCREENS: readonly Screen[] = [
   { name: 'news', role: 'participant', path: '/news', ready: headings(/newsline 7/i, /emergency call wait times/i) },
   { name: 'weather', role: 'participant', path: '/weather', ready: headings(/active alerts/i, /tornado warning/i) },
   { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: headings(/^staff sign-in$/i) },
+  { name: 'back from a work account', role: 'participant', path: '/staff/sso', ready: headings(/^pulse could not sign you in$/i) },
   {
     name: 'controller console',
     role: 'controller',

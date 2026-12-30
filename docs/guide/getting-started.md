@@ -166,6 +166,9 @@ the Staff sign-in page:
   exercises. Everyone else lands on the exercise they used most recently (or the exercise whose address
   they used), and switches with the exercise badge in the header. Changing organization means signing
   in again.
+- **With your work account**, where Dynamis has set it up for your organization: select **Sign in with
+  Microsoft** under the form and sign in as you do at work. Use this only if your organization invited
+  you to Pulse with that same email address. It does not create an account.
 - **Signing out** takes you back to your organization's address if you signed in there, otherwise to
   the Staff sign-in page.
 - After five wrong passwords your account is locked for 15 minutes, and the lock grows with further

@@ -203,6 +203,9 @@ public class PulseDbContext : DbContext
     /// <summary>The password-verified candidates of a <see cref="LoginChoice"/>. Unscoped, read only through its choice.</summary>
     public DbSet<LoginChoiceCandidate> LoginChoiceCandidates => Set<LoginChoiceCandidate>();
 
+    /// <summary>The work accounts staff sign in with. Unscoped: read before any organization is known.</summary>
+    public DbSet<StaffWorkAccount> StaffWorkAccounts => Set<StaffWorkAccount>();
+
     /// <summary>
     /// Single-use invite / reset tokens (identity-auth-roles/21, ADMIN-IDENTITY-MODEL §3.3). <see cref="IOrganizationOwned"/>
     /// resolution root looked up by token hash — NOT centrally filtered; every other read is <c>InOrganization</c>-bounded.
@@ -1033,6 +1036,25 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(LoginChoice.MaxHashLength);
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.Property(e => e.CreatedFromIpHash).IsRequired().HasMaxLength(LoginChoice.MaxHashLength);
+            entity.Property(e => e.SignInMethod).HasMaxLength(Session.MaxSignInMethodLength);
+        });
+
+        modelBuilder.Entity<StaffWorkAccount>(entity =>
+        {
+            entity.HasKey(e => e.PersonId);
+            entity.Property(e => e.PersonId).ValueGeneratedNever();
+
+            // Case-sensitive: these are ids, and two that differ in case are two people.
+            entity.Property(e => e.Issuer).IsRequired().HasMaxLength(StaffWorkAccount.MaxIdLength).IsUnicode(false)
+                .UseCollation("Latin1_General_BIN2");
+            entity.Property(e => e.Subject).IsRequired().HasMaxLength(StaffWorkAccount.MaxIdLength).IsUnicode(false)
+                .UseCollation("Latin1_General_BIN2");
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(Person.MaxEmailLength);
+            entity.HasIndex(e => new { e.Issuer, e.Subject });
+            entity.HasOne<Person>()
+                .WithOne()
+                .HasForeignKey<StaffWorkAccount>(e => e.PersonId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<LoginChoiceCandidate>(entity =>
