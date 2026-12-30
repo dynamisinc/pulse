@@ -15,6 +15,8 @@
  *
  *   - `realtimeFeed` records an id here when a valid `PostRemoved` arrives
  *     (the singleton is wired at the bottom of that module);
+ *   - `removalCatchUp` records the ids of held posts taken down while the push stream was cut,
+ *     since a `PostRemoved` is never replayed;
  *   - the console's `takedownService` records the id on a successful takedown, so the
  *     console row can show "Removed" and a participant feed mounted in the same tab
  *     (mock mode, a staff preview) drops the post too;
@@ -74,10 +76,16 @@ function has(postId: string): boolean {
  * before `reset()`.
  */
 function add(postId: string): void {
-  if (typeof postId !== 'string' || postId.length === 0 || removed.has(postId)) return
-  const next = new Set(removed)
-  next.add(postId)
-  removed = next
+  addAll([postId])
+}
+
+/** {@link removedPosts.add} for several ids, waking the subscribers once. */
+function addAll(postIds: readonly string[]): void {
+  const fresh = postIds.filter(
+    id => typeof id === 'string' && id.length > 0 && !removed.has(id),
+  )
+  if (fresh.length === 0) return
+  removed = new Set([...removed, ...fresh])
   notify()
 }
 
@@ -115,6 +123,7 @@ export const removedPosts = {
   getAll,
   has,
   add,
+  addAll,
   subscribe,
   reset,
   resetForTests,

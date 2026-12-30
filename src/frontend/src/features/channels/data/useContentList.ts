@@ -31,6 +31,8 @@
  *                       retries by itself (`useRecheckRecovery`). The local
  *                       retraction memory is dropped (server truth wins) only
  *                       once a read begun after the reconnect has succeeded.
+ *     (down)      while the connection is down the list is re-read about every
+ *                       30 s (`useOutageReads`); a failed read changes nothing.
  *   BURST SAFETY (HIGH-1; see `cacheWrite.ts`). Revalidations from frames go
  *   through a per-hook trailing-edge throttle (`STREAM_REFETCH_WINDOW_MS`, about
  *   2 s: a burst of N frames is at most one refetch cycle per window), never
@@ -106,6 +108,7 @@ import { useRecheckRecovery } from './useRecheckRecovery'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 import { useNewItemTracker } from './useNewItemTracker'
+import { useOutageReads } from './useOutageReads'
 
 export interface UseContentListParams extends ContentListFilters {
   readonly channelId: ChannelId
@@ -243,6 +246,13 @@ export function useContentList(
   }
 
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
+
+  const streaming = options.stream?.enabled !== false
+  useOutageReads({
+    queryKey,
+    enabled: streaming && confirmed && !recheckWithheld,
+    connection: options.stream?.connection,
+  })
 
   // NOT filtered by outlet: see the module header (child outlets).
   useChannelStream({

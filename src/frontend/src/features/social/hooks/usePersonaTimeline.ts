@@ -29,9 +29,14 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import type { Persona } from '@/features/personas'
 import type { Post, PostView } from '@/features/social'
 import { assembleFeedView } from '../services/feedService'
-import { resolvePersonaPosts, TIMELINE_PAGE_SIZE } from '../services/personaPostsService'
+import {
+  PERSONA_TIMELINE_KEY,
+  resolvePersonaPosts,
+  TIMELINE_PAGE_SIZE,
+} from '../services/personaPostsService'
 import { cursorAfter, type PostCursor } from '../services/postPaging'
 import { removedPosts } from '../services/removedPosts'
+import { useHeldPosts } from './useHeldPosts'
 
 export interface UsePersonaTimelineResult {
   readonly posts: readonly PostView[]
@@ -56,7 +61,7 @@ export function usePersonaTimeline(
       ? new QueryClient({ defaultOptions: { queries: { retry: false } } })
       : undefined)
   const query = useInfiniteQuery({
-    queryKey: ['social', 'persona-posts', exerciseId, personaId],
+    queryKey: [...PERSONA_TIMELINE_KEY, exerciseId, personaId],
     initialPageParam: undefined as PostCursor | undefined,
     queryFn: ({ pageParam }) =>
       resolvePersonaPosts(personaId, {
@@ -65,6 +70,8 @@ export function usePersonaTimeline(
       }),
     getNextPageParam: (lastPage: Post[]) => cursorAfter(lastPage, TIMELINE_PAGE_SIZE),
   }, provided ?? fallback)
+
+  useHeldPosts(() => (query.data?.pages ?? []).flat())
 
   // Posts taken down this session leave at once, as they do on the feed (demo-polish C5).
   const removed = useSyncExternalStore(removedPosts.subscribe, removedPosts.getAll)

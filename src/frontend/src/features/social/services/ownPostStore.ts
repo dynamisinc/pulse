@@ -50,6 +50,7 @@ import type {
   PostLinkPreview,
   PostViewerState,
 } from '../types/post'
+import { heldPosts } from './heldPosts'
 import { narrowMedia } from './narrowMedia'
 import { narrowLinkPreview } from './narrowLinkPreview'
 
@@ -192,3 +193,6 @@ export const ownPostStore = {
   reset,
   resetForTests,
 }
+
+// Home puts these on top whenever it mounts, so they are held even with no page showing them.
+heldPosts.register(getAll)

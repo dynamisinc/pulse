@@ -23,6 +23,9 @@
  * renders. `<PostCard>` itself is never forked; the focused post is visually enlarged
  * only via `.focusedWrap`'s wrapper CSS.
  *
+ * A post taken down while the thread is open leaves it at once (`useThread`), and focus it held
+ * moves to this region.
+ *
  * Tombstone (SOC-005/D1-009): the canonical `<Tombstone>` component (posts/05)
  * does not exist yet. A taken-down reply renders a MINIMAL, INTERIM inline
  * element here instead — plainly commented, not a reusable component — reading
@@ -107,7 +110,9 @@
  * handlers' functional no-op.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent,
+} from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan } from '@fortawesome/free-solid-svg-icons'
 import { buildAndEmit } from '@/core/telemetry'
@@ -123,6 +128,7 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { toPostView } from '../services/feedService'
 import { consumeReplyFocus, requestReplyFocus } from '../services/replyIntent'
+import { useRemovedPostIds } from '../hooks/useRemovedPostIds'
 import { useThread, type ThreadReplyView } from '../hooks/useThread'
 import { useSocialDirectory } from '../layout/socialDirectory'
 import { ReplyComposer } from './ReplyComposer'
@@ -181,6 +187,9 @@ function resolvePostView(
   if (!author) return undefined
   return toPostView(view, author)
 }
+
+/** The thread's own post was taken down while the thread was open. */
+const TAKEN_DOWN = 'This post is no longer available.'
 
 export function ThreadView({
   focusedPostId,
@@ -292,9 +301,15 @@ export function ThreadView({
     })
   }, [focusedPostId, exerciseId, timeZone, session.accountId])
 
+  const removed = useRemovedPostIds()
+
   // The polite "N new replies" region is the FIRST child of the one <section> in every
   // state, so it is the same DOM node from the first render (loading included) and a
   // later change is announced. Nothing below depends on its position.
+  const replyNews = newReplyCount === 0
+    ? ''
+    : `${newReplyCount} new ${newReplyCount === 1 ? 'reply' : 'replies'}`
+  const liveMessage = removed.has(focusedPostId) ? TAKEN_DOWN : replyNews
   const liveRegion = (
     <p
       className={styles.srOnly}
@@ -302,16 +317,36 @@ export function ThreadView({
       aria-live="polite"
       data-testid="thread-live-region"
     >
-      {newReplyCount === 0
-        ? ''
-        : `${newReplyCount} new ${newReplyCount === 1 ? 'reply' : 'replies'}`}
+      {liveMessage}
     </p>
   )
+
+  // Focus continuity (NFR-001): a post taken down while this thread is open can take the focused
+  // control with it (the composer too, when it is the post itself). Focus then goes to the thread's
+  // own region instead of the page. An element still in the document is left alone.
+  const regionRef = useRef<HTMLElement>(null)
+  const lastFocusedRef = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (lastFocusedRef.current === null || lastFocusedRef.current.isConnected) return
+    lastFocusedRef.current = null
+    if (active === null || active === document.body) {
+      regionRef.current?.focus({ preventScroll: true })
+    }
+  }, [removed])
+  const region = {
+    ref: regionRef,
+    className: styles.thread,
+    tabIndex: -1,
+    onFocus: (event: FocusEvent<HTMLElement>) => { lastFocusedRef.current = event.target },
+    'data-testid': 'thread-view',
+    'aria-label': 'Thread',
+  }
 
   // A status-only thread (loading / unavailable): the SAME <section> and live region as the
   // full render below, so the polite region is one DOM node across every state.
   const statusOnly = (text: string) => (
-    <section className={styles.thread} data-testid="thread-view" aria-label="Thread">
+    <section {...region}>
       {liveRegion}
       <p className={styles.status}>{text}</p>
     </section>
@@ -321,6 +356,7 @@ export function ThreadView({
 
   // A failed thread GET is reported at once: it is never held behind a directory that is
   // still loading, which could not change the outcome.
+  if (removed.has(focusedPostId)) return statusOnly(TAKEN_DOWN)
   if (error || !focused) return statusOnly('Unable to load this thread.')
 
   const focusedView = resolvePostView(focused, personaMap)
@@ -337,7 +373,7 @@ export function ThreadView({
   }
 
   return (
-    <section className={styles.thread} data-testid="thread-view" aria-label="Thread">
+    <section {...region}>
       {liveRegion}
 
       {ancestors.map(ancestor => {

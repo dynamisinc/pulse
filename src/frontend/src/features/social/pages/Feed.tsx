@@ -222,6 +222,7 @@ import { FEED_PAGE_SIZE, useFeed } from '../hooks/useFeed'
 import type { RefreshedPage } from '../hooks/usePostPages'
 import { useFeedStream } from '../hooks/useFeedStream'
 import { useFollowedSet } from '../hooks/useFollowedSet'
+import { useHeldPosts } from '../hooks/useHeldPosts'
 import { useOwnPosts } from '../hooks/useOwnPosts'
 import { ownPostStore } from '../services/ownPostStore'
 import { removedPosts } from '../services/removedPosts'
@@ -503,6 +504,7 @@ export function Feed({
   // Posts the reader has LOADED from the pill — prepended above the frozen
   // baseline, newest-first, accumulated across taps. Untouched until a tap.
   const [liveViews, setLiveViews] = useState<readonly PostView[]>([])
+  useHeldPosts(() => liveViews)
   // Own posts older than the page a catch-up read: they now belong further down (module header).
   const [ownPostsBelow, setOwnPostsBelow] = useState<ReadonlySet<string>>(new Set())
 
