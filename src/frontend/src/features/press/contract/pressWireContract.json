@@ -69,9 +69,10 @@
     "ReleaseLetterheadDto": ["logo", "address", "defaultContact"],
     "ReleaseLastEditedByDto": ["displayName"],
     "ReleaseReturnNoteDto": ["text", "byDisplayName", "scenarioTime"],
+    "ReleaseScheduleRefusedDto": ["dueScenarioTime"],
     "ReleaseAuthorDto": [
       "id", "orgPersonaId", "state", "headline", "bodyHtml", "payload", "media", "scheduledScenarioTime",
-      "updatedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions"
+      "updatedScenarioTime", "lastEditedBy", "returnNote", "scheduleRefused", "permalink", "version", "revisions"
     ],
     "ReleaseWriteRequest": [
       "orgPersonaId", "headline", "bodyHtml", "contact", "dateline", "documentMediaId", "imageMediaIds", "images", "version"

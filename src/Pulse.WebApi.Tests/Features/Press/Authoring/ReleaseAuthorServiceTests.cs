@@ -539,7 +539,7 @@ public sealed class ReleaseAuthorServiceTests
         tree.AsObject().Select(p => p.Key).Should().BeEquivalentTo(
         [
             "id", "orgPersonaId", "state", "headline", "bodyHtml", "payload", "media", "scheduledScenarioTime",
-            "updatedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions",
+            "updatedScenarioTime", "lastEditedBy", "returnNote", "scheduleRefused", "permalink", "version", "revisions",
         ]);
     }
 

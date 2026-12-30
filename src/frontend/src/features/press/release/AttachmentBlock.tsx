@@ -12,10 +12,10 @@
 import { useId } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFileArrowDown } from '@fortawesome/free-solid-svg-icons'
-import { resolveSafeMediaUrl } from '@/core/media/player'
 import type { ContentMediaDto } from '@/features/channels/contract'
 import type { ReleaseDocumentDto } from '../contract'
 import { formatFileSize } from './fileSize'
+import { safeDocumentHref } from './documentHref'
 import styles from '../shared/press.module.css'
 
 export interface AttachmentBlockProps {
@@ -25,8 +25,7 @@ export interface AttachmentBlockProps {
 }
 
 export function AttachmentBlock({ document: file, media }: AttachmentBlockProps) {
-  const entry = media.find(m => m.kind === 'document' && m.id === file.mediaId)
-  const href = entry === undefined ? undefined : resolveSafeMediaUrl(entry.url)
+  const href = safeDocumentHref(file, media)
   const size = formatFileSize(file.sizeBytes)
   const newTabId = useId()
   const body = (

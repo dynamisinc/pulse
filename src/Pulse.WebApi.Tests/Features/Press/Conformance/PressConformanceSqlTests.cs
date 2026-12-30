@@ -65,6 +65,10 @@ public sealed class PressConformanceSqlTests
     public Task Hostile_ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment() =>
         RunAsync(PressHostileContentConformanceTests.ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachmentCore);
 
+    [RequiresDockerFact]
+    public Task Authorization_APendingReleasesPdf_IsSignedForItsRoutedApprover_AndNamedToNoOneElse() =>
+        RunAsync(PressApprovalDocumentConformanceTests.APendingReleasesPdf_IsSignedForItsRoutedApprover_AndNamedToNoOneElseCore);
+
     private async Task RunAsync(System.Func<PressConformanceHost, Task> body)
     {
         using var host = new PressConformanceHost(_fixture.ConnectionString!);

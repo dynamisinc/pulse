@@ -47,6 +47,7 @@ import type {
   ReleaseReturnNoteDto,
   ReleaseRevisionDto,
   ReleaseRevisionVersionDto,
+  ReleaseScheduleRefusedDto,
 } from './types'
 
 type Candidate = Record<string, unknown>
@@ -188,6 +189,12 @@ export function isReleaseReturnNoteDto(value: unknown): value is ReleaseReturnNo
   )
 }
 
+/** The refused-schedule notice: the due scenario time only (no reason, XC-002). */
+export function isReleaseScheduleRefusedDto(value: unknown): value is ReleaseScheduleRefusedDto {
+  const c = asRecord(value)
+  return !!c && isIsoScenarioTime(c.dueScenarioTime)
+}
+
 /** An author-view revision: FC-3's revision fields plus a nullable `revisedBy` (story 11). */
 export function isReleaseRevisionDto(value: unknown): value is ReleaseRevisionDto {
   const c = asRecord(value)
@@ -228,6 +235,9 @@ export function isReleaseAuthorDto(value: unknown): value is ReleaseAuthorDto {
     isNullableIso(c.updatedScenarioTime) &&
     (c.lastEditedBy === null || isReleaseLastEditedByDto(c.lastEditedBy)) &&
     (c.returnNote === null || isReleaseReturnNoteDto(c.returnNote)) &&
+    // Additive and optional: an older server omits it.
+    (c.scheduleRefused === undefined || c.scheduleRefused === null
+      || isReleaseScheduleRefusedDto(c.scheduleRefused)) &&
     (c.permalink === null || isHostRelativePath(c.permalink)) &&
     isCount(c.version) &&
     isArrayOf(c.revisions, isReleaseRevisionDto)

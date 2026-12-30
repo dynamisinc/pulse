@@ -292,6 +292,7 @@ public sealed partial class PressContractParityTests
         var letterhead = new ReleaseLetterheadDto { Logo = media, Address = "141 Pryor St SW", DefaultContact = contact };
         var editedBy = new ReleaseLastEditedByDto { DisplayName = "J. Alvarez" };
         var returnNote = new ReleaseReturnNoteDto { Text = "Fix the shelter list.", ByDisplayName = "K. Lee", ScenarioTime = "2033-09-04T09:30:00-04:00" };
+        var scheduleRefused = new ReleaseScheduleRefusedDto { DueScenarioTime = "2033-09-04T10:30:00+00:00" };
         var revision = new ReleaseRevisionDto
         {
             Number = 2, Kind = "update", ScenarioTime = "2033-09-04T10:00:00-04:00", Note = "Adds a fourth shelter.", RevisedBy = editedBy,
@@ -316,12 +317,13 @@ public sealed partial class PressContractParityTests
             ["ReleaseLetterheadDto"] = letterhead,
             ["ReleaseLastEditedByDto"] = editedBy,
             ["ReleaseReturnNoteDto"] = returnNote,
+            ["ReleaseScheduleRefusedDto"] = scheduleRefused,
             ["ReleaseAuthorDto"] = new ReleaseAuthorDto
             {
                 Id = "c-1", OrgPersonaId = "p-1", State = "returned", Headline = "Shelters open", BodyHtml = "<p>b</p>",
                 Payload = authorPayload, Media = [media], ScheduledScenarioTime = "2033-09-04T11:00:00-04:00",
                 UpdatedScenarioTime = "2033-09-04T09:00:00-04:00", LastEditedBy = editedBy, ReturnNote = returnNote,
-                Permalink = "/press/fultonem/shelters-open", Version = 4,
+                ScheduleRefused = scheduleRefused, Permalink = "/press/fultonem/shelters-open", Version = 4,
                 Revisions = [revision],
             },
             ["ReleaseWriteRequest"] = new ReleaseWriteRequest

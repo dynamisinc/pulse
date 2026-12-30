@@ -13,6 +13,9 @@
  *                   becomes on the first saved edit, until it is resubmitted).
  *   wireRecord      the release's approval trail (story 10), below the sheet.
  *
+ * A draft whose scheduled publish was refused (`release.scheduleRefused`) shows the
+ * `ScheduleRefusedNotice` above the sheet: static text, not a live region.
+ *
  * A slot is a node or a function of `ComposerSlotContext`: the release as last saved, the
  * sheet's fields, the org, the publish blockers (`blockedReason`: null when the headline is
  * present; `headlineOnlyNote`), and `flush()` / `adoptRelease()` so a publish can save first
@@ -60,6 +63,7 @@ import { autosaveText, useSavedTime } from './autosaveText'
 import { ReleasingAsChip } from './ReleasingAsChip'
 import { ReleaseSheet } from './ReleaseSheet'
 import { ScheduledChip } from './ScheduledChip'
+import { ScheduleRefusedNotice } from './ScheduleRefusedNotice'
 import { UnsavedGuard } from './UnsavedGuard'
 import { ENDED_SHEET_TEXT } from './endedText'
 import {
@@ -355,6 +359,8 @@ export function ReleaseComposer({
     ? release.scheduledScenarioTime
     : locked ? null : chosenEmbargo
   const panel = resolve(publishPanel, slotContext)
+  // The server sends it only for a draft whose refused schedule is still the latest news.
+  const refused = !revising && release?.state === 'draft' ? release.scheduleRefused ?? null : null
   const banner = release?.state === 'returned'
     || (release?.state === 'draft' && returnedBannerOnDraft)
     ? resolve(returnedBanner, slotContext)
@@ -522,6 +528,14 @@ export function ReleaseComposer({
                 </section>
               )
               : null}
+
+            {refused === null
+              ? null
+              : (
+                <div className={styles.slot}>
+                  <ScheduleRefusedNotice dueScenarioTime={refused.dueScenarioTime} />
+                </div>
+              )}
 
             {banner !== null && banner !== undefined && banner !== false
               ? <div className={styles.slot} data-testid="returned-banner-slot">{banner}</div>

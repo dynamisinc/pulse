@@ -10,6 +10,8 @@
  * - embargoed    — author DTO, state `scheduled`, `scheduledScenarioTime` set.
  * - returned     — author DTO with a `returnNote`.
  * - pending      — author DTO, state `pending_approval` (an approval-required org).
+ * - refused      — author DTO, state `draft`, with `scheduleRefused`: its scheduled
+ *                  publish was refused and it went back to the drafts.
  * - retracted    — the FC-3 `ChannelContentTombstoneDto` (XC-010).
  *
  * Two fictional orgs: "Kestrel County EM" (a full letterhead: logo, address,
@@ -289,6 +291,36 @@ export const MOCK_PENDING_RELEASE_AUTHOR: ReleaseAuthorDto = {
   revisions: [],
 }
 
+/**
+ * Refused: it was scheduled, the scheduled publish was refused, and it is back in the
+ * drafts (`scheduleRefused` carries the scenario time it was due, never why).
+ */
+export const MOCK_REFUSED_RELEASE_AUTHOR: ReleaseAuthorDto = {
+  id: '9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4f21',
+  orgPersonaId: KESTREL_PERSONA_ID,
+  state: 'draft',
+  headline: 'Cooling centers open at two county libraries',
+  bodyHtml: '<p>The Fairhaven and Eastside libraries will stay open as cooling centers until 9 p.m.</p>',
+  payload: {
+    orgPersonaId: KESTREL_PERSONA_ID,
+    inputPath: 'rich',
+    contact: PUBLISHED_CONTACT,
+    dateline: 'FAIRHAVEN, Ga.',
+    document: null,
+    boilerplate: null,
+    crossPost: null,
+  },
+  media: [],
+  scheduledScenarioTime: null,
+  updatedScenarioTime: '2026-12-02T13:20:00-06:00',
+  lastEditedBy: { displayName: 'Dana Whitfield' },
+  returnNote: null,
+  scheduleRefused: { dueScenarioTime: '2026-12-02T14:00:00-06:00' },
+  permalink: null,
+  version: 3,
+  revisions: [],
+}
+
 /** The retracted release's permalink read (XC-010): no headline, no body. */
 export const MOCK_RETRACTED_RELEASE_TOMBSTONE: ChannelContentTombstoneDto = {
   id: '9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4f05',
@@ -325,6 +357,7 @@ export const PRESS_SCENARIOS: Readonly<Record<PressScenarioKey, PressScenario>> 
       MOCK_EMBARGOED_RELEASE_AUTHOR,
       MOCK_RETURNED_RELEASE_AUTHOR,
       MOCK_PUBLISHED_RELEASE_AUTHOR,
+      MOCK_REFUSED_RELEASE_AUTHOR,
     ],
   },
   noOrgs: { key: 'noOrgs', orgs: [], releases: [] },

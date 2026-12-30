@@ -25,7 +25,9 @@ import {
   setPressMockScenario,
   MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_CONTENT,
+  MOCK_RELEASE_DOCUMENT_MEDIA,
 } from '../mocks'
+import { formatBytes } from '../composer/sheet/draftModel'
 import { installPressPublicMock } from '../mocks/installPressPublicMock'
 import { PressChannel } from '../PressChannel'
 import { matchPressRoute } from '../routeTable'
@@ -1242,6 +1244,70 @@ describe('accessibility (axe)', () => {
   it('the confirm dialog', async () => {
     review()
     await userEvent.click(await approveButton())
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  }, 30_000)
+})
+
+describe('the PDF on the review (the approver can download it)', () => {
+  const DOCUMENT = { mediaId: MOCK_RELEASE_DOCUMENT_MEDIA.id, fileName: 'dock-road-closure.pdf', sizeBytes: 184_320 }
+  const VISIBLE = `Download PDF: ${DOCUMENT.fileName} (${formatBytes(DOCUMENT.sizeBytes)})`
+
+  /** The pending release with a PDF, its media entry carrying `url` (or no media entry at all). */
+  const withDocument = (url: string | null) => (data: ReviewBody) => {
+    const release = data.release as { payload: object, media: readonly object[] }
+    return {
+      ...data,
+      release: {
+        ...release,
+        payload: { ...release.payload, document: DOCUMENT },
+        media: url === null ? release.media : [...release.media, { ...MOCK_RELEASE_DOCUMENT_MEDIA, url }],
+      },
+    }
+  }
+
+  it('links the PDF to its signed URL, named by its own visible text, in a new tab', async () => {
+    reviewReads().patch = withDocument(MOCK_RELEASE_DOCUMENT_MEDIA.url)
+    review()
+    const paper = within(await screen.findByTestId('review-paper'))
+    const link = await paper.findByRole('link', { name: VISIBLE })
+    expect(link.getAttribute('href')).toBe(MOCK_RELEASE_DOCUMENT_MEDIA.url)
+    // WCAG 2.5.3: no aria-label, so the accessible name IS the visible text.
+    expect(link.hasAttribute('aria-label')).toBe(false)
+    expect(link.textContent).toBe(VISIBLE)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(link.getAttribute('download')).toBe(DOCUMENT.fileName)
+    expect(document.getElementById(link.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toBe('(opens in a new tab)')
+    expect(paper.queryByText(/^Attachment:/)).toBeNull()
+  })
+
+  it('is reachable with the keyboard', async () => {
+    reviewReads().patch = withDocument(MOCK_RELEASE_DOCUMENT_MEDIA.url)
+    review()
+    const link = await screen.findByRole('link', { name: VISIBLE })
+    // Tab from the release paper (focusable, tabIndex -1) reaches the link next.
+    act(() => screen.getByTestId('review-paper').focus())
+    await userEvent.tab()
+    expect(document.activeElement).toBe(link)
+  })
+
+  it.each([
+    ['there is no media entry for it', null],
+    ['its URL is unsafe', 'javascript:alert(1)'],
+    ['its URL is absolute to another host', 'http://files.example/plan.pdf'],
+  ])('falls back to the name and size when %s', async (_, url) => {
+    reviewReads().patch = withDocument(url)
+    review()
+    const attachment = await screen.findByTestId('review-attachment')
+    expect(attachment.textContent).toBe(`Attachment: ${DOCUMENT.fileName} (${formatBytes(DOCUMENT.sizeBytes)})`)
+    expect(within(attachment).queryByRole('link')).toBeNull()
+  })
+
+  it('has no serious axe violation with the link', async () => {
+    reviewReads().patch = withDocument(MOCK_RELEASE_DOCUMENT_MEDIA.url)
+    review()
+    await screen.findByRole('link', { name: VISIBLE })
     expect(await seriousAxeViolations(document.body)).toEqual([])
   }, 30_000)
 })

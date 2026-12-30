@@ -88,6 +88,17 @@ public sealed record ReleaseReturnNoteDto
     public required string ScenarioTime { get; init; }
 }
 
+/// <summary>
+/// The author's notice that a scheduled publish was refused (the release went back to draft). Only the time it was due:
+/// the refusal's reason is staff-only (XC-002) and is never sent.
+/// </summary>
+public sealed record ReleaseScheduleRefusedDto
+{
+    /// <summary>The scenario time the release was scheduled for (ISO-8601 with offset).</summary>
+    [JsonPropertyName("dueScenarioTime")]
+    public required string DueScenarioTime { get; init; }
+}
+
 /// <summary>The author/org-mate view of one release (story 04: <c>GET /api/press/releases[/{id}]</c>).</summary>
 public sealed record ReleaseAuthorDto
 {
@@ -134,6 +145,14 @@ public sealed record ReleaseAuthorDto
     /// <summary>The return note while <c>returned</c>, else null.</summary>
     [JsonPropertyName("returnNote")]
     public ReleaseReturnNoteDto? ReturnNote { get; init; }
+
+    /// <summary>
+    /// Set while a <c>draft</c> is one whose scheduled publish was refused and nothing has happened to it since (no new
+    /// schedule, publish or approval request); else null. Participant-safe: the scenario time it was due, never the reason.
+    /// Additive: an older client ignores it.
+    /// </summary>
+    [JsonPropertyName("scheduleRefused")]
+    public ReleaseScheduleRefusedDto? ScheduleRefused { get; init; }
 
     /// <summary>The host-relative permalink (<c>/press/{org}/{slug}</c>), or null before the slug exists.</summary>
     [JsonPropertyName("permalink")]

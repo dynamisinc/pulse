@@ -20,6 +20,7 @@ import {
   MOCK_PENDING_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_CONTENT,
+  MOCK_REFUSED_RELEASE_AUTHOR,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
   MOCK_RETURNED_RELEASE_AUTHOR,
   PRESS_SCENARIOS,
@@ -36,6 +37,7 @@ const authorReleases = [
   MOCK_EMBARGOED_RELEASE_AUTHOR,
   MOCK_RETURNED_RELEASE_AUTHOR,
   MOCK_PENDING_RELEASE_AUTHOR,
+  MOCK_REFUSED_RELEASE_AUTHOR,
 ]
 
 const orgs = [MOCK_KESTREL_ORG, MOCK_HARBOR_ORG]
@@ -83,10 +85,12 @@ describe('press fixtures', () => {
     expect(isReleaseAuthorDto(dto)).toBe(true)
   })
 
-  it('covers published, embargoed, returned, pending approval and retracted', () => {
+  it('covers published, embargoed, returned, pending approval, refused and retracted', () => {
     expect(authorReleases.map(r => r.state).sort()).toEqual(
-      ['pending_approval', 'published', 'returned', 'scheduled'],
+      ['draft', 'pending_approval', 'published', 'returned', 'scheduled'],
     )
+    expect(MOCK_REFUSED_RELEASE_AUTHOR.scheduleRefused?.dueScenarioTime).toBeDefined()
+    expect(Object.keys(MOCK_REFUSED_RELEASE_AUTHOR.scheduleRefused ?? {})).toEqual(['dueScenarioTime'])
     expect(MOCK_EMBARGOED_RELEASE_AUTHOR.scheduledScenarioTime).not.toBeNull()
     expect(MOCK_RETURNED_RELEASE_AUTHOR.returnNote).not.toBeNull()
     expect(MOCK_PUBLISHED_RELEASE_AUTHOR.scheduledScenarioTime).toBeNull()
