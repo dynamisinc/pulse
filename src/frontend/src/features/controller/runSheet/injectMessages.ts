@@ -38,6 +38,11 @@ export const MESSAGES = {
   rateLimited: 'Too many fires in a few seconds. Try again in a moment.',
   /** DF-36: the "Mark fired" confirm. */
   markFiredConfirm: 'Mark as fired without posting? This can\'t be undone.',
+  /** #681: the confirm for firing a back-pocket item. */
+  fireReserveConfirm:
+    'This item is in Reserve, so it is not on the timeline. Firing it posts it now. This can\'t be undone.',
+  /** #681: what the Reserve section is for. */
+  reserveNote: 'Not on the timeline. Fire one when play slows down. Unused items never count as late.',
 } as const
 
 /** AC "Fire on cue": a 409 from a concurrent fire. */
@@ -52,6 +57,7 @@ export type InjectAction =
   | 'unskip'
   | 'retry'
   | 'mark fired'
+  | 'move'
   | 'delete'
   | 'save'
   | 'reorder'

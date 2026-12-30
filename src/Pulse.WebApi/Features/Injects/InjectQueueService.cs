@@ -318,9 +318,19 @@ public sealed partial class InjectQueueService
             return InjectResult.Conflict<InjectItemDto>(rewritesHistory, await ProjectAsync(item, facts, cancellationToken));
         }
 
+        var wasReserve = item.IsReserve;
+        if (draft.IsReserve is { } isReserve && InjectTransitions.SetReserve(item, isReserve) is { } notMovable)
+        {
+            return InjectResult.Conflict<InjectItemDto>(notMovable, await ProjectAsync(item, facts, cancellationToken));
+        }
+
         var time = TimeFor(caller.ExerciseId, facts);
         ApplyItemFields(item, draft);
         ApplyChildren(item, draft, time.WallClock);
+        if (item.IsReserve != wasReserve)
+        {
+            _dbContext.TelemetryEvents.Add(InjectTelemetry.ForReserveChanged(item, caller.StaffUserId, time));
+        }
 
         return await SaveActionAsync(item, InjectActions.Edit, caller, facts, time, cancellationToken);
     }
@@ -788,6 +798,73 @@ public sealed partial class InjectQueueService
         }
 
         return InjectResult.Ok(await ProjectAsync(item, facts, cancellationToken));
+    }
+
+    /// <summary>
+    /// <c>POST /api/injects/{itemId}/reserve</c> (PDF-13): moves an item between the timeline and Reserve before its first
+    /// release, with one <see cref="InjectTelemetry.ReserveChangedEventType"/> event in the same save. The status, order and
+    /// posts are untouched. An item already there is returned as it is, with no event.
+    /// </summary>
+    /// <param name="itemId">The item id.</param>
+    /// <param name="request">Where it goes, and the version the caller last read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The item, or the refusal.</returns>
+    public async Task<InjectResult<InjectItemDto>> SetReserveAsync(
+        Guid itemId,
+        InjectReserveRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        var caller = await ResolveCallerAsync(cancellationToken);
+        if (caller is null)
+        {
+            return InjectResult.ScopeUnresolved<InjectItemDto>();
+        }
+
+        if (request?.IsReserve is not { } isReserve)
+        {
+            return InjectResult.Invalid<InjectItemDto>("isReserve is required.");
+        }
+
+        if (request.ExpectedVersion is not { } expectedVersion)
+        {
+            return InjectResult.Invalid<InjectItemDto>("expectedVersion is required.");
+        }
+
+        try
+        {
+            var item = await LoadItemAsync(itemId, caller.ExerciseId, cancellationToken);
+            if (item is null)
+            {
+                return InjectResult.NotFound<InjectItemDto>();
+            }
+
+            var facts = await ReadExerciseFactsAsync(caller.ExerciseId, cancellationToken);
+            if (expectedVersion != item.Version)
+            {
+                return InjectResult.Conflict<InjectItemDto>(StaleVersionMessage, await ProjectAsync(item, facts, cancellationToken));
+            }
+
+            if (item.IsReserve == isReserve)
+            {
+                return InjectResult.Ok(await ProjectAsync(item, facts, cancellationToken));
+            }
+
+            if (InjectTransitions.SetReserve(item, isReserve) is { } refusal)
+            {
+                return InjectResult.Conflict<InjectItemDto>(refusal, await ProjectAsync(item, facts, cancellationToken));
+            }
+
+            var time = TimeFor(caller.ExerciseId, facts);
+            _dbContext.TelemetryEvents.Add(InjectTelemetry.ForReserveChanged(item, caller.StaffUserId, time));
+            return await TrySaveAsync(item, action: null, caller.StaffUserId, time, cancellationToken)
+                ? InjectResult.Ok(await ProjectAsync(item, facts, cancellationToken))
+                : await ConflictWithCurrentAsync(itemId, caller.ExerciseId, facts, InjectActions.Reserve, cancellationToken);
+        }
+        catch (Exception ex) when (InjectLockConflicts.IsLockConflict(ex))
+        {
+            LogLockConflict(ex, InjectActions.Reserve, itemId);
+            return await CurrentItemConflictAsync(itemId, caller.ExerciseId, InjectActions.Reserve, cancellationToken);
+        }
     }
 
     // ---- the runner's entry point --------------------------------------------------------------------
@@ -1690,6 +1767,7 @@ public sealed partial class InjectQueueService
         item.PlannedMinute = draft.PlannedMinute;
         item.AssigneeId = draft.AssigneeId;
         item.BurstWindowSeconds = draft.Kind == InjectKinds.Burst ? draft.BurstWindowSeconds : null;
+        item.IsReserve = draft.IsReserve ?? item.IsReserve;
     }
 
     /// <summary>

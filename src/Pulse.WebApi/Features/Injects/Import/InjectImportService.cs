@@ -72,36 +72,37 @@ public sealed class InjectImportService
             return InjectResult.Invalid<InjectImportResultDto>(read.Error!);
         }
 
-        return await ImportTableAsync(table, scope.Value, dryRun, sentMinutes: null, cancellationToken);
+        return await ImportTableAsync(table, scope.Value, dryRun, sent: null, cancellationToken);
     }
 
     /// <summary>
     /// Imports rows another product sent (#529). They follow the file's rules, except that each comes with its planned
-    /// minute (one inject alone does not say when the MSEL starts) and an update keeps the item's attachments.
+    /// minute (one inject alone does not say when the MSEL starts) and its own say on Reserve (PDF-13), and an update keeps
+    /// the item's attachments.
     /// </summary>
     /// <param name="table">The rows.</param>
-    /// <param name="plannedMinutes">The planned minute of each row, by row number.</param>
+    /// <param name="sent">What was sent with each row, by row number.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>As <see cref="ImportAsync"/>.</returns>
     public async Task<InjectResult<InjectImportResultDto>> ImportSentRowsAsync(
         MselTable table,
-        IReadOnlyDictionary<int, int?> plannedMinutes,
+        IReadOnlyDictionary<int, SentRowValues> sent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(plannedMinutes);
+        ArgumentNullException.ThrowIfNull(sent);
 
         var scope = _exerciseContext.CurrentExerciseId;
         return scope is null || scope.Value == Guid.Empty
             ? InjectResult.ScopeUnresolved<InjectImportResultDto>()
-            : await ImportTableAsync(table, scope.Value, dryRun: false, plannedMinutes, cancellationToken);
+            : await ImportTableAsync(table, scope.Value, dryRun: false, sent, cancellationToken);
     }
 
     private async Task<InjectResult<InjectImportResultDto>> ImportTableAsync(
         MselTable table,
         Guid exerciseId,
         bool dryRun,
-        IReadOnlyDictionary<int, int?>? sentMinutes,
+        IReadOnlyDictionary<int, SentRowValues>? sent,
         CancellationToken cancellationToken)
     {
         var assignees = await _queue.GetAssigneesAsync(cancellationToken);
@@ -123,10 +124,10 @@ public sealed class InjectImportService
             return InjectResult.Invalid<InjectImportResultDto>(plan.Error);
         }
 
-        if (sentMinutes is not null)
+        if (sent is not null)
         {
             plan = MselImportPlan.Planned(
-                plan.Rows.Select(row => row.AsSent(sentMinutes.GetValueOrDefault(row.RowNumber))).ToList(),
+                plan.Rows.Select(row => row.AsSent(sent[row.RowNumber])).ToList(),
                 plan.SocialRows);
         }
 

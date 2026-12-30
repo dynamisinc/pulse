@@ -73,10 +73,10 @@ public sealed class CadencePushService
         }
 
         var rows = injects.Select((inject, index) => ToRow(inject!, index)).ToList();
-        var minutes = injects.Select((inject, index) => (index, inject!.PlannedMinute))
-            .ToDictionary(pair => pair.index, pair => pair.PlannedMinute);
+        var sentValues = injects.Select((inject, index) => (index, inject: inject!))
+            .ToDictionary(pair => pair.index, pair => new SentRowValues(pair.inject.PlannedMinute, pair.inject.IsReserve));
 
-        var result = await _import.ImportSentRowsAsync(new MselTable(Headers, rows), minutes, cancellationToken);
+        var result = await _import.ImportSentRowsAsync(new MselTable(Headers, rows), sentValues, cancellationToken);
         if (result.Value is not { } report)
         {
             return result.Outcome switch
@@ -170,6 +170,17 @@ public sealed class CadencePushService
     /// <param name="injectId">Cadence's id.</param>
     /// <returns>The reference.</returns>
     public static string ExternalRefFor(Guid injectId) => ExternalRefPrefix + injectId.ToString("D");
+
+    /// <summary>
+    /// A run sheet reference as a person may read it: <c>null</c> for a blank one, and for Cadence's, which is an internal id
+    /// and not an Inject #.
+    /// </summary>
+    /// <param name="externalRef">The stored reference.</param>
+    /// <returns>The Inject #, or <c>null</c>.</returns>
+    public static string? InjectNumberOf(string? externalRef) =>
+        string.IsNullOrWhiteSpace(externalRef) || externalRef.StartsWith(ExternalRefPrefix, StringComparison.Ordinal)
+            ? null
+            : externalRef;
 
     private static MselRow ToRow(CadenceInjectRequest inject, int index) => new(
         index,

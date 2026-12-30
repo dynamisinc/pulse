@@ -18,9 +18,11 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.Social.Engagement;
@@ -581,6 +583,15 @@ public sealed class PauseTestHost : WebApplicationFactory<Program>
         {
             services.RemoveAll<IFeedBroadcaster>();
             services.AddSingleton<IFeedBroadcaster>(Broadcaster);
+
+            // The database is shared, and other tests leave bursts firing in it: the runner's first sweep, 5 s after start,
+            // would publish their posts through this host.
+            foreach (var runner in services
+                .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(InjectBurstRunner))
+                .ToList())
+            {
+                services.Remove(runner);
+            }
         });
     }
 
