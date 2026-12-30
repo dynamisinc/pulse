@@ -73,7 +73,10 @@ export interface AxeCheckOptions {
   readonly impact?: 'serious' | 'any'
   /** Rule settings over the defaults (contrast off, Label in Name on). Say why in the test. */
   readonly rules?: axe.RuleObject
-  /** Run only these rules or tags. */
+  /**
+   * Run only these rules or tags. A RULE list overrides every `rules` setting, these defaults
+   * included (axe 4.14), so name `label-content-name-mismatch` in the list to keep it.
+   */
   readonly runOnly?: axe.RunOptions['runOnly']
   /** Reviewed findings to drop, on the elements they name only. */
   readonly accepted?: readonly AcceptedAxeFinding[]

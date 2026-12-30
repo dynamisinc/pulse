@@ -639,6 +639,8 @@ describe('keyboard order, landmarks and CSS floors (M-5, M-6)', () => {
           'landmark-unique',
           'heading-order',
           'page-has-heading-one',
+          // A rule list replaces the helper's rule settings, so Label in Name is named here.
+          'label-content-name-mismatch',
         ],
       },
     })).toEqual([])

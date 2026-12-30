@@ -317,7 +317,9 @@ describe('AC Live + burst', () => {
 
 /**
  * The section renders here without the channel shell around it, so some text sits outside a
- * landmark in this harness: `region` is waived here only. Every other rule runs, at any impact.
+ * landmark in this harness: `region` is waived here. The helper's defaults also apply: contrast is
+ * off (jsdom does not paint) and `aria-hidden-focus` cannot run in jsdom. The rest run, at any
+ * impact.
  */
 const SECTION_RULES = { region: { enabled: false } }
 

@@ -35,7 +35,7 @@ export const SOCIAL_LABEL_IN_NAME: readonly AcceptedAxeFinding[] = [
       .flatMap(([action, verb]) => MAGNITUDES.map(magnitude =>
         `button[data-action="${action}"][aria-label^="${verb}, "][aria-label*=" ${magnitude} ("]`))
       .join(', '),
-    reviewed: 'audit section 4: Like and Reply counts',
+    reviewed: 'audit section 4: the Like, Reply and Repost counts',
   },
   {
     // Shows the badge "2" before "Notifications"; named "Notifications, 2 unread". Messages too.
@@ -44,6 +44,6 @@ export const SOCIAL_LABEL_IN_NAME: readonly AcceptedAxeFinding[] = [
       'a[href="/notifications"][aria-label^="Notifications, "][aria-label$=" unread"]',
       'a[href="/messages"][aria-label^="Messages, "][aria-label$=" unread"]',
     ].join(', '),
-    reviewed: 'audit section 4: the notifications badge',
+    reviewed: 'audit section 4: the Notifications and Messages unread badges',
   },
 ]

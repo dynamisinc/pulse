@@ -76,14 +76,17 @@ Accepted after review:
 How the automated gates treat these (changed with F5, the press toolbar fix):
 
 - Every axe test in Vitest, and the nightly browser run, now runs `label-content-name-mismatch`.
-  Before F5 the Vitest runs never did: in jsdom the rule needs a canvas, it threw, and axe skipped
+  The Vitest tests all go through `src/frontend/src/test/axe.ts`. One of them names its own rule
+  list (the news outlet home's landmark check), which overrides the helper's settings, so it lists
+  this rule too. Before F5 the Vitest runs never did: in jsdom the rule needs a canvas, it threw, and axe skipped
   it without failing. The nightly run had it turned off.
 - The accepted elements above are excused one by one, by selector, in
   `src/frontend/src/test/a11y/acceptedAxeFindings.ts`. Both gates read that list. The rule still
   runs on everything else on those screens.
 - A Vitest axe test now fails when axe cannot run a rule. The one exception is
-  `aria-hidden-focus`, which needs `document.elementFromPoint`; jsdom has none. Only the nightly
-  Playwright run checks that rule.
+  `aria-hidden-focus`, which needs `document.elementFromPoint`; jsdom has none. The nightly
+  Playwright run checks it, but only on the screens it lists. Screens and states that only Vitest
+  renders (dialogs, press screens, editor states, and others) are not checked for it anywhere.
 - The nightly change has not run yet. The first nightly after the merge may find Label in Name
   failures that jsdom cannot see.
 
