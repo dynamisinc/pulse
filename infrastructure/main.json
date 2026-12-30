@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "3706799338453380703"
+      "templateHash": "5430069740497897348"
     }
   },
   "parameters": {
@@ -322,6 +322,27 @@
       "defaultValue": "",
       "metadata": {
         "description": "CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced."
+      }
+    },
+    "ssoMicrosoftClientId": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off."
+      }
+    },
+    "ssoMicrosoftClientSecret": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:ClientSecret. The secret of that registration."
+      }
+    },
+    "ssoMicrosoftTrusted": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains."
       }
     },
     "globalNameSuffix": {
@@ -1621,6 +1642,15 @@
           "cadenceSignOnSecondPublicKey": {
             "value": "[parameters('cadenceSignOnSecondPublicKey')]"
           },
+          "ssoMicrosoftClientId": {
+            "value": "[parameters('ssoMicrosoftClientId')]"
+          },
+          "ssoMicrosoftClientSecret": {
+            "value": "[parameters('ssoMicrosoftClientSecret')]"
+          },
+          "ssoMicrosoftTrusted": {
+            "value": "[parameters('ssoMicrosoftTrusted')]"
+          },
           "emailEndpoint": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.emailEndpoint.value), createObject('value', ''))]",
           "emailSenderAddress": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.managedDomainSenderAddress.value), createObject('value', parameters('emailSenderAddress')))]",
           "jwtSecretKey": {
@@ -1664,7 +1694,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "7550704007651105840"
+              "templateHash": "9022579207738541066"
             }
           },
           "parameters": {
@@ -1759,6 +1789,27 @@
               "defaultValue": "",
               "metadata": {
                 "description": "CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced."
+              }
+            },
+            "ssoMicrosoftClientId": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off."
+              }
+            },
+            "ssoMicrosoftClientSecret": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:ClientSecret. The secret of that registration."
+              }
+            },
+            "ssoMicrosoftTrusted": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains."
               }
             },
             "blobStorageProvider": {
@@ -2025,7 +2076,7 @@
                   "http20Enabled": false,
                   "webSocketsEnabled": true,
                   "cors": "[if(parameters('appOwnsCors'), createObject('allowedOrigins', createArray(), 'supportCredentials', false()), if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null()))]",
-                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__EasyLogin__GroupLinkEnabled', 'value', if(parameters('groupLinkEnabled'), 'true', 'false')), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'CadenceLink__Enabled', 'value', if(parameters('cadenceLinkEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__Enabled', 'value', if(parameters('cadenceSignOnEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__PublicKeys__0', 'value', parameters('cadenceSignOnPublicKey')), createObject('name', 'CadenceSignOn__PublicKeys__1', 'value', parameters('cadenceSignOnSecondPublicKey')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
+                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__EasyLogin__GroupLinkEnabled', 'value', if(parameters('groupLinkEnabled'), 'true', 'false')), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'CadenceLink__Enabled', 'value', if(parameters('cadenceLinkEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__Enabled', 'value', if(parameters('cadenceSignOnEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__PublicKeys__0', 'value', parameters('cadenceSignOnPublicKey')), createObject('name', 'CadenceSignOn__PublicKeys__1', 'value', parameters('cadenceSignOnSecondPublicKey')), createObject('name', 'Sso__Enabled', 'value', if(empty(parameters('ssoMicrosoftClientId')), 'false', 'true')), createObject('name', 'Sso__CallbackUrl', 'value', format('https://{0}.azurewebsites.net/api/auth/sso/callback', parameters('webAppName'))), createObject('name', 'Sso__Providers__microsoft__ClientId', 'value', parameters('ssoMicrosoftClientId')), createObject('name', 'Sso__Providers__microsoft__ClientSecret', 'value', parameters('ssoMicrosoftClientSecret')), createObject('name', 'Sso__Providers__microsoft__Trusted', 'value', parameters('ssoMicrosoftTrusted')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
                 }
               },
               "tags": "[parameters('tags')]"

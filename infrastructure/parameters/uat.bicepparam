@@ -150,6 +150,11 @@ param cadenceLinkEnabled = true
 param cadenceSignOnEnabled = !empty(readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', ''))
 param cadenceSignOnPublicKey = readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', '')
 
+// Signing in with a work account. Off until the GitHub environment has these three secrets. See docs/OPERATE.md.
+param ssoMicrosoftClientId = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_ID', '')
+param ssoMicrosoftClientSecret = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_SECRET', '')
+param ssoMicrosoftTrusted = readEnvironmentVariable('SSO_MICROSOFT_TRUSTED', '')
+
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
 // so this deploys without the Entra admin. Optionally set sqlEntraAdminObjectId to also configure an

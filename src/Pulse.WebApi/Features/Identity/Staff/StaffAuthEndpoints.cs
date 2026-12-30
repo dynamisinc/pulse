@@ -224,7 +224,7 @@ public static class StaffAuthEndpoints
             request, httpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken));
     }
 
-    private static IResult ToResult(OrgStaffLoginResult result) => result.Outcome switch
+    internal static IResult ToResult(OrgStaffLoginResult result) => result.Outcome switch
     {
         OrgStaffLoginOutcome.Authenticated when result.Issued is { } issued =>
             Results.Ok(StaffLoginResponseDto.From(issued, result.IsLead)),

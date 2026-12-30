@@ -30,6 +30,9 @@ public sealed class LoginChoice
 
     /// <summary>A hash of the requesting IP, for audit; never the raw address.</summary>
     public required string CreatedFromIpHash { get; set; }
+
+    /// <summary>The <see cref="Session.SignInMethod"/> the chosen session gets, or <c>null</c> after a password.</summary>
+    public string? SignInMethod { get; set; }
 }
 
 /// <summary>

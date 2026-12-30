@@ -92,6 +92,7 @@ describe('completeSignIn - the sign-in pages all finish through it', () => {
       './pages/ParticipantSignInPage.tsx',
       './pages/StaffCadenceSignOnPage.tsx',
       './pages/StaffSignInPage.tsx',
+      './pages/StaffWorkAccountPage.tsx',
     ],
     { eager: true, query: '?raw', import: 'default' },
   ) as Record<string, string>
@@ -107,6 +108,7 @@ describe('completeSignIn - the sign-in pages all finish through it', () => {
       './pages/ParticipantSignInPage.tsx',
       './pages/StaffCadenceSignOnPage.tsx',
       './pages/StaffSignInPage.tsx',
+      './pages/StaffWorkAccountPage.tsx',
     ])
   })
 
@@ -116,6 +118,7 @@ describe('completeSignIn - the sign-in pages all finish through it', () => {
     './pages/ParticipantSignInPage.tsx',
     './pages/StaffCadenceSignOnPage.tsx',
     './pages/StaffSignInPage.tsx',
+    './pages/StaffWorkAccountPage.tsx',
   ])('%s calls completeSignIn and never stores tokens or resets by itself', path => {
     const source = code(pages[path] ?? '')
     expect(source).toMatch(/\bcompleteSignIn\(/)
@@ -129,6 +132,7 @@ describe('completeSignIn - the sign-in pages all finish through it', () => {
     const ownNavigations = Array.from(source.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim())
     expect(ownNavigations.filter(call => ![
       'forgotPath',
+      'STAFF_LOGIN_PATH', // "Use a different account" after a work account
       'SIGNED_IN_PATH, { replace: true }', // easy-login 15: "Continue as", already signed in
       'PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }',
     ].includes(call ?? ''))).toEqual([])
@@ -145,6 +149,7 @@ describe('completeSignIn - the sign-in pages all finish through it', () => {
     expect(persistOf('./pages/ParticipantSignInPage.tsx')).toBe('true')
     expect(persistOf('./pages/StaffSignInPage.tsx')).toBe('false')
     expect(persistOf('./pages/StaffCadenceSignOnPage.tsx')).toBe('false')
+    expect(persistOf('./pages/StaffWorkAccountPage.tsx')).toBe('false')
   })
 
   it('the call-anchored scan is not fooled by a `persist` that sits outside the call', () => {
