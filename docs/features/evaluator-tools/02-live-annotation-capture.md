@@ -1,6 +1,6 @@
 # Story: Live annotation capture — evaluator notes on the live timeline
 
-**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Progress — live-data slice (notes on the live timeline) in build
+**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Progress: live-data slice in review
 **Requirements:** EVL-020 (partial), COR-013, COR-053, XC-001, XC-002, NFR-001, NFR-004  ·  **Design decisions:** D6-003  ·  **Issue:** #235
 
 ## Context
@@ -21,8 +21,8 @@ only.** A mistaken note cannot be edited or deleted; it stays visible until the 
 EVL-020 is covered only in part: a post (or reply) or a moment can be noted, not an article, alert
 or inject, and only from the Timeline.
 
-## Proposed design
-**Proposal, pending product-owner sign-off on the migration and the open questions below.**
+## Design
+**Approved by the product owner (Tom) on 30 Dec 2026: the migration and all seven recommended defaults below.**
 
 ### Table `EvaluatorNotes`
 Implements `IExerciseScoped` (central exercise filter) and `ISoftDeletable`
@@ -34,7 +34,7 @@ archive notes; there is no UI or API delete.
 | `Id` | `uniqueidentifier` | PK |
 | `ExerciseId` | `uniqueidentifier NOT NULL` | FK `Exercises` |
 | `AuthorStaffUserId` | `uniqueidentifier NOT NULL` | the signed-in staff user, set by the server |
-| `Category` | `nvarchar(16) NOT NULL` | `strength` \| `improvement` \| `observation`, default `observation` |
+| `Category` | `nvarchar(16) NOT NULL` | `strength` \| `improvement` \| `observation`; no database default: the app stores `observation` when a request omits it |
 | `Body` | `nvarchar(500) NOT NULL` | plain text, trimmed, 1-500 characters; CRLF becomes newline and each tab becomes one space, then any other control character is rejected |
 | `AnchorKind` | `nvarchar(16) NOT NULL` | `post` \| `moment` |
 | `AnchorPostId` | `uniqueidentifier NULL` | required for a post anchor; must be a post of the same exercise; a taken-down post can be noted |
@@ -173,7 +173,7 @@ Staff world (COBRA, `@/theme/styledComponents`), desktop-first. See `implementat
 
 ## Dependencies
 - `evaluation-timeline` 05, 06 and 07 (all Complete).
-- Product-owner sign-off on the migration and the open questions.
+- Product-owner sign-off on the migration and the open questions: approved by Tom, 30 Dec 2026.
 - **Demo reset (owned by another session; no edits planned here).** `scripts/uat/Clear-DemoContent.ps1`,
   `scripts/uat/Invoke-DemoReset.ps1` and `scripts/prod/Invoke-DemoReset.ps1` must archive this
   exercise's notes created before `-Before` (by `CreatedWallClock`) by setting `DeletedAt`, restore

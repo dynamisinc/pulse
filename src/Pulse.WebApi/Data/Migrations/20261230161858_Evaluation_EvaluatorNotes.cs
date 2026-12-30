@@ -7,8 +7,8 @@ namespace Pulse.WebApi.Data.Migrations
 {
     /// <summary>
     /// evaluator-tools 02 (#235): the one migration of evaluator notes on the live timeline. Creates <c>EvaluatorNotes</c>
-    /// (exercise-scoped and soft-deleted, behind the central filter; a Restrict foreign key to <c>Exercises</c>; the
-    /// <c>Category</c> default <c>observation</c>) and its one index, <c>IX_EvaluatorNotes_Timeline</c> on
+    /// (exercise-scoped and soft-deleted, behind the central filter; a Restrict foreign key to <c>Exercises</c>; no column
+    /// defaults: the app supplies <c>observation</c>) and its one index, <c>IX_EvaluatorNotes_Timeline</c> on
     /// <c>(ExerciseId, CreatedScenarioTime, CreatedWallClock, Id)</c> filtered on <c>[DeletedAt] IS NULL</c>, which also
     /// serves the foreign key. Additive only: one new table, no existing row or column changes, no backfill. Rollback
     /// (<c>Down</c>) drops the table and its rows.
@@ -29,7 +29,7 @@ namespace Pulse.WebApi.Data.Migrations
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     ExerciseId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     AuthorStaffUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Category = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false, defaultValue: "observation"),
+                    Category = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
                     Body = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
                     AnchorKind = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
                     AnchorPostId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),

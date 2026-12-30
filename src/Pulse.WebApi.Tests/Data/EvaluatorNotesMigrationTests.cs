@@ -60,7 +60,9 @@ public class EvaluatorNotesMigrationTests
                 "CreatedWallClock datetimeoffset NOT NULL",
                 "DeletedAt datetimeoffset NULL",
             ]);
-        entity.FindProperty(nameof(EvaluatorNote.Category))!.GetDefaultValue().Should().Be("observation");
+        entity.GetProperties().Should().OnlyContain(
+            p => p.FindAnnotation(RelationalAnnotationNames.DefaultValue) == null && p.GetDefaultValueSql() == null,
+            "no column carries a database default: the app supplies observation");
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public class EvaluatorNotesSqlSchemaTests
     public EvaluatorNotesSqlSchemaTests(MsSqlContainerFixture fixture) => _fixture = fixture;
 
     [RequiresDockerFact]
-    public async Task TheTable_HasTheFilteredTimelineIndex_AndTheCategoryDefault()
+    public async Task TheTable_HasTheFilteredTimelineIndex_AndNoDefaultConstraint()
     {
         await using var connection = new SqlConnection(_fixture.ConnectionString);
         await connection.OpenAsync();
@@ -120,10 +122,8 @@ public class EvaluatorNotesSqlSchemaTests
         indexes.Should().Equal(["IX_EvaluatorNotes_Timeline|([DeletedAt] IS NULL)|ExerciseId,CreatedScenarioTime,CreatedWallClock,Id"]);
 
         await using var defaults = new SqlCommand(
-            @"SELECT d.definition FROM sys.default_constraints d
-              JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id
-              WHERE d.parent_object_id = OBJECT_ID(N'dbo.EvaluatorNotes') AND c.name = N'Category'",
+            "SELECT COUNT(*) FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.EvaluatorNotes')",
             connection);
-        ((string?)await defaults.ExecuteScalarAsync()).Should().Be("(N'observation')");
+        ((int)(await defaults.ExecuteScalarAsync())!).Should().Be(0, "the approved schema has no default constraint");
     }
 }

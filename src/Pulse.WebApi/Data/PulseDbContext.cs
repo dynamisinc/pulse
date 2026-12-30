@@ -1843,8 +1843,8 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
                 .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
 
-            entity.Property(e => e.Category).IsRequired().HasMaxLength(EvaluatorNote.MaxCategoryLength)
-                .HasDefaultValue(EvaluatorNote.DefaultCategory);
+            // No database default: the app stores "observation" when a request omits the category (EvaluatorNotePolicy).
+            entity.Property(e => e.Category).IsRequired().HasMaxLength(EvaluatorNote.MaxCategoryLength);
             entity.Property(e => e.Body).IsRequired().HasMaxLength(EvaluatorNote.MaxBodyLength);
             entity.Property(e => e.AnchorKind).IsRequired().HasMaxLength(EvaluatorNote.MaxAnchorKindLength);
 

@@ -35,7 +35,7 @@ public sealed class EvaluatorNote : IExerciseScoped, ISoftDeletable
     /// <summary>The <see cref="AnchorKind"/> column width.</summary>
     public const int MaxAnchorKindLength = 16;
 
-    /// <summary>The database default of <see cref="Category"/> (the API also stores it when the request omits one).</summary>
+    /// <summary>The category the API stores when a request omits one. Not a database default: the column has none.</summary>
     public const string DefaultCategory = "observation";
 
     /// <summary>Primary key.</summary>
