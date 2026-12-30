@@ -73,6 +73,8 @@ public sealed class EvaluatorNoteValidationTests
     [InlineData("\u200b\n\ufeff\t\u2060")]
     [InlineData("\u200e\u200f\u00ad")]
     [InlineData("\u00a0\u3000\u200b")]
+    [InlineData("\U000E0001")]
+    [InlineData(" \U000E0041\U000E007F\U0001D173 ")]
     public void TryNormalizeBody_RefusesABodyWithNoVisibleCharacter_AsEmpty(string raw)
     {
         EvaluatorNoteService.TryNormalizeBody(raw, out _, out var error).Should().BeFalse(

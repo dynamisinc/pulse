@@ -146,33 +146,31 @@ internal static class NoteKit
 
 /// <summary>
 /// A recording <see cref="IHubContext{THub}"/> for <see cref="ExerciseRealtimeHub"/>: every message sent to any audience is
-/// kept as its method name and JSON-serialized arguments, so a test can search all SignalR traffic for a note.
+/// kept as its audience, method name and JSON-serialized arguments, so a test can search all SignalR traffic for a note and
+/// tell which audience a message went to.
 /// </summary>
+/// <remarks>
+/// Audiences are recorded as <c>all</c>, <c>all-except</c>, <c>group:{name}</c>, <c>group-except:{name}</c>,
+/// <c>groups:{a,b}</c>, <c>user:{id}</c>, <c>users:{a,b}</c>, <c>client:{id}</c> and <c>clients:{a,b}</c>.
+/// </remarks>
 internal sealed class RecordingHub
 {
     public RecordingHub()
     {
-        var proxy = new Mock<IClientProxy>();
-        proxy
-            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
-            .Callback<string, object?[], CancellationToken>((method, args, _) => Sent.Enqueue((method, JsonSerializer.Serialize(args))))
-            .Returns(Task.CompletedTask);
-
         var clients = new Mock<IHubClients>();
-        clients.SetupGet(c => c.All).Returns(proxy.Object);
-        clients.Setup(c => c.AllExcept(It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
-        var single = new Mock<ISingleClientProxy>();
-        single
-            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
-            .Callback<string, object?[], CancellationToken>((method, args, _) => Sent.Enqueue((method, JsonSerializer.Serialize(args))))
-            .Returns(Task.CompletedTask);
-        clients.Setup(c => c.Client(It.IsAny<string>())).Returns(single.Object);
-        clients.Setup(c => c.Clients(It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
-        clients.Setup(c => c.Group(It.IsAny<string>())).Returns(proxy.Object);
-        clients.Setup(c => c.GroupExcept(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
-        clients.Setup(c => c.Groups(It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
-        clients.Setup(c => c.User(It.IsAny<string>())).Returns(proxy.Object);
-        clients.Setup(c => c.Users(It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
+        clients.SetupGet(c => c.All).Returns(() => Proxy("all"));
+        clients.Setup(c => c.AllExcept(It.IsAny<IReadOnlyList<string>>())).Returns(() => Proxy("all-except"));
+        clients.Setup(c => c.Client(It.IsAny<string>())).Returns((string id) => SingleProxy($"client:{id}"));
+        clients.Setup(c => c.Clients(It.IsAny<IReadOnlyList<string>>()))
+            .Returns((IReadOnlyList<string> ids) => Proxy($"clients:{string.Join(',', ids)}"));
+        clients.Setup(c => c.Group(It.IsAny<string>())).Returns((string name) => Proxy($"group:{name}"));
+        clients.Setup(c => c.GroupExcept(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+            .Returns((string name, IReadOnlyList<string> _) => Proxy($"group-except:{name}"));
+        clients.Setup(c => c.Groups(It.IsAny<IReadOnlyList<string>>()))
+            .Returns((IReadOnlyList<string> names) => Proxy($"groups:{string.Join(',', names)}"));
+        clients.Setup(c => c.User(It.IsAny<string>())).Returns((string id) => Proxy($"user:{id}"));
+        clients.Setup(c => c.Users(It.IsAny<IReadOnlyList<string>>()))
+            .Returns((IReadOnlyList<string> ids) => Proxy($"users:{string.Join(',', ids)}"));
 
         var hub = new Mock<IHubContext<ExerciseRealtimeHub>>();
         hub.SetupGet(h => h.Clients).Returns(clients.Object);
@@ -180,18 +178,35 @@ internal sealed class RecordingHub
         Context = hub.Object;
     }
 
-    public ConcurrentQueue<(string Method, string Args)> Sent { get; } = new();
+    public ConcurrentQueue<(string Audience, string Method, string Args)> Sent { get; } = new();
 
     public IHubContext<ExerciseRealtimeHub> Context { get; }
 
     public IEnumerable<string> Methods => Sent.Select(message => message.Method);
 
     /// <summary>
+    /// Whether <paramref name="audience"/> would reach anyone of <paramref name="exerciseId"/>: everyone (<c>all</c>), the
+    /// exercise's groups (its participant group and its staff group), or any single user or connection. Production
+    /// addresses only exercise groups, so a user or connection audience is counted as reaching the exercise.
+    /// </summary>
+    public static bool Reaches(string audience, Guid exerciseId)
+    {
+        var group = ExerciseRealtimeHub.GroupNameFor(exerciseId);
+        return audience is "all" or "all-except"
+            || audience.StartsWith("user:", StringComparison.Ordinal)
+            || audience.StartsWith("users:", StringComparison.Ordinal)
+            || audience.StartsWith("client:", StringComparison.Ordinal)
+            || audience.StartsWith("clients:", StringComparison.Ordinal)
+            || audience.Split(':', 2) is [_, var names] && names.Split(',').Any(
+                name => name == group || name.StartsWith(group + ":", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Waits until no message has arrived for <paramref name="quiet"/> (at most <paramref name="max"/>) and returns what was
     /// sent so far. The host's start-up work (the clock rehydration's <c>ScenarioClockChanged</c> for every exercise in the
     /// shared database) is queued and sent in the background, so a test settles it before it snapshots the traffic.
     /// </summary>
-    public async Task<List<(string Method, string Args)>> SettledAsync(TimeSpan quiet, TimeSpan max)
+    public async Task<List<(string Audience, string Method, string Args)>> SettledAsync(TimeSpan quiet, TimeSpan max)
     {
         var deadline = DateTimeOffset.UtcNow + max;
         var count = Sent.Count;
@@ -211,6 +226,26 @@ internal sealed class RecordingHub
         }
 
         return Sent.ToList();
+    }
+
+    private IClientProxy Proxy(string audience)
+    {
+        var proxy = new Mock<IClientProxy>();
+        proxy
+            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object?[], CancellationToken>((method, args, _) => Sent.Enqueue((audience, method, JsonSerializer.Serialize(args))))
+            .Returns(Task.CompletedTask);
+        return proxy.Object;
+    }
+
+    private ISingleClientProxy SingleProxy(string audience)
+    {
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy
+            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object?[], CancellationToken>((method, args, _) => Sent.Enqueue((audience, method, JsonSerializer.Serialize(args))))
+            .Returns(Task.CompletedTask);
+        return proxy.Object;
     }
 
     public Action<IServiceCollection> Register => services =>

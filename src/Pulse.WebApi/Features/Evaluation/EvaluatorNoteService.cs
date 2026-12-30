@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Evaluation;
 
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
@@ -284,9 +285,11 @@ public sealed class EvaluatorNoteService
     /// </summary>
     private static bool HasVisibleCharacter(string text)
     {
-        foreach (var c in text)
+        // By code point (rune), not UTF-16 unit, so an astral format character (U+E0001, the tags U+E0020-E007F) counts as
+        // invisible, as the client's whitespace-plus-\p{Cf} rule does.
+        foreach (var r in text.EnumerateRunes())
         {
-            if (!char.IsWhiteSpace(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)
+            if (!Rune.IsWhiteSpace(r) && Rune.GetUnicodeCategory(r) != UnicodeCategory.Format)
             {
                 return true;
             }

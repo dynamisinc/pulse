@@ -85,17 +85,24 @@ public sealed class EvaluatorNoteLeakageSqlTests
         var world = await _seed.WorldAsync();
         var hub = new RecordingHub();
         using var factory = new TimelineApiFactory(_seed.ConnectionString, hub.Register);
-        var telemetryBefore = await NoteKit.TelemetryCountAsync(_fixture, world.ExerciseId);
 
-        // Start the host and let its start-up broadcasts drain first, so what follows is only what the saves send.
+        // Start the host and let its start-up work settle first (its broadcasts drain; on a fresh database the org-admin seed
+        // writes a telemetry event), so what follows is only what the saves do.
         _ = factory.Services;
         var sentBefore = await hub.SettledAsync(quiet: TimeSpan.FromSeconds(2), max: TimeSpan.FromSeconds(60));
+        var telemetryBefore = await NoteKit.TelemetryCountAsync(_fixture, world.ExerciseId);
 
         var (traces, _) = await WriteNotesAsync(factory, world);
 
         (await NoteKit.TelemetryCountAsync(_fixture, world.ExerciseId)).Should().Be(telemetryBefore, "saving a note writes no telemetry event");
-        (await hub.SettledAsync(quiet: TimeSpan.FromSeconds(2), max: TimeSpan.FromSeconds(10)))
-            .Should().Equal(sentBefore, "saving a note sends no SignalR message at all, to any audience");
+
+        // The queue only grows, so what the saves could have sent is what follows the settled snapshot. A background sweep of
+        // another exercise in the shared database may send to that exercise's groups; nothing may reach this one.
+        var sentDuringSaves = (await hub.SettledAsync(quiet: TimeSpan.FromSeconds(2), max: TimeSpan.FromSeconds(10)))
+            .Skip(sentBefore.Count)
+            .ToList();
+        sentDuringSaves.Where(message => RecordingHub.Reaches(message.Audience, world.ExerciseId)).Should().BeEmpty(
+            "saving a note sends no SignalR message to this exercise's groups, to everyone, or to any user or connection");
         hub.Sent.Should().NotContain(
             message => traces.Any(trace => message.Args.Contains(trace, StringComparison.Ordinal)),
             "no SignalR message carries a note");
@@ -106,7 +113,13 @@ public sealed class EvaluatorNoteLeakageSqlTests
         (await controller.DeleteAsync($"/api/staff/posts/{world.ParticipantPostId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await controller.DeleteAsync($"/api/staff/posts/{world.EditedPostId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var removed = hub.Sent.Where(message => message.Method == "PostRemoved").Select(message => message.Args).ToList();
+        var removedMessages = hub.Sent.Where(message => message.Method == "PostRemoved"
+            && (message.Args.Contains(world.ParticipantPostId.ToString(), StringComparison.OrdinalIgnoreCase)
+                || message.Args.Contains(world.EditedPostId.ToString(), StringComparison.OrdinalIgnoreCase))).ToList();
+        removedMessages.Should().HaveCount(2).And.OnlyContain(
+            message => RecordingHub.Reaches(message.Audience, world.ExerciseId),
+            "the recorder sees this exercise's traffic and its audience, so the empty check above is not vacuous");
+        var removed = removedMessages.Select(message => message.Args).ToList();
         var noted = removed.Single(args => args.Contains(world.ParticipantPostId.ToString(), StringComparison.OrdinalIgnoreCase));
         var plain = removed.Single(args => args.Contains(world.EditedPostId.ToString(), StringComparison.OrdinalIgnoreCase));
         noted.Replace(world.ParticipantPostId.ToString(), "<id>", StringComparison.OrdinalIgnoreCase)
