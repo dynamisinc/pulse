@@ -15,8 +15,9 @@ system. Alerts can be info, advisory or emergency, and they are always shown wit
 alone. Controllers raise one when they publish a news article or a weather product, and clear it from
 the Controller Console.
 
-**Archived.** The final [exercise state](getting-started.md#exercise-states). An archived exercise
-is closed out, read-only for staff, and cannot be reopened.
+**Archived.** The last [exercise state](getting-started.md#exercise-states). An archived exercise
+is closed out and read-only for staff. An organization administrator can restore it to the state it
+was archived from.
 
 **Autonomy.** How much the AI engine may do without a person. With **Suggest**, every draft waits for
 a controller. With **Delayed-auto**, each draft carries a countdown. If nobody acts before it runs

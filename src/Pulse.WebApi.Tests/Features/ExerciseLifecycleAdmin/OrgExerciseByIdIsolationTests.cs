@@ -38,6 +38,8 @@ public sealed class OrgExerciseByIdIsolationTests
                 client.PatchAsJsonAsync(new Uri($"/api/org/exercises/{id}", UriKind.Relative), new { name = "Cross Tenant" }),
             [("POST", ExerciseLifecycleAdminEndpoints.ArchiveExerciseRoute)] = (client, id) =>
                 client.PostAsync(new Uri($"/api/org/exercises/{id}/archive", UriKind.Relative), content: null),
+            [("POST", ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute)] = (client, id) =>
+                client.PostAsync(new Uri($"/api/org/exercises/{id}/unarchive", UriKind.Relative), content: null),
             [("POST", ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute)] = (client, id) =>
                 client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/delete", UriKind.Relative), new { confirmName = "Cross Tenant" }),
         };
@@ -58,6 +60,12 @@ public sealed class OrgExerciseByIdIsolationTests
         {
             foreach (var (route, call) in Callers)
             {
+                // Org admin only (#580), so the role gate answers a planner before the id is looked at.
+                if (role == ExerciseAdminRoles.Planner && route.Route == ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute)
+                {
+                    continue;
+                }
+
                 var world = await OrgAdminTestWorld.SeedAsync(_fixture, role);
                 await using (var write = _fixture.CreateContext())
                 {
@@ -99,8 +107,10 @@ public sealed class OrgExerciseByIdIsolationTests
 
                 using var ownResponse = await call(client, world.OwnExercise.Id);
                 ownResponse.StatusCode.Should().Be(
-                    route.Route == ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute ? HttpStatusCode.Conflict : HttpStatusCode.OK,
-                    "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted)",
+                    route.Route is ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute or ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute
+                        ? HttpStatusCode.Conflict
+                        : HttpStatusCode.OK,
+                    "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted, and only an archived one restored)",
                     route,
                     role);
             }

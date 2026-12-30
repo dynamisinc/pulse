@@ -78,6 +78,9 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>Archives one of the caller's organization's exercises (<c>completed → archived</c> only; story 22).</summary>
     public const string ArchiveExerciseRoute = "/api/org/exercises/{exerciseId:guid}/archive";
 
+    /// <summary>Takes one of the caller's organization's archived exercises back to its earlier state; org admin only (#580).</summary>
+    public const string UnarchiveExerciseRoute = "/api/org/exercises/{exerciseId:guid}/unarchive";
+
     /// <summary>
     /// <c>POST</c>: deletes an exercise that never ran, and everything in it (#581). A POST with a body rather than a
     /// DELETE, because the caller must repeat the exercise's name.
@@ -99,6 +102,7 @@ public static class ExerciseLifecycleAdminEndpoints
         {
             ("PATCH", ExerciseByIdRoute),
             ("POST", ArchiveExerciseRoute),
+            ("POST", UnarchiveExerciseRoute),
             ("POST", DeleteExerciseRoute),
         };
 
@@ -157,6 +161,9 @@ public static class ExerciseLifecycleAdminEndpoints
         endpoints.MapPost(ArchiveExerciseRoute, ArchiveExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
+        endpoints.MapPost(UnarchiveExerciseRoute, UnarchiveExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
+
         endpoints.MapPost(DeleteExerciseRoute, DeleteExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
@@ -210,6 +217,14 @@ public static class ExerciseLifecycleAdminEndpoints
         CancellationToken cancellationToken) =>
         ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken), siteUrls);
 
+    /// <summary>Restores one of the caller's organization's archived exercises (#580).</summary>
+    private static async Task<IResult> UnarchiveExerciseAsync(
+        Guid exerciseId,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.UnarchiveAsync(exerciseId, cancellationToken), siteUrls);
+
     /// <summary>Deletes one of the caller's organization's exercises that never ran (#581).</summary>
     private static async Task<IResult> DeleteExerciseAsync(
         Guid exerciseId,
@@ -232,6 +247,8 @@ public static class ExerciseLifecycleAdminEndpoints
         ExerciseManagementOutcome.NotFound => Results.NotFound(),
         ExerciseManagementOutcome.NotCompleted => Results.Conflict(
             new ExerciseActionConflictDto { Reason = ExerciseManagementService.NotCompletedReason }),
+        ExerciseManagementOutcome.NotArchived => Results.Conflict(
+            new ExerciseActionConflictDto { Reason = ExerciseManagementService.NotArchivedReason }),
         ExerciseManagementOutcome.NotDeletable => Results.Conflict(
             new ExerciseActionConflictDto { Reason = result.Error! }),
         ExerciseManagementOutcome.Deleted => Results.NoContent(),

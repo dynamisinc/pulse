@@ -362,6 +362,74 @@ public sealed partial class ExerciseLifecycleService
     }
 
     /// <summary>
+    /// Takes an archived exercise back to the state it was archived from (#580): <c>completed</c>, or <c>build</c> for one
+    /// that was reset and then put away. Not an edge of the machine, so the in-exercise transition route can never do it:
+    /// only the org tier comes in here, after checking the tenant and that the caller is an org admin.
+    /// </summary>
+    /// <param name="organizationId">The caller's server-resolved organization; bounds the read.</param>
+    /// <param name="exerciseId">The exercise id.</param>
+    /// <param name="actorRole">The caller's role, for the transition event.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome; <see cref="ExerciseLifecycleOutcome.TransitionNotAllowed"/> when it is not archived.</returns>
+    internal async Task<ExerciseLifecycleResult> UnarchiveTenantCheckedAsync(
+        Guid organizationId,
+        Guid exerciseId,
+        string actorRole,
+        CancellationToken cancellationToken = default)
+    {
+        if (organizationId == Guid.Empty || exerciseId == Guid.Empty)
+        {
+            return ExerciseLifecycleResult.NotFound();
+        }
+
+        var exercise = await _dbContext.Exercises
+            .InOrganization(organizationId)
+            .FirstOrDefaultAsync(e => e.Id == exerciseId, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseLifecycleResult.NotFound();
+        }
+
+        if (!ExerciseLifecycleStates.TryParse(exercise.Status, out var state) || state != ExerciseLifecycleStates.Archived)
+        {
+            return ExerciseLifecycleResult.TransitionNotAllowed("The exercise is not archived.");
+        }
+
+        var target = await ReadArchivedFromAsync(exercise.Id, cancellationToken);
+        return await CommitTransitionAsync(
+            exercise, state, target, actorRole, _endLock.IsLocked(exerciseId), cancellationToken);
+    }
+
+    /// <summary>
+    /// The state the last archive left, from its own transition event. Without one that says <c>build</c> the answer is
+    /// <c>completed</c>: the ordinary case, and the one where nothing can be edited or run.
+    /// </summary>
+    private async Task<string> ReadArchivedFromAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        // org-scope-exempt(TenantChecked): the exercise was loaded inside the caller's own organization just above.
+        var payloads = await _dbContext.TelemetryEvents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType)
+            .OrderByDescending(e => e.WallClockTime)
+            .Select(e => e.Payload)
+            .ToListAsync(cancellationToken);
+
+        foreach (var payload in payloads)
+        {
+            var move = string.IsNullOrEmpty(payload) ? null : JsonSerializer.Deserialize<LifecycleTransitionPayload>(payload);
+            if (move?.To == ExerciseLifecycleStates.Archived)
+            {
+                return move.From == ExerciseLifecycleStates.Build
+                    ? ExerciseLifecycleStates.Build
+                    : ExerciseLifecycleStates.Completed;
+            }
+        }
+
+        return ExerciseLifecycleStates.Completed;
+    }
+
+    /// <summary>
     /// The shared transition step: runs the machine against the loaded row and, when allowed, stages the status
     /// change and its one audit event and saves them together. Nothing is written on any refusal.
     /// </summary>
@@ -417,6 +485,20 @@ public sealed partial class ExerciseLifecycleService
             }
         }
 
+        return await CommitTransitionAsync(exercise, from, target, actorRole, endLocked, cancellationToken);
+    }
+
+    /// <summary>Writes a move that has already been allowed, with its audit event, then tells the observers.</summary>
+    private async Task<ExerciseLifecycleResult> CommitTransitionAsync(
+        Exercise exercise,
+        string from,
+        string target,
+        string? actorRole,
+        bool endLocked,
+        CancellationToken cancellationToken)
+    {
+        var exerciseId = exercise.Id;
+        var storedBefore = exercise.Status;
         exercise.Status = target;
 
         // One server clock read shared by the entity write and its telemetry (never client input).

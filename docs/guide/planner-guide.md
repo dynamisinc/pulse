@@ -21,6 +21,7 @@ refuses it and nothing changes.
 | Create an exercise | Yes | No | No | No |
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
+| Restore an archived exercise | Yes | No | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
@@ -146,14 +147,18 @@ When you are done, choose **Back to organization** from the same badge. See
 
 ### Archiving an exercise
 
-Archiving closes out an exercise that has ended. Archived is final: an archived exercise cannot be
-reopened. It stays in the list, labelled **Archived**, below the others.
+Archiving closes out an exercise that has ended. Players can no longer sign in to it. It stays in the
+list, labelled **Archived**, below the others, and an organization administrator can restore it.
 
 1. Make sure the exercise is **Completed**, which means a controller has selected **End exercise**.
    For any other state, the **Archive** button is unavailable and the row reads "End the exercise
    first".
 2. In the exercise's row, select **Archive**.
 3. In **Archive the exercise?**, select **Archive**.
+
+**To restore an archived exercise,** an organization administrator selects **Restore** in its row, then **Restore**
+again. The exercise goes back to the state it was archived from, usually **Completed**, where players can sign in and
+read it again. Restoring never starts an exercise.
 
 ### Deleting an exercise
 

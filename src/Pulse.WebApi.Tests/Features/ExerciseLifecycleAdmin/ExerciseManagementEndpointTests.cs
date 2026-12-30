@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Xunit;
 
 /// <summary>
@@ -262,15 +263,80 @@ public sealed class ExerciseManagementEndpointTests
         rows!.Single(row => row.ExerciseId == world.OwnExercise.Id.ToString()).Status.Should().Be("archived");
     }
 
+    /// <summary>#580: a restore goes back to where the archive left from, and is recorded.</summary>
+    [RequiresDockerTheory]
+    [InlineData("completed")]
+    [InlineData("build")]
+    public async Task Unarchive_ReturnsTheExerciseToTheStateItWasArchivedFrom(string before)
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, before, firstLiveAt: DateTimeOffset.UtcNow.AddDays(-2));
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        (await client.PostAsync(ArchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
+
+        var response = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be(before);
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == world.OwnExercise.Id)).Status.Should().Be(before);
+        (await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(e => e.ExerciseId == world.OwnExercise.Id && e.EventType == "exercise.unarchived"))
+            .Should().Be(1);
+    }
+
+    /// <summary>#580: an exercise archived before its transition was recorded comes back ended, never editable or running.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_WithNoRecordOfTheArchive_ReturnsToCompleted_AndASecondOneIs409()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var restored = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+        (await restored.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be("completed");
+
+        var again = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await again.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("reason").GetString().Should().Be("not-archived");
+    }
+
+    /// <summary>#580: only an org admin restores; a planner who may archive may not, and another customer's id is a 404.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_IsOrgAdminOnly_AndNeverReachesAnotherCustomer()
+    {
+        var planner = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.Planner);
+        await SetStatusAsync(planner.OwnExercise.Id, "archived");
+        var admin = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(admin.OtherExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var plannerClient = OrgAdminTestWorld.CreateClient(factory, planner.Token);
+        using var adminClient = OrgAdminTestWorld.CreateClient(factory, admin.Token);
+
+        (await plannerClient.PostAsync(UnarchiveUri(planner.OwnExercise.Id), content: null)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await adminClient.PostAsync(UnarchiveUri(admin.OtherExercise.Id), content: null)).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == admin.OtherExercise.Id)).Status.Should().Be("archived");
+    }
+
+    private static Uri UnarchiveUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}/unarchive", UriKind.Relative);
+
     private static Uri ByIdUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}", UriKind.Relative);
 
     private static Uri ArchiveUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}/archive", UriKind.Relative);
 
-    private async Task SetStatusAsync(Guid exerciseId, string status)
+    private async Task SetStatusAsync(Guid exerciseId, string status, DateTimeOffset? firstLiveAt = null)
     {
         await using var write = _fixture.CreateContext();
         var exercise = await write.Exercises.SingleAsync(e => e.Id == exerciseId);
         exercise.Status = status;
+        exercise.FirstLiveAt = firstLiveAt ?? exercise.FirstLiveAt;
         await write.SaveChangesAsync();
     }
 }

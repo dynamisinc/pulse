@@ -69,6 +69,7 @@ public sealed class OrgScopeRouteSweepTests
         ["GET /api/org/staff-assignments"] = "the org staff directory (COR-076): the caller's organization's staff and their enrollments, org-bounded",
         ["POST /api/org/exercises"] = "org-admin exercise creation in the caller's organization",
         ["PATCH /api/org/exercises/{exerciseId:guid}"] = "org-admin exercise management, resolved InOrganization (a foreign id is the bare 404)",
+        ["POST /api/org/exercises/{exerciseId:guid}/unarchive"] = "org-admin exercise restore (#580), resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/exercises/{exerciseId:guid}/archive"] = "org-admin exercise archive, resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/exercises/{exerciseId:guid}/delete"] = "org-admin delete of an exercise that never ran (#581), resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/people/{personId:guid}/password-reset"] = "org-admin password reset (#576; copy-link while email is off, email-only with a mailer, #895), OrgAdminOnly on an org-scope session, tenant-bound by the caller's organization (a foreign id is the bare 404)",

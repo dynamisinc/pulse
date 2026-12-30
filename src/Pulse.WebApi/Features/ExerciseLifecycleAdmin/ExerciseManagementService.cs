@@ -49,6 +49,10 @@ public sealed partial class ExerciseManagementService
     /// <summary>The <c>409</c> reason when archive is asked of an exercise that is not completed.</summary>
     public const string NotCompletedReason = "not-completed";
 
+    /// <summary>The <c>409</c> reason when a restore is asked of an exercise that is not archived.</summary>
+    public const string NotArchivedReason = "not-archived";
+
+    private const string UnarchivedEventType = "exercise.unarchived";
     private const string RenamedEventType = "exercise.renamed";
     private const string ArchivedEventType = "exercise.archived";
     private const string SystemActorKind = "system";
@@ -210,6 +214,49 @@ public sealed partial class ExerciseManagementService
     }
 
     /// <summary>
+    /// Restores an archived exercise to the state it was archived from (#580), through the COR-032 lifecycle service.
+    /// Org admin only. Emits <c>exercise.unarchived</c> in the same unit of work.
+    /// </summary>
+    /// <param name="exerciseId">The route id (a request, authorized against the caller's tenant).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A result the endpoint maps to a status.</returns>
+    public async Task<ExerciseManagementResult> UnarchiveAsync(Guid exerciseId, CancellationToken cancellationToken = default)
+    {
+        var (caller, refusal) = await ResolveCallerAsync(cancellationToken);
+        if (caller is null)
+        {
+            return refusal!;
+        }
+
+        if (!ExerciseAdminRoles.IsOrgAdmin(caller.Role))
+        {
+            return ExerciseManagementResult.Forbidden();
+        }
+
+        var exercise = await FindInCallersOrganizationAsync(caller, exerciseId, tracked: false, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseManagementResult.NotFound();
+        }
+
+        _dbContext.TelemetryEvents.Add(BuildTelemetry(exercise, caller, UnarchivedEventType, "{}", DateTimeOffset.UtcNow));
+
+        var transition = await _lifecycle.UnarchiveTenantCheckedAsync(
+            caller.OrganizationId, exercise.Id, caller.Role, cancellationToken);
+        if (transition.Outcome != ExerciseLifecycleOutcome.Ok)
+        {
+            // Nothing was saved; drop the staged event so the request's unit of work is left clean.
+            _dbContext.ChangeTracker.Clear();
+            return transition.Outcome == ExerciseLifecycleOutcome.NotFound
+                ? ExerciseManagementResult.NotFound()
+                : ExerciseManagementResult.NotArchived();
+        }
+
+        exercise.Status = transition.Snapshot!.State;
+        return ExerciseManagementResult.Ok(ToDto(exercise));
+    }
+
+    /// <summary>
     /// The ONE way this class turns a route id into an exercise: bounded by the caller's server-resolved tenant.
     /// Another customer's exercise and a nonexistent id are indistinguishable here (both <c>null</c>).
     /// </summary>
@@ -352,6 +399,9 @@ public enum ExerciseManagementOutcome
     /// <summary>Archive asked of an exercise that is not completed; 409 <c>{ reason: "not-completed" }</c>.</summary>
     NotCompleted,
 
+    /// <summary>A restore asked of an exercise that is not archived; 409 <c>{ reason: "not-archived" }</c>.</summary>
+    NotArchived,
+
     /// <summary>Delete is refused by the exercise's state, or because the caller is signed in to it (409).</summary>
     NotDeletable,
 
@@ -412,6 +462,11 @@ public sealed class ExerciseManagementResult
     /// <returns>A not-completed result.</returns>
     public static ExerciseManagementResult NotCompleted() =>
         new(ExerciseManagementOutcome.NotCompleted, null, null);
+
+    /// <summary>The restore refusal for an exercise that is not archived.</summary>
+    /// <returns>A not-archived result.</returns>
+    public static ExerciseManagementResult NotArchived() =>
+        new(ExerciseManagementOutcome.NotArchived, null, null);
 
     /// <summary>Delete refused by the exercise's state (409); <paramref name="reason"/> is the stable reason literal.</summary>
     /// <param name="reason">The reason literal.</param>

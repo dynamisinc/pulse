@@ -28,6 +28,7 @@ import { ExerciseManagementPage } from '../pages/ExerciseManagementPage'
 import {
   OrgExerciseError,
   archiveOrgExercise,
+  unarchiveOrgExercise,
   deleteOrgExercise,
   getOrgExercises,
   renameOrgExercise,
@@ -50,6 +51,7 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
     createOrgExercise: vi.fn(),
     renameOrgExercise: vi.fn(),
     archiveOrgExercise: vi.fn(),
+    unarchiveOrgExercise: vi.fn(),
     deleteOrgExercise: vi.fn(),
   }
 })
@@ -79,6 +81,7 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 const mockList = vi.mocked(getOrgExercises)
 const mockRename = vi.mocked(renameOrgExercise)
 const mockArchive = vi.mocked(archiveOrgExercise)
+const mockRestore = vi.mocked(unarchiveOrgExercise)
 const mockDelete = vi.mocked(deleteOrgExercise)
 
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
@@ -475,6 +478,58 @@ describe('the Rename dialog', () => {
   })
 })
 
+describe('Restore', () => {
+  it('restores an archived row, and focus lands on Rename once the row reads its old state', async () => {
+    const user = userEvent.setup()
+    mockRestore.mockResolvedValue({ ...ARCHIVED, status: 'completed' })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    await user.click(screen.getByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+    const dialog = await screen.findByTestId('restore-exercise-dialog')
+    expect(dialog).toHaveTextContent('It does not start running.')
+    mockList.mockResolvedValue([{ ...ARCHIVED, status: 'completed' }, COMPLETED, LIVE, BUILD])
+    await user.click(within(dialog).getByTestId('restore-exercise-confirm'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('restore-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(mockRestore).toHaveBeenCalledWith(ARCHIVED.exerciseId)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${ARCHIVED.name}` })).toHaveFocus()
+    })
+    expect(screen.queryByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+      .not.toBeInTheDocument()
+  })
+
+  it('says why when somebody else already restored it, and the table re-reads', async () => {
+    const user = userEvent.setup()
+    mockRestore.mockRejectedValue(new OrgExerciseError('Conflict', { status: 409, reason: 'not-archived' }))
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    await user.click(screen.getByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+    await user.click(await screen.findByTestId('restore-exercise-confirm'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('It is not archived any more.')
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
+  })
+
+  it('is offered only to an org admin, and only on an archived row', async () => {
+    setStubSession({ role: 'planner', isLead: false })
+    mockList.mockResolvedValue(PORTFOLIO.map(row => ({ ...row, canManage: true })))
+    const { unmount } = renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument()
+    unmount()
+
+    setStubSession({ role: 'orgAdmin', isLead: false })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.getAllByRole('button', { name: /^Restore/ })).toHaveLength(1)
+  })
+})
+
 describe('the Archive confirm', () => {
   it('names the exercise, archives on confirm, and the table re-reads', async () => {
     const user = userEvent.setup()
@@ -485,7 +540,7 @@ describe('the Archive confirm', () => {
     await user.click(screen.getByRole('button', { name: `Archive ${COMPLETED.name}` }))
     const dialog = await screen.findByTestId('archive-exercise-dialog')
     expect(within(dialog).getByTestId('archive-exercise-name')).toHaveTextContent(COMPLETED.name)
-    expect(within(dialog).getByText(/cannot be reopened/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/until an organization admin restores it/)).toBeInTheDocument()
 
     mockList.mockResolvedValue([ARCHIVED, { ...COMPLETED, status: 'archived' }, LIVE, BUILD])
     await user.click(within(dialog).getByTestId('archive-exercise-confirm'))

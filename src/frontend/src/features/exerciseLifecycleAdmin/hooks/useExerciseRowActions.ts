@@ -2,8 +2,8 @@
  * features/exerciseLifecycleAdmin/hooks/useExerciseRowActions.ts
  * ---------------------------------------------------------------------------
  * React Query 5 mutations behind the org exercise table's row actions
- * (demo-feedback story 22, DF-35): RENAME, ARCHIVE and
- * DELETE (#581).
+ * (demo-feedback story 22, DF-35): RENAME, ARCHIVE,
+ * RESTORE (#580) and DELETE (#581).
  *
  * Both INVALIDATE the org exercise list on success rather than writing the
  * returned row into the cache, for the same reason `useCreateExercise` does: the
@@ -62,9 +62,11 @@ import {
   archiveOrgExercise,
   deleteOrgExercise,
   isExerciseNotFoundError,
+  isNotArchivedError,
   isNotCompletedError,
   isNotDeletableError,
   renameOrgExercise,
+  unarchiveOrgExercise,
   type OrgExerciseError,
 } from '../services/orgExercisesService'
 import type { OrgExercise } from '../types'
@@ -86,7 +88,7 @@ export interface DeleteExerciseInput {
 /** Re-reads the org list when the server says the row was stale (404 or 409). */
 async function invalidateOnStaleRow(queryClient: QueryClient, error: OrgExerciseError) {
   if (isExerciseNotFoundError(error) || isNotCompletedError(error)
-    || isNotDeletableError(error)) {
+    || isNotArchivedError(error) || isNotDeletableError(error)) {
     await queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY })
   }
 }
@@ -159,6 +161,30 @@ export function useArchiveExercise(): UseMutationResult<OrgExercise, OrgExercise
   return useMutation<OrgExercise, OrgExerciseError, string>({
     mutationFn: exerciseId => archiveOrgExercise(exerciseId),
     onSuccess: async (_archived, exerciseId) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
+      ])
+      if (exerciseId === activeExerciseId) {
+        // The provider handles (and fails closed on) its own refresh failure.
+        await refreshScope?.().catch(() => undefined)
+      }
+    },
+    onError: error => invalidateOnStaleRow(queryClient, error),
+  })
+}
+
+/**
+ * Restores one archived exercise (takes its id). The same places show its status as after an
+ * archive, so the same reads are refreshed.
+ */
+export function useUnarchiveExercise(): UseMutationResult<OrgExercise, OrgExerciseError, string> {
+  const queryClient = useQueryClient()
+  const { activeExerciseId, refreshScope } = useActiveExerciseScope()
+
+  return useMutation<OrgExercise, OrgExerciseError, string>({
+    mutationFn: exerciseId => unarchiveOrgExercise(exerciseId),
+    onSuccess: async (_restored, exerciseId) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
