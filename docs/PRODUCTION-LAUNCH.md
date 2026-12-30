@@ -200,7 +200,7 @@ needs a new exercise with its own address.
 ## 6. Turn on the AI
 
 Production starts with the built-in stand-in, which makes no outside calls. The live model needs its own signature:
-[`PROVIDER-GOVERNANCE.md`, amendment 3](features/engine-runtime/PROVIDER-GOVERNANCE.md#amendment-3-production-not-signed). It
+[`PROVIDER-GOVERNANCE.md`, amendment 3](features/engine-runtime/PROVIDER-GOVERNANCE.md#amendment-3-production-signed). It
 says exactly what is approved. Allow a day before the rehearsal, because the turn-on restarts the API.
 
 1. **Collect the evidence**, once step 2 has created the servers. In Cloud Shell:
@@ -209,7 +209,7 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
    ```bash
    bash ai-evidence.sh <production subscription id>
    ```
-2. **Sign.** Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
+2. **Sign** (done 2026-12-30). Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
 3. **Add the `PULSE_ALERT_OWNER_EMAIL` secret** to the `production` environment. The deployment fails without it.
 4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and
    the two attestations) and the new alert rules. Stop if it shows anything else.

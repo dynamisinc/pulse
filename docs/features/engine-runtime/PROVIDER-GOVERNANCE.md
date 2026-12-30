@@ -392,9 +392,9 @@ not what-if) from `2435702`, with `deployAi = true` and all three live-traffic p
 | (i) Keyless + residency | `localAuthDisabled: true`, `centralus` | `true`, `centralus` ✅ |
 | (iv) Ambient model version drift (§6) | `gpt-5.4-mini` `2026-03-17` | `gpt-5.4-mini` `2026-03-17` ✅ (no drift; no §6 re-run needed) |
 
-### Amendment 3: production (NOT SIGNED)
+### Amendment 3: production (SIGNED)
 
-> **Status: UNSIGNED.** Prepared 2026-12-26 for the signer, Tom Bull. Until it is signed and its commit is deployed,
+> **Status: SIGNED (Tom Bull, 2026-12-30)**, on the text at commit `a7f50db69`. Check f is still owed. Until the signing commit is deployed,
 > production runs on `Fake` and makes no AI calls. The `uat` signatures above do not cover production.
 
 **What signing approves.** Pulse production may send prompts to Azure OpenAI, with every AI draft approved by a controller
@@ -470,7 +470,7 @@ controller can cut generation to `Fake` or use the kill switch at once. A restar
 
 | | |
 |---|---|
-| Checks a to e and g passed and recorded above | ☐ |
-| Points 1 to 5 accepted | ☐ |
-| Approved to use the live provider in **production**, Suggest and held Delayed-auto only | ☐ |
-| Signer / date | |
+| Checks a to e and g passed and recorded above | ☑ |
+| Points 1 to 5 accepted | ☑ |
+| Approved to use the live provider in **production**, Suggest and held Delayed-auto only | ☑ |
+| Signer / date | **Tom Bull — 2026-12-30** |
