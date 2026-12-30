@@ -263,6 +263,11 @@ export function ContentEditorView({
   const Editor = registered?.component
   const ownsDelivery = registered?.ownsDeliveryOptions === true
   const ownsOutlet = registered?.ownsOutlet === true
+  // A kind that owns its outlet never needs "an" outlet, but may need the channel's standard one
+  // (the release: The Wire Room, which its newsrooms hang under). Null when nothing is missing.
+  const missingOutletName = ownsOutlet
+    ? registered?.missingStandardOutlet?.(channelOutlets) ?? null
+    : null
 
   const status = item?.status ?? 'draft'
   const allowed = actionsFor(status)
@@ -573,11 +578,13 @@ export function ContentEditorView({
         </Box>
       ) : null}
 
-      {channelOutlets.length === 0 && item === null && !ownsOutlet ? (
+      {item === null && (ownsOutlet ? missingOutletName !== null : channelOutlets.length === 0) ? (
         <NoOutletNotice
           channel={KIND_CHANNEL[kind]}
           canAdd={canControl}
-          onAdded={outletId => editor.change({ outletId })}
+          outletName={missingOutletName ?? undefined}
+          // A kind that owns its outlet sets it itself (a release never files under the Wire Room).
+          onAdded={outletId => { if (!ownsOutlet) editor.change({ outletId }) }}
         />
       ) : null}
 

@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.ExerciseConfiguration.Chrome;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>The status literals a readiness item carries on the wire.</summary>
 public static class ReadinessItemStatuses
@@ -35,7 +37,9 @@ public sealed record ReadinessItem(string Id, string Label, string Status, strin
 /// <param name="ExerciseId">The SERVER-resolved exercise (COR-001), never a client value.</param>
 /// <param name="LifecycleState">The canonical COR-032 state (the raw stored value when it does not parse).</param>
 /// <param name="Blocking">The eight blocking items, in their fixed order.</param>
-/// <param name="Warnings">The seven warnings, in their fixed order.</param>
+/// <param name="Warnings">
+/// The seven warnings, in their fixed order, then the two Press warnings when the Press channel is on.
+/// </param>
 public sealed record ExerciseReadinessReport(
     Guid ExerciseId,
     string LifecycleState,
@@ -98,8 +102,8 @@ public sealed class ExerciseReadinessResult
 
 /// <summary>
 /// The go-live readiness checklist (exercise-build-golive/03, COR-042, ADMIN-IDENTITY-MODEL §5.3): eight blocking
-/// items and seven warnings, evaluated live against the resolved exercise. Read-only, so it emits no telemetry.
-/// Scoped, matching the request-scoped <see cref="PulseDbContext"/> unit of work.
+/// items and seven warnings (nine when the Press channel is on), evaluated live against the resolved exercise.
+/// Read-only, so it emits no telemetry. Scoped, matching the request-scoped <see cref="PulseDbContext"/> unit of work.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -118,6 +122,15 @@ public sealed class ExerciseReadinessResult
 /// <b>Accounts.</b> A participant account is an <see cref="Account"/> whose enrollment is a participant-world role and
 /// which is not disabled; a disabled account cannot sign in, so it neither grants access nor needs a persona. It is
 /// bound only when its enrollment's persona id names a persona that exists in this exercise (the id carries no FK).
+/// </para>
+/// <para>
+/// <b>Press (warnings only, never blocking).</b> Only when the exercise has the Press channel on (the effective
+/// <c>EnabledChannels</c> set, as <see cref="ChannelCatalog.ResolveEnabled"/> reads it) are two more warnings appended:
+/// <c>press-wire-room</c> (the channel's standard outlet exists) and <c>press-publisher</c> (some participant can publish
+/// a release). The second mirrors what the release org resolver offers a PIO: an enabled account whose live <c>pio</c>
+/// enrollment names a persona in this exercise that has an enabled newsroom under The Wire Room, or no press outlet at
+/// all (live or deleted), which the resolver then provisions once The Wire Room exists. With Press off neither item is
+/// listed, so the warning list is unchanged.
 /// </para>
 /// </remarks>
 public sealed class ExerciseReadinessService
@@ -166,6 +179,7 @@ public sealed class ExerciseReadinessService
                 e.ComplianceChromeEnabled,
                 e.WatermarkEnabled,
                 e.ParticipantName,
+                e.EnabledChannels,
             })
             .FirstOrDefaultAsync(cancellationToken);
         if (exercise is null)
@@ -252,6 +266,10 @@ public sealed class ExerciseReadinessService
             .AsNoTracking()
             .CountAsync(p => p.ExerciseId == exerciseId && p.AvatarMediaId == null, cancellationToken);
 
+        var pressOn = ChannelCatalog.ResolveEnabled(ChannelCatalog.ParseStored(exercise.EnabledChannels))
+            .Contains(ChannelVocabulary.Press);
+        var press = pressOn ? await ReadPressAsync(exerciseId, cancellationToken) : null;
+
         var controllers = staff?.Controllers ?? 0;
         var evaluators = staff?.Evaluators ?? 0;
         var leads = staff?.Leads ?? 0;
@@ -323,7 +341,70 @@ public sealed class ExerciseReadinessService
                 "No lead controller is set. Only a lead can let AI drafts post without review. Set one under Staff."),
         };
 
+        if (press is { } pressFacts)
+        {
+            warnings.Add(Check(
+                "press-wire-room",
+                "Press: The Wire Room",
+                pressFacts.HasWireRoom,
+                "Press is on but The Wire Room is missing, so no organization can publish a release. "
+                    + "Add it from Channel content → Press."));
+            warnings.Add(Check(
+                "press-publisher",
+                "Press: an organization can publish",
+                pressFacts.HasPublisher,
+                "Press is on but no participant can publish a release. On the participant roster, give a participant "
+                    + "an organization persona to operate."));
+        }
+
         return ExerciseReadinessResult.Ok(new ExerciseReadinessReport(exerciseId, state, blocking, warnings));
+    }
+
+    /// <summary>
+    /// The Press warnings' two facts, read only when the Press channel is on. Both reads go through the central exercise
+    /// filter (soft-deleted outlets through <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which re-applies
+    /// it) AND an explicit <c>ExerciseId</c> predicate.
+    /// </summary>
+    private async Task<PressFacts> ReadPressAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        // The Wire Room exactly as the newsroom provisioner finds it: the top-level press outlet with the standard slug.
+        var hasWireRoom = await _dbContext.Outlets
+            .AsNoTracking()
+            .AnyAsync(
+                o => o.ExerciseId == exerciseId
+                    && o.ChannelId == ChannelVocabulary.Press
+                    && o.Slug == PressVocabulary.WireRoomSlug
+                    && o.ParentOutletId == null,
+                cancellationToken);
+
+        var anyPressOutlet = _dbContext.IncludingSoftDeleted<Outlet>()
+            .Where(o => o.ExerciseId == exerciseId && o.ChannelId == ChannelVocabulary.Press);
+
+        // A PIO can publish as an org the release org resolver would offer: an enabled account, a live pio enrollment,
+        // a persona that exists here, and either an enabled newsroom (a press child of The Wire Room paired with the
+        // persona) or no press outlet paired with it at all (the resolver provisions that one on first use).
+        var hasPublisher = await _dbContext.Accounts
+            .AsNoTracking()
+            .Where(a => a.ExerciseId == exerciseId
+                && a.DisabledAt == null
+                && a.Enrollment.DeletedAt == null
+                && a.Enrollment.Role == EnrollmentRoles.Pio
+                && a.Enrollment.PersonaId != null)
+            .Select(a => a.Enrollment.PersonaId!.Value)
+            .AnyAsync(
+                personaId => _dbContext.Personas.Any(p => p.ExerciseId == exerciseId && p.Id == personaId)
+                    && (!anyPressOutlet.Any(o => o.PairedPersonaId == personaId)
+                        || _dbContext.Outlets.Any(o => o.ExerciseId == exerciseId
+                            && o.ChannelId == ChannelVocabulary.Press
+                            && o.Enabled
+                            && o.PairedPersonaId == personaId
+                            && _dbContext.Outlets.Any(w => w.ExerciseId == exerciseId
+                                && w.Id == o.ParentOutletId
+                                && w.ChannelId == ChannelVocabulary.Press
+                                && w.Slug == PressVocabulary.WireRoomSlug))),
+                cancellationToken);
+
+        return new PressFacts(hasWireRoom, hasPublisher);
     }
 
     private static bool HasStarted(string? state) =>
@@ -360,4 +441,9 @@ public sealed class ExerciseReadinessService
 
     private static string Counted(int count, string singular, string plural) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural)}");
+
+    /// <summary>What the Press warnings read.</summary>
+    /// <param name="HasWireRoom">The press channel's standard outlet exists.</param>
+    /// <param name="HasPublisher">At least one participant can publish a release as an organization.</param>
+    private sealed record PressFacts(bool HasWireRoom, bool HasPublisher);
 }

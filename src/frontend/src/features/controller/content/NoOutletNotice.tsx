@@ -4,6 +4,9 @@
  * Shown in place of a dead end: content needs an outlet, and an exercise that turned a channel on
  * without one gives participants an empty channel and staff an empty "Outlet" list. One click adds
  * the standard outlet(s) for the channel (`POST /api/outlets/defaults`, controllers only). STAFF.
+ *
+ * `outletName`: the one standard outlet a kind needs although the channel may have others (the
+ * release's Wire Room, which every newsroom hangs under). The words then name it.
  */
 import { useState } from 'react'
 import { Box } from '@mui/material'
@@ -17,9 +20,11 @@ export interface NoOutletNoticeProps {
   readonly channel: string
   readonly canAdd: boolean
   readonly onAdded: (outletId: string) => void
+  /** The missing standard outlet by name, when one specific outlet is needed. */
+  readonly outletName?: string
 }
 
-export function NoOutletNotice({ channel, canAdd, onAdded }: NoOutletNoticeProps) {
+export function NoOutletNotice({ channel, canAdd, onAdded, outletName }: NoOutletNoticeProps) {
   const actions = useContentActions()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,18 +52,32 @@ export function NoOutletNotice({ channel, canAdd, onAdded }: NoOutletNoticeProps
     >
       <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
       <Box sx={{ flex: '1 1 280px' }}>
-        <strong>No {channel} outlet yet.</strong>{' '}
-        {canAdd
-          ? `Everything on this channel is published by an outlet, and participants have nothing to open
-            until there is one.`
-          : 'Ask a controller to add one here before you publish to this channel.'}
+        {outletName === undefined ? (
+          <>
+            <strong>No {channel} outlet yet.</strong>{' '}
+            {canAdd
+              ? `Everything on this channel is published by an outlet, and participants have nothing to open
+                until there is one.`
+              : 'Ask a controller to add one here before you publish to this channel.'}
+          </>
+        ) : (
+          <>
+            <strong>{outletName} is missing.</strong>{' '}
+            {canAdd
+              ? `This channel's outlets are set up under it, so nothing can be published here until it
+                exists.`
+              : 'Ask a controller to add it here before you publish to this channel.'}
+          </>
+        )}
         {error !== null ? <Box role="alert" sx={{ mt: 0.5 }}>{error}</Box> : null}
       </Box>
       {canAdd ? (
         <ContentButton
           kind="primary"
           icon={faPlus}
-          label={busy ? 'Adding…' : `Add the standard ${channel} outlet`}
+          label={busy
+            ? 'Adding…'
+            : outletName === undefined ? `Add the standard ${channel} outlet` : `Add ${outletName}`}
           disabled={busy}
           testId="add-default-outlet"
           onClick={() => void add()}

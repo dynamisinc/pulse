@@ -36,6 +36,8 @@ public sealed class ExerciseReadinessServiceTests
         "lead-controller",
     ];
 
+    private static readonly string[] PressWarningIds = ["press-wire-room", "press-publisher"];
+
     private readonly MsSqlContainerFixture _fixture;
 
     public ExerciseReadinessServiceTests(MsSqlContainerFixture fixture) => _fixture = fixture;
@@ -536,6 +538,163 @@ public sealed class ExerciseReadinessServiceTests
             .Should().Be(4, "one account in A and three in B");
     }
 
+    // ---- Press warnings (only when the Press channel is on; never blocking) ----
+
+    [RequiresDockerTheory]
+    [InlineData(null)]
+    [InlineData("social,news,weather")]
+    public async Task PressOff_ListsNoPressWarnings(string? enabledChannels)
+    {
+        // A Wire Room exists, so the absence is the channel gate, not a missing outlet.
+        var exerciseId = await SeedReadyAsync();
+        await UpdateExerciseAsync(exerciseId, e => e.EnabledChannels = enabledChannels);
+        await AddOutletAsync(exerciseId, "wire-room");
+
+        var report = await ReadAsync(exerciseId);
+
+        report.Warnings.Select(i => i.Id).Should().Equal(WarningIds, "Press is off, so its warnings are not listed");
+    }
+
+    [RequiresDockerFact]
+    public async Task PressOn_WithoutTheWireRoom_IsOpen_AndNeverBlocks()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+
+        var report = await ReadAsync(exerciseId);
+
+        report.Warnings.Select(i => i.Id).Should().Equal([.. WarningIds, .. PressWarningIds]);
+        var wire = Warning(report, "press-wire-room");
+        wire.Status.Should().Be(ReadinessItemStatuses.Open);
+        wire.Label.Should().Be("Press: The Wire Room");
+        wire.Detail.Should().Be(
+            "Press is on but The Wire Room is missing, so no organization can publish a release. "
+                + "Add it from Channel content → Press.");
+        report.Blocking.Select(i => i.Id).Should().Equal(BlockingIds, "Press adds warnings only");
+        report.Ready.Should().BeTrue("a Press warning never stops staging");
+    }
+
+    [RequiresDockerFact]
+    public async Task PressOn_WithTheWireRoom_IsOk()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: true);
+
+        var report = await ReadAsync(exerciseId);
+
+        var wire = Warning(report, "press-wire-room");
+        wire.Status.Should().Be(ReadinessItemStatuses.Ok);
+        wire.Detail.Should().BeNull();
+    }
+
+    [RequiresDockerFact]
+    public async Task PressOn_ADeletedWireRoom_DoesNotCount()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        await AddOutletAsync(exerciseId, "wire-room", deleted: true);
+
+        Warning(await ReadAsync(exerciseId), "press-wire-room").Status.Should().Be(ReadinessItemStatuses.Open);
+    }
+
+    [RequiresDockerFact]
+    public async Task PressOn_AnotherExercisesWireRoomAndPio_DoNotSatisfyIt()
+    {
+        var mine = await SeedPressOnAsync(wireRoom: false);
+        var other = await SeedPressOnAsync(wireRoom: true);
+        await AddPioAsync(other);
+
+        var report = await ReadAsync(mine);
+
+        Warning(report, "press-wire-room").Status.Should().Be(
+            ReadinessItemStatuses.Open, "another exercise's Wire Room is not this exercise's");
+        Warning(report, "press-publisher").Status.Should().Be(
+            ReadinessItemStatuses.Open, "another exercise's PIO cannot publish here");
+        var otherReport = await ReadAsync(other);
+        Warning(otherReport, "press-wire-room").Status.Should().Be(ReadinessItemStatuses.Ok);
+        Warning(otherReport, "press-publisher").Status.Should().Be(ReadinessItemStatuses.Ok);
+    }
+
+    [RequiresDockerFact]
+    public async Task PressPublisher_IsOpen_WithNoPio_AndNeverBlocks()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: true);
+
+        var report = await ReadAsync(exerciseId);
+
+        var publisher = Warning(report, "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Open);
+        publisher.Label.Should().Be("Press: an organization can publish");
+        publisher.Detail.Should().Be(
+            "Press is on but no participant can publish a release. On the participant roster, give a participant "
+                + "an organization persona to operate.");
+        report.Ready.Should().BeTrue("a Press warning never stops staging");
+    }
+
+    [RequiresDockerFact]
+    public async Task PressPublisher_IsOk_ForAPioWhoseOrgHasNoNewsroomYet()
+    {
+        // The release org resolver provisions the newsroom on the PIO's first visit, once The Wire Room exists.
+        var exerciseId = await SeedPressOnAsync(wireRoom: true);
+        await AddPioAsync(exerciseId);
+
+        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Ok);
+    }
+
+    [RequiresDockerFact]
+    public async Task PressPublisher_IsOk_ForAPioWithAnEnabledNewsroom()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room");
+        var orgId = await AddPioAsync(exerciseId);
+        await AddOutletAsync(exerciseId, "org-newsroom", parentOutletId: wireRoomId, pairedPersonaId: orgId);
+
+        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Ok);
+    }
+
+    [RequiresDockerTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PressPublisher_IsOpen_WhenThePiosNewsroomIsSwitchedOffOrDeleted(bool deleted, bool enabledButOrphan)
+    {
+        // Staff turned the newsroom off or deleted it: the resolver neither offers it nor recreates it. A newsroom
+        // that is not under The Wire Room is not one either.
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room");
+        var orgId = await AddPioAsync(exerciseId);
+        await AddOutletAsync(
+            exerciseId,
+            "org-newsroom",
+            parentOutletId: enabledButOrphan ? null : wireRoomId,
+            pairedPersonaId: orgId,
+            enabled: enabledButOrphan,
+            deleted: deleted);
+
+        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("disabled-account")]
+    [InlineData("dangling-persona")]
+    [InlineData("participant-role")]
+    public async Task PressPublisher_IgnoresAPioThatCannotRelease(string flaw)
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: true);
+        switch (flaw)
+        {
+            case "disabled-account":
+                await AddPioAsync(exerciseId, disabled: true);
+                break;
+            case "dangling-persona":
+                await AddAccountAsync(
+                    exerciseId, personaBound: true, credential: true, role: EnrollmentRoles.Pio, personaId: Guid.NewGuid());
+                break;
+            default:
+                await AddAccountAsync(exerciseId, personaBound: true, credential: true);
+                break;
+        }
+
+        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+    }
+
     // ---- Helpers ----
 
     private static ReadinessItem Blocking(ExerciseReadinessReport report, string id) =>
@@ -779,6 +938,56 @@ public sealed class ExerciseReadinessServiceTests
         seed.Posts.Add(post);
         await seed.SaveChangesAsync();
         return post.Id;
+    }
+
+    /// <summary>A ready exercise with the Press channel on (and Social), optionally with The Wire Room.</summary>
+    private async Task<Guid> SeedPressOnAsync(bool wireRoom)
+    {
+        var exerciseId = await SeedReadyAsync();
+        await UpdateExerciseAsync(exerciseId, e => e.EnabledChannels = "social,press");
+        if (wireRoom)
+        {
+            await AddOutletAsync(exerciseId, "wire-room");
+        }
+
+        return exerciseId;
+    }
+
+    /// <summary>Adds a PIO account bound to a fresh org persona in the exercise; returns the persona id.</summary>
+    private async Task<Guid> AddPioAsync(Guid exerciseId, bool disabled = false)
+    {
+        var orgId = await AddPersonaAsync(exerciseId, avatar: true);
+        await AddAccountAsync(
+            exerciseId, personaBound: true, credential: true, disabled: disabled, role: EnrollmentRoles.Pio, personaId: orgId);
+        return orgId;
+    }
+
+    private async Task<Guid> AddOutletAsync(
+        Guid exerciseId,
+        string slug,
+        Guid? parentOutletId = null,
+        Guid? pairedPersonaId = null,
+        bool enabled = true,
+        bool deleted = false)
+    {
+        var outletId = Guid.NewGuid();
+        await using var seed = _fixture.CreateContext();
+        seed.Outlets.Add(new Outlet
+        {
+            Id = outletId,
+            ExerciseId = exerciseId,
+            ChannelId = "press",
+            Slug = slug,
+            Name = slug,
+            SkinKey = "wire-room",
+            ParentOutletId = parentOutletId,
+            PairedPersonaId = pairedPersonaId,
+            Enabled = enabled,
+            Version = 1,
+            DeletedAt = deleted ? DateTimeOffset.UtcNow : null,
+        });
+        await seed.SaveChangesAsync();
+        return outletId;
     }
 
     private async Task UpdateExerciseAsync(Guid exerciseId, Action<Exercise> change)
