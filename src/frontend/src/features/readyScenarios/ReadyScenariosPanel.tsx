@@ -123,7 +123,8 @@ function ScenarioCard({ scenario, isLoaded, blocked, onLoad }: {
         <CobraPrimaryButton
           sx={{ mt: 1.5 }}
           onClick={onLoad}
-          aria-label={isLoaded ? `Load ${scenario.name} again` : `Load ${scenario.name}`}
+          // Starts with the words on the button, so that voice control finds it (WCAG 2.5.3).
+          aria-label={`${isLoaded ? 'Load again' : 'Load scenario'}: ${scenario.name}`}
           startIcon={<FontAwesomeIcon icon={faDownload} aria-hidden />}
         >
           {isLoaded ? 'Load again' : 'Load scenario'}

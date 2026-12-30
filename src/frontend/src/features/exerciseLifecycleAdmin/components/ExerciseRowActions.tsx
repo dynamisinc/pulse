@@ -35,7 +35,11 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBoxArchive, faPen } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { usePermissions } from '@/core/auth'
+import { useOptionalExerciseContext } from '@/core/exerciseContext'
+import { sameExercise } from '@/features/staff/components/switcherShared'
+import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { ArchiveExerciseDialog } from './ArchiveExerciseDialog'
+import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
 import { isArchivedStatus, isCompletedStatus } from './exerciseRowStatus'
 import type { OrgExercise } from '../types'
@@ -72,6 +76,11 @@ export function ExerciseRowActions({ exercise }: ExerciseRowActionsProps) {
   const canArchive = manages && permissions.can('archiveExercise')
   const archived = isArchivedStatus(exercise.status)
   const completed = isCompletedStatus(exercise.status)
+  // Offered for an exercise the caller holds a role in, unless this console is already in it.
+  const activeId = useOptionalExerciseContext()?.exerciseId
+  const isActive = activeId !== undefined && sameExercise(activeId, exercise.exerciseId)
+  const isAssigned = useStaffAssignments().data
+    ?.some(assignment => sameExercise(assignment.exerciseId, exercise.exerciseId)) ?? false
 
   // See "Focus after a successful archive" in the module header. Runs after the
   // commit that both unmounts the dialog (MUI's own focus restore runs first) and
@@ -93,6 +102,10 @@ export function ExerciseRowActions({ exercise }: ExerciseRowActionsProps) {
       data-testid={`org-exercise-actions-${exercise.exerciseId}`}
       sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
     >
+      {isAssigned && !isActive && !archived && (
+        <OpenConsoleButton exerciseId={exercise.exerciseId} exerciseName={exercise.name} />
+      )}
+
       {canRename && (
         <CobraSecondaryButton
           type="button"
