@@ -42,6 +42,8 @@ export interface OrgExercise {
   readonly status: string
   /** The provisioned host (COR-008), or `undefined` for an exercise with none. */
   readonly hostname?: string
+  /** The site its participants open (`https://…`, #679), or `undefined` when it has none of its own. */
+  readonly siteUrl?: string
   /** ISO-8601 creation instant, or `undefined` for a row that predates the column. */
   readonly createdAt?: string
   /**

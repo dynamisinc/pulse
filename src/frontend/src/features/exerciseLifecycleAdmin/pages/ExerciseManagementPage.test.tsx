@@ -162,7 +162,7 @@ describe('ExerciseManagementPage — table semantics (NFR-001)', () => {
 
     const table = await screen.findByRole('table')
     expect(table).toHaveAccessibleName(/exercises owned by your organization/i)
-    for (const header of ['Exercise', 'Status', 'Hostname', 'Created']) {
+    for (const header of ['Exercise', 'Status', 'Web address', 'Created']) {
       expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument()
     }
     // The name is the ROW header, so each cell is announced against it.

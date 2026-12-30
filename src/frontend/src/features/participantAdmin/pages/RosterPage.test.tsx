@@ -298,7 +298,7 @@ describe('RosterPage — join links not configured', () => {
     await renderPage()
 
     const banner = screen.getByTestId('roster-join-links-banner')
-    expect(banner).toHaveTextContent('Personal links are not configured on this server')
+    expect(banner).toHaveTextContent('There are no personal links for this exercise yet')
     expect(banner).toHaveAttribute('role', 'alert')
     expect(screen.queryByRole('button', { name: /copy link/i })).not.toBeInTheDocument()
   })

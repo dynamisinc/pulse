@@ -13,6 +13,11 @@ public interface IExerciseSiteDirectory
     /// <param name="cancellationToken">Cancels this caller's wait.</param>
     /// <returns>Whether the address belongs to an exercise.</returns>
     ValueTask<bool> IsExerciseAddressAsync(string host, CancellationToken cancellationToken);
+
+    /// <summary>Drops the held list, so an exercise created a moment ago is allowed at once instead of within a minute.</summary>
+    void Invalidate()
+    {
+    }
 }
 
 /// <summary>
@@ -103,6 +108,16 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
         finally
         {
             _refresh.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The old list is kept as the fallback for a failed read; it is only marked as due.</remarks>
+    public void Invalidate()
+    {
+        if (_snapshot is { } snapshot)
+        {
+            _snapshot = snapshot with { ValidFor = TimeSpan.Zero };
         }
     }
 

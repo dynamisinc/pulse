@@ -68,6 +68,9 @@ import CobraStyles from '@/theme/CobraStyles'
 import { CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { useCreateExercise } from '../hooks/useCreateExercise'
 import { isHostnameTakenError, OrgExerciseError } from '../services/orgExercisesService'
+import { previewAddressName, toAddressName } from '../exerciseAddress'
+import { useExerciseBaseDomain } from '../hooks/useExerciseAddressSettings'
+import { ExerciseSiteLink } from './ExerciseSiteLink'
 import { ExerciseStatusBadge } from './ExerciseStatusBadge'
 
 /** Where a failure belongs on screen: on a field the user can fix, or on the form. */
@@ -82,6 +85,7 @@ interface CreatedNotice {
   readonly name: string
   readonly status: string
   readonly hostname?: string
+  readonly siteUrl?: string
   readonly assignedRole: string
 }
 
@@ -95,9 +99,13 @@ function toFormErrors(error: OrgExerciseError): FormErrors {
   if (isHostnameTakenError(error)) {
     return {
       hostname:
-        'Another exercise already uses this hostname. Hostnames are unique across the whole '
-        + 'platform. Try a different one, or clear this field and one will be allocated for you.',
+        'Another exercise already uses this web address. Addresses are unique across the whole '
+        + 'platform. Try a different one, or clear this field and one will be chosen for you.',
     }
+  }
+  if (error.status === 400 && error.serverMessage?.startsWith('hostname ')) {
+    // The server names the field it refused; the screen calls that field "web address".
+    return { hostname: error.serverMessage.replace(/^hostname/, 'The web address') }
   }
   if (error.status === 400) {
     return {
@@ -115,6 +123,19 @@ function toFormErrors(error: OrgExerciseError): FormErrors {
   return {
     form: error.serverMessage ?? 'The exercise could not be created. Try again.',
   }
+}
+
+/** What the address field says when nothing is wrong: the address people will open, when it can be known. */
+function addressHelp(name: string, typed: string, baseDomain: string | null): string {
+  if (baseDomain === null) {
+    return 'Leave blank and one is chosen for you. Must be unique across the platform.'
+  }
+  const typedName = toAddressName(typed, baseDomain)
+  if (typedName.length > 0) return `Players will open ${typedName}.${baseDomain}`
+  const preview = previewAddressName(name)
+  return preview === null
+    ? `Leave blank and one is made from the exercise name, ending in .${baseDomain}`
+    : `Leave blank to use ${preview}.${baseDomain}, with a short ending added if that is taken.`
 }
 
 /**
@@ -157,6 +178,7 @@ export function CreateExerciseForm() {
   const nameRef = useRef<HTMLInputElement>(null)
 
   const createExercise = useCreateExercise()
+  const baseDomain = useExerciseBaseDomain()
   const pending = createExercise.isPending
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -175,8 +197,9 @@ export function CreateExerciseForm() {
     }
 
     setErrors({})
+    const typedName = baseDomain !== null ? toAddressName(hostname, baseDomain) : hostname.trim()
     createExercise.mutate(
-      { name: trimmedName, hostname: hostname.trim() },
+      { name: trimmedName, hostname: typedName },
       {
         onSuccess: result => {
           setCreated({
@@ -187,6 +210,9 @@ export function CreateExerciseForm() {
             status: result.exercise.status,
             ...(result.exercise.hostname !== undefined
               ? { hostname: result.exercise.hostname }
+              : {}),
+            ...(result.exercise.siteUrl !== undefined
+              ? { siteUrl: result.exercise.siteUrl }
               : {}),
             assignedRole: result.assignedRole,
           })
@@ -256,14 +282,14 @@ export function CreateExerciseForm() {
 
           <CobraTextField
             inputRef={hostnameRef}
-            label="Hostname (optional)"
+            label="Web address (optional)"
             value={hostname}
             onChange={event => setHostname(event.target.value)}
             error={errors.hostname !== undefined}
             helperText={
               errors.hostname !== undefined
                 ? <FieldProblem message={errors.hostname} />
-                : 'Leave blank and one is allocated for you. Must be unique across the platform.'
+                : addressHelp(name, hostname, baseDomain)
             }
             slotProps={{ htmlInput: { maxLength: 120, 'data-testid': 'create-exercise-hostname' } }}
             sx={{ flex: '1 1 320px', minWidth: 240 }}
@@ -337,9 +363,19 @@ export function CreateExerciseForm() {
                 <Stack sx={{ gap: 0.5 }}>
                   <Typography variant="body2">
                     <strong>{created.name}</strong> was created
-                    {created.hostname !== undefined ? ` at ${created.hostname}` : ''}
+                    {created.hostname !== undefined && created.siteUrl === undefined
+                      ? ` at ${created.hostname}`
+                      : ''}
                     {' '}and you are assigned to it as {created.assignedRole}.
                   </Typography>
+                  {created.siteUrl !== undefined
+                    ? (
+                      <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                        <Typography variant="body2">Its web address is</Typography>
+                        <ExerciseSiteLink siteUrl={created.siteUrl} exerciseName={created.name} />
+                      </Stack>
+                    )
+                    : null}
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                       It starts in

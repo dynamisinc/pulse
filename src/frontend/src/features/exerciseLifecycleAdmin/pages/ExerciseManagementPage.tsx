@@ -81,7 +81,7 @@ function EmptyState({ canCreate }: { readonly canCreate: boolean }) {
       </Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: 520 }}>
         Everything your organization runs will be listed here — its name, where it is in the
-        lifecycle, its hostname and when it was created.
+        lifecycle, its web address and when it was created.
         {canCreate
           ? ' Create your first one using the form above; it starts in Build and you will be assigned to it straight away.'
           : ' Only an organization administrator can create an exercise.'}

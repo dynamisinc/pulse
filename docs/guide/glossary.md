@@ -80,8 +80,6 @@ practice content and uses no live AI service. It is used for demonstrations and 
 In fiction it reads "We'll be right back". Out of fiction it reads "EXERCISE PAUSED". It clears by
 itself when the controller resumes.
 
-**Hostname.** The web address an exercise answers on. Each hostname is unique across Pulse.
-
 **Inject.** A planned piece of scenario content. In Pulse, an inject is a post, or a burst of posts,
 on the *run sheet*. Each has a planned scenario time, but a controller fires it by hand: nothing
 fires automatically when that time comes.
@@ -194,3 +192,6 @@ does not stand out too much. Controllers set it to **Off**, **Low**, **Medium** 
 
 **World name.** The place name players see, for example "Metro Atlanta". Set it under **Exercise
 Settings > Identity & schedule**. It does not hide the exercise name, which players can also see.
+
+**Web address.** The address players open for one exercise, also called its hostname. Each is unique
+across Pulse.

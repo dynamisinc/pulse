@@ -110,9 +110,9 @@ function errorCopy(kind: RosterCardsErrorKind): ErrorCopy {
   switch (kind) {
     case 'notConfigured':
       return {
-        title: 'Personal links are not set up on this server',
-        body: 'There is no address to build participant links from yet, so cards cannot be ' +
-          'printed. Ask an administrator to configure it, then open this again.',
+        title: 'There are no personal links for this exercise yet',
+        body: 'The exercise has no web address that players can open, so cards cannot be ' +
+          'printed. Ask an administrator to set the address, then open this again.',
         canRetry: false,
       }
     case 'forbidden':
