@@ -60,10 +60,13 @@ describe('liveEngineControlActions.setMode', () => {
   it('ends a full stop at Suggest-only through its own endpoint, not the kill switch', async () => {
     postMock.mockResolvedValue({ data: {} })
 
-    await setMode('suggest-only', { ...CTX, fromStop: true })
+    await setMode('suggest-only', { ...CTX, fromStop: true, ifStamp: 'press-1' })
 
     expect(postMock).toHaveBeenCalledTimes(1)
-    expect(postMock).toHaveBeenCalledWith('/engine/autonomy/restore-to-suggest', CTX)
+    expect(postMock).toHaveBeenCalledWith('/engine/autonomy/restore-to-suggest', {
+      ...CTX,
+      ifSafetyStamp: 'press-1',
+    })
   })
 
   it.each([
@@ -73,9 +76,12 @@ describe('liveEngineControlActions.setMode', () => {
     ['something new', undefined],
     [null, undefined],
   ])('resolves with the position the kill switch replaced: %s', async (previousPosture, expected) => {
-    postMock.mockResolvedValue({ data: { previousPosture } })
+    postMock.mockResolvedValue({ data: { previousPosture, safetyStamp: 'press-1' } })
 
-    await expect(setMode('stop', CTX)).resolves.toBe(expected)
+    await expect(setMode('stop', CTX)).resolves.toEqual({
+      replaced: expected,
+      stamp: 'press-1',
+    })
   })
 
   it("'live' POSTs the restore endpoint instead, with no mode field", async () => {
@@ -92,7 +98,7 @@ describe('liveEngineControlActions.setMode', () => {
   it('resolves with nothing, when the server names no position, on a successful POST', async () => {
     postMock.mockResolvedValue({ data: { ok: true } })
 
-    await expect(setMode('stop', CTX)).resolves.toBeUndefined()
+    await expect(setMode('stop', CTX)).resolves.toEqual({ replaced: undefined, stamp: undefined })
   })
 
   it('rejects when the POST rejects (caller decides how to handle it)', async () => {

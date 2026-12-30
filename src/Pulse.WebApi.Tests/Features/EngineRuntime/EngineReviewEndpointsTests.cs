@@ -359,6 +359,37 @@ public sealed partial class EngineReviewEndpointsTests
         resumed.GetProperty("effectiveLevel").GetString().Should().Be("suggest");
     }
 
+    [RequiresDockerTheory]
+    [InlineData("restore")]
+    [InlineData("restore-to-suggest")]
+    public async Task ARestoreNamingAPress_LiftsThatPress_ButNeverANewerOne(string restore)
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        async Task<string?> StopAsync()
+        {
+            using var response = await host.Client.PostAsJsonAsync(
+                new Uri("/api/engine/autonomy/kill-switch", UriKind.Relative), new { actingHumanId = "lead-1", mode = "full-stop" });
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("safetyStamp").GetString();
+        }
+
+        Task<HttpResponseMessage> RestoreAsync(string? stamp) => host.Client.PostAsJsonAsync(
+            new Uri($"/api/engine/autonomy/{restore}", UriKind.Relative), new { actingHumanId = "lead-1", ifSafetyStamp = stamp });
+
+        var pause = await StopAsync();
+        var manual = await StopAsync();
+
+        using var stale = await RestoreAsync(pause);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict, "somebody stopped the engine again during the pause");
+        using var settings = await host.Client.GetAsync(new Uri("/api/engine/settings", UriKind.Relative));
+        (await settings.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("autonomy").GetProperty("generationStopped").GetBoolean().Should().BeTrue();
+
+        using var current = await RestoreAsync(manual);
+        current.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await current.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("generationStopped").GetBoolean().Should().BeFalse();
+    }
+
     [RequiresDockerFact]
     public async Task Restore_MissingBody_Returns400()
     {

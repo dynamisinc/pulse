@@ -797,7 +797,8 @@ freezing. Esc on a hardware keyboard closes the whole popover without freezing.
 > **Note: Resume puts the AI engine back where it was.** After **Pause engine** or a Freeze, the popover says whether the
 > engine starts writing again, starts again in **Suggest-only**, or stays stopped. An engine that someone stopped by hand
 > before the pause stays stopped. After **Pause engine**, only the lead controller's Resume starts it
-> again; anyone else's Resume leaves it stopped. If the console did not see where the engine was before the pause, because the page was reloaded or another controller paused
+> again; anyone else's Resume leaves it stopped. If someone stops the engine
+> again during the pause, Resume leaves it stopped too. If the console did not see where the engine was before the pause, because the page was reloaded or another controller paused
 > it, the engine stays stopped and the lead starts it with the engine switch.
 
 The holding page clears for participants without a refresh. The scenario clock continues **from the minute it froze**:

@@ -44,6 +44,16 @@ export interface EngineControlActionContext {
   readonly timeZone: string
   /** The engine is fully stopped, so Suggest-only has to end the stop (lead only). */
   readonly fromStop?: boolean
+  /** Lift only this kill-switch press; the server answers 409 if a newer one replaced it (#1103). */
+  readonly ifStamp?: string
+}
+
+/** What the server says about a kill-switch press it applied. */
+export interface EngineStopReceipt {
+  /** The position the press replaced there. */
+  readonly replaced: EngineMode | undefined
+  /** Names the press, to send back as `ifStamp`. */
+  readonly stamp: string | undefined
 }
 
 /** `POST /api/engine/autonomy/kill-switch` (relative to the shared axios client's `/api` base). */
@@ -64,29 +74,36 @@ const MODE_OF_POSTURE: Readonly<Record<string, EngineMode | undefined>> = {
 
 /**
  * Fires the backend kill switch / restore for `mode` (see the module header
- * for the mapping). Resolves with the position the kill switch replaced on the
- * server, or `undefined` when the server does not say; rejects so the caller can
- * revert its optimistic UI state.
+ * for the mapping). Resolves with the kill switch's receipt (nothing for a
+ * restore); rejects so the caller can revert its optimistic UI state.
  */
 export function setMode(
   mode: EngineMode,
   ctx: EngineControlActionContext,
-): Promise<EngineMode | undefined> {
-  const { actingHumanId, timeZone } = ctx
+): Promise<EngineStopReceipt | undefined> {
+  const { actingHumanId, timeZone, ifStamp } = ctx
+  const restoreBody = {
+    actingHumanId,
+    timeZone,
+    ...(ifStamp === undefined ? {} : { ifSafetyStamp: ifStamp }),
+  }
 
   if (mode === 'live') {
-    return api.post(RESTORE_PATH, { actingHumanId, timeZone }).then(() => undefined)
+    return api.post(RESTORE_PATH, restoreBody).then(() => undefined)
   }
 
   if (mode === 'suggest-only' && ctx.fromStop) {
-    return api.post(RESTORE_TO_SUGGEST_PATH, { actingHumanId, timeZone }).then(() => undefined)
+    return api.post(RESTORE_TO_SUGGEST_PATH, restoreBody).then(() => undefined)
   }
 
   const killSwitchMode = mode === 'stop' ? 'full-stop' : 'drop-to-suggest'
   return api
-    .post<{ previousPosture?: string | null } | undefined>(
+    .post<{ previousPosture?: string | null, safetyStamp?: string | null } | undefined>(
       KILL_SWITCH_PATH,
       { actingHumanId, timeZone, mode: killSwitchMode },
     )
-    .then(({ data }) => MODE_OF_POSTURE[data?.previousPosture ?? ''])
+    .then(({ data }) => ({
+      replaced: MODE_OF_POSTURE[data?.previousPosture ?? ''],
+      stamp: data?.safetyStamp ?? undefined,
+    }))
 }

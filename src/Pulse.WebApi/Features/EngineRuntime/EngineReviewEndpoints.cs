@@ -414,7 +414,7 @@ public static class EngineReviewEndpoints
 
     /// <summary><c>POST /api/engine/autonomy/restore</c> — the controller UNDO for the kill switch / degraded clamp; resumes generation at the preserved base levels (§8.2 human-only raise).</summary>
     private static async Task<IResult> RestoreAsync(
-        EngineReviewActionRequest? request,
+        EngineRestoreRequest? request,
         EngineReviewService service,
         HttpContext httpContext,
         CancellationToken cancellationToken)
@@ -432,13 +432,13 @@ public static class EngineReviewEndpoints
 
         // Tier-2 M-1: the session person, whose lead the service re-checks AFTER a restore lands.
         var caller = await ExerciseCallerRole.ResolveAsync(httpContext);
-        var result = await service.RestoreFromSafetyAsync(input, caller.PersonId, cancellationToken);
+        var result = await service.RestoreFromSafetyAsync(input, caller.PersonId, request.IfSafetyStamp, cancellationToken);
         return MapAutonomy(result);
     }
 
     /// <summary><c>POST /api/engine/autonomy/restore-to-suggest</c> — ends a full stop and keeps the Suggest-only clamp (#1103). Lead only, like the restore.</summary>
     private static async Task<IResult> RestoreToSuggestAsync(
-        EngineReviewActionRequest? request,
+        EngineRestoreRequest? request,
         EngineReviewService service,
         HttpContext httpContext,
         CancellationToken cancellationToken)
@@ -454,7 +454,8 @@ public static class EngineReviewEndpoints
         }
 
         var caller = await ExerciseCallerRole.ResolveAsync(httpContext);
-        return MapAutonomy(await service.RestoreToSuggestAsync(input, caller.PersonId, cancellationToken));
+        return MapAutonomy(await service.RestoreToSuggestAsync(
+            input, caller.PersonId, request.IfSafetyStamp, cancellationToken));
     }
 
     /// <summary>
@@ -677,6 +678,7 @@ public static class EngineReviewEndpoints
         EngineReviewOutcome.ScopeUnresolved => Results.Unauthorized(),
         EngineReviewOutcome.Invalid => Results.BadRequest(result.ValidationError),
         EngineReviewOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+        EngineReviewOutcome.Superseded => Results.Conflict("The engine was stopped again after this pause."),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 
@@ -717,6 +719,16 @@ public class EngineReviewActionRequest
     /// <summary>Projects the request to the service input.</summary>
     /// <returns>The action input.</returns>
     public EngineReviewActionInput ToInput() => new(ActingHumanId, TimeZone);
+}
+
+/// <summary>The restore request body (<c>autonomy/restore</c> and <c>autonomy/restore-to-suggest</c>).</summary>
+public sealed class EngineRestoreRequest : EngineReviewActionRequest
+{
+    /// <summary>
+    /// Optional: the <c>safetyStamp</c> of the kill-switch press to lift. When a newer press replaced it the restore
+    /// answers 409 and changes nothing, so ending a pause never undoes a stop made during it (#1103).
+    /// </summary>
+    public string? IfSafetyStamp { get; init; }
 }
 
 /// <summary>The edit-action request body — the common action fields plus the new lead-post text (sanitized server-side, NFR-004).</summary>

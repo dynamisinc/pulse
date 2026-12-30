@@ -441,9 +441,16 @@ let pauseStopUnanswered = false
  */
 let restoreOnAnswer: (() => void) | null = null
 
-/** The server answered, and this controller may not do it (`403`). */
-function isForbidden(reason: unknown): boolean {
-  return isAxiosError(reason) && reason.response?.status === 403
+/** The kill-switch press "Pause engine" made. Resume lifts that one, never a stop made since. */
+let pauseStopStamp: string | undefined
+
+/**
+ * The server keeps the engine stopped: this controller may not start it (`403`), or somebody has
+ * stopped it again since the pause (`409`).
+ */
+function leavesEngineStopped(reason: unknown): boolean {
+  const status = isAxiosError(reason) ? reason.response?.status : undefined
+  return status === 403 || status === 409
 }
 
 /**
@@ -470,7 +477,10 @@ function applyEngineTierMode(
     restoreOnAnswer = null
     // Already stopped here: nothing is posted, so there is no (new) answer to wait for.
     const posts = !USE_MOCK_DATA && engineControlStore.getSnapshot(exerciseId).mode !== 'stop'
-    if (posts) pauseStopUnanswered = true
+    if (posts) {
+      pauseStopUnanswered = true
+      pauseStopStamp = undefined
+    }
     const generation = sessionGeneration
     const answered = (): void => {
       if (generation !== sessionGeneration) return
@@ -482,8 +492,11 @@ function applyEngineTierMode(
       else if (restore) setDisplacedEngineMode(null)
     }
     setEngineMode('stop', {
-      onApplied: previous => {
-        if (generation === sessionGeneration) lowerDisplacedEngineMode(previous)
+      onApplied: receipt => {
+        if (generation === sessionGeneration) {
+          pauseStopStamp = receipt?.stamp
+          lowerDisplacedEngineMode(receipt?.replaced)
+        }
         answered()
       },
       onRejected: reason => {
@@ -505,7 +518,7 @@ function applyEngineTierMode(
     const mode = storeState.displacedEngineMode
     if (mode === null) return
     setDisplacedEngineMode(null)
-    setEngineMode(mode, { onRejected })
+    setEngineMode(mode, { onRejected, ifStamp: pauseStopStamp })
   }
   if (pauseStopUnanswered) restoreOnAnswer = restore
   else restore()
@@ -670,6 +683,7 @@ export function resetPauseStateForTest(): void {
   transitionSequence = 0
   pendingTierPosts = 0
   pauseStopUnanswered = false
+  pauseStopStamp = undefined
   restoreOnAnswer = null
   lastFrozen = null
   followInFlight = false
@@ -697,6 +711,7 @@ function resetPauseStateForSession(): void {
   sessionGeneration++
   pendingTierPosts = 0
   pauseStopUnanswered = false
+  pauseStopStamp = undefined
   restoreOnAnswer = null
   followInFlight = false
   lastFrozen = null
@@ -865,9 +880,10 @@ export function usePauseState(): PauseState {
       // under a pill still reading ENGINE PAUSED is exactly the contradiction AC3
       // forbids, so the two must still move together.
       applyEngineTierMode(exerciseId, transition, setEngineMode, reason => {
-        // Only the lead may start the engine again. Anyone else's Resume still stands, with the
-        // engine left stopped: taking the tier back would freeze the world again under everybody.
-        if (transition.to !== 'engine' && isForbidden(reason)) return
+        // Only the lead may start the engine again, and nobody's Resume undoes a newer stop. The
+        // Resume still stands, with the engine left stopped: taking the tier back would freeze the
+        // world again under everybody.
+        if (transition.to !== 'engine' && leavesEngineStopped(reason)) return
 
         const reverted = revertLocally(transition, sequence)
         if (!reverted || USE_MOCK_DATA) return

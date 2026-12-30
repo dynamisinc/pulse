@@ -531,8 +531,8 @@ public sealed partial class EngineReviewService
         }
 
         var state = _autonomy.GetOrCreate(exerciseId);
-        var fromPosture = EngineSteeringLeverRecords.PostureOf(state);
-        state.EngageKillSwitch(mode, input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId));
+        var fired = state.EngageKillSwitch(mode, input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId));
+        var fromPosture = EngineSteeringLeverRecords.PostureOf(fired.WasStopped, fired.WasClamped);
         await PersistSafetyAsync(exerciseId);
 
         // Ambient-chatter 01 (AC6): either kill-switch mode LOWERS autonomous ambient posting to off, so a later
@@ -548,7 +548,7 @@ public sealed partial class EngineReviewService
             await RecordKillSwitchEngagedAsync(exerciseId, input, mode, fromPosture, state);
         }
 
-        return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state, fromPosture));
+        return EngineAutonomyResult.Ok(EngineAutonomyStateDto.From(state, fromPosture, fired.Stamp));
     }
 
     /// <summary>
@@ -559,11 +559,13 @@ public sealed partial class EngineReviewService
     /// <remarks>Ending a stop is a raise: the session person's lead is re-checked after the write (Tier-2 M-1).</remarks>
     /// <param name="input">The acting human (COR-018) + optional telemetry zone.</param>
     /// <param name="sessionPersonId">The verified session's person, whose lead is re-checked.</param>
+    /// <param name="ifStamp">The press to lift, or null for whatever is active; a newer one is left alone.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resulting autonomy snapshot, or a fail-closed/invalid/forbidden outcome.</returns>
     public async Task<EngineAutonomyResult> RestoreToSuggestAsync(
         EngineReviewActionInput input,
         Guid sessionPersonId,
+        string? ifStamp = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryResolveScope(out var exerciseId))
@@ -577,8 +579,13 @@ public sealed partial class EngineReviewService
         }
 
         var state = _autonomy.GetOrCreate(exerciseId);
-        if (!state.ResumeToSuggest(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId)))
+        if (!state.ResumeToSuggest(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId), ifStamp))
         {
+            if (state.IsGenerationStopped && state.IsSuperseded(ifStamp))
+            {
+                return EngineAutonomyResult.Superseded();
+            }
+
             return await EngageKillSwitchAsync(KillSwitchMode.DropToSuggest, input, cancellationToken);
         }
 
@@ -612,11 +619,13 @@ public sealed partial class EngineReviewService
     /// </remarks>
     /// <param name="input">The acting human (COR-018) + optional telemetry zone.</param>
     /// <param name="sessionPersonId">The verified session's person (<c>ExerciseCallerRole.PersonId</c>) — whose lead is re-checked.</param>
+    /// <param name="ifStamp">The press to lift, or null for whatever is active; a newer one is left alone (#1103).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resulting autonomy snapshot, or a fail-closed/invalid/forbidden outcome.</returns>
     public async Task<EngineAutonomyResult> RestoreFromSafetyAsync(
         EngineReviewActionInput input,
         Guid sessionPersonId,
+        string? ifStamp = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryResolveScope(out var exerciseId))
@@ -636,7 +645,11 @@ public sealed partial class EngineReviewService
         var state = _autonomy.GetOrCreate(exerciseId);
         var wasStopped = state.IsGenerationStopped;
         var degradedReason = state.DegradedReason;
-        var lifted = state.RestoreFromSafety(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId));
+        var lifted = state.RestoreFromSafety(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId), ifStamp);
+        if (lifted is null && state.SafetyClampActive && state.IsSuperseded(ifStamp))
+        {
+            return EngineAutonomyResult.Superseded();
+        }
 
         // M-1: a restore that lifted a clamp is a raise — re-check the lead live, AFTER the write, and re-impose the
         // clamp when the lead was lost meanwhile.
@@ -1919,6 +1932,9 @@ public enum EngineReviewOutcome
     /// <summary>The publish funnel did not fully reach the feed (a post came back Invalid/ScopeUnresolved); the item is left actionable and NOT marked Published (WR-002/SG-001) — mapped to a non-2xx (502).</summary>
     PublishFailed,
 
+    /// <summary>A newer kill-switch press replaced the one this restore was for; nothing changed (409, #1103).</summary>
+    Superseded,
+
     /// <summary>The caller may not make this change — e.g. a non-lead controller raising the ambient policy (403, identity-auth-roles/17).</summary>
     Forbidden,
 }
@@ -2061,6 +2077,9 @@ public sealed class EngineAutonomyResult
     /// <summary>A rejected request.</summary>
     public static EngineAutonomyResult Invalid(string validationError) => new(EngineReviewOutcome.Invalid, null, validationError);
 
+    /// <summary>A restore refused because a newer kill-switch press replaced the one it was for (409).</summary>
+    public static EngineAutonomyResult Superseded() => new(EngineReviewOutcome.Superseded, null, null);
+
     /// <summary>A raise refused because the caller is not (or is no longer) the exercise's lead controller (403).</summary>
     public static EngineAutonomyResult Forbidden() => new(EngineReviewOutcome.Forbidden, null, null);
 }
@@ -2119,11 +2138,20 @@ public sealed class EngineAutonomyStateDto
     [System.Text.Json.Serialization.JsonPropertyName("previousPosture")]
     public string? PreviousPosture { get; init; }
 
+    /// <summary>
+    /// Names this kill-switch press, or <c>null</c> for other actions. A restore that sends it back as
+    /// <c>ifSafetyStamp</c> never lifts a newer press (#1103).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("safetyStamp")]
+    public string? SafetyStamp { get; init; }
+
     /// <summary>Projects the built autonomy state to the staff wire snapshot.</summary>
     /// <param name="state">The exercise's autonomy state.</param>
     /// <param name="previousPosture">The posture the change replaced, if the action reports it.</param>
+    /// <param name="safetyStamp">The kill-switch press, if this was one.</param>
     /// <returns>The wire snapshot.</returns>
-    public static EngineAutonomyStateDto From(EngineAutonomyState state, string? previousPosture = null)
+    public static EngineAutonomyStateDto From(
+        EngineAutonomyState state, string? previousPosture = null, string? safetyStamp = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
@@ -2141,6 +2169,7 @@ public sealed class EngineAutonomyStateDto
             ExerciseDefaultLevel = state.ExerciseDefault,
             EffectiveLevel = effective.GenerationStopped ? null : effective.Level,
             PreviousPosture = previousPosture,
+            SafetyStamp = safetyStamp,
         };
     }
 }

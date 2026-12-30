@@ -43,10 +43,11 @@ import { getExerciseClock, resetExerciseClock, scenarioNow } from '@/core/clock'
 import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
 import { useControllerIdentity, type ControllerIdentity } from '../identity/controllerIdentity'
-import { engineControlStore, useEngineControl, type EngineMode } from '../engine/hooks/useEngineControl'
+import { engineControlStore, useEngineControl } from '../engine/hooks/useEngineControl'
 import { pausableExerciseClock } from '../services/pausableExerciseClock'
 import * as livePauseTierActions from '../services/livePauseTierActions'
 import type { PauseTierServerState } from '../services/livePauseTierActions'
+import type { EngineStopReceipt } from '../engine/services/liveEngineControlActions'
 import * as liveEngineControlActions from '../engine/services/liveEngineControlActions'
 import { resetClientSession } from '@/core/auth/endSession'
 import {
@@ -928,7 +929,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     'when another controller had already moved the engine to %s, Resume leaves it on %s',
     async (replaced, after, posted) => {
       engineControlStore.followServerMode('ex-mock-0001', 'live') // the last this console read
-      mockedLiveEngineSetMode.mockResolvedValueOnce(replaced)
+      mockedLiveEngineSetMode.mockResolvedValueOnce({ replaced, stamp: 'press-1' })
       const { result } = renderBothSurfaces()
 
       await act(async () => {
@@ -945,7 +946,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
       expect(mockedLiveEngineSetMode.mock.calls.map(([mode]) => mode)).toEqual(posted)
       if (after === 'suggest-only') {
         // The kill switch only lowers; ending the stop needs the call that says so.
-        expect(mockedLiveEngineSetMode.mock.lastCall?.[1]).toMatchObject({ fromStop: true })
+        expect(mockedLiveEngineSetMode.mock.lastCall?.[1]).toMatchObject({ fromStop: true, ifStamp: 'press-1' })
       }
     },
   )
@@ -957,7 +958,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     'a Resume pressed before the stop is answered waits for the answer: the engine was on %s',
     async (replaced, posted) => {
       engineControlStore.followServerMode('ex-mock-0001', 'live')
-      let answer: (previous: EngineMode) => void = () => undefined
+      let answer: (receipt: EngineStopReceipt) => void = () => undefined
       mockedLiveEngineSetMode.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
       const { result } = renderBothSurfaces()
 
@@ -970,7 +971,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
       expect(mockedLiveEngineSetMode).toHaveBeenCalledTimes(1)
 
       await act(async () => {
-        answer(replaced)
+        answer({ replaced, stamp: undefined })
         await flushMicrotasks()
       })
       expect(result.current.engine.mode).toBe(replaced)
@@ -978,16 +979,38 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     },
   )
 
+  it('Resume stands, and the engine stays stopped, when somebody stopped it again (409)', async () => {
+    engineControlStore.followServerMode('ex-mock-0001', 'live')
+    mockedLiveEngineSetMode
+      .mockResolvedValueOnce({ replaced: 'live', stamp: 'press-1' })
+      .mockRejectedValueOnce(new AxiosError('newer stop', undefined, undefined, undefined, {
+        status: 409, data: '', statusText: '', headers: {}, config: {} as never,
+      }))
+    const { result } = renderBothSurfaces()
+    await act(async () => {
+      result.current.pause.setTier('engine')
+      await flushMicrotasks()
+    })
+    await act(async () => {
+      result.current.pause.resume()
+      await flushMicrotasks()
+    })
+    expect(mockedLiveEngineSetMode).toHaveBeenLastCalledWith(
+      'live', expect.objectContaining({ ifStamp: 'press-1' }))
+    expect(result.current.pause.tier).toBe('running')
+    expect(result.current.engine.mode).toBe('stop')
+  })
+
   it('pausing again before the first stop is answered keeps the engine stopped', async () => {
     engineControlStore.followServerMode('ex-mock-0001', 'live')
-    let answer: (previous: EngineMode) => void = () => undefined
+    let answer: (receipt: EngineStopReceipt) => void = () => undefined
     mockedLiveEngineSetMode.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
     const { result } = renderBothSurfaces()
     await act(async () => {
       result.current.pause.setTier('engine')
       result.current.pause.resume()
       result.current.pause.setTier('engine')
-      answer('live')
+      answer({ replaced: 'live', stamp: undefined })
       await flushMicrotasks()
     })
     expect(result.current.engine.mode).toBe('stop')

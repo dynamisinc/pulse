@@ -34,6 +34,9 @@ public sealed class EngineAutonomyState : IEngineSafetySwitch
     private bool _swampedMode;
     private string? _degradedReason;
 
+    // The kill switch and the restores are read-then-write steps on a state every request shares.
+    private readonly Lock _safetyGate = new();
+
     private EngineAutonomyState(Guid exerciseId, AutonomyLevel initialDefault)
     {
         ExerciseId = exerciseId;
@@ -51,6 +54,13 @@ public sealed class EngineAutonomyState : IEngineSafetySwitch
 
     /// <summary>True when the kill switch has fully stopped generation (§8.4). No generation until a human resumes.</summary>
     public bool IsGenerationStopped => _stopped;
+
+    /// <summary>
+    /// The latest kill-switch press, or null when there was none since this state was built. Every press, a repeated
+    /// stop included, gets a new one, so a restore can tell its own press from a newer one. Not stored: after a restart
+    /// nothing matches, which leaves the engine as it is.
+    /// </summary>
+    public string? SafetyStamp { get; private set; }
 
     /// <summary>Whether swamped mode is on — the only path by which a timed draft auto-sends on expiry (§8.2, #36).</summary>
     public bool SwampedModeEnabled => _swampedMode;
@@ -185,61 +195,84 @@ public sealed class EngineAutonomyState : IEngineSafetySwitch
     {
         var (validatedActor, minute) = ValidateActorAndMinute(actor, scenarioMinute);
 
-        ImposeClamp(AutonomyLevels.Floor);
-        if (mode == KillSwitchMode.FullStop)
+        lock (_safetyGate)
         {
-            _stopped = true;
-        }
+            var stamp = Guid.NewGuid().ToString("N");
+            var fired = new EngineKillSwitchFired(ExerciseId, mode, validatedActor, minute)
+            {
+                WasStopped = _stopped,
+                WasClamped = SafetyClampActive,
+                Stamp = stamp,
+            };
 
-        return new EngineKillSwitchFired(ExerciseId, mode, validatedActor, minute);
+            SafetyStamp = stamp;
+            ImposeClamp(AutonomyLevels.Floor);
+            if (mode == KillSwitchMode.FullStop)
+            {
+                _stopped = true;
+            }
+
+            return fired;
+        }
     }
 
     /// <summary>
     /// Lifts an active safety clamp (kill switch / degraded mode) — an explicit controller action (§8.2:
     /// automation never raises; a human restores). Base levels resume underneath, so per-storyline
     /// configuration is not lost, and the degraded alert (<see cref="DegradedReason"/>) is cleared. No-op
-    /// (returns null) when nothing is clamped. Returns the resulting exercise-default change to log.
+    /// (returns null) when nothing is clamped, or when <paramref name="ifStamp"/> is given and a newer press replaced
+    /// the one it names. Returns the resulting exercise-default change to log.
     /// </summary>
-    public AutonomyLevelChanged? RestoreFromSafety(string actor, int scenarioMinute)
+    public AutonomyLevelChanged? RestoreFromSafety(string actor, int scenarioMinute, string? ifStamp = null)
     {
         var (validatedActor, minute) = ValidateActorAndMinute(actor, scenarioMinute);
 
-        if (!SafetyClampActive)
+        lock (_safetyGate)
         {
-            return null;
+            if (!SafetyClampActive || IsSuperseded(ifStamp))
+            {
+                return null;
+            }
+
+            var fromDefault = ClampedDefault();
+            _safetyClamp = null;
+            _stopped = false;
+
+            // An explicit restore is the controller taking over: clear the degraded alert too, so a restored
+            // (possibly raised) autonomy is never shown alongside a stale "provider degraded" banner. If the
+            // provider is in fact still unhealthy, the circuit breaker re-trips and re-degrades on the next call.
+            _degradedReason = null;
+
+            return new AutonomyLevelChanged(
+                ExerciseId, AutonomyScope.Exercise, null, fromDefault, _default, AutonomyChangeCause.Human, validatedActor, minute);
         }
-
-        var fromDefault = ClampedDefault();
-        _safetyClamp = null;
-        _stopped = false;
-
-        // An explicit restore is the controller taking over: clear the degraded alert too, so a restored
-        // (possibly raised) autonomy is never shown alongside a stale "provider degraded" banner. If the
-        // provider is in fact still unhealthy, the circuit breaker re-trips and re-degrades on the next call.
-        _degradedReason = null;
-
-        return new AutonomyLevelChanged(
-            ExerciseId, AutonomyScope.Exercise, null, fromDefault, _default, AutonomyChangeCause.Human, validatedActor, minute);
     }
 
     /// <summary>
     /// Ends a full stop but keeps the safety clamp, so the engine drafts again and every draft waits for a person
     /// (Suggest-only). A raise from "no generation", so it is an explicit human action like
     /// <see cref="RestoreFromSafety"/>; <see cref="EngageKillSwitch"/> only lowers and never ends a stop. The degraded
-    /// alert, if any, stays. Returns whether a stop was ended; with none active nothing changes.
+    /// alert, if any, stays. Returns whether a stop was ended; with none active, or when a newer press replaced the one
+    /// <paramref name="ifStamp"/> names, nothing changes.
     /// </summary>
-    public bool ResumeToSuggest(string actor, int scenarioMinute)
+    public bool ResumeToSuggest(string actor, int scenarioMinute, string? ifStamp = null)
     {
         ValidateActorAndMinute(actor, scenarioMinute);
-        if (!_stopped)
+        lock (_safetyGate)
         {
-            return false;
-        }
+            if (!_stopped || IsSuperseded(ifStamp))
+            {
+                return false;
+            }
 
-        ImposeClamp(AutonomyLevels.Floor);
-        _stopped = false;
-        return true;
+            ImposeClamp(AutonomyLevels.Floor);
+            _stopped = false;
+            return true;
+        }
     }
+
+    /// <summary>Whether a kill-switch press newer than the one <paramref name="stamp"/> names replaced it.</summary>
+    public bool IsSuperseded(string? stamp) => stamp is not null && stamp != SafetyStamp;
 
     /// <inheritdoc />
     public AutonomyLevelChanged? DegradeToSuggest(string reason, int scenarioMinute)
