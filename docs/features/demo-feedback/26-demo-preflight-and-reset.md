@@ -64,9 +64,12 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 - Check 7: `GET /api/injects` does not expose `ExternalRef`. Items are told apart by title against the pack: a pending
   or held item that is not a seeded pack item FAILS (an MSEL import, a seeded copy of an msel item, or a console item);
   a spent one WARNS (if imported, `Clear-DemoContent.ps1` archives it).
-- Check 9: no route reads the server's scenario clock, and the participant clock is the browser's wall clock. The check
-  reads the seed's anchor from the feed (a pack post's `scenarioTime` + `minutesBeforeAnchor`) and WARNS outside 0-720
-  minutes after it (Trending's 12 h) or when `clockFrozen` is true; the message says the server clock is not readable.
+- Check 9: `GET /api/clock` reads the server's scenario clock (`started`, `frozen`, `scenarioTime`; the participant
+  app runs on it). It FAILS when the clock is not started, after reading it again every 5 s for up to 30 s (the engine
+  loop starts it within seconds of a reset), and says how to start it (console pause pill: Freeze world, then Pause
+  engine). It WARNS when frozen. The seed's anchor still comes from the feed (a pack post's `scenarioTime` +
+  `minutesBeforeAnchor`), and the server's scenario time must fall 0-720 minutes after it (Trending's 12 h): WARN
+  otherwise. (Before the clock fix there was no read route, and the check judged the window from the wall clock.)
 - Check 10: `GET /api/posts/{id}/edits` 404 is a WARN until story 19 deploys.
 - Step 1 fallback: before the restart the old process is marked (pause tier `engine` if it read `running`), then the
   script polls `/health` + `GET /api/steering/pause-tier` until two consecutive `running` reads (only the new process

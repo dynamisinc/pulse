@@ -94,6 +94,9 @@ BeforeAll {
         $fake.Routes['POST /api/auth/staff/login'] = @{ Status = 200; Body = [ordered]@{ token = $fake.Token; refreshToken = 'REFRESH-x'; session = [ordered]@{ actingHumanId = 'human-1' } } }
         $fake.Routes['POST /api/auth/logout'] = @{ Status = 204; Body = $null }
         $fake.Routes['GET /api/steering/pause-tier'] = @{ Status = 200; Body = [ordered]@{ tier = 'engine'; clockFrozen = $false; persisted = $true } }
+        # The server's scenario clock (GET /api/clock): started and running, its scenario time now (30 minutes after
+        # the seed anchor below).
+        $fake.Routes['GET /api/clock'] = @{ Status = 200; Body = [ordered]@{ started = $true; frozen = $false; scenarioTime = $now.UtcDateTime.ToString('o'); serverTime = $now.UtcDateTime.ToString('o') } }
         $fake.Routes['GET /api/engine/review-queue'] = @{ Status = 200; Body = @() }
         $fake.Routes['GET /api/staff/exercise-lifecycle'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.ExerciseId; state = 'live'; storedStatus = 'live'; endLocked = $true } }
         $fake.Routes['GET /api/engine/settings'] = @{ Status = 200; Body = [ordered]@{ provider = 'Fake'; effectiveProvider = 'Fake'; providerCutToFake = $false; alreadyFake = $true } }
@@ -1283,12 +1286,42 @@ Describe 'Test-DemoReady.ps1' {
         }
     }
 
-    Describe 'Check 9: scenario clock' {
-        It 'a minute inside the pack''s window is PASS, and says the server clock has no read route' {
-            $result = Get-Result (Invoke-Ready) 9 'Scenario clock'
+    Describe 'Check 9: scenario clock (GET /api/clock)' {
+        BeforeAll {
+            function Set-Clock([bool] $Started, [bool] $Frozen = $false, [AllowNull()] [object] $At = [DateTimeOffset]::UtcNow) {
+                $global:ReadyFake.Routes['GET /api/clock'].Body = [ordered]@{
+                    started = $Started; frozen = $Frozen
+                    scenarioTime = $(if ($Started) { ([DateTimeOffset] $At).UtcDateTime.ToString('o') } else { $null })
+                    serverTime = [DateTimeOffset]::UtcNow.UtcDateTime.ToString('o')
+                }
+            }
+        }
+
+        It 'started: reads the clock once, with the session token, and a minute inside the pack''s window is PASS' {
+            $run = Invoke-Ready
+            $result = Get-Result $run 9 'Scenario clock'
             $result.status | Should -Be 'PASS'
-            $result.detail | Should -Match 'got minute 30 '
-            $result.detail | Should -Match 'no read route'
+            $result.detail | Should -Match 'got minute (29|30) \(from the server''s scenario clock\)'
+            $result.detail | Should -Not -Match 'no read route|wall clock'
+            $reads = @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock')
+            $reads.Count | Should -Be 1
+            $reads[0].Method | Should -Be 'GET'
+            $reads[0].Headers['Authorization'] | Should -BeExactly "Bearer $($global:ReadyFake.Token)"
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -eq 5 }
+        }
+
+        It 'judges the window from the server''s scenario time, not the wall clock' {
+            # The wall clock is 30 minutes after the anchor; the server's scenario clock is 14 hours after it.
+            Set-Clock -Started $true -At ([DateTimeOffset]::UtcNow.AddHours(13).AddMinutes(30))
+            $run = Invoke-Ready
+            (Get-Result $run 9 'Scenario clock').status | Should -Be 'WARN'
+            (Get-Result $run 9 'Scenario clock').detail | Should -Match 'got minute 8(39|40) \(from the server''s scenario clock\): the opening feed would not trend'
+
+            # And the other way: a wall clock 13 hours on, with the server's clock still inside the window.
+            $global:ReadyFake = New-ReadyFake
+            foreach ($post in $global:ReadyFake.Routes['GET /api/feed'].Body) { $post.scenarioTime = ([DateTimeOffset] $post.scenarioTime).AddHours(-13).ToString('o') }
+            Set-Clock -Started $true -At ([DateTimeOffset]::UtcNow.AddHours(-13))
+            (Get-Result (Invoke-Ready) 9 'Scenario clock').status | Should -Be 'PASS'
         }
 
         It 'prints the anchor in UTC (L-5)' {
@@ -1305,9 +1338,87 @@ Describe 'Test-DemoReady.ps1' {
             $run.Code | Should -Be 0
         }
 
-        It 'a frozen server clock is WARN' {
+        It 'frozen is WARN (not FAIL), read from GET /api/clock, with the minute and how to unfreeze' {
+            Set-Clock -Started $true -Frozen $true
+            $run = Invoke-Ready
+            $result = Get-Result $run 9 'Scenario clock'
+            $result.status | Should -Be 'WARN'
+            $result.detail | Should -Match 'got minute (29|30), but the server''s clock is FROZEN'
+            $result.detail | Should -Match 'Pause engine, Change'
+            # The pause tier's clockFrozen is no longer what check 9 reads.
+            $global:ReadyFake = New-ReadyFake
             $global:ReadyFake.Routes['GET /api/steering/pause-tier'].Body.clockFrozen = $true
-            (Get-Result (Invoke-Ready) 9 'Scenario clock').detail | Should -Match 'FROZEN'
+            (Get-Result (Invoke-Ready) 9 'Scenario clock').status | Should -Be 'PASS'
+        }
+
+        It 'not started: reads again every 5 s, 7 reads in all (30 s), then FAIL saying what to do, and the run fails' {
+            Set-Clock -Started $false
+            $run = Invoke-Ready
+            $result = Get-Result $run 9 'Scenario clock'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match '^expected the server''s scenario clock started; got not started after waiting 30s\.'
+            $result.detail | Should -Match 'Freeze world and confirms, then chooses Pause engine and presses Change'
+            @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 7
+            Should -Invoke Start-Sleep -Times 6 -Exactly -ParameterFilter { $Seconds -eq 5 }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match 'NOT READY'
+        }
+
+        It 'not started, then started during the wait: PASS after the reads it took, and no more' {
+            Set-Clock -Started $false
+            $global:ClockReadsSeen = 0
+            Mock Invoke-WebRequest {
+                if (([Uri] [string] $Uri).AbsolutePath -eq '/api/clock') {
+                    $global:ClockReadsSeen++
+                    if ($global:ClockReadsSeen -eq 3) { Set-Clock -Started $true }
+                }
+                Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body
+            }
+            try {
+                $run = Invoke-Ready
+                (Get-Result $run 9 'Scenario clock').status | Should -Be 'PASS'
+                $global:ClockReadsSeen | Should -Be 3
+                Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 5 }
+                $run.Text | Should -Match 'GET /api/clock: not started yet \(read 1/7\)'
+                $run.Code | Should -Be 0
+            }
+            finally { Remove-Variable -Name ClockReadsSeen -Scope Global -ErrorAction SilentlyContinue }
+        }
+
+        It 'the route failing is FAIL, read once (no wait): <Name>' -ForEach @(
+            @{ Name = 'a 404 (an API without the route)'; Status = 404; Body = $null; Reason = 'GET /api/clock answered 404' }
+            @{ Name = 'a 500'; Status = 500; Body = $null; Reason = 'GET /api/clock answered 500' }
+            @{ Name = 'a 401'; Status = 401; Body = $null; Reason = 'GET /api/clock answered 401' }
+            @{ Name = 'no started flag'; Status = 200; Body = [ordered]@{ frozen = $false }; Reason = 'unexpected shape' }
+            @{ Name = 'started with no scenario time'; Status = 200; Body = [ordered]@{ started = $true; frozen = $false; scenarioTime = $null }; Reason = 'scenarioTime is not readable' }
+        ) {
+            $global:ReadyFake.Routes['GET /api/clock'] = @{ Status = $Status; Body = $Body }
+            $run = Invoke-Ready
+            $result = Get-Result $run 9 'Scenario clock'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match ([regex]::Escape($Reason))
+            @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 1
+            $run.Code | Should -Be 1
+            # The other checks still run.
+            (Get-Result $run 10 'Route /api/feed/pinned').status | Should -Be 'PASS'
+        }
+
+        It 'no answer from the route is check 9''s FAIL, and the run goes on' {
+            Mock Invoke-WebRequest {
+                if (([Uri] [string] $Uri).AbsolutePath -eq '/api/clock') { throw [System.Net.Http.HttpRequestException]::new('connection reset') }
+                Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body
+            }
+            $run = Invoke-Ready
+            (Get-Result $run 9 'Scenario clock').status | Should -Be 'FAIL'
+            (Get-Result $run 9 'Scenario clock').detail | Should -Match 'No answer from the API to GET /api/clock'
+            @(Get-Result $run 12 'News channel').Count | Should -BeGreaterThan 0
+        }
+
+        It 'a pack that did not load is still FAIL, after the clock is read' {
+            $path = Join-Path $TestDrive 'missing-pack.json'
+            $result = Get-Result (Invoke-Ready -Extra @{ PackPath = $path }) 9 'Scenario clock'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match 'demo pack could not be loaded'
         }
     }
 
