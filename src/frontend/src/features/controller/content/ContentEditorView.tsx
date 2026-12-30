@@ -123,6 +123,8 @@ export interface ContentEditorViewProps {
   readonly startWithPreview?: boolean
   /** A scenario instant (ISO) the FIRST Schedule dialog of this view offers; later ones do not. */
   readonly firstScheduleTime?: string | null
+  /** A new draft from a link only: the zone its editor may start on (`NewDraftStart`). */
+  readonly startingZone?: string | null
   readonly onBack: () => void
   /** A calm one-line outcome for the shell's status line ("Published.", warnings ...). */
   readonly onNotice: (message: string) => void
@@ -205,6 +207,7 @@ export function ContentEditorView({
   canControl,
   startWithPreview = false,
   firstScheduleTime = null,
+  startingZone = null,
   onBack,
   onNotice,
 }: ContentEditorViewProps) {
@@ -231,6 +234,17 @@ export function ContentEditorView({
     onFlushFailed: messages => onNotice(`Not saved: ${messages.join(' ')}`),
   })
   const { mode, draft, item, saveState, validation, conflict } = editor
+  // Held here, not in the editor, so a re-mounted form (`draftEpoch`) cannot apply it again.
+  // `initialItem` and `startingZone` never change for a mounted view: the shell keys it.
+  const [pendingZone, setPendingZone] = useState(initialItem === null ? startingZone : null)
+  const zoneSpent = useRef(false)
+  const settleStart = (seed?: () => Partial<ContentEditableFields> | undefined): void => {
+    if (zoneSpent.current) return
+    zoneSpent.current = true
+    const seeded = seed?.()
+    if (seeded) editor.seed(seeded)
+    setPendingZone(null)
+  }
   const actions = useContentActions()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
@@ -713,6 +727,9 @@ export function ContentEditorView({
                 validation={validation}
                 readOnly={frozen}
                 ownsDeliveryOptions={ownsDelivery}
+                newDraftStart={pendingZone === null
+                  ? undefined
+                  : { zone: pendingZone, settle: settleStart }}
               />
             </ContentEditorBoundary>
           ) : (

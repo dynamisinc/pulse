@@ -56,7 +56,8 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
   const zones = useStaffZones()
   const clock = useTimelineClock(timeline.data?.nowScenarioTime, timeline.refresh)
   const headingId = useId()
-  const [adding, setAdding] = useState(false)
+  // The open "Add item at…" dialog and the zone it was opened from, if any.
+  const [adding, setAdding] = useState<{ readonly zone?: string } | null>(null)
   // "Add item at…" only leads to a Schedule time, so it goes when Schedule is switched off.
   const canAdd = canControl && isScheduledPublishOffered() && offeredNewDraftKinds().length > 0
 
@@ -73,13 +74,13 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
     navigate(`${CONTENT_AUTHORING_ROUTE.path}?${param}=${encodeURIComponent(id)}`)
   }
 
-  const addButton = (label: string, testId: string) => (canAdd ? (
+  const addButton = (label: string, testId: string, zone?: string) => (canAdd ? (
     <ContentButton
       icon={faPlus}
       label="Add item at…"
       ariaLabel={label}
       testId={testId}
-      onClick={() => setAdding(true)}
+      onClick={() => setAdding({ zone })}
     />
   ) : null)
 
@@ -111,7 +112,8 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
       <Box component="section" key={group.key} aria-labelledby={id} data-testid="timeline-zone">
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1, flexWrap: 'wrap' }}>
           <Box component="h2" id={id} sx={{ m: 0, fontSize: 16, fontWeight: 700 }}>{group.name}</Box>
-          {addButton(`Add item at… (${group.name})`, 'timeline-add')}
+          {/* The "No zone" group's key is empty. */}
+          {addButton(`Add item at… (${group.name})`, 'timeline-add', group.key || undefined)}
         </Box>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
           {rows}
@@ -180,7 +182,7 @@ export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
       {body}
 
       {adding && canAdd ? (
-        <AddItemDialog now={clock.now} onClose={() => setAdding(false)} />
+        <AddItemDialog now={clock.now} zone={adding.zone} onClose={() => setAdding(null)} />
       ) : null}
     </Box>
   )

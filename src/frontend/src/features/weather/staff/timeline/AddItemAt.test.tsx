@@ -3,7 +3,7 @@
  * draft in Channel content through the real route and the real weather editors.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { ContentAuthoringRoute } from '@/features/controller/content/ContentAuthoringRoute'
@@ -155,8 +155,10 @@ describe('Add item at…: the dialog and the link', () => {
     expect(await seriousAxeViolations(dialog)).toEqual([])
     fireEvent.click(screen.getByTestId('add-item-dialog-confirm'))
     expect(screen.getByTestId('where').textContent)
-      .toBe('/staff/content?new=forecast&at=2026-12-03T12%3A00%3A00.000Z')
+      .toBe('/staff/content?new=forecast&at=2026-12-03T12%3A00%3A00.000Z&zone=harbor-point')
     expect(await screen.findByTestId('forecast-editor')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('forecast-zone').value)
+      .toBe('harbor-point'))
   })
 
   it('opens a weather product draft by default', async () => {
@@ -165,6 +167,19 @@ describe('Add item at…: the dialog and the link', () => {
     fireEvent.click(screen.getByTestId('add-item-dialog-confirm'))
     expect(screen.getByTestId('where').textContent).toContain('new=weather_product&at=')
     expect(await screen.findByTestId('product-editor')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the "No zone" group', [{ ...ITEM, zones: [] }]],
+    ['the empty list', []],
+  ])('carries no zone from %s', async (_name, items) => {
+    serve(items)
+    renderPanel()
+    fireEvent.click(await screen.findByTestId('timeline-add'))
+    fireEvent.click(await screen.findByTestId('add-item-dialog-confirm'))
+    const where = screen.getByTestId('where').textContent
+    expect(where).toContain('new=weather_product&at=')
+    expect(where).not.toContain('zone=')
   })
 
   it('"Now" fills the panel\'s scenario now, not a wall-mirroring clock', async () => {

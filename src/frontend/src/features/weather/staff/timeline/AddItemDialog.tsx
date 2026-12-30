@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * The timeline's "Add item at…" (weather story 12): pick a kind and a SCENARIO time, then go to
  * Channel content with a new draft (`newDraftLink.ts`). Nothing is created or scheduled here: the
- * time is only what that draft's first Schedule dialog will offer. STAFF world (COBRA).
+ * time is only what that draft's first Schedule dialog will offer. The zone of the group it was
+ * opened from rides along so the draft can start on it. STAFF world (COBRA).
  *
  * The field starts ten minutes ahead of the panel's scenario "now" (empty if the clock has not
  * started). A time already past is allowed but said so: Schedule will not offer it, unless the
@@ -33,6 +34,8 @@ import '../register'
 export interface AddItemDialogProps {
   /** The panel's scenario "now", or `null` when the clock has not started. */
   readonly now: Date | null
+  /** The zone group's slug; absent for the "No zone" group and the empty list. */
+  readonly zone?: string
   readonly onClose: () => void
 }
 
@@ -42,7 +45,7 @@ function startingValue(now: Date | null, timeZone: string): string {
   return instantToZonedLocal(ahead, timeZone)
 }
 
-export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
+export function AddItemDialog({ now, zone, onClose }: AddItemDialogProps) {
   const { timeZone } = useExerciseContext()
   const navigate = useNavigate()
   // Not empty: the panel offers this dialog only when there is a kind to open.
@@ -62,7 +65,7 @@ export function AddItemDialog({ now, onClose }: AddItemDialogProps) {
       busy={false}
       errors={[]}
       onConfirm={() => {
-        if (instant !== null) navigate(newDraftHref({ kind, at: instant.toISOString() }))
+        if (instant !== null) navigate(newDraftHref({ kind, at: instant.toISOString(), zone }))
       }}
       onCancel={onClose}
     >
