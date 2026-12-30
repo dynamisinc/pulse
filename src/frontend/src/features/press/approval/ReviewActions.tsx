@@ -22,7 +22,7 @@ import { scenarioNow } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useCanWrite } from '@/features/participant-shell/writeGate'
 import { ConfirmReleaseSheet, type ConfirmRow } from '../composer/publish/ConfirmReleaseSheet'
-import { pressReleaseKey } from '../data'
+import { pressReleaseKey, refreshDrafts } from '../data'
 import { ApprovalActionError, approveRelease, fetchApprovalDetail, returnRelease } from './approvalApi'
 import {
   RETURN_NOTE_MAX,
@@ -175,6 +175,8 @@ export function ReviewActions({
       releaseAuditKey(exerciseId, release.id),
       returnedReleasesKey(exerciseId),
     ]) void queryClient.invalidateQueries({ queryKey })
+    // F3: an approver's decision moves a release; an org-mate approver's own drafts list too.
+    refreshDrafts(queryClient, exerciseId)
     // The composer reads a release once: drop a cached copy the decision has outdated.
     queryClient.removeQueries({ queryKey: pressReleaseKey(exerciseId, release.id) })
   }

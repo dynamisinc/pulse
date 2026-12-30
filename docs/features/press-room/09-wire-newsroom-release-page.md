@@ -50,6 +50,7 @@ RTL per page and state (live add, retract, embargoed-author, tombstone); axe swe
 - **Watermark.** Each image reserves the slot; a release with no image reserves one on the paper.
 - **Held arrivals.** A new release is inserted at once at the top of the page; once the reader has scrolled it waits behind "Show N new releases" (announced politely either way).
 - **S-4 (story 07).** `PressChannel`'s focus key now names the arrival, not the path: an adopted draft keeps the key, and a later "New release" moves focus.
+- **Your drafts (press fault F3, 12/30).** The wire shows a "Your drafts" section to whoever "New release" shows for (may release as an org and may write: not after EndEx, not read-only); nobody else sees it or sends the request. It lists the author's OWN orgs' never-submitted drafts (org-mates' included) from story 04's `GET /api/press/releases?state=draft`, newest save first, five at a time with "Show all drafts (N)". Each row has the letterhead, the headline (or "Untitled draft") linking to the composer, and "Saved" with the scenario time (`savedScenarioTime`, never the wall clock). The org filter applies, a returned release is not repeated, and a failure is said in the list's one polite region.
 
 **Open items.**
 - Not looked at in a browser: the 360px layout, 44px targets and contrast are pinned from the stylesheet and token values (axe in jsdom has no contrast or layout). Screen-reader behaviour is untested.

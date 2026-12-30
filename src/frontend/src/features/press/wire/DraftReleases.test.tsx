@@ -5,7 +5,7 @@
  * a refusal hides the section without retrying, no release shown twice, axe clean.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosRequestConfig } from 'axios'
 import { api } from '@/core/services/api'
@@ -19,7 +19,8 @@ import {
   setPressMockScenario,
 } from '../mocks'
 import { installReadHarness, mountPress } from '../testing/readHarness'
-import { DRAFTS_FAILED_SAID } from './useDraftReleases'
+import { DRAFTS_SHOWN } from './DraftReleases'
+import { DRAFTS_FAILED_SAID, newestSavedFirst } from './useDraftReleases'
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -194,7 +195,11 @@ describe('your drafts on the wire', () => {
     expect(error.textContent).not.toMatch(/500/)
     fail = false
     await userEvent.click(within(error).getByRole('button', { name: /Try again/ }))
+    // The button is gone while the list is read again: focus is on the section heading, not lost.
+    const heading = screen.getByRole('heading', { level: 2, name: 'Your drafts' })
+    expect(document.activeElement).toBe(heading)
     expect(await screen.findByRole('link', { name: SHELTER.headline })).toBeTruthy()
+    expect(document.activeElement).toBe(heading)
   }, 15_000)
 
   it('speaks a failure in the page\'s one polite region, and takes it back once loaded', async () => {
@@ -237,6 +242,89 @@ describe('your drafts on the wire', () => {
     expect(await screen.findByTestId('press-drafts-empty')).toBeTruthy()
     expect(screen.queryByText(SHELTER.headline)).toBeNull()
   })
+
+  it('lists the newest save first, whatever order the server sent', async () => {
+    const NEWEST = draft({ id: 'draft-3', headline: 'Road closures', savedScenarioTime: '2026-12-02T16:30:00-06:00' })
+    const UNDATED = draft({ id: 'draft-4', headline: 'No time at all', savedScenarioTime: null })
+    stubDrafts(() => ok([UNTITLED, UNDATED, SHELTER, NEWEST]))
+    mountPress('/press')
+    const rows = await screen.findAllByTestId('draft-row')
+    expect(rows.map(row => within(row).getByRole('link').textContent))
+      .toEqual(['Road closures', SHELTER.headline, 'Untitled draft', 'No time at all'])
+  })
+
+  it('orders by the saved time, falling back to the update time, missing last', () => {
+    const a = draft({ id: 'a', savedScenarioTime: null, updatedScenarioTime: '2026-12-02T12:00:00Z' })
+    const b = draft({ id: 'b', savedScenarioTime: '2026-12-02T13:00:00Z' })
+    const c = draft({ id: 'c', savedScenarioTime: null, updatedScenarioTime: null })
+    const d = draft({ id: 'd', savedScenarioTime: null, updatedScenarioTime: null })
+    expect(newestSavedFirst([c, a, d, b]).map(r => r.id)).toEqual(['b', 'a', 'c', 'd'])
+  })
+
+  it(`shows the newest ${DRAFTS_SHOWN}, with a disclosure button for the rest`, async () => {
+    const many = Array.from({ length: 7 }, (_, i) => draft({
+      id: `many-${i}`,
+      headline: `Draft number ${i}`,
+      savedScenarioTime: `2026-12-02T1${i}:00:00-06:00`,
+    }))
+    stubDrafts(() => ok(many))
+    mountPress('/press')
+    expect(await screen.findAllByTestId('draft-row')).toHaveLength(DRAFTS_SHOWN)
+    expect(screen.getByRole('link', { name: 'Draft number 6' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Draft number 0' })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Show all drafts (7)' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const list = document.getElementById(toggle.getAttribute('aria-controls') ?? '')
+    expect(list?.tagName).toBe('UL')
+
+    // Keyboard: reach it and press Enter.
+    toggle.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getAllByTestId('draft-row')).toHaveLength(7)
+    const fewer = screen.getByRole('button', { name: 'Show fewer drafts' })
+    expect(fewer).toBe(toggle)
+    expect(fewer.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(fewer)
+
+    await userEvent.click(fewer)
+    expect(screen.getAllByTestId('draft-row')).toHaveLength(DRAFTS_SHOWN)
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  it(`has no disclosure button for ${DRAFTS_SHOWN} drafts or fewer`, async () => {
+    const few = Array.from({ length: DRAFTS_SHOWN }, (_, i) => draft({ id: `few-${i}`, headline: `Few ${i}` }))
+    stubDrafts(() => ok(few))
+    mountPress('/press')
+    expect(await screen.findAllByTestId('draft-row')).toHaveLength(DRAFTS_SHOWN)
+    expect(screen.queryByRole('button', { name: /drafts/ })).toBeNull()
+  })
+
+  it('never shows the cached rows on a return to the wire whose read failed', async () => {
+    let fail = false
+    stubDrafts(() => (fail ? Promise.reject(axiosError(500)) : ok([SHELTER])))
+    mountPress('/press', { goTo: '/press' })
+    await screen.findByRole('link', { name: SHELTER.headline })
+    await userEvent.click(screen.getByRole('button', { name: 'go compose' }))
+    await waitFor(() => expect(screen.queryByTestId('press-drafts')).toBeNull())
+    fail = true
+    await userEvent.click(screen.getByRole('button', { name: 'go to' }))
+    // The cache still holds the draft, but this mount's read failed: no stale rows, the error.
+    expect(await screen.findByTestId('press-drafts-error', {}, { timeout: 8000 })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: SHELTER.headline })).toBeNull()
+  }, 15_000)
+
+  it('keeps confirmed rows through a failed background read, as the wire list does', async () => {
+    let fail = false
+    stubDrafts(() => (fail ? Promise.reject(axiosError(500)) : ok([SHELTER])))
+    const { client } = mountPress('/press')
+    await screen.findByRole('link', { name: SHELTER.headline })
+    fail = true
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['press', 'ex-1', 'drafts'] })
+    })
+    expect(screen.getByRole('link', { name: SHELTER.headline })).toBeTruthy()
+    expect(screen.queryByTestId('press-drafts-error')).toBeNull()
+  }, 10_000)
 
   it('is axe clean with drafts listed', async () => {
     stubDrafts(() => ok([SHELTER, UNTITLED]))

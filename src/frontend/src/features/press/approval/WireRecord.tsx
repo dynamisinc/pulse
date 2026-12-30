@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ReleaseAuthorDto } from '../contract'
-import { fetchRelease, pressReleaseKey } from '../data'
+import { fetchRelease, pressReleaseKey, settleDraft } from '../data'
 import { pressRootKey } from '../data/pressKeys'
 import type { ComposerSlotContext } from '../composer/sheet/ReleaseComposer'
 import { describeChanges } from '../composer/sheet/draftModel'
@@ -110,6 +110,7 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
     }
     queryClient.setQueryData(pressReleaseKey(exerciseId, current.id), current)
     void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
+    settleDraft(queryClient, exerciseId, current)
     now.adoptRelease(current)
     return true
   }
