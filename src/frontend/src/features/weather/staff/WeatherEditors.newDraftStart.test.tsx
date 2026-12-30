@@ -6,15 +6,23 @@
  * The staff zone read is replaced so a test can choose the list, fail it, or hold it back.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import type { QueryClient } from '@tanstack/react-query'
+import { fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import { ContentAuthoringRoute } from '@/features/controller/content/ContentAuthoringRoute'
 import { contentMockControls, resetContentMock } from '@/features/controller/content/contentMock'
-import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
+import { toWriteRequest } from '@/features/controller/content/draftModel'
+import {
+  makeQueryClient,
+  renderRunSheet,
+} from '@/features/controller/runSheet/runSheetTestHarness'
 import type { WeatherZoneDto } from '../contract'
+import { weatherReadKey } from '../hooks/weatherQueryKeys'
+import { useStartingZone } from './hooks/useStartingZone'
+import type { UseStaffZonesResult } from './hooks/useStaffZones'
+import { validateForecast } from './model/forecastModel'
 import { fetchStaffZones } from './services/staffZones'
 
 vi.mock('@/core/config/offeredFeatures', async () =>
@@ -36,6 +44,8 @@ const zone = (slug: string, name: string): WeatherZoneDto =>
 const MINE = [zone('north-county', 'North County'), zone('harbor-point', 'Harbor Point')]
 const AT = '2026-12-04T18:30:00.000Z'
 const KINDS = ['weather_product', 'forecast'] as const
+/** The mock session's exercise (`core/auth/mockSession.ts`). */
+const SESSION_EXERCISE = 'ex-mock-0001'
 
 const requested: string[] = []
 let interceptor = 0
@@ -57,12 +67,12 @@ afterEach(() => {
   resetExerciseClock()
 })
 
-function renderAt(url: string) {
+function renderAt(url: string, client: QueryClient = makeQueryClient()) {
   const router = createMemoryRouter(
     [{ path: '/staff/content', element: <ContentAuthoringRoute /> }],
     { initialEntries: [url] },
   )
-  const view = renderRunSheet(<RouterProvider router={router} />)
+  const view = renderRunSheet(<RouterProvider router={router} />, client)
   return { router, view }
 }
 const link = (kind: string, slug?: string) =>
@@ -144,6 +154,43 @@ describe('a zone the exercise lists', () => {
     expect(forecastHeadline()).toBe('Early')
   }, 15000)
 
+  it('goes into the draft that Schedule creates from an untouched link', async () => {
+    renderAt(link('forecast', 'harbor-point'))
+    await settled('forecast')
+    await waitFor(() => expect(forecastZone().value).toBe('harbor-point'))
+    fireEvent.click(screen.getByTestId('action-schedule'))
+    await waitFor(() => expect(created('Forecast for Harbor Point')).toBeDefined())
+    const saved = created('Forecast for Harbor Point')
+    if (saved === undefined) throw new Error('not created')
+    expect(saved.payload.zoneSlug).toBe('harbor-point')
+    // The other fields are still empty, so readiness refuses, but not over the zone.
+    const problems = validateForecast(
+      toWriteRequest(saved),
+      { knownZoneSlugs: MINE.map(entry => entry.slug) },
+    )
+    expect(problems.map(problem => problem.field)).not.toContain('zone')
+    expect(problems.length).toBeGreaterThan(0)
+  })
+
+  it.each(KINDS)('does not override a choice the controller made on a %s first', async kind => {
+    let arrive: (list: readonly WeatherZoneDto[]) => void = () => undefined
+    zones.mockReturnValue(new Promise(resolve => { arrive = resolve }))
+    const client = makeQueryClient()
+    client.setQueryData([...weatherReadKey(SESSION_EXERCISE), 'staff-zones'], MINE)
+    renderAt(link(kind, 'harbor-point'), client)
+    await settled(kind)
+    if (kind === 'forecast') {
+      fireEvent.change(forecastZone(), { target: { value: 'north-county' } })
+    } else {
+      fireEvent.click(box('north-county'))
+      fireEvent.click(box('north-county'))
+    }
+    arrive(MINE)
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    if (kind === 'forecast') expect(forecastZone().value).toBe('north-county')
+    else for (const entry of MINE) expect(box(entry.slug).checked).toBe(false)
+  })
+
   it('can be cleared or changed, and a refetch does not bring it back', async () => {
     const { view } = renderAt(link('weather_product', 'harbor-point'))
     await settled('weather_product')
@@ -171,6 +218,27 @@ describe('a zone the exercise lists', () => {
   })
 })
 
+describe('useStartingZone', () => {
+  it('waits while the editor is frozen, then settles', () => {
+    const settle = vi.fn()
+    const list: UseStaffZonesResult = {
+      status: 'ready',
+      zones: MINE,
+      isFetching: false,
+      isFetchedAfterMount: true,
+      error: null,
+      refetch: vi.fn(),
+    }
+    const { rerender } = renderHook(
+      ({ readOnly }) => useStartingZone({ zone: 'harbor-point', settle }, list, readOnly, vi.fn()),
+      { initialProps: { readOnly: true } },
+    )
+    expect(settle).not.toHaveBeenCalled()
+    rerender({ readOnly: false })
+    expect(settle).toHaveBeenCalledOnce()
+  })
+})
+
 async function refetch(client: QueryClient) {
   const calls = zones.mock.calls.length
   await client.invalidateQueries()
@@ -187,8 +255,8 @@ describe.each(KINDS)('a zone a new %s must not start on', kind => {
     }
   }
   /** Everything on screen for this link reads exactly as it does with no zone at all. */
-  const textWith = async (slug?: string) => {
-    const { view } = renderAt(link(kind, slug))
+  const textWith = async (slug?: string, client?: QueryClient) => {
+    const { view } = renderAt(link(kind, slug), client)
     await settled(kind)
     await pastAutosave()
     nothingChosen()
@@ -199,19 +267,45 @@ describe.each(KINDS)('a zone a new %s must not start on', kind => {
 
   it.each([
     ['unknown or deleted', 'gone-zone'],
-    ['only in another exercise', 'other-exercise-zone'],
     ['malformed', '%3Cscript%3E'],
   ])('%s: starts on nothing, silently', async (_name, slug) => {
-    // Another exercise's list has the slug; this session's does not.
-    zones.mockImplementation((_signal, exerciseId) => Promise.resolve(
-      exerciseId === 'another-exercise' ? [zone('other-exercise-zone', 'Elsewhere')] : MINE,
-    ))
     const before = count()
     const plain = await textWith()
     expect(await textWith(slug)).toBe(plain)
     expect(count()).toBe(before)
     const sent = JSON.stringify([requested, zones.mock.calls.map(call => call[1])])
     expect(sent).not.toContain(decodeURIComponent(slug))
+  }, 15000)
+
+  it('only in another exercise, cached beside this one: starts on nothing, silently', async () => {
+    const plain = await textWith()
+    const client = makeQueryClient()
+    const theirs = [...weatherReadKey('another-exercise'), 'staff-zones']
+    client.setQueryData(theirs, [zone('other-exercise-zone', 'Elsewhere')])
+    expect(await textWith('other-exercise-zone', client)).toBe(plain)
+    expect(client.getQueryData(theirs)).toHaveLength(1)
+    const sent = JSON.stringify([requested, zones.mock.calls.map(call => call[1])])
+    expect(sent).not.toContain('other-exercise-zone')
+    expect(sent).not.toContain('another-exercise')
+  }, 15000)
+
+  it.each([
+    ['gone from', () => zones.mockResolvedValue(MINE)],
+    ['unconfirmed by', () => zones.mockRejectedValue(new Error('down'))],
+  ])('a cached zone %s the fresh read is not chosen', async (_name, serveFresh) => {
+    serveFresh()
+    // The app's client: a copy this new would not be re-read on its own.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    })
+    // Cached under this session's own key, as the timeline panel leaves it before the click.
+    const mine = [...weatherReadKey(SESSION_EXERCISE), 'staff-zones']
+    client.setQueryData(mine, [...MINE, zone('gone-zone', 'Gone Zone')])
+    renderAt(link(kind, 'gone-zone'), client)
+    await settled(kind)
+    await pastAutosave()
+    expect(zones).toHaveBeenCalled()
+    nothingChosen()
   }, 15000)
 
   it('a list that fails: no choice, no word of it, and a retry does not apply it', async () => {

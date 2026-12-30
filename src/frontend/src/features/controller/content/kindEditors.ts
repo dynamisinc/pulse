@@ -85,11 +85,12 @@ export interface NewDraftStart {
    */
   readonly zone: string
   /**
-   * Call ONCE, when the editor knows whether it can use the value; later calls do nothing.
-   * `patch` fills the draft WITHOUT marking it changed (opening a link saves nothing), unless the
-   * controller has already edited or saved, when it is an ordinary change. No `patch`: dropped.
+   * Call when the editor knows whether it can use the value, or when the controller chooses for
+   * themselves. Only the first call counts, and only then is `seed` run. What it returns fills the
+   * draft WITHOUT marking it changed (opening a link saves nothing), unless the controller has
+   * already edited or saved, when it is an ordinary change. No `seed`: dropped.
    */
-  readonly settle: (patch?: Partial<ContentEditableFields>) => void
+  readonly settle: (seed?: () => Partial<ContentEditableFields> | undefined) => void
 }
 
 /** What the shell passes the registered editor component. */

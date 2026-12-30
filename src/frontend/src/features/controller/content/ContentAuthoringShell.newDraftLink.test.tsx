@@ -236,6 +236,7 @@ describe('Channel content is not restarted while the parameters it reads are unc
   it.each([
     ['the same URL again', '/staff/content'],
     ['an unrelated parameter', '/staff/content?x=1'],
+    ['a zone with no new-draft request', '/staff/content?zone=harbor-point'],
   ])('keeps the editor and the filters through %s', async (_name, url) => {
     const router = renderAt('/staff/content')
     fireEvent.change(await screen.findByTestId('filter-status'), { target: { value: 'draft' } })
@@ -251,6 +252,19 @@ describe('Channel content is not restarted while the parameters it reads are unc
     expect(screen.getByLabelText('Test headline')).toHaveValue('Still here')
     fireEvent.click(screen.getByTestId('editor-back'))
     expect(await screen.findByTestId('filter-status')).toHaveValue('draft')
+  })
+})
+
+describe('Channel content: a zone beside ?item=', () => {
+  it('does not restart the open item', async () => {
+    const router = renderAt(`/staff/content?item=${DRAFT_ID}`)
+    const editor = await screen.findByTestId('content-editor-view')
+    const before = router.state.location.key
+
+    await act(() => router.navigate(`/staff/content?item=${DRAFT_ID}&zone=harbor-point`))
+    await waitFor(() => expect(router.state.location.key).not.toBe(before))
+
+    expect(screen.getByTestId('content-editor-view')).toBe(editor)
   })
 })
 

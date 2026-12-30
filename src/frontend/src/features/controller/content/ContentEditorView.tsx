@@ -235,11 +235,13 @@ export function ContentEditorView({
   })
   const { mode, draft, item, saveState, validation, conflict } = editor
   // Held here, not in the editor, so a re-mounted form (`draftEpoch`) cannot apply it again.
+  // `initialItem` and `startingZone` never change for a mounted view: the shell keys it.
   const [pendingZone, setPendingZone] = useState(initialItem === null ? startingZone : null)
   const zoneSpent = useRef(false)
-  const settleStart = (seeded?: Partial<ContentEditableFields>): void => {
+  const settleStart = (seed?: () => Partial<ContentEditableFields> | undefined): void => {
     if (zoneSpent.current) return
     zoneSpent.current = true
+    const seeded = seed?.()
     if (seeded) editor.seed(seeded)
     setPendingZone(null)
   }

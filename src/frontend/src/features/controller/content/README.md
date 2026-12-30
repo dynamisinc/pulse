@@ -51,7 +51,7 @@ registerContentKindEditor('weather_product', WeatherEditor, { ownsDeliveryOption
 | `validation` | `{ messages }`: the server's refusal as a FLAT list of readable messages. **There are no field keys**: show them together near the top of the form; do not try to attach one to an input. |
 | `readOnly` | True for a retracted item, a role without write access, and WHILE A VERSION CONFLICT IS OPEN. Render fields read-only and omit your own mutating controls. |
 | `ownsDeliveryOptions` | Whether this kind registered `ownsDeliveryOptions`. |
-| `newDraftStart?` | Only on a new draft opened from a link: `{ zone, settle(patch?) }`. `zone` is untrusted (check it against your own list). Call `settle` once; the patch fills the draft without marking it changed, so opening the link saves nothing. Other editors ignore it. |
+| `newDraftStart?` | Only on a new draft opened from a link: `{ zone, settle(seed?) }`. `zone` is untrusted (check it against your own list, read after mount). Only the first `settle` counts; what `seed()` returns fills the draft without marking it changed, so opening the link saves nothing. Other editors ignore it. |
 
 ### Registration options (`RegisterContentKindEditorOptions`)
 

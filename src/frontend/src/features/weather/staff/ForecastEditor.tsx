@@ -87,7 +87,7 @@ function isBlankForm(form: ForecastForm): boolean {
 function ForecastEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
-  const zones = useStaffZones()
+  const zones = useStaffZones({ freshOnMount: props.newDraftStart !== undefined })
   const [form, setForm] = useState<ForecastForm>(() => readForecastForm(draft.payload, timeZone))
   const [storedZones] = useState<readonly string[]>(() => (form.zoneSlug === '' ? [] : [form.zoneSlug]))
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
@@ -126,6 +126,8 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
     draft.headline.trim() === '' && name !== undefined ? { headline: `Forecast for ${name}` } : {}
   )
   const setZone = (slug: string) => {
+    // The controller's own choice ends the link's request.
+    props.newDraftStart?.settle()
     const name = zones.zones?.find(zone => zone.slug === slug)?.name
     commit({ ...form, zoneSlug: slug }, headlineFor(name))
   }

@@ -116,7 +116,7 @@ function LockedValue(props: LockedValueProps) {
 function ProductEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, mode, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
-  const zones = useStaffZones()
+  const zones = useStaffZones({ freshOnMount: props.newDraftStart !== undefined })
   const lookup = useLibraryAssetLookup()
   const published = useContentList({ channel: 'weather', outletId: '', status: 'published', kind: 'weather_product' })
   const [form, setForm] = useState<ProductForm>(() => readProductForm(draft.payload, timeZone))
@@ -328,7 +328,11 @@ function ProductEditorForm(props: ContentKindEditorProps) {
             selected={form.zoneSlugs}
             readOnly={readOnly}
             error={error('zones')}
-            onChange={slugs => { touch('zones')(); commit({ zoneSlugs: slugs }) }}
+            onChange={slugs => {
+              props.newDraftStart?.settle()
+              touch('zones')()
+              commit({ zoneSlugs: slugs })
+            }}
             onBlur={touch('zones')}
           />
 
