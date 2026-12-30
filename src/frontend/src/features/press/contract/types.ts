@@ -181,6 +181,12 @@ export interface ReleaseAuthorDto {
   /** The embargo time while `scheduled`, else null (scenario time). */
   readonly scheduledScenarioTime: string | null
   readonly updatedScenarioTime: string | null
+  /**
+   * When the release was last saved (scenario time; press fault F3): its latest
+   * revision, else its creation. A draft has one; `updatedScenarioTime` does not.
+   * Null when the server could not read it, or predates the field (the read fills null).
+   */
+  readonly savedScenarioTime: string | null
   readonly lastEditedBy: ReleaseLastEditedByDto | null
   readonly returnNote: ReleaseReturnNoteDto | null
   /** Host-relative `/press/{org-slug}/{slug}`, or null before the slug exists. */
@@ -192,7 +198,8 @@ export interface ReleaseAuthorDto {
 }
 export const RELEASE_AUTHOR_KEYS = wireKeys<ReleaseAuthorDto>()([
   'id', 'orgPersonaId', 'state', 'headline', 'bodyHtml', 'payload', 'media', 'scheduledScenarioTime',
-  'updatedScenarioTime', 'lastEditedBy', 'returnNote', 'permalink', 'version', 'revisions',
+  'updatedScenarioTime', 'savedScenarioTime', 'lastEditedBy', 'returnNote', 'permalink', 'version',
+  'revisions',
 ])
 
 /**

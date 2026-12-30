@@ -63,7 +63,14 @@ export function readReleaseAuthorDto(body: unknown): ReleaseAuthorDto {
   const blankHeadline = record !== null && record.headline === ''
   const candidate = blankHeadline ? { ...record, headline: '(untitled)' } : body
   if (!isReleaseAuthorDto(candidate)) throw new PressContractError('release')
-  return blankHeadline ? { ...candidate, headline: '' } : candidate
+  // `savedScenarioTime` is additive (F3): a server that predates it omits it, read as null.
+  const savedMissing = candidate.savedScenarioTime === undefined
+  if (!blankHeadline && !savedMissing) return candidate
+  return {
+    ...candidate,
+    ...(savedMissing ? { savedScenarioTime: null } : {}),
+    ...(blankHeadline ? { headline: '' } : {}),
+  }
 }
 
 function fail(error: unknown, fallback: string): never {

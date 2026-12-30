@@ -320,7 +320,8 @@ public sealed partial class PressContractParityTests
             {
                 Id = "c-1", OrgPersonaId = "p-1", State = "returned", Headline = "Shelters open", BodyHtml = "<p>b</p>",
                 Payload = authorPayload, Media = [media], ScheduledScenarioTime = "2033-09-04T11:00:00-04:00",
-                UpdatedScenarioTime = "2033-09-04T09:00:00-04:00", LastEditedBy = editedBy, ReturnNote = returnNote,
+                UpdatedScenarioTime = "2033-09-04T09:00:00-04:00", SavedScenarioTime = "2033-09-04T09:30:00-04:00",
+                LastEditedBy = editedBy, ReturnNote = returnNote,
                 Permalink = "/press/fultonem/shelters-open", Version = 4,
                 Revisions = [revision],
             },

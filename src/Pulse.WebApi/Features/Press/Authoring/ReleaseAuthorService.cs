@@ -852,6 +852,7 @@ public sealed partial class ReleaseAuthorService
             Media = staff.Media,
             ScheduledScenarioTime = state == PressVocabulary.StateScheduled ? staff.ScheduledScenarioTime : null,
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
+            SavedScenarioTime = editors.SavedScenarioTime,
             LastEditedBy = editors.LastEditedBy,
             ReturnNote = state == PressVocabulary.StateReturned ? approval.ReturnNote : null,
             Permalink = staff.Permalink,
@@ -1103,18 +1104,27 @@ public sealed partial class ReleaseAuthorService
     /// <summary>
     /// Who edited the release, as display names among the exercise's participant accounts (XC-002, never an id): the last
     /// editor (the latest revision's human, else the creator; Q-E5-4) and the reviser of each VISIBLE revision, by number
-    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry.
+    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry. Also when
+    /// the release was last saved (press fault F3): the latest revision's scenario time, else the item's creation (a draft
+    /// that was never edited has no revision).
     /// </summary>
     private async Task<ReleaseEditors> EditorsAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
     {
         // One read of the item's history (every kind): the latest revision's human and the visible revisions are derived from
-        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1).
+        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1). Only a
+        // release with no revision at all (a never-edited draft) costs one more, for its creation time.
         var history = await _dbContext.ContentItemRevisions
             .AsNoTracking()
             .Where(revision => revision.ContentItemId == itemId)
-            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible })
+            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible, revision.ScenarioTime })
             .ToListAsync(cancellationToken);
-        var latestHumanId = history.MaxBy(revision => revision.Number)?.ActingHumanId ?? creatorHumanId;
+        var latest = history.MaxBy(revision => revision.Number);
+        var latestHumanId = latest?.ActingHumanId ?? creatorHumanId;
+        var savedAt = latest?.ScenarioTime ?? await _dbContext.ContentItems
+            .AsNoTracking()
+            .Where(item => item.Id == itemId)
+            .Select(item => (DateTimeOffset?)item.CreatedScenarioTime)
+            .FirstOrDefaultAsync(cancellationToken);
         var visible = history.Where(revision => revision.Visible).ToList();
 
         var names = await DisplayNamesAsync(visible.Select(revision => revision.ActingHumanId).Append(latestHumanId), cancellationToken);
@@ -1130,7 +1140,7 @@ public sealed partial class ReleaseAuthorService
         var lastEditedBy = latestHumanId is not null && names.TryGetValue(latestHumanId, out var latestName)
             ? new ReleaseLastEditedByDto { DisplayName = latestName }
             : null;
-        return new ReleaseEditors(lastEditedBy, revisedBy);
+        return new ReleaseEditors(lastEditedBy, revisedBy, savedAt is { } saved ? ContentProjector.Iso(saved) : null);
     }
 
     /// <summary>
@@ -1304,7 +1314,8 @@ public sealed partial class ReleaseAuthorService
     private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
 
     /// <summary>The release's last editor and the reviser of each visible revision (by number), as display names.</summary>
-    private sealed record ReleaseEditors(ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy);
+    private sealed record ReleaseEditors(
+        ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy, string? SavedScenarioTime);
 }
 
 /// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>

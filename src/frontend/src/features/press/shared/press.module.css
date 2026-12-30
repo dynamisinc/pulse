@@ -238,6 +238,19 @@
   font-size: 1.15rem;
 }
 
+/* F3: the author's "Your drafts" section above the wire's releases. */
+.drafts {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+
+.draftsTitle {
+  margin: 0 0 6px;
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 1rem;
+  color: var(--pulse-skin-text, #1f2933);
+}
+
 .paper {
   position: relative;
   padding-bottom: 40px;

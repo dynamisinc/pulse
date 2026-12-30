@@ -226,6 +226,8 @@ export function isReleaseAuthorDto(value: unknown): value is ReleaseAuthorDto {
     isArrayOf(c.media, isContentMediaDto) &&
     isNullableIso(c.scheduledScenarioTime) &&
     isNullableIso(c.updatedScenarioTime) &&
+    // Additive (F3): absent from a server that predates it; `readReleaseAuthorDto` fills null.
+    (c.savedScenarioTime === undefined || isNullableIso(c.savedScenarioTime)) &&
     (c.lastEditedBy === null || isReleaseLastEditedByDto(c.lastEditedBy)) &&
     (c.returnNote === null || isReleaseReturnNoteDto(c.returnNote)) &&
     (c.permalink === null || isHostRelativePath(c.permalink)) &&
