@@ -20,9 +20,10 @@ public sealed partial class RosterService
 
     /// <summary>Moves one participant to another persona and carries their open sessions over.</summary>
     /// <remarks>
-    /// Two steps, in this order, each under the enrollment's row lock: the new persona is committed, then the sessions are
-    /// set to what the enrollment holds (<see cref="ParticipantSessionBinding"/> says why no sign-in or second change can
-    /// slip between them). Sessions are moved on a repeat too, so a request that failed in between is repaired by asking again.
+    /// The new persona, its leaving the AI cast and the open sessions are one transaction under the enrollment's row lock, so
+    /// a failure leaves all of them as they were. A second pass after the commit catches a session that a sign-in committed
+    /// meanwhile (<see cref="ParticipantSessionBinding"/>). Asking again for the persona already held repairs the cast and
+    /// the sessions, and records no persona change.
     /// </remarks>
     /// <param name="accountId">The participant's account id. Another exercise's id is not found, like an unknown one.</param>
     /// <param name="request">The target persona.</param>
@@ -73,7 +74,6 @@ public sealed partial class RosterService
         var previousPersonaId = enrollment.PersonaId;
         var role = request.OwnCitizen ? RosterRoles.Participant : RosterRoles.Pio;
         var now = _timeProvider.GetUtcNow();
-        string? castWarning = null;
 
         if (previousPersonaId != persona.Id
             || account.PersonaAutoCreated != request.OwnCitizen
@@ -83,13 +83,6 @@ public sealed partial class RosterService
             enrollment.Role = role;
             account.PersonaAutoCreated = request.OwnCitizen;
 
-            castWarning = await _castSwitch.SwitchOffForBindingAsync(
-                caller.ExerciseId,
-                persona.Id,
-                new PersonaCastExercise(caller.Facts.OrganizationId, caller.Facts.StoredScenarioTime),
-                caller.Staff.StaffUserId,
-                cancellationToken);
-
             _dbContext.TelemetryEvents.Add(EasyLoginTelemetry.ParticipantPersonaChanged(
                 caller.ExerciseId,
                 caller.Staff,
@@ -97,28 +90,37 @@ public sealed partial class RosterService
                 persona.Id,
                 previousPersonaId,
                 EasyLoginEventTime.For(caller.ExerciseId, caller.Facts, _exerciseClock, now)));
-
-            try
-            {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException exception) when (IsUniqueViolation(exception))
-            {
-                // Another change took the handle the new citizen persona was given. Nothing was written.
-                return RosterPersonaChangeResult.Failed(RosterOutcome.Conflict, ConcurrentChangeMessage);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-
-            // After the commit: a running loop stops voicing the persona on its next tick.
-            _castSwitch.ExcludeLive(caller.ExerciseId, persona.Id);
         }
 
-        // Ends the first step when it had nothing to write; after a commit this does nothing.
-        await transaction.DisposeAsync();
+        // Also when nothing else changed: a persona bound before #971 may still be in the cast.
+        var castWarning = await _castSwitch.SwitchOffForBindingAsync(
+            caller.ExerciseId,
+            persona.Id,
+            new PersonaCastExercise(caller.Facts.OrganizationId, caller.Facts.StoredScenarioTime),
+            caller.Staff.StaffUserId,
+            cancellationToken);
 
-        var sessionsMoved = await ParticipantSessionBinding.FollowEnrollmentAsync(
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            // Another change took the handle the new citizen persona was given. Nothing was written.
+            return RosterPersonaChangeResult.Failed(RosterOutcome.Conflict, ConcurrentChangeMessage);
+        }
+
+        var sessionsMoved = await ParticipantSessionBinding.MoveSessionsAsync(
             _dbContext, caller.ExerciseId, account.Id, now, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        // After the commit: a running loop stops voicing the persona on its next tick.
+        _castSwitch.ExcludeLive(caller.ExerciseId, persona.Id);
+
+        // The change is made, so a caller who has gone away does not stop this pass.
+        await transaction.DisposeAsync();
+        sessionsMoved += await ParticipantSessionBinding.FollowEnrollmentAsync(
+            _dbContext, caller.ExerciseId, account.Id, now, CancellationToken.None);
 
         return RosterPersonaChangeResult.Changed(new RosterPersonaChangeDto
         {

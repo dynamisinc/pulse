@@ -8,7 +8,8 @@ using Pulse.WebApi.Data;
 /// session, so the two must agree whatever order a sign-in and a persona change commit in.
 /// </summary>
 /// <remarks>
-/// A persona change commits the enrollment first and calls <see cref="FollowEnrollmentAsync"/> after. A sign-in commits its
+/// A persona change moves the sessions it can see in its own transaction (<see cref="MoveSessionsAsync"/>), and calls
+/// <see cref="FollowEnrollmentAsync"/> once more after the commit. A sign-in commits its
 /// session first and compares with the enrollment after. So either the sign-in sees the change, or the change sees the
 /// session. Sessions are always set from what the enrollment holds NOW, under its row lock, never from what a caller
 /// remembers, so of two changes at once the one that lasts is the one the sessions follow.
@@ -47,12 +48,26 @@ internal static class ParticipantSessionBinding
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <summary>Sets every session of the account that is still usable to the persona and role its enrollment holds.</summary>
+    /// <summary><see cref="MoveSessionsAsync"/> in a transaction of its own.</summary>
     /// <returns>How many sessions changed.</returns>
     internal static async Task<int> FollowEnrollmentAsync(
         PulseDbContext dbContext, Guid exerciseId, Guid accountId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var moved = await MoveSessionsAsync(dbContext, exerciseId, accountId, now, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return moved;
+    }
+
+    /// <summary>
+    /// Sets every session of the account that is still usable to the persona and role its enrollment holds. The caller owns
+    /// the transaction, which keeps the enrollment locked until it ends.
+    /// </summary>
+    /// <returns>How many sessions changed.</returns>
+    internal static async Task<int> MoveSessionsAsync(
+        PulseDbContext dbContext, Guid exerciseId, Guid accountId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         await LockEnrollmentAsync(dbContext, exerciseId, accountId, cancellationToken);
         if (await ReadAsync(dbContext, exerciseId, accountId, cancellationToken) is not { } held)
         {
@@ -60,7 +75,7 @@ internal static class ParticipantSessionBinding
         }
 
         // Session is NOT IExerciseScoped: the ExerciseId predicate is the isolation here, not a style point.
-        var moved = await dbContext.Sessions
+        return await dbContext.Sessions
             .Where(s => s.ExerciseId == exerciseId
                 && s.AccountId == accountId
                 && s.RevokedAt == null
@@ -71,9 +86,6 @@ internal static class ParticipantSessionBinding
                     .SetProperty(s => s.PersonaId, held.PersonaId)
                     .SetProperty(s => s.Role, held.Role),
                 cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        return moved;
     }
 
     /// <summary>

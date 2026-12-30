@@ -109,7 +109,7 @@ public sealed class RosterPersonaChangeTests
     }
 
     [RequiresDockerFact]
-    public async Task ARepeat_WritesNoSecondEvent_ButStillMovesASessionLeftBehind()
+    public async Task ARepeat_RecordsNoChange_ButStillLeavesTheCastAndMovesASessionLeftBehind()
     {
         var world = await RosterSeed.ExerciseAsync(_fixture);
         var orgId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM");
@@ -120,9 +120,12 @@ public sealed class RosterPersonaChangeTests
         var result = await harness.Service.ChangePersonaAsync(account.Id, new RosterPersonaChangeBody { PersonaHandle = "FulcoEM" });
 
         result.Body!.SessionsMoved.Should().Be(1);
+        result.Body.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding("FulcoEM"));
         (await PersonalLinkSeed.ReadSessionAsync(_fixture, behind.Id)).PersonaId.Should().Be(orgId);
         await using var read = _fixture.CreateContext(Scope(world));
-        (await read.TelemetryEvents.CountAsync()).Should().Be(0);
+        (await read.Personas.SingleAsync(p => p.Id == orgId)).Castable.Should().BeFalse("the AI never posts as someone's persona");
+        (await read.TelemetryEvents.CountAsync(e => e.EventType == EasyLoginTelemetry.ParticipantPersonaChangedEventType))
+            .Should().Be(0, "the persona did not change");
     }
 
     /// <summary>The sign-in read the account, then staff changed the persona, then the session was saved.</summary>
