@@ -457,7 +457,8 @@ internal sealed record WireItem(
     string UpdatedAt,
     string? FiredByHumanId,
     string? FiredScenarioTime,
-    string? Error)
+    string? Error,
+    bool IsReserve)
 {
     public Guid Guid => System.Guid.Parse(Id);
 }

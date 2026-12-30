@@ -89,4 +89,7 @@ public static class InjectActions
 
     /// <summary>An item was recorded as fired WITHOUT publishing (demo-feedback DF-36).</summary>
     public const string MarkFired = "mark_fired";
+
+    /// <summary>Move between the timeline and Reserve (PDF-13).</summary>
+    public const string Reserve = "reserve";
 }

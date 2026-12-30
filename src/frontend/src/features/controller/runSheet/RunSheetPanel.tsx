@@ -29,6 +29,9 @@
  *     reads "Already fired by {name}". Under FREEZE Fire/Retry are disabled with the
  *     reason "World frozen"; under PAUSE INJECTS a banner says bursts are suspended
  *     and manual fire still works (IQ-5).
+ *   - RESERVE (#681): back-pocket items sit in their own section under the timeline. They are
+ *     never "next" and never counted as due; Fire asks first; "To Reserve" / "To timeline"
+ *     moves one.
  *   - KEYBOARD: ↑/↓ select, F fire, N fire next, H hold/release, S skip/unskip, E edit,
  *     A add — IGNORED while focus is in an input/textarea/select/contenteditable, and
  *     while the editor is open; auto-repeat is ignored so holding N can never march
@@ -61,6 +64,7 @@ import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBolt,
+  faBoxOpen,
   faCircleInfo,
   faFileExcel,
   faKeyboard,
@@ -79,6 +83,7 @@ import { RunSheetButton } from './RunSheetButtons'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetRow } from './RunSheetRow'
 import { InjectItemEditor, type EditorMode, type EditorSubmitResult } from './InjectItemEditor'
+import { FireReserveDialog } from './FireReserveDialog'
 import { KeyboardHelp } from './KeyboardHelp'
 import { CadenceLinkButton } from './cadenceLink/CadenceLinkButton'
 import { RunSheetImportDialog } from './import/RunSheetImportDialog'
@@ -92,8 +97,9 @@ import { describeActionError, MESSAGES, type InjectAction } from './injectMessag
 import {
   canDelete,
   canFire,
-  canHold,
+  canHoldItem,
   canMarkFired,
+  canMoveReserve,
   canRelease,
   canRetry,
   canSkip,
@@ -101,6 +107,7 @@ import {
   filterItems,
   firstPending,
   isEditable,
+  isReserveItem,
   type RunSheetFilters,
 } from './injectRules'
 import { useInjectAssignees } from './useInjectAssignees'
@@ -143,7 +150,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.closest('[contenteditable=""], [contenteditable="true"]') !== null
 }
 
+const LIST_SX = { m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1.25 } as const
+
 const byOrder = (a: InjectItemDto, b: InjectItemDto): number => a.order - b.order
+
+const NOTHING_NEXT = 'Nothing pending on the timeline in this view.'
 
 function omitKey(record: Readonly<Record<string, string>>, key: string): Record<string, string> {
   const { [key]: _omitted, ...rest } = record
@@ -262,12 +273,16 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
 
   const reasonId = useId()
   const helpId = useId()
+  const reserveHeadingId = useId()
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // Calm per-row guidance (a rate-limited fire / retry / release), by item id.
   const [rowNotes, setRowNotes] = useState<Readonly<Record<string, string>>>({})
+  // #681: the Reserve item waiting for "Fire this one?". Firing one always asks first.
+  const [confirmFireId, setConfirmFireId] = useState<string | null>(null)
+  const reserveHeadingRef = useRef<HTMLHeadingElement>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   // The editor and the list share one scroller. Without this, Edit on a row far down the list
   // opened the editor halfway through its form, and closing it landed at the top of the list.
@@ -293,8 +308,9 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   const statusFilterRef = useRef<HTMLDivElement>(null)
 
   const { items, pauseTier } = queue
-  // Tablet pane-switcher badge "N due" (mobile-tablet story 12): items still waiting to be fired.
-  usePublishPaneBadge('runSheet', items.filter(item => item.status === 'pending').length)
+  // Tablet pane-switcher badge "N due" (mobile-tablet story 12): timeline items still waiting
+  // to be fired. An unused Reserve item is not due (#681).
+  usePublishPaneBadge('runSheet', items.filter(item => item.status === 'pending' && !isReserveItem(item)).length)
   const frozen = pauseTier === 'freeze'
   const injectsPaused = pauseTier === 'injects'
   const fireDisabledReason = frozen ? MESSAGES.worldFrozen : undefined
@@ -304,11 +320,15 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   const staffName = useCallback((id: string | undefined) => nameOf(id), [nameOf])
 
   const statusFilter = filters.status
-  const visible = useMemo(
-    () => filterItems(items, { scope, status: statusFilter }, me),
-    [items, scope, statusFilter, me],
-  )
-  const nextPending = firstPending(visible)
+  // The timeline first, then Reserve (#681): `visible` is the order on screen, so ↑ / ↓ follow it.
+  const { timeline, reserve, visible } = useMemo(() => {
+    const shown = filterItems(items, { scope, status: statusFilter }, me)
+    const timeline = shown.filter(item => !isReserveItem(item))
+    const reserve = shown.filter(isReserveItem)
+    return { timeline, reserve, visible: [...timeline, ...reserve] }
+  }, [items, scope, statusFilter, me])
+  const reserveReady = reserve.filter(item => item.status === 'pending' || item.status === 'held').length
+  const nextPending = firstPending(timeline)
   const selected = visible.find(item => item.id === selectedId)
 
   const announcement = useStatusAnnouncer(items, !queue.isLoading && !queue.isError)
@@ -383,7 +403,35 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
       setNotice(`Fire is unavailable: ${MESSAGES.worldFrozen}`)
       return
     }
+    if (isReserveItem(item)) {
+      setConfirmFireId(item.id)
+      return
+    }
     void queue.fire(item.id).then(outcome => report('fire', outcome, item.id))
+  }
+
+  /** The confirmed fire of a Reserve item (#681): the same call as any other fire. */
+  const fireReserve = (id: string): void => {
+    const index = Math.max(0, visible.findIndex(candidate => candidate.id === id))
+    setConfirmFireId(null)
+    void queue.fire(id).then(outcome => {
+      report('fire', outcome, id)
+      restoreFocus(id, index)
+    })
+  }
+
+  /** #681: to Reserve or back. The row changes list, so focus follows it. */
+  const moveReserve = (item: InjectItemDto): void => {
+    if (!canMoveReserve(item)) return
+    const toReserve = !isReserveItem(item)
+    const index = Math.max(0, visible.findIndex(candidate => candidate.id === item.id))
+    void queue.setReserve(item.id, toReserve, item.version).then(outcome => {
+      report('move', outcome, item.id)
+      if (outcome.status === 'ok') {
+        setNotice(`"${item.title}" moved to ${toReserve ? 'Reserve' : 'the timeline'}.`)
+      }
+      restoreFocus(item.id, index)
+    })
   }
 
   const fireNext = (): void => {
@@ -392,7 +440,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
       return
     }
     if (!nextPending) {
-      setNotice('Nothing pending to fire in this view.')
+      setNotice(NOTHING_NEXT)
       return
     }
     setSelectedId(nextPending.id)
@@ -412,7 +460,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   const toggleHold = (item: InjectItemDto): void => {
     if (canRelease(item.status)) {
       void queue.release(item.id).then(outcome => report('release', outcome, item.id))
-    } else if (canHold(item.status)) {
+    } else if (canHoldItem(item)) {
       void queue.hold(item.id).then(outcome => report('hold', outcome, item.id))
     }
   }
@@ -447,8 +495,10 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
   }
 
   const moveItem = (item: InjectItemDto, delta: -1 | 1): void => {
-    const index = visible.findIndex(candidate => candidate.id === item.id)
-    const neighbour = visible[index + delta]
+    // Within its own list: the arrows never carry a row between the timeline and Reserve.
+    const section = isReserveItem(item) ? reserve : timeline
+    const index = section.findIndex(candidate => candidate.id === item.id)
+    const neighbour = section[index + delta]
     if (index === -1 || !neighbour) return
     // Swap the two rows' places in the FULL order (hidden rows stay where they are).
     const ids = [...items].sort(byOrder).map(candidate => candidate.id)
@@ -519,6 +569,12 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     rowRefs.current.get(id)?.focus()
   }
 
+  /** Asks for focus on `id` (or on what took its place) once the updated list has committed. */
+  const restoreFocus = (id: string, index: number): void => {
+    pendingMarkFocus.current = { id, index }
+    setFocusRequest(n => n + 1)
+  }
+
   // DF-36: fired without posting (the row asked to confirm). Allowed under FREEZE: nothing is
   // published. Once it settles, focus is restored by the effect below, AFTER the updated list
   // commits: the marked row may be gone (e.g. under the Open filter), and its "Mark fired" button
@@ -528,8 +584,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     const index = Math.max(0, visible.findIndex(candidate => candidate.id === item.id))
     void queue.markFired(item.id, item.version).then(outcome => {
       report('mark fired', outcome, item.id)
-      pendingMarkFocus.current = { id: item.id, index }
-      setFocusRequest(n => n + 1)
+      restoreFocus(item.id, index)
     })
   }
 
@@ -615,6 +670,48 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     (editor !== null && editor.mode !== 'create' && queue.busyIds.has(editor.itemId))
   const total = items.length
   const filteredOut = total > 0 && visible.length === 0
+  const confirmFire = items.find(item => item.id === confirmFireId)
+
+  /** One row, at `index` of `count` in its own list (the timeline or Reserve). */
+  const renderRow = (item: InjectItemDto, index: number, count: number): ReactNode => (
+    <RunSheetRow
+      key={item.id}
+      item={item}
+      selected={selected?.id === item.id}
+      tabStop={(selected ?? visible[0])?.id === item.id}
+      busy={queue.busyIds.has(item.id)}
+      fireDisabledReason={fireDisabledReason}
+      fireReasonId={reasonId}
+      isMine={me !== undefined && item.assigneeId === me}
+      personaOf={personaOf}
+      nameOf={staffName}
+      timeZone={timeZone}
+      canMoveUp={index > 0}
+      canMoveDown={index < count - 1}
+      confirmingDelete={confirmDeleteId === item.id}
+      rowNote={rowNotes[item.id]}
+      onDismissRowNote={() => setRowNotes(notes => omitKey(notes, item.id))}
+      onSelect={() => setSelectedId(item.id)}
+      onFire={() => fireItem(item)}
+      onHold={() => toggleHold(item)}
+      onRelease={() => toggleHold(item)}
+      onSkip={() => toggleSkip(item)}
+      onUnskip={() => toggleSkip(item)}
+      onRetry={() => retryItem(item)}
+      onMarkFired={() => markFired(item)}
+      onMoveReserve={() => moveReserve(item)}
+      onOpen={() => openEditor(item)}
+      onRequestDelete={() => setConfirmDeleteId(item.id)}
+      onConfirmDelete={() => confirmDelete(item)}
+      onCancelDelete={() => setConfirmDeleteId(null)}
+      onMoveUp={() => moveItem(item, -1)}
+      onMoveDown={() => moveItem(item, 1)}
+      rowRef={element => {
+        if (element) rowRefs.current.set(item.id, element)
+        else rowRefs.current.delete(item.id)
+      }}
+    />
+  )
 
   return (
     <Box
@@ -697,7 +794,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
               label="Fire next"
               ariaLabel="Fire next pending item"
               disabled={frozen || !nextPending}
-              title={frozen ? MESSAGES.worldFrozen : !nextPending ? 'Nothing pending in this view' : undefined}
+              title={frozen ? MESSAGES.worldFrozen : !nextPending ? NOTHING_NEXT : undefined}
               describedBy={frozen ? reasonId : undefined}
               testId="fire-next"
               onClick={fireNext}
@@ -720,6 +817,18 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
             />
           </>}
           {canControl && <CadenceLinkButton />}
+          {reserve.length > 0 && editor === null ? (
+            <RunSheetButton
+              icon={faBoxOpen}
+              label={`Reserve (${reserveReady})`}
+              ariaLabel={`Go to Reserve (${reserveReady} not fired)`}
+              testId="go-to-reserve"
+              onClick={() => {
+                reserveHeadingRef.current?.scrollIntoView?.({ block: 'start' })
+                reserveHeadingRef.current?.focus({ preventScroll: true })
+              }}
+            />
+          ) : null}
           {nextPending ? (
             <Box
               component="span"
@@ -861,51 +970,39 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
             />
           </Box>
         ) : (
-          <Box
-            component="ul"
-            role="list"
-            aria-label="Run sheet items"
-            sx={{ m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1.25 }}
-          >
-            {visible.map((item, index) => (
-              <RunSheetRow
-                key={item.id}
-                item={item}
-                selected={selected?.id === item.id}
-                tabStop={selected ? selected.id === item.id : index === 0}
-                busy={queue.busyIds.has(item.id)}
-                fireDisabledReason={fireDisabledReason}
-                fireReasonId={reasonId}
-                isMine={me !== undefined && item.assigneeId === me}
-                personaOf={personaOf}
-                nameOf={staffName}
-                timeZone={timeZone}
-                canMoveUp={index > 0}
-                canMoveDown={index < visible.length - 1}
-                confirmingDelete={confirmDeleteId === item.id}
-                rowNote={rowNotes[item.id]}
-                onDismissRowNote={() => setRowNotes(notes => omitKey(notes, item.id))}
-                onSelect={() => setSelectedId(item.id)}
-                onFire={() => fireItem(item)}
-                onHold={() => toggleHold(item)}
-                onRelease={() => toggleHold(item)}
-                onSkip={() => toggleSkip(item)}
-                onUnskip={() => toggleSkip(item)}
-                onRetry={() => retryItem(item)}
-                onMarkFired={() => markFired(item)}
-                onOpen={() => openEditor(item)}
-                onRequestDelete={() => setConfirmDeleteId(item.id)}
-                onConfirmDelete={() => confirmDelete(item)}
-                onCancelDelete={() => setConfirmDeleteId(null)}
-                onMoveUp={() => moveItem(item, -1)}
-                onMoveDown={() => moveItem(item, 1)}
-                rowRef={element => {
-                  if (element) rowRefs.current.set(item.id, element)
-                  else rowRefs.current.delete(item.id)
-                }}
-              />
-            ))}
-          </Box>
+          <>
+            {timeline.length > 0 ? (
+              <Box component="ul" role="list" aria-label="Run sheet items" sx={LIST_SX}>
+                {timeline.map((item, index) => renderRow(item, index, timeline.length))}
+              </Box>
+            ) : null}
+            {reserve.length > 0 ? (
+              <Box
+                component="section"
+                aria-labelledby={reserveHeadingId}
+                data-testid="run-sheet-reserve"
+                sx={timeline.length > 0
+                  ? { mt: 2, pt: 1.5, borderTop: `2px solid ${chrome.line}` }
+                  : undefined}
+              >
+                <Box
+                  component="h3"
+                  id={reserveHeadingId}
+                  ref={reserveHeadingRef}
+                  tabIndex={-1}
+                  sx={{ m: 0, fontSize: 11, fontWeight: 800, letterSpacing: '0.12em' }}
+                >
+                  RESERVE
+                </Box>
+                <Box sx={{ mt: 0.5, mb: 1.25, fontSize: 11.5, color: chrome.inkMuted }}>
+                  {MESSAGES.reserveNote}
+                </Box>
+                <Box component="ul" role="list" aria-label="Reserve items" sx={LIST_SX}>
+                  {reserve.map((item, index) => renderRow(item, index, reserve.length))}
+                </Box>
+              </Box>
+            ) : null}
+          </>
         )}
       </Box>
 
@@ -931,6 +1028,14 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
 
       {/* Story 10: the import dialog (portalled; it stops its own key presses from reaching
           the run sheet's keyboard shortcuts). */}
+      {confirmFire ? (
+        <FireReserveDialog
+          title={confirmFire.title}
+          disabledReason={fireDisabledReason}
+          onCancel={() => setConfirmFireId(null)}
+          onConfirm={() => fireReserve(confirmFire.id)}
+        />
+      ) : null}
       {importOpen ? <RunSheetImportDialog onClose={() => setImportOpen(false)} /> : null}
     </Box>
   )

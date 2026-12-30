@@ -64,11 +64,11 @@ param additionalSiteOrigins = [
 param staticWebAppSku = 'Standard' // three site addresses; Free allows two
 
 // --- Exercises --------------------------------------------------------------------
-// Add the demo exercise's id once it exists, so a stray End cannot close it (#941). Changing this restarts the API.
-param endLockedExerciseIds = ''
+// The demo exercise, so a stray End cannot close it (#941). Changing this restarts the API.
+param endLockedExerciseIds = '93de0105-d41e-45d5-be1a-027bab195e21'
 // Each rehearsal's join links must open its own address: '<exercise id>=https://rehearsal.pulse.cobrasoftware.com', separated by
 // commas. Exercises that are not listed use frontendUrl. Changing this restarts the API.
-param exerciseSites = ''
+param exerciseSites = 'c9e94ed6-b745-4225-9588-b650db27ef0c=https://rehearsal.pulse.cobrasoftware.com,ba0d125d-e80a-4885-9ed1-bce4e3e5bfec=https://rehearsal2.pulse.cobrasoftware.com'
 // #529: production Cadence sends its social media injects here.
 param cadenceLinkEnabled = true
 // #529: Open in Pulse, from Cadence. On when the GitHub environment has a CADENCE_SIGN_ON_PUBLIC_KEY variable, which

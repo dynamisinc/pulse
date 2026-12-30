@@ -48,6 +48,13 @@ public sealed class InjectItem : IExerciseScoped
     /// <summary>The planned scenario minute (T+N) — a display and sort hint only; nothing auto-fires on it.</summary>
     public int? PlannedMinute { get; set; }
 
+    /// <summary>
+    /// Whether the item is held in Reserve (post-demo-feedback PDF-13, PDF-D8): loaded and ready, but not on the timeline
+    /// and never expected to fire. It is a flag, not a status: an unused Reserve item stays <c>pending</c>, so anything
+    /// that counts or picks pending items must exclude it. Fixed once the item has been released.
+    /// </summary>
+    public bool IsReserve { get; set; }
+
     /// <summary>The staff user this item is assigned to (a filter, never a lock — IQ-3), or <c>null</c>.</summary>
     public Guid? AssigneeId { get; set; }
 

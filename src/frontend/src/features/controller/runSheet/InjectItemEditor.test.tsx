@@ -134,8 +134,22 @@ describe('InjectItemEditor — post mode', () => {
       notes: 'Opening beat',
       plannedMinute: 15,
       assigneeId: ME,
+      isReserve: false,
       posts: [{ personaId: PERSONA, text: 'A boil-water advisory is in effect.' }],
     })
+  })
+
+  it('Keep in Reserve (#681) is a labelled checkbox that marks the item Reserve', async () => {
+    const { onSubmit } = renderEditor()
+    fillSingle()
+    const box = screen.getByRole('checkbox', { name: 'Keep in Reserve' })
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(/no planned time/)
+    fireEvent.click(box)
+    expect(box).toHaveAccessibleDescription(/T\+N is not used/)
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(submitted(onSubmit).isReserve).toBe(true)
   })
 
   it('the assignee select lists the assignees from the data, plus Unassigned', async () => {
