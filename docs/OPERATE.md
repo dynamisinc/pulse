@@ -424,6 +424,26 @@ the settings below. It works without Cadence, which has the same feature with it
   A session lasts 12 hours at most.
 - **Players** are not affected. They keep their links, cards and passwords.
 
+**Turn it on** in Azure Cloud Shell (Bash) with [`scripts/work-accounts.sh`](../scripts/work-accounts.sh), which does Pulse and
+Cadence together. It restarts both APIs, so do it at a quiet time, never during an exercise:
+
+```bash
+bash work-accounts.sh uat on 'tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org'
+bash work-accounts.sh production <production subscription id> on '...'
+```
+
+- It registers one app for Pulse and one for Cadence, for each environment, that can only sign people in: they cannot read
+  anything in a customer's directory. It then writes the settings below in both web apps and both repositories.
+- The registrations may live in any Microsoft directory you can register apps in, because customers sign in from their own. If
+  registering is refused, ask that directory's administrator for the Application Developer role.
+- To add or remove a customer, run it again with the whole list. A customer finds their tenant id in the Microsoft Entra admin
+  center, on the Overview page.
+- `check` shows who is trusted and when the client secrets end, `renew` replaces them (they last a year), and `off` turns it off.
+- **A customer's first time:** Microsoft may ask one of their administrators to approve each app. That person chooses **Sign in
+  with Microsoft** on both sign-in pages and ticks "Consent on behalf of your organization". They need no account in Pulse.
+- **US government clouds:** a customer on `login.microsoftonline.us` (GCC High or DoD) needs a registration made in that cloud
+  and its own `Authority`. The script and the infrastructure files do not do that yet.
+
 | GitHub environment secret | App setting | Value |
 |---|---|---|
 | `SSO_MICROSOFT_CLIENT_ID` | `Sso__Providers__microsoft__ClientId` | Application (client) id. The feature is on when this is set |
