@@ -873,7 +873,16 @@ Describe 'Test-DemoReady.ps1' {
                 $route.Body += @((& $script:Filler 'f1' 'retracted' $null), (& $script:Filler 'f2' 'retracted' $null))
                 $result = Get-Result (Invoke-Ready) 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none\. Seed starter stories skips a story that is still here .*: run the reset without -SkipNews'
+            }
+
+            It 'all drafts (a -SkipNews reset unscheduled them): the same WARN, pointing at the reset, not at a seed that would add nothing' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @((& $script:Filler 'f1' 'draft' $null), (& $script:Filler 'f2' 'draft' $null))
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 2 draft\. None is published or scheduled.*run the reset without -SkipNews \(it archives and frees them\), then seed again'
             }
 
             It 'a refused list is a FAIL, never a silent pass' {

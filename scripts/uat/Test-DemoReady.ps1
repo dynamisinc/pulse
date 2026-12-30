@@ -85,9 +85,10 @@
          staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
          as one (castable).
      17. Starter stories (GET /api/content-items?channel=news; skipped with -SkipNews): Portal set-up's starter stories (news articles,
-         ExternalSource pulse-filler-v1), with how many are published, scheduled (and the next one's scenario time)
-         and draft. WARN when there are none (fine if they are seeded later: a reset archives them and frees them,
-         so Portal set-up seeds a fresh set) and when any is a draft, which never publishes by itself.
+         ExternalSource pulse-filler-v1), with how many are published, scheduled (and the next one's scenario time),
+         draft and retracted (if any). WARN when there are none (fine if they are seeded later: a reset archives them
+         and frees them, so Portal set-up seeds a fresh set), when none is published or scheduled, and when any is a
+         draft, which never publishes by itself.
      Auto-confirm (listed under check 4): no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the
      server does not apply it, so when the reset runs this pre-flight as its step 6 it passes -AutoConfirmApplied
      and the line is a PASS that names the reset's step 2 as its evidence. Run on its own, the line is a SKIP. A
@@ -1068,7 +1069,7 @@ function Test-StarterStories {
     $retracted = & $count 'retracted'
     $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft$(if ($retracted) { ", $retracted retracted" })"
     $drafts = & $count 'draft'
-    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none: run Portal set-up's Seed starter stories" }
+    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Seed starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
     elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Seed starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }

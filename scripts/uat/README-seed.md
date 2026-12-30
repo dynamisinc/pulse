@@ -85,13 +85,13 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   `pulse-filler-v1@<archive time>`); the next **Seed starter stories** then adds a fresh set, timed from the clock
   then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
   created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
-  them (published, scheduled and the next one's scenario time, draft), with a WARN when there are none or one is a
-  draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them: seed,
+  them (published, scheduled and the next one's scenario time, draft, retracted if any), with a WARN when there are
+  none, when none is published or scheduled, or when one is a draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them: seed,
   then run `Test-DemoReady.ps1` again. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
   an item again once it was changed, and deleting one in the console archives it without freeing it): reset without
   `-SkipNews`, then seed. The clear's
   undo puts a restored starter story's source back. If a newer set holds the same stories by then (live, or deleted in
-  the console), the whole restore is refused before the live-news guard and changes nothing: restore with
+  the console), the whole restore is refused, whatever the live-news guard would say, and changes nothing: restore with
   `-KeepNews`, or clear first and then restore.
 - **Ready-made scenarios (Load a ready scenario): don't reset an exercise built from one.** A ready pack loads only
   while the exercise is in Build or Staged. The reset archives its stories and opening posts, and a live exercise
@@ -126,7 +126,8 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
 
 **A second demo exercise** gets the same reset with its own `-ApiHost` (every script resolves its exercise from the
 host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run (and its `-WhatIf`) stops before it does
-anything. `Invoke-DemoReset.ps1` needs PowerShell 7.4 or later.
+anything. A `-WhatIf` with `-ExerciseId` also stops before any preview when the API does not wake, since it cannot
+check the exercise. `Invoke-DemoReset.ps1` needs PowerShell 7.4 or later.
 
 The transcript goes to `scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log` (git-ignored). No secret is ever passed on a
 command line or written to the log: step 1 and the pre-flight read the staff secret from `PULSE_STAFF_SECRET` or the

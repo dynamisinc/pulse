@@ -79,7 +79,9 @@
     previews still run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
     Clear-DemoContent.ps1 -WhatIf, Seed-DemoContent.ps1 -RunSheet exceptMsel -WhatIf, Seed-DemoNews.ps1 -WhatIf
     (which checks the news pack and prints its plan without any network call). Step 6 is not run (it
-    would only report the state before the reset). A -WhatIf run goes through every preview even if one fails.
+    would only report the state before the reset). A -WhatIf run goes through every preview even if one fails,
+    except with -ExerciseId: it stops before any preview when the exercise is another one, or cannot be checked
+    because the API does not wake.
 
     A transcript of the whole run goes to scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log (git-ignored).
 
