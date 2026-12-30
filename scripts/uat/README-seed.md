@@ -21,7 +21,7 @@ pwsh scripts/uat/Seed-DemoContent.ps1 -StaffUsername controller1 -ReloadFiredRun
 One command puts UAT into the demo's opening state, in the right order, and ends with the yes/no pre-flight:
 
 ```powershell
-pwsh scripts/uat/Invoke-DemoReset.ps1 -WhatIf                                   # the plan + each script's own preview; writes nothing
+pwsh scripts/uat/Invoke-DemoReset.ps1 -WhatIf                                   # the plan, the scheduled items, each script's own preview; writes nothing
 pwsh scripts/uat/Invoke-DemoReset.ps1                                           # THE RESET
 pwsh scripts/uat/Invoke-DemoReset.ps1 -ReloadFiredRunSheet                      # after a rehearsal that fired the run sheet
 pwsh scripts/uat/Invoke-DemoReset.ps1 -AllowLiveProvider                        # the demo runs the live AI on purpose (check 4)
@@ -56,10 +56,11 @@ It is safe to run twice in a row.
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
-6. `Test-DemoReady.ps1` (its check 12 is the news).
+6. `Test-DemoReady.ps1` (its check 12 is the news, 13 the channels, 15 the scheduled items, 16 the customer
+   personas, and its Auto-confirm line passes on step 2's word; see below).
 
 `-SkipNews` leaves news out: step 1e leaves the News channel as it is, step 3 gets `-KeepNews`, step 5 is not run,
-step 6 gets `-SkipNews`.
+step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
 
 ### The exercise's set-up (#945)
 
@@ -69,8 +70,32 @@ step 6 gets `-SkipNews`.
   replaces every exercise setting at once, so the script sends all of them back as it read them and then checks them.
 - **Scheduled items (1 and 1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
   the output. Otherwise it would publish itself during the demo. Unscheduled News and Weather items are then archived
-  by step 3; Press and Portal ones stay as drafts. A press release's embargo is lifted
-  this way without the Press Room's own "embargo cancelled" audit entry.
+  by step 3; Press releases stay as drafts. Nothing is deleted. A press release's embargo is lifted
+  this way without the Press Room's own "embargo cancelled" audit entry. Portal has no items of its own; its
+  starter stories are news articles (next bullet). Only the demo exercise's items are touched: the staff session
+  reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and scheduled scenario time) and
+  changes nothing: it waits for the API and its database as step 1 does, signs in as the controller, reads the list
+  once and signs out, so it needs the same staff secret as the reset. The demo seeds schedule nothing, so check 15
+  fails on any scheduled item except a Portal starter story, which is scheduled on purpose.
+- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Seed starter
+  stories**, `POST /api/portal/filler/seed`) adds news articles marked `pulse-filler-v1`: the first few published, the
+  rest scheduled an hour apart from the clock at that time. A reset takes them away with the rest of the rehearsal:
+  step 1 puts the scheduled ones back to draft and step 3 archives every news article. The seed counts an archived
+  starter story as already seeded, so step 3 also **frees** every archived one of the exercise (its source becomes
+  `pulse-filler-v1@<archive time>`); the next **Seed starter stories** then adds a fresh set, timed from the clock
+  then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
+  created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
+  them (published, scheduled and the next one's scenario time, draft, retracted if any), with a WARN when there are
+  none, when none is published or scheduled, or when one is a draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them: seed,
+  then run `Test-DemoReady.ps1` again. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
+  an item again once it was changed, and deleting one in the console archives it without freeing it): reset without
+  `-SkipNews`, then seed. The clear's
+  undo puts a restored starter story's source back. If a newer set holds the same stories by then (live, or deleted in
+  the console), the whole restore is refused, whatever the live-news guard would say, and changes nothing: restore with
+  `-KeepNews`, or clear first and then restore.
+- **Ready-made scenarios (Load a ready scenario): don't reset an exercise built from one.** A ready pack loads only
+  while the exercise is in Build or Staged. The reset archives its stories and opening posts, and a live exercise
+  has no way to load them again, so the reset would leave that exercise without them.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
@@ -87,19 +112,22 @@ step 6 gets `-SkipNews`.
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
   seeds, the roster and the ops routes never set it. The reset does not change them: it stops at 1c if one has a
-  handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not sign in, so before the first reset
+  handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not read the personas, so before the first reset
   of another exercise compare its check 16 list with the handles in `docs/demo/pack/pack.json`, and
   with the retired `FulcoEM` and `Newsline7`), and it compares each one, and the accounts
   bound to it, before and after, and stops if anything differs. The values before are saved in
   `scripts/uat/logs/personas-before-<timestamp>.json` (git-ignored). A **seeded** persona that staff edited is not
   covered: the seed puts the pack's values back. **`createdByStaff` cannot tell a
   customer's persona from a test one made in the same console**, so read the list check 16 prints.
-- **Auto-confirm** is a `SKIP` in the pre-flight, because no route reports it. The proof is step 2's
-  `[PASS] Official posts — auto-confirm ON`.
+- **Auto-confirm:** no route reports it, so the pre-flight cannot read it. The proof is step 2's
+  `[PASS] Official posts — auto-confirm ON`; step 2 stops the run if the server did not apply it. In the reset's own
+  step 6 the pre-flight's Auto-confirm line is therefore a `PASS` that names step 2 as its evidence. The pre-flight run
+  on its own shows it as a `SKIP`. A restart or a deploy after the reset turns auto-confirm off: run the reset again.
 
 **A second demo exercise** gets the same reset with its own `-ApiHost` (every script resolves its exercise from the
 host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run (and its `-WhatIf`) stops before it does
-anything. `Invoke-DemoReset.ps1` needs PowerShell 7.4 or later.
+anything. A `-WhatIf` with `-ExerciseId` also stops before any preview when the API does not wake, since it cannot
+check the exercise. `Invoke-DemoReset.ps1` needs PowerShell 7.4 or later.
 
 The transcript goes to `scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log` (git-ignored). No secret is ever passed on a
 command line or written to the log: step 1 and the pre-flight read the staff secret from `PULSE_STAFF_SECRET` or the
@@ -156,13 +184,19 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 14. Weather products — expected none left over; got none
   [PASS] 14. Weather alerts — expected no active alert; got none
   [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none
-  [PASS] 15. Scheduled items — expected none on any channel; got none
+  [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17)
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
+  [PASS] 17. Starter stories — expected the Portal starter stories (Portal set-up, close to go-live); got 14: 4 published, 10 scheduled (the next at scenario time ...), 0 draft
   [SKIP] 4. Auto-confirm — expected on, so an official post calms the crowd; no route reports it. ...
 Signed out.
 
-READY — 32 checks, 0 warning(s), 2 skipped.
+READY — 33 checks, 0 warning(s), 2 skipped.
 ```
+
+That is the pre-flight run on its own. In the reset's step 6 the last check line reads
+`[PASS] 4. Auto-confirm — expected on, ...; got on: Invoke-DemoReset.ps1's step 2 saw the server apply it in this run ...`,
+and the summary counts one skip fewer; check 17 is a WARN there (step 3 has just archived the starter stories), so
+seed them and run the pre-flight again.
 
 What the API cannot show, and how the pre-flight copes (its help has the detail):
 
@@ -437,7 +471,9 @@ The clear archives **every** news article of the demo exercise created before it
 person, whatever its status: one SQL `UPDATE` on `ContentItems`, scoped to the exercise id and `ChannelId = 'news'`,
 inside the same transaction as the posts, setting `DeletedAt` and bumping `Version` as the staff page's Delete does.
 Nothing is deleted. Outlets, and press and portal content, are never touched (weather is archived by its own statements, above). The restore manifest records
-the count, and `-RestoreManifest` puts back exactly the rows of that run.
+the count, and `-RestoreManifest` puts back exactly the rows of that run. A second `UPDATE` in the same transaction
+frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
+including ones archived before this run; the restore puts the source back only on the rows it un-archives.
 
 Good to know:
 
@@ -460,7 +496,8 @@ Good to know:
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
-  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the two `SELECT`s and shows the counts.
+  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, starter stories)
+  and shows them.
 
 ### 4. Check
 

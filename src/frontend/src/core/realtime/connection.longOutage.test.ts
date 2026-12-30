@@ -299,6 +299,16 @@ describe('when it must not try', () => {
     expect(attempts(transport)).toBe(before)
   })
 
+  it('once only a passive subscriber is left', async () => {
+    const { network, transport, unsubscribe } = await cutOff()
+    transport.connection.subscribe('Y', () => {}, { passive: true })
+    network.up = true
+    unsubscribe()
+    const before = attempts(transport)
+    await poke()
+    expect(attempts(transport)).toBe(before)
+  })
+
   it('while an exercise switch is in flight; a refused switch starts it again', async () => {
     const { network, transport } = await cutOff()
     network.up = true
