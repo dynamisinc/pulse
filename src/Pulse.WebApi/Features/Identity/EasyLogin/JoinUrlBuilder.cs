@@ -178,7 +178,9 @@ public sealed class JoinUrlBuilder
     /// <summary>What decides the exercise's site; <c>null</c> when there is no such exercise.</summary>
     private Address? ReadAddress(Guid exerciseId, string? sharedHost)
     {
+        // The shared site is a setting that can be reloaded, and half of what is held is about that site.
         if (_addresses.TryGetValue(exerciseId, out var held)
+            && held.SharedHost == sharedHost
             && Environment.TickCount64 - held.ReadAt < HostnameLifetime.TotalMilliseconds)
         {
             return held;
@@ -190,6 +192,7 @@ public sealed class JoinUrlBuilder
 
         // org-scope-exempt(ResolutionRoot): the id is one the server resolved for the caller. What is read is the address its own
         // participants open, and one yes or no about an address that is public by nature.
+        var sharedLabel = sharedHost is null ? null : _baseDomain.LabelOf(sharedHost);
         var row = dbContext.Exercises
             .AsNoTracking()
             .Where(exercise => exercise.Id == exerciseId)
@@ -197,16 +200,17 @@ public sealed class JoinUrlBuilder
             {
                 exercise.Hostname,
                 SharedSiteIsAnothers = sharedHost != null && dbContext.Exercises.Any(other =>
-                    other.Id != exerciseId && (other.Hostname == sharedHost || other.BrandedDomain == sharedHost)),
+                    other.Id != exerciseId && (other.Hostname == sharedHost || other.BrandedDomain == sharedHost
+                        || (sharedLabel != null && other.Hostname == sharedLabel))),
             })
             .FirstOrDefault();
 
         return row is null
             ? null
-            : _addresses[exerciseId] = new Address(row.Hostname, row.SharedSiteIsAnothers, Environment.TickCount64);
+            : _addresses[exerciseId] = new Address(row.Hostname, sharedHost, row.SharedSiteIsAnothers, Environment.TickCount64);
     }
 
-    private sealed record Address(string? Hostname, bool SharedSiteIsAnothers, long ReadAt);
+    private sealed record Address(string? Hostname, string? SharedHost, bool SharedSiteIsAnothers, long ReadAt);
 
     /// <summary>
     /// Parses <see cref="ExerciseSitesKey"/>. A listed exercise maps to its normalised base, or to <c>null</c> when that

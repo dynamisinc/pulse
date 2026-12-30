@@ -48,6 +48,7 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     private readonly ExerciseBaseDomain _baseDomain;
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Snapshot? _snapshot;
+    private int _generation;
 
     /// <summary>Creates the directory.</summary>
     /// <param name="scopeFactory">Opens the short-lived scope each read runs in, never the request's.</param>
@@ -112,14 +113,11 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     }
 
     /// <inheritdoc />
-    /// <remarks>The old list is kept as the fallback for a failed read; it is only marked as due.</remarks>
-    public void Invalidate()
-    {
-        if (_snapshot is { } snapshot)
-        {
-            _snapshot = snapshot with { ValidFor = TimeSpan.Zero };
-        }
-    }
+    /// <remarks>
+    /// The old list is kept as the fallback for a failed read. A read that is running now may have missed the change, so what it
+    /// brings back counts as old too.
+    /// </remarks>
+    public void Invalidate() => Interlocked.Increment(ref _generation);
 
     /// <inheritdoc />
     public void Dispose() => _refresh.Dispose();
@@ -131,12 +129,16 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
         || (_baseDomain.LabelOf(host) is { } label && snapshot.Hostnames.Contains(label));
 
     private Snapshot? Current() =>
-        _snapshot is { } snapshot && _timeProvider.GetElapsedTime(snapshot.ReadAt) < snapshot.ValidFor
+        _snapshot is { } snapshot
+        && snapshot.Generation == Volatile.Read(ref _generation)
+        && _timeProvider.GetElapsedTime(snapshot.ReadAt) < snapshot.ValidFor
             ? snapshot
             : null;
 
     private async Task<Snapshot> ReadAsync()
     {
+        // Taken before the read: a change after this point makes the result old.
+        var generation = Volatile.Read(ref _generation);
         try
         {
             using var timeout = new CancellationTokenSource(ReadTimeout);
@@ -154,13 +156,13 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
             return new Snapshot(
                 rows.Select(row => row.Hostname).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
                 rows.Select(row => row.BrandedDomain).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
-                _timeProvider.GetTimestamp(), Lifetime);
+                _timeProvider.GetTimestamp(), Lifetime, generation);
         }
         catch (Exception ex)
         {
             LogReadFailed(ex);
-            var last = _snapshot ?? new Snapshot(new HashSet<string>(), new HashSet<string>(), 0, RetryDelay);
-            return last with { ReadAt = _timeProvider.GetTimestamp(), ValidFor = RetryDelay };
+            var last = _snapshot ?? new Snapshot(new HashSet<string>(), new HashSet<string>(), 0, RetryDelay, generation);
+            return last with { ReadAt = _timeProvider.GetTimestamp(), ValidFor = RetryDelay, Generation = generation };
         }
     }
 
@@ -171,5 +173,5 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     private partial void LogReadFailed(Exception exception);
 
     private sealed record Snapshot(
-        IReadOnlySet<string> Hostnames, IReadOnlySet<string> BrandedDomains, long ReadAt, TimeSpan ValidFor);
+        IReadOnlySet<string> Hostnames, IReadOnlySet<string> BrandedDomains, long ReadAt, TimeSpan ValidFor, int Generation);
 }

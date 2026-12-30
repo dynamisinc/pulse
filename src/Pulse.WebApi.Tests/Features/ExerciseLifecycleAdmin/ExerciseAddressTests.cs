@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
@@ -168,6 +169,22 @@ public sealed class ExerciseAddressTests
         await using var addresses = Factory(Base, shared: $"https://demo-{key}.example.org");
         addresses.Services.GetRequiredService<JoinUrlBuilder>().Build(other, "t")
             .Should().Be($"https://other-{key}.{Base}/join/t");
+    }
+
+    [RequiresDockerFact]
+    public async Task TheSharedSitesOwner_IsFoundByItsBareName_AndAgainWhenTheSharedSiteChanges()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var key = Guid.NewGuid().ToString("N")[..12];
+        await SeedAsync(world.OwnOrganizationId, $"demo-{key}");
+        var elsewhere = await SeedAsync(world.OwnOrganizationId, $"api-{key}.azurewebsites.example");
+
+        await using var factory = Factory(Base);
+        var urls = factory.Services.GetRequiredService<JoinUrlBuilder>();
+        urls.Build(elsewhere, "t").Should().Be($"{Shared}/join/t");
+
+        factory.Services.GetRequiredService<IConfiguration>()[JoinUrlBuilder.FrontendBaseUrlKey] = $"https://demo-{key}.{Base}";
+        urls.Build(elsewhere, "t").Should().BeNull("the shared site is now the exercise stored under that bare name");
     }
 
     private static string Unique(string name) => $"{name} {Guid.NewGuid().ToString("N")[..12]}";
