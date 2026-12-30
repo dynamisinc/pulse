@@ -42,6 +42,11 @@
         console so the news guard passes);
       - weather (the third Describe, #945): products and weather alerts, scoped to this exercise and the weather
         channel, in the same transaction, manifest and restore; no persona, account, outlet or zone statement;
+      - evaluator notes (the last Describe, evaluator-tools 02): the preview counts them split at -Before; the archive
+        is one pinned soft-delete UPDATE (DeletedAt only: no Version column), scoped to this exercise, in the posts'
+        transaction and with their stamp; the manifest records the count; a restore un-archives that stamp only; an
+        older manifest runs no note statement; without the EvaluatorNotes table the clear reports 0 and says why, and
+        a restore warns and skips the notes (exit 0);
       - direct messages (the fourth Describe, direct-messages story 11): the preview counts them; the archive is one
         pinned soft-delete UPDATE on DmMessages, scoped to this exercise, in the posts' transaction and with their
         stamp; DmConversations and DmReadStates are never read or written; the manifest records the count; -WhatIf
@@ -66,6 +71,7 @@ BeforeAll {
     $script:DraftHeld = [guid] 'ffffffff-0000-4000-8000-000000000006'
     # The script's DM table check, exactly. Tests that set it aside compare with this (case-sensitive, whole string).
     $script:DmTableCheckSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
+    $script:NotesTableCheckSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.EvaluatorNotes') IS NULL THEN 0 ELSE 1 END"
 
     # Stand-ins for the script's own functions, so that Pester can mock them.
     function Open-DemoDatabase { }
@@ -122,6 +128,11 @@ BeforeAll {
             DmKept        = 0        # live messages created since -Before
             DmBack        = 0        # rows the DM restore UPDATE reports
             DmTable       = $true    # whether the DmMessages table exists (the DirectMessages migration is applied)
+            # Evaluator notes (evaluator-tools 02): none by default, for the same reason.
+            Notes         = 0        # live notes created before -Before (the preview's count and the archive's rows)
+            NotesKept     = 0        # live notes created since -Before
+            NotesBack     = 0        # rows the notes restore UPDATE reports
+            NotesTable    = $true    # whether the EvaluatorNotes table exists (its migration is applied)
             Restore       = @{}      # item id -> the status the restore UPDATE outputs (absent: it changes nothing)
             TakenBy       = @{}      # item id -> the live item holding its Inject #
             Fail          = $null    # a regex: the statement that throws
@@ -196,6 +207,11 @@ BeforeAll {
             '\bFROM DmMessages\b' { return [pscustomobject]@{ Messages = $fake.DmMessages; Conversations = $fake.DmConversations; Kept = $fake.DmKept } }
             '^UPDATE DmMessages SET DeletedAt = @stamp' { return $fake.DmMessages }
             '^UPDATE DmMessages SET DeletedAt = NULL' { return $fake.DmBack }
+            '^SELECT CASE WHEN OBJECT_ID\(N''dbo\.EvaluatorNotes''\) IS NULL THEN 0 ELSE 1 END$' { return $(if ($fake.NotesTable) { 1 } else { 0 }) }
+            '\b(FROM|UPDATE) EvaluatorNotes\b' { if (-not $fake.NotesTable) { throw "Invalid object name 'EvaluatorNotes'." } }
+            '\bFROM EvaluatorNotes\b' { return [pscustomobject]@{ Notes = $fake.Notes; Kept = $fake.NotesKept } }
+            '^UPDATE EvaluatorNotes SET DeletedAt = @stamp' { return $fake.Notes }
+            '^UPDATE EvaluatorNotes SET DeletedAt = NULL' { return $fake.NotesBack }
             default { throw "Unexpected SQL: $Sql" }
         }
     }
@@ -226,7 +242,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1, [int] $Starter = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1, [int] $Starter = -1, [int] $Notes = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -239,6 +255,7 @@ BeforeAll {
         if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
         if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
         if ($Dm -ge 0) { $manifest['dmMessagesArchived'] = $Dm }
+        if ($Notes -ge 0) { $manifest['evaluatorNotesArchived'] = $Notes }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path
         return $path
     }
@@ -1246,8 +1263,8 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         Invoke-Clear | Out-Null
         Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 1 -Weather 2 -WeatherAlerts 3) } | Out-Null
 
-        # The DM table check (a catalog read, no rows) is the one other statement that names no exercise.
-        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' -and $_.Sql -cne $script:DmTableCheckSql }) {
+        # The DM and evaluator-notes table checks (catalog reads, no rows) are the other statements that name no exercise.
+        foreach ($call in $global:ClearFake.Calls | Where-Object { $_.Sql -notmatch '^SELECT (@@SERVERNAME|Id FROM Exercises)' -and $_.Sql -cne $script:DmTableCheckSql -and $_.Sql -cne $script:NotesTableCheckSql }) {
             $call.Sql | Should -Match 'ExerciseId = @ex' -Because $call.Sql
             $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
         }
@@ -1446,7 +1463,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
         It 'the clear first asks for the table with a pinned catalog read, outside the transaction' {
             Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
 
-            $check = @(Get-Call 'OBJECT_ID')
+            $check = @(Get-Call 'OBJECT_ID\(N''dbo\.DmMessages''\)')
             $check.Count | Should -Be 1
             $check[0].Sql | Should -BeExactly $script:DmTableCheckSql
             $check[0].Scalar | Should -BeTrue
@@ -1476,7 +1493,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
 
             $run.Error | Should -BeNullOrEmpty
             $run.Code | Should -Be 0
-            $check = @(Get-Call 'OBJECT_ID')
+            $check = @(Get-Call 'OBJECT_ID\(N''dbo\.DmMessages''\)')
             $check.Count | Should -Be 1
             [object]::ReferenceEquals($check[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
             Get-Call '^UPDATE DmMessages' | Should -BeNullOrEmpty
@@ -1490,7 +1507,192 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
         It 'a restore whose manifest archived no messages does not even ask for the table' {
             Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Dm 0) } | Out-Null
 
-            Get-Call 'OBJECT_ID' | Should -BeNullOrEmpty
+            Get-Call 'OBJECT_ID\(N''dbo\.DmMessages''\)' | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: evaluator notes (evaluator-tools 02)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        $global:ClearFake.Notes = 5
+        $global:ClearFake.NotesKept = 2
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll { Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue }
+
+    It '-WhatIf reports the notes to archive and the ones kept (created since -Before), and changes nothing' {
+        $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+        $run.Text | Should -Match 'Evaluator notes to archive:\s+5\s+\(kept, created since: 2\)'
+        $run.Text | Should -Match 'WhatIf: nothing changed\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Not -Contain 'begin'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'the preview is one pinned read of this exercise''s live notes, split at -Before (the cut-off)' {
+        Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+        $preview = @(Get-Call '\bFROM EvaluatorNotes\b')
+        $preview.Count | Should -Be 1
+        Format-Sql $preview[0].Sql | Should -BeExactly (Format-Sql @'
+SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Notes,
+       COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept
+FROM EvaluatorNotes
+WHERE ExerciseId = @ex AND DeletedAt IS NULL
+'@)
+        $preview[0].Parameters.Count | Should -Be 2
+        $preview[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $preview[0].Parameters['@before'] | Should -Be $script:Before
+    }
+
+    It 'archives with a pinned UPDATE (this exercise, live, created before -Before), in the posts'' transaction and with their stamp, before the commit' {
+        $run = Invoke-Clear
+
+        $fake = $global:ClearFake
+        $archive = @(Get-Call '^UPDATE EvaluatorNotes')
+        $archive.Count | Should -Be 1
+        Format-Sql $archive[0].Sql | Should -BeExactly 'UPDATE EvaluatorNotes SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+        $archive[0].Sql | Should -Not -Match 'Version' -Because 'EvaluatorNote has no Version column; the app''s removal stamps DeletedAt only'
+        $archive[0].NonQuery | Should -BeTrue
+        $archive[0].Parameters.Count | Should -Be 3
+        $archive[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $archive[0].Parameters['@before'] | Should -Be $script:Before
+        $archive[0].Parameters['@stamp'] | Should -Be (Get-Call '^UPDATE Posts SET DeletedAt = @stamp')[0].Parameters['@stamp']
+        [object]::ReferenceEquals($archive[0].Transaction, $fake.Transaction) | Should -BeTrue
+        $log = @($fake.Log)
+        [array]::IndexOf($log, ($log | Where-Object { $_ -match '^UPDATE EvaluatorNotes' })) | Should -BeLessThan ([array]::IndexOf($log, 'commit'))
+
+        (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).evaluatorNotesArchived | Should -Be 5
+        $run.Text | Should -Match 'Archived 5 evaluator note\(s\)\.'
+    }
+
+    It 'this exercise only: every statement on EvaluatorNotes names this exercise, and none is a DELETE' {
+        Invoke-Clear | Out-Null
+        $global:ClearFake.NotesBack = 5
+        Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -Notes 5) } | Out-Null
+
+        $onNotes = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bEvaluatorNotes\b' -and $_.Sql -cne $script:NotesTableCheckSql })
+        $onNotes.Count | Should -Be 3      # preview, archive; then the restore
+        foreach ($call in $onNotes) {
+            $call.Sql | Should -Match 'WHERE ExerciseId = @ex AND' -Because $call.Sql
+            $call.Parameters['@ex'] | Should -Be $script:ExerciseId -Because $call.Sql
+        }
+        @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty
+    }
+
+    It 'notes alone are enough to clear, and a second run then finds nothing' {
+        $fake = $global:ClearFake
+        $fake.OldPosts = 0; $fake.Drafts = @(); $fake.VetoedDrafts = @(); $fake.ImportedItems = @(); $fake.ArchivedItems = @()
+
+        (Invoke-Clear).Text | Should -Match 'Archived 5 evaluator note\(s\)\.'
+        $fake.Notes = 0; $fake.Calls.Clear()
+        (Invoke-Clear).Text | Should -Match 'Nothing to clear\.'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+    }
+
+    It 'only notes created since -Before (kept): no UPDATE on EvaluatorNotes, and the manifest records 0' {
+        $global:ClearFake.Notes = 0
+
+        $run = Invoke-Clear
+
+        $run.Text | Should -Match 'Evaluator notes to archive:\s+0\s+\(kept, created since: 2\)'
+        Get-Call '^UPDATE EvaluatorNotes' | Should -BeNullOrEmpty
+        (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).evaluatorNotesArchived | Should -Be 0
+    }
+
+    It 'a failing note archive rolls the whole clear back and leaves no manifest' {
+        $global:ClearFake.Fail = '^UPDATE EvaluatorNotes SET DeletedAt = @stamp'
+
+        (Invoke-Clear -AllowError).Error | Should -Not -BeNullOrEmpty
+        $global:ClearFake.Log | Should -Contain 'rollback'
+        $global:ClearFake.Log | Should -Not -Contain 'commit'
+        Get-Manifest | Should -BeNullOrEmpty
+    }
+
+    It 'a restore un-archives this exercise''s notes of that run''s stamp (DeletedAt = @stamp back to NULL), in the restore''s transaction' {
+        $global:ClearFake.NotesBack = 5
+
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Notes 5) }
+
+        $restore = @(Get-Call '^UPDATE EvaluatorNotes SET DeletedAt = NULL')
+        $restore.Count | Should -Be 1
+        Format-Sql $restore[0].Sql | Should -BeExactly 'UPDATE EvaluatorNotes SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+        $restore[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $restore[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+        [object]::ReferenceEquals($restore[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        $global:ClearFake.Log | Should -Contain 'commit'
+        $run.Text | Should -Match 'Restored 5 of 5 evaluator note\(s\)\.'
+    }
+
+    It 'says so when fewer notes come back than the run archived' {
+        $global:ClearFake.NotesBack = 3
+
+        (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Notes 5) }).Text | Should -Match 'Restored 3 of 5 evaluator note\(s\)\.'
+    }
+
+    It 'a manifest without evaluatorNotesArchived (an older one), or with 0, runs no note statement and does not ask for the table' -ForEach @(@{ Notes = -1 }, @{ Notes = 0 }) {
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Notes $Notes) }
+
+        Get-Call '\bEvaluatorNotes\b' | Should -BeNullOrEmpty
+        $run.Text | Should -Not -Match 'evaluator note'
+    }
+
+    Context 'No EvaluatorNotes table (the migration is not applied yet)' {
+        BeforeEach { $global:ClearFake.NotesTable = $false }
+
+        It 'the clear first asks for the table with a pinned catalog read, outside the transaction' {
+            Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+            $check = @(Get-Call 'OBJECT_ID\(N''dbo\.EvaluatorNotes''\)')
+            $check.Count | Should -Be 1
+            $check[0].Sql | Should -BeExactly $script:NotesTableCheckSql
+            $check[0].Scalar | Should -BeTrue
+            $check[0].Transaction | Should -BeNullOrEmpty
+        }
+
+        It '-WhatIf reports 0 evaluator notes and says why, runs no note statement, and still previews the rest' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'Evaluator notes to archive:\s+0\s+\(no EvaluatorNotes table visible to this login: the evaluator-notes migration may not be applied yet\)'
+            $run.Text | Should -Match 'Direct messages to archive'
+            $run.Text | Should -Match 'WhatIf: nothing changed\.'
+            Get-Call '\bEvaluatorNotes\b' | Where-Object Sql -CNE $script:NotesTableCheckSql | Should -BeNullOrEmpty
+        }
+
+        It 'a clear archives the rest, commits, runs no note statement, records 0 and says why (does not fail)' {
+            $run = Invoke-Clear
+
+            $run.Error | Should -BeNullOrEmpty
+            Get-Call '\bEvaluatorNotes\b' | Where-Object Sql -CNE $script:NotesTableCheckSql | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'commit'
+            (Get-Call '^UPDATE Posts SET DeletedAt = @stamp').Count | Should -Be 1
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).evaluatorNotesArchived | Should -Be 0
+            $run.Text | Should -Match 'Archived 0 evaluator notes \(no EvaluatorNotes table visible to this login: the evaluator-notes migration may not be applied yet\)\.'
+        }
+
+        It 'a restore whose manifest archived notes warns and skips them, and restores and commits the rest (exit 0)' {
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Notes 5) }
+
+            $run.Error | Should -BeNullOrEmpty
+            $run.Code | Should -Be 0
+            $check = @(Get-Call 'OBJECT_ID\(N''dbo\.EvaluatorNotes''\)')
+            $check.Count | Should -Be 1
+            [object]::ReferenceEquals($check[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            Get-Call '^UPDATE EvaluatorNotes' | Should -BeNullOrEmpty
+            (Get-Call '^UPDATE Posts SET DeletedAt = NULL').Count | Should -Be 1
+            $global:ClearFake.Log | Should -Contain 'commit'
+            $run.Text | Should -Match 'Evaluator notes: NOT restored\. The manifest archived 5 note\(s\), but there is no EvaluatorNotes table visible to this login: the evaluator-notes migration may not be applied yet\. Skipped; the rest of the restore is done\.'
         }
     }
 }

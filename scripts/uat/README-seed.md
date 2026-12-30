@@ -52,7 +52,7 @@ It is safe to run twice in a row.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
 3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, weather products and alerts,
-   and direct messages archived, stale drafts vetoed).
+   direct messages and evaluator notes archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
@@ -108,6 +108,12 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   the `DmMessages` table the clear reports 0 direct messages and says why, and a restore skips them with a warning.
   That restore still ends with exit code 0, because everything else it holds is restored and committed (unlike a
   refused news restore, which ends with 2).
+- **Evaluator notes (step 3):** every evaluator note of the exercise written before the clear is archived
+  (`EvaluatorNotes.DeletedAt`, nothing deleted), so a rehearsal's observations do not carry into the show's
+  evaluation. A note an evaluator removed in the app stays removed after an undo; the undo brings back only that
+  clear's notes. `-WhatIf` counts them, with the ones kept (written since). Until the evaluator-notes migration is
+  on the target there is no `EvaluatorNotes` table: the clear reports 0 evaluator notes and says why, and a restore
+  skips them with a warning (exit code 0), as for direct messages.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the

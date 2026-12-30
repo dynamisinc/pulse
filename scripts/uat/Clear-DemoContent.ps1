@@ -5,7 +5,7 @@
     Clears old rehearsal content from Pulse UAT so the demo opens fresh. Reversible.
 
 .DESCRIPTION
-    Six things a rehearsal leaves behind get in the way of the show:
+    Seven things a rehearsal leaves behind get in the way of the show:
       - Posts. The participant feed shows every post ever made in the exercise, newest first.
       - Engine drafts. The review queue keeps every queued or held draft across restarts, and "Batch approve"
         would publish them.
@@ -19,6 +19,8 @@
         warning or draft stays on the page, and an active warning stays on every participant's alert bar.
       - Direct messages (SOC-060). Every participant's inbox, and the staff view, list each conversation with its
         latest message, so a rehearsal's messages would still be there on demo day.
+      - Evaluator notes (evaluator-tools 02). The evaluators' notes on the live timeline would carry a rehearsal's
+        observations into the show's evaluation.
 
     This script:
       1. ARCHIVES posts created (wall clock) before -Before (default: now) by setting Posts.DeletedAt. The
@@ -81,9 +83,15 @@
          where no DmMessages table is visible to the login (no DirectMessages migration, or no permission on the
          table: OBJECT_ID returns NULL for both) it reports 0 direct messages, says why, and
          runs no DM statement; a restore there warns and skips the messages.
-      7. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
+      7. ARCHIVES the exercise's EVALUATOR NOTES (EvaluatorNotes) created (wall clock) before -Before, by setting
+         EvaluatorNotes.DeletedAt, as the app's own note removal does (the row is kept; the central soft-delete
+         filter hides it from the timeline). The table has no Version column, so nothing else is written. On a
+         database where no EvaluatorNotes table is visible to the login (the evaluator-notes migration not applied
+         yet, or no permission on the table) it reports 0 evaluator notes, says why, and runs no note statement; a
+         restore there warns and skips the notes.
+      8. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
          vetoed and the items it archived, and the numbers of news articles, starter stories freed, weather
-         products, weather alerts and direct messages) under
+         products, weather alerts, direct messages and evaluator notes) under
          $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
          -RestoreManifest to put everything back. A restore refuses a manifest from another database. An
          archived item whose Inject # a live item holds by then (a newer import) stays archived and is
@@ -319,6 +327,21 @@ $RestoreDmSql = 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex A
 # login with no permission on the table, so the messages say "not visible to this login", not "not migrated".
 $DmTableSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
+# Evaluator notes (evaluator-tools 02, #235). Every statement keeps "this exercise". The app's removal stamps
+# DeletedAt and nothing else (EvaluatorNote has no Version column), so this does the same; a restore by stamp puts back
+# exactly this run's notes, so a note an evaluator removed in the app stays removed. The table may not exist yet (these
+# scripts can merge before the migration), so the note part first asks whether it is there, as the DM part does.
+$NotesSql = @'
+SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Notes,
+       COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept
+FROM EvaluatorNotes
+WHERE ExerciseId = @ex AND DeletedAt IS NULL
+'@
+$ArchiveNotesSql = 'UPDATE EvaluatorNotes SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+$RestoreNotesSql = 'UPDATE EvaluatorNotes SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp'
+$NotesTableSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.EvaluatorNotes') IS NULL THEN 0 ELSE 1 END"
+$NotesMissingText = 'no EvaluatorNotes table visible to this login: the evaluator-notes migration may not be applied yet'
+
 function Open-DemoDatabase {
     <# Opens the connection: an Entra token from your az login, or -ConnectionString as given. #>
     if ($ConnectionString) {
@@ -446,6 +469,13 @@ try {
             $dmTableMissing = [int] (Invoke-Sql $DmTableSql -Transaction $transaction -Scalar) -eq 0
             if (-not $dmTableMissing) { $dmBack = Invoke-Sql $RestoreDmSql @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery }
         }
+        # Evaluator notes: the same. A manifest written before this script archived them has no count.
+        $notesBack = 0
+        $notesTableMissing = $false
+        if ([int] $manifest.evaluatorNotesArchived -gt 0) {
+            $notesTableMissing = [int] (Invoke-Sql $NotesTableSql -Transaction $transaction -Scalar) -eq 0
+            if (-not $notesTableMissing) { $notesBack = Invoke-Sql $RestoreNotesSql @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery }
+        }
         $transaction.Commit()
         Write-Host "Restored $posts post(s), $drafts draft(s) and $items imported run-sheet item(s) from $RestoreManifest." -ForegroundColor Green
         if ([int] $manifest.newsArchived -gt 0) {
@@ -472,6 +502,12 @@ try {
         }
         elseif ([int] $manifest.dmMessagesArchived -gt 0) {
             Write-Host "  Restored $dmBack of $([int] $manifest.dmMessagesArchived) direct message(s)." -ForegroundColor $(if ($dmBack -eq [int] $manifest.dmMessagesArchived) { 'Green' } else { 'Yellow' })
+        }
+        if ([int] $manifest.evaluatorNotesArchived -gt 0 -and $notesTableMissing) {
+            Write-Host "  Evaluator notes: NOT restored. The manifest archived $([int] $manifest.evaluatorNotesArchived) note(s), but there is $NotesMissingText. Skipped; the rest of the restore is done." -ForegroundColor Yellow
+        }
+        elseif ([int] $manifest.evaluatorNotesArchived -gt 0) {
+            Write-Host "  Restored $notesBack of $([int] $manifest.evaluatorNotesArchived) evaluator note(s)." -ForegroundColor $(if ($notesBack -eq [int] $manifest.evaluatorNotesArchived) { 'Green' } else { 'Yellow' })
         }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
         if ($newsRefused) {
@@ -520,6 +556,10 @@ try {
     $dmPreview = if ($dmTableMissing) { [pscustomobject]@{ Messages = 0; Conversations = 0; Kept = 0 } }
     else { @(Invoke-Sql $DmMessagesSql @{ '@ex' = $exerciseId; '@before' = $Before })[0] }
     $dmCount = [int] $dmPreview.Messages
+    $notesTableMissing = [int] (Invoke-Sql $NotesTableSql -Scalar) -eq 0
+    $notesPreview = if ($notesTableMissing) { [pscustomobject]@{ Notes = 0; Kept = 0 } }
+    else { @(Invoke-Sql $NotesSql @{ '@ex' = $exerciseId; '@before' = $Before })[0] }
+    $notesCount = [int] $notesPreview.Notes
 
     Write-Host "Exercise $exerciseId ($ApiHost) on $here; current storyline $current"
     Write-Host "  Posts to archive (created before $($Before.ToString('u'))): $postCount   (kept: $keptPosts)"
@@ -552,9 +592,11 @@ try {
     Write-Host "  Weather alerts to archive:                                 $weatherAlertCount   (not cleared yet: $([int] $weatherAlerts.NotCleared))"
     if ($dmTableMissing) { Write-Host "  Direct messages to archive:                                0   (no DmMessages table visible to this login: the DirectMessages migration may not be applied)" -ForegroundColor Yellow }
     else { Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))" }
+    if ($notesTableMissing) { Write-Host "  Evaluator notes to archive:                                0   ($NotesMissingText)" -ForegroundColor Yellow }
+    else { Write-Host "  Evaluator notes to archive:                                $notesCount   (kept, created since: $([int] $notesPreview.Kept))" }
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
-    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $starterRows.Count -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
+    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $starterRows.Count -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0 -and $notesCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
 
     # Microsecond-truncated so the stamp round-trips exactly through datetimeoffset(7) and the manifest.
     $stamp = [DateTimeOffset]::FromUnixTimeMilliseconds([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -581,6 +623,8 @@ try {
     if ($weatherAlertCount -gt 0) { $weatherAlertsArchived = Invoke-Sql $ArchiveWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
     $dmArchived = 0
     if ($dmCount -gt 0) { $dmArchived = Invoke-Sql $ArchiveDmSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@before' = $Before } -Transaction $transaction -NonQuery }
+    $notesArchived = 0
+    if ($notesCount -gt 0) { $notesArchived = Invoke-Sql $ArchiveNotesSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@before' = $Before } -Transaction $transaction -NonQuery }
 
     $folder = Join-Path $env:LOCALAPPDATA 'Pulse\demo-restore'
     New-Item -ItemType Directory -Force $folder | Out-Null
@@ -597,6 +641,7 @@ try {
         weatherArchived       = [int] $weatherArchived
         weatherAlertsArchived = [int] $weatherAlertsArchived
         dmMessagesArchived    = [int] $dmArchived
+        evaluatorNotesArchived = [int] $notesArchived
     } | ConvertTo-Json -Depth 4 | Set-Content $manifestPath
     $committing = $true
     $transaction.Commit()
@@ -612,6 +657,8 @@ try {
     if ($starterRetagged -gt 0) { Write-Host "Freed $starterRetagged archived Portal starter stor$(if ($starterRetagged -eq 1) { 'y' } else { 'ies' }) (source retagged): Portal set-up's Seed starter stories adds a fresh set, timed from the clock when it runs." -ForegroundColor Green }
     Write-Host "Archived $weatherArchived weather product(s) and $weatherAlertsArchived weather alert(s)." -ForegroundColor Green
     Write-Host "Archived $dmArchived direct message(s)." -ForegroundColor Green
+    if ($notesTableMissing) { Write-Host "Archived 0 evaluator notes ($NotesMissingText)." -ForegroundColor Yellow }
+    else { Write-Host "Archived $notesArchived evaluator note(s)." -ForegroundColor Green }
     Write-Host "Undo with:  $undo"
     Write-Host 'Refresh the participant and console tabs to see the cleared state.'
 }
