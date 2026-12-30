@@ -179,7 +179,35 @@ Pulse refuses in two cases, and says so in the dialog:
 **Delete or archive?** Delete is for an exercise that never ran. Archive is for one that did: it stays in the list,
 and its report and exports are kept.
 
-> **Not yet available:** duplicating an exercise.
+### Duplicating an exercise
+
+Duplicate an exercise to run it again. Pulse makes a new exercise in **Build** with its own hostname. The original keeps
+its run and is not changed, so you can duplicate an exercise in any state.
+
+1. In the exercise's row, select **Duplicate**. An organization administrator or a planner of that exercise can.
+2. Enter a name for the new exercise and select **Duplicate**. A large media library can take a minute.
+3. Read the summary. It says what was copied and what needs another look.
+
+| Copied | Not copied |
+|--------|------------|
+| Settings, branding, exercise markings and sign-in methods | Participants, their own personas, links, daily words and passwords |
+| The staff team, including the lead controller | The group link, the view-only code and the Cadence connection |
+| Personas with their pictures, white-noise posts and the AI scenario | Posts, replies, reactions and direct messages from the run |
+| Posts and follows staff made while the exercise was in **Build** | Posts staff wrote after the exercise was staged |
+| The run sheet, with every item waiting to be fired again | The record of what was fired and when |
+| News, press and weather that staff prepared before the start, and outlets, zones and the portal | Stories written during the run, corrections and active alerts |
+
+In the new exercise, check these before you stage it:
+
+- **The start time.** It is the original's. Change it under **Exercise Settings > Identity & schedule**, and check the
+  times of scheduled stories.
+- **Participants.** Import or add them again.
+- **Prepared stories.** One published before the start stays published. One published during the run is a draft again,
+  or scheduled again if it was on a timer.
+- **Run sheet replies.** An item that answered a post from the run becomes a new post, with a note on the item.
+
+Posts that staff wrote by hand in **Build** before this update are not marked as opening posts, so they are not copied.
+A persona's backdated history is.
 
 ## People directory
 
@@ -1256,6 +1284,7 @@ Work through this list the day before the exercise and again on the morning.
    of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
+5. **To run it again,** duplicate it. See [Duplicating an exercise](#duplicating-an-exercise).
 
 The post export and the report do not yet leave out practice exercises. If this was a rehearsal, label
 and file its downloads separately. See [Practice mode](#practice-mode).

@@ -55,6 +55,7 @@ public sealed class FilterBypassCompositionSweepTests
         ("Features/CadenceLink/CadenceLinkMiddleware.cs", "CadenceLinkKeys+People", "People has no global filter; the key row is found by a unique secret hash"),
         ("Features/CadenceLink/CadenceSignOnService.cs", "Enrollments+StaffUsers", OrgJoin),
         ("Features/DirectMessages/Staff/StaffDmSendService.cs", "DmConversations+DmMessage", "the conversation subquery restates ExerciseId"),
+        ("Features/ExerciseLifecycleAdmin/ExerciseCopier.cs", "TEntity", "the reader of one table of the copied exercise: it restates ExerciseId, and each caller runs it on its own"),
         ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", "Enrollments+Exercises", OrgJoin),
         ("Features/ExerciseLifecycleAdmin/ExerciseRowSet.cs", "Accounts+CredentialTokens", "the accounts subquery restates ExerciseId, and nothing else is read"),
         ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", "Enrollments+Exercises+StaffUsers", OrgJoin),

@@ -30,6 +30,7 @@ import {
   archiveOrgExercise,
   unarchiveOrgExercise,
   deleteOrgExercise,
+  duplicateOrgExercise,
   getOrgExercises,
   renameOrgExercise,
 } from '../services/orgExercisesService'
@@ -53,6 +54,7 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
     archiveOrgExercise: vi.fn(),
     unarchiveOrgExercise: vi.fn(),
     deleteOrgExercise: vi.fn(),
+    duplicateOrgExercise: vi.fn(),
   }
 })
 
@@ -82,6 +84,7 @@ const mockList = vi.mocked(getOrgExercises)
 const mockRename = vi.mocked(renameOrgExercise)
 const mockArchive = vi.mocked(archiveOrgExercise)
 const mockRestore = vi.mocked(unarchiveOrgExercise)
+const mockDuplicate = vi.mocked(duplicateOrgExercise)
 const mockDelete = vi.mocked(deleteOrgExercise)
 
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
@@ -363,6 +366,83 @@ describe('the Delete dialog (#581)', () => {
     const alert = await within(dialog).findByRole('alert')
     expect(alert).toHaveTextContent('The exercise was not deleted.')
     expect(alert).toHaveTextContent(words)
+  })
+})
+
+describe('the Duplicate dialog (#76)', () => {
+  const COPY: OrgExercise = { exerciseId: 'ex-n', name: 'Spring run', status: 'build' }
+  const COPIED = {
+    personas: 12, posts: 1, stories: 3, runSheetItems: 20, runSheetItemsLeftOut: 0, repliesToFix: 0, filesMissing: 0,
+  }
+
+  async function openDuplicate(user: ReturnType<typeof userEvent.setup>) {
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    await user.click(screen.getByRole('button', { name: `Duplicate ${COMPLETED.name}` }))
+    return screen.findByTestId('duplicate-exercise-dialog')
+  }
+
+  it('is offered in every state, and not to a controller', async () => {
+    const { unmount } = renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.getAllByRole('button', { name: /^Duplicate / })).toHaveLength(PORTFOLIO.length)
+    unmount()
+
+    mockList.mockResolvedValue(PORTFOLIO.map(row => ({ ...row, canManage: true })))
+    setStubSession({ role: 'controller', isLead: true })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Duplicate / })).not.toBeInTheDocument()
+  })
+
+  it('suggests a name, copies, lists the new row and says what the copy holds', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockResolvedValue({ exercise: COPY, copied: COPIED })
+    const dialog = await openDuplicate(user)
+    const input = within(dialog).getByRole('textbox', { name: /Name of the new exercise/ })
+    expect(input).toHaveValue(`Copy of ${COMPLETED.name}`)
+    await user.clear(input)
+    expect(within(dialog).getByTestId('duplicate-exercise-confirm')).toBeDisabled()
+    await user.type(input, ' Spring run ')
+
+    mockList.mockResolvedValue([...PORTFOLIO, COPY])
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    const done = await within(dialog).findByTestId('duplicate-exercise-done')
+    expect(mockDuplicate).toHaveBeenCalledWith(COMPLETED.exerciseId, 'Spring run')
+    expect(done).toHaveTextContent('12 personas, 1 opening post, 3 stories and 20 run sheet items')
+    expect(within(dialog).queryByRole('list')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
+    expect(await screen.findByTestId('org-exercise-row-ex-n')).toBeInTheDocument()
+  })
+
+  it('lists what has to be checked in the copy', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockResolvedValue({
+      exercise: COPY,
+      copied: { ...COPIED, runSheetItemsLeftOut: 1, repliesToFix: 2, filesMissing: 3 },
+    })
+    const dialog = await openDuplicate(user)
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    const lines = (await within(dialog).findAllByRole('listitem')).map(line => line.textContent)
+    expect(lines).toEqual([
+      expect.stringContaining('1 run sheet item was left out'),
+      expect.stringContaining('2 run sheet replies'),
+      expect.stringContaining('3 pictures or files could not be copied'),
+    ])
+  })
+
+  it('keeps the name and says so when the copy is refused, and re-reads the list', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockRejectedValue(new OrgExerciseError('Failed'))
+    const dialog = await openDuplicate(user)
+    const reads = mockList.mock.calls.length
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The exercise was not duplicated.')
+    expect(within(dialog).getByTestId('duplicate-exercise-input')).toHaveValue(`Copy of ${COMPLETED.name}`)
+    expect(mockList.mock.calls.length).toBeGreaterThan(reads)
   })
 })
 

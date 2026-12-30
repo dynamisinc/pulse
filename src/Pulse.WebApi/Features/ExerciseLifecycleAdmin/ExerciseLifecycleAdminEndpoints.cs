@@ -87,6 +87,9 @@ public static class ExerciseLifecycleAdminEndpoints
     /// </summary>
     public const string DeleteExerciseRoute = "/api/org/exercises/{exerciseId:guid}/delete";
 
+    /// <summary>The copy route (#76): makes a new exercise from the prepared part of this one.</summary>
+    public const string DuplicateExerciseRoute = "/api/org/exercises/{exerciseId:guid}/duplicate";
+
     /// <summary>
     /// The EXPLICIT allow-list of org-tier ENDPOINTS that take a route parameter (story 22), keyed by
     /// (HTTP method, route template) so a new verb on an existing path is a new entry, not a free ride. Every entry
@@ -104,6 +107,7 @@ public static class ExerciseLifecycleAdminEndpoints
             ("POST", ArchiveExerciseRoute),
             ("POST", UnarchiveExerciseRoute),
             ("POST", DeleteExerciseRoute),
+            ("POST", DuplicateExerciseRoute),
         };
 
     /// <summary>
@@ -165,6 +169,10 @@ public static class ExerciseLifecycleAdminEndpoints
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
         endpoints.MapPost(DeleteExerciseRoute, DeleteExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+
+        // ADMIN-IDENTITY-MODEL §5.5 (signed off): a planner of the source, or an org admin.
+        endpoints.MapPost(DuplicateExerciseRoute, DuplicateExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
         return endpoints;
@@ -238,6 +246,14 @@ public static class ExerciseLifecycleAdminEndpoints
     /// Maps a row-action result to a status. <c>NotFound</c> is a BARE 404 with no body, the same for another
     /// customer's exercise as for an id that never existed, so the response discloses nothing about either.
     /// </summary>
+    private static async Task<IResult> DuplicateExerciseAsync(
+        Guid exerciseId,
+        [FromBody] DuplicateExerciseRequest? request,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.DuplicateAsync(exerciseId, request, cancellationToken), siteUrls);
+
     private static IResult ToResult(ExerciseManagementResult result, JoinUrlBuilder siteUrls) => result.Outcome switch
     {
         ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(AddSite(exercise, siteUrls)),
@@ -252,6 +268,9 @@ public static class ExerciseLifecycleAdminEndpoints
         ExerciseManagementOutcome.NotDeletable => Results.Conflict(
             new ExerciseActionConflictDto { Reason = result.Error! }),
         ExerciseManagementOutcome.Deleted => Results.NoContent(),
+        ExerciseManagementOutcome.Duplicated when result is { Exercise: { } copy, Copied: { } copied } => Results.Json(
+            new DuplicateExerciseResponseDto { Exercise = AddSite(copy, siteUrls)!, Copied = copied },
+            statusCode: StatusCodes.Status201Created),
 
         // Unreachable: an Ok outcome always carries a row. Fail closed rather than 200 an empty body.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),

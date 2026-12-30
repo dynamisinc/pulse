@@ -9,6 +9,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
@@ -66,6 +67,9 @@ public sealed partial class ExerciseManagementService
     private readonly DeletedExerciseSignal? _deletedExercises;
     private readonly IExerciseClockPersistence? _clock;
     private readonly ISessionConnectionRevoker? _connections;
+    private readonly ExerciseCreationService? _creation;
+    private readonly IMediaStore? _mediaStore;
+    private readonly IMediaBlobReader? _mediaReader;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -77,13 +81,19 @@ public sealed partial class ExerciseManagementService
     /// <param name="clock">The exercise clock; a deleted exercise's is cleared.</param>
     /// <param name="deletedExercises">Wakes the clean-up of a deleted exercise's files.</param>
     /// <param name="connections">Closes the live connections of a deleted exercise's sessions.</param>
+    /// <param name="creation">Creates the new exercise of a copy.</param>
+    /// <param name="mediaStore">Stores the copy's files.</param>
+    /// <param name="mediaReader">Reads the files being copied.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
         ExerciseLifecycleService lifecycle,
         IExerciseClock? clock = null,
         DeletedExerciseSignal? deletedExercises = null,
-        ISessionConnectionRevoker? connections = null)
+        ISessionConnectionRevoker? connections = null,
+        ExerciseCreationService? creation = null,
+        IMediaStore? mediaStore = null,
+        IMediaBlobReader? mediaReader = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -95,6 +105,9 @@ public sealed partial class ExerciseManagementService
         _clock = clock as IExerciseClockPersistence;
         _deletedExercises = deletedExercises;
         _connections = connections;
+        _creation = creation;
+        _mediaStore = mediaStore;
+        _mediaReader = mediaReader;
     }
 
     /// <summary>
@@ -408,6 +421,9 @@ public enum ExerciseManagementOutcome
 
     /// <summary>The exercise was deleted (204).</summary>
     Deleted,
+
+    /// <summary>A new exercise was made from this one (201).</summary>
+    Duplicated,
 }
 
 /// <summary>The result of a rename or archive. Only <see cref="ExerciseManagementOutcome.Ok"/> carries a row.</summary>
@@ -428,6 +444,9 @@ public sealed class ExerciseManagementResult
 
     /// <summary>The human-readable reason on <see cref="ExerciseManagementOutcome.Invalid"/>.</summary>
     public string? Error { get; }
+
+    /// <summary>What a copy brought over; only on <see cref="ExerciseManagementOutcome.Duplicated"/>.</summary>
+    public ExerciseCopySummary? Copied { get; private init; }
 
     /// <summary>An applied action.</summary>
     /// <param name="exercise">The updated row.</param>
@@ -479,4 +498,11 @@ public sealed class ExerciseManagementResult
     /// <returns>The success.</returns>
     public static ExerciseManagementResult Deleted() =>
         new(ExerciseManagementOutcome.Deleted, null, null);
+
+    /// <summary>A new exercise was made.</summary>
+    /// <param name="exercise">The new exercise.</param>
+    /// <param name="copied">What it holds.</param>
+    /// <returns>The outcome.</returns>
+    public static ExerciseManagementResult Duplicated(OrgExerciseDto exercise, ExerciseCopySummary copied) =>
+        new(ExerciseManagementOutcome.Duplicated, exercise, null) { Copied = copied };
 }

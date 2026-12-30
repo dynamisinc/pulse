@@ -12,6 +12,7 @@
  *    Archive button at all: it is already archived, and its status cell says so.
  *  - **Restore** only on an ARCHIVED row and only for an org admin, behind
  *    `RestoreExerciseDialog` (#580).
+ *  - **Duplicate** on every row, in any state, behind `DuplicateExerciseDialog` (#76).
  *  - **Delete** only on a row in BUILD that never ran, behind `DeleteExerciseDialog` (#581), which
  *    types the exercise's name. The row goes with it, so focus moves to the table.
  *
@@ -36,7 +37,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBoxArchive, faPen, faRotateLeft, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faBoxArchive, faCopy, faPen, faRotateLeft, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { usePermissions } from '@/core/auth'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
@@ -44,6 +45,7 @@ import { sameExercise } from '@/features/staff/components/switcherShared'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { ArchiveExerciseDialog } from './ArchiveExerciseDialog'
 import { DeleteExerciseDialog } from './DeleteExerciseDialog'
+import { DuplicateExerciseDialog } from './DuplicateExerciseDialog'
 import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
 import { RestoreExerciseDialog } from './RestoreExerciseDialog'
@@ -68,7 +70,7 @@ export interface ExerciseRowActionsProps {
 
 /** One row's actions and the dialogs they open. See the module header. */
 export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsProps) {
-  const [open, setOpen] = useState<'rename' | 'archive' | 'restore' | 'delete' | null>(null)
+  const [open, setOpen] = useState<'rename' | 'duplicate' | 'archive' | 'restore' | 'delete' | null>(null)
   // Set by a successful archive or restore; consumed once the row reads the status it waits for.
   const [focusRenameOnceArchived, setFocusRenameOnceArchived] = useState<boolean | null>(null)
   // Set when the delete or restore dialog closes: a refusal re-reads the row, which can take the button with it.
@@ -83,6 +85,7 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   // plans some exercises). A backend that predates the field omits it: org admin manages all.
   const manages = exercise.canManage ?? permissions.role === 'orgAdmin'
   const canRename = manages && permissions.can('renameExercise')
+  const canDuplicate = manages && permissions.can('duplicateExercise')
   const canArchive = manages && permissions.can('archiveExercise')
   const canRestore = manages && permissions.can('unarchiveExercise')
   const canDelete = manages && permissions.can('deleteExercise')
@@ -140,6 +143,19 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
           sx={ACTION_BUTTON_SX}
         >
           Rename
+        </CobraSecondaryButton>
+      )}
+
+      {canDuplicate && (
+        <CobraSecondaryButton
+          type="button"
+          size="small"
+          startIcon={<FontAwesomeIcon icon={faCopy} aria-hidden="true" />}
+          onClick={() => setOpen('duplicate')}
+          aria-label={`Duplicate ${exercise.name}`}
+          sx={ACTION_BUTTON_SX}
+        >
+          Duplicate
         </CobraSecondaryButton>
       )}
 
@@ -206,6 +222,9 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
           }}
           onDeleted={onDeleted}
         />
+      )}
+      {open === 'duplicate' && (
+        <DuplicateExerciseDialog exercise={exercise} onClose={() => setOpen(null)} />
       )}
       {open === 'rename' && (
         <RenameExerciseDialog exercise={exercise} onClose={() => setOpen(null)} />

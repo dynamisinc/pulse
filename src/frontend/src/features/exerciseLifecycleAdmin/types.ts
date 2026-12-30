@@ -85,3 +85,22 @@ export interface CreateExerciseInput {
   /** An optional proposed host. Omitted/blank → the server allocates one. */
   readonly hostname?: string
 }
+
+/** What a duplicate holds, and what the planner has to look at (`ExerciseCopySummary`, #76). */
+export interface ExerciseCopySummary {
+  readonly personas: number
+  readonly posts: number
+  readonly stories: number
+  readonly runSheetItems: number
+  /** Items that needed something that is not copied: a participant's own account, a deleted story. */
+  readonly runSheetItemsLeftOut: number
+  /** Replies to a post of the earlier run, now ordinary posts. */
+  readonly repliesToFix: number
+  readonly filesMissing: number
+}
+
+/** The `POST /api/org/exercises/{id}/duplicate` success body. */
+export interface DuplicateExerciseResult {
+  readonly exercise: OrgExercise
+  readonly copied: ExerciseCopySummary
+}

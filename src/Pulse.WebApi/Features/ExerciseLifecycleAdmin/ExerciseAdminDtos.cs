@@ -190,3 +190,23 @@ public sealed class DeleteExerciseRequest
     [JsonPropertyName("confirmName")]
     public string? ConfirmName { get; init; }
 }
+
+/// <summary>Body of <c>POST /api/org/exercises/{exerciseId}/duplicate</c> (#76).</summary>
+public sealed class DuplicateExerciseRequest
+{
+    /// <summary>The new exercise's name; "Copy of" the source when left out.</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+}
+
+/// <summary>201 body of a copy: the new exercise and what it holds.</summary>
+public sealed class DuplicateExerciseResponseDto
+{
+    /// <summary>The new exercise, in Build.</summary>
+    [JsonPropertyName("exercise")]
+    public required OrgExerciseDto Exercise { get; init; }
+
+    /// <summary>What was copied, and what could not be.</summary>
+    [JsonPropertyName("copied")]
+    public required ExerciseCopySummary Copied { get; init; }
+}

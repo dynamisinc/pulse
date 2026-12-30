@@ -28,6 +28,17 @@ public sealed class ExerciseRowSetTests
     }
 
     [Fact]
+    public void EveryTableOfAnExercise_IsEitherCopiedWithIt_OrLeftBehindOnPurpose()
+    {
+        using var context = NewContext();
+        var owned = ExerciseRowSet.InDeleteOrder(context.Model).Select(type => type.ClrType).Concat(ExerciseRowSet.Kept).ToHashSet();
+
+        ExerciseCopier.CopiedTypes.Intersect(ExerciseCopier.LeftBehindTypes).Should().BeEmpty();
+        ExerciseCopier.CopiedTypes.Union(ExerciseCopier.LeftBehindTypes)
+            .Should().BeEquivalentTo(owned, "a copy of an exercise has to take or leave each table knowingly (#76)");
+    }
+
+    [Fact]
     public void EveryDependentGoesBeforeWhatItPointsAt()
     {
         using var context = NewContext();
