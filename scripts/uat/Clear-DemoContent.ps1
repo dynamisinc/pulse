@@ -84,8 +84,8 @@
          table: OBJECT_ID returns NULL for both) it reports 0 direct messages, says why, and
          runs no DM statement; a restore there warns and skips the messages.
       7. ARCHIVES the exercise's EVALUATOR NOTES (EvaluatorNotes) created (wall clock) before -Before, by setting
-         EvaluatorNotes.DeletedAt, as the app's own note removal does (the row is kept; the central soft-delete
-         filter hides it from the timeline). The table has no Version column, so nothing else is written. On a
+         EvaluatorNotes.DeletedAt (the row is kept; the central soft-delete filter hides it from the timeline). The
+         app has no note delete or edit, so this reset is the only thing that sets it. The table has no Version column, so nothing else is written. On a
          database where no EvaluatorNotes table is visible to the login (the evaluator-notes migration not applied
          yet, or no permission on the table) it reports 0 evaluator notes, says why, and runs no note statement; a
          restore there warns and skips the notes.
@@ -327,10 +327,10 @@ $RestoreDmSql = 'UPDATE DmMessages SET DeletedAt = NULL WHERE ExerciseId = @ex A
 # login with no permission on the table, so the messages say "not visible to this login", not "not migrated".
 $DmTableSql = "SELECT CASE WHEN OBJECT_ID(N'dbo.DmMessages') IS NULL THEN 0 ELSE 1 END"
 
-# Evaluator notes (evaluator-tools 02, #235). Every statement keeps "this exercise". The app's removal stamps
-# DeletedAt and nothing else (EvaluatorNote has no Version column), so this does the same; a restore by stamp puts back
-# exactly this run's notes, so a note an evaluator removed in the app stays removed. The table may not exist yet (these
-# scripts can merge before the migration), so the note part first asks whether it is there, as the DM part does.
+# Evaluator notes (evaluator-tools 02, #235). Every statement keeps "this exercise". The app has no note delete or edit:
+# EvaluatorNote is soft-deletable only so this reset can archive notes, by stamping DeletedAt (there is no Version
+# column). A restore by stamp puts back exactly this run's notes, not an earlier clear's. The table may not exist yet
+# (these scripts can merge before the migration), so the note part first asks whether it is there, as the DM part does.
 $NotesSql = @'
 SELECT COALESCE(SUM(CASE WHEN CreatedWallClock < @before THEN 1 ELSE 0 END), 0) AS Notes,
        COALESCE(SUM(CASE WHEN CreatedWallClock >= @before THEN 1 ELSE 0 END), 0) AS Kept

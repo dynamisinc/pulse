@@ -1563,7 +1563,7 @@ WHERE ExerciseId = @ex AND DeletedAt IS NULL
         $archive = @(Get-Call '^UPDATE EvaluatorNotes')
         $archive.Count | Should -Be 1
         Format-Sql $archive[0].Sql | Should -BeExactly 'UPDATE EvaluatorNotes SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
-        $archive[0].Sql | Should -Not -Match 'Version' -Because 'EvaluatorNote has no Version column; the app''s removal stamps DeletedAt only'
+        $archive[0].Sql | Should -Not -Match 'Version' -Because 'EvaluatorNote has no Version column: the archive stamps DeletedAt only'
         $archive[0].NonQuery | Should -BeTrue
         $archive[0].Parameters.Count | Should -Be 3
         $archive[0].Parameters['@ex'] | Should -Be $script:ExerciseId

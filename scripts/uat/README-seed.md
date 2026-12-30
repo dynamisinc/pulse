@@ -110,8 +110,8 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   refused news restore, which ends with 2).
 - **Evaluator notes (step 3):** every evaluator note of the exercise written before the clear is archived
   (`EvaluatorNotes.DeletedAt`, nothing deleted), so a rehearsal's observations do not carry into the show's
-  evaluation. A note an evaluator removed in the app stays removed after an undo; the undo brings back only that
-  clear's notes. `-WhatIf` counts them, with the ones kept (written since). Until the evaluator-notes migration is
+  evaluation. The app has no note delete, so the reset is the only thing that archives one; the undo brings back
+  only that clear's notes (by its stamp), not an earlier clear's. `-WhatIf` counts them, with the ones kept (written since). Until the evaluator-notes migration is
   on the target there is no `EvaluatorNotes` table: the clear reports 0 evaluator notes and says why, and a restore
   skips them with a warning (exit code 0), as for direct messages.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at

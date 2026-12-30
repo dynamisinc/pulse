@@ -175,7 +175,7 @@
     console could not do. The script also refuses, at runtime, any API path outside its allowlist. On a
     run-sheet item it only ever sends PUT (the re-point above): never fire, hold, delete or reorder.
 
-    DEMO WEEK. The participant app's scenario "now" is the server's scenario clock (GET /api/clock), which runs with
+    DEMO WEEK. The participant app's scenario "now" is the server's scenario clock (Test-DemoReady.ps1 check 9 reads it), which runs with
     the wall clock and which a runtime reset restarts at the time of the reset, and Trending counts the last
     12 hours, so the demo feed is seeded fresh on the morning: Clear-DemoContent.ps1, Reset-DemoState.ps1, then
     this script (README-seed.md has the run-of-show). Never leave the world FROZEN overnight: a frozen server
