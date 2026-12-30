@@ -825,6 +825,60 @@ namespace Pulse.WebApi.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.EvaluatorNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AnchorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid?>("AnchorPostId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AnchorScenarioTime")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("AuthorStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("observation");
+
+                    b.Property<DateTimeOffset>("CreatedScenarioTime")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedWallClock")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ExerciseId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExerciseId", "CreatedScenarioTime", "CreatedWallClock", "Id")
+                        .HasDatabaseName("IX_EvaluatorNotes_Timeline")
+                        .HasFilter("[DeletedAt] IS NULL");
+
+                    b.ToTable("EvaluatorNotes");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Exercise", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3035,6 +3089,15 @@ namespace Pulse.WebApi.Data.Migrations
                         .WithMany()
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.EvaluatorNote", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseRuntimeState", b =>

@@ -48,6 +48,7 @@ public sealed class RoleMatrixTests
     private const string PlannerOrController = "RAAARRRRR";
     private const string ControllerOnly = "RRAARRRRR";
     private const string LeadOnly = "RRRARRRRR";
+    private const string EvaluatorOnly = "RRRRARRRR";
     private const string StaffWorld = "AAAAARRRR";
     private const string ParticipantSim = "RRRRRAARR";
     private const string LiveAuthoring = "RRAARAARR";
@@ -470,6 +471,10 @@ public sealed class RoleMatrixTests
         Probe("POST /api/press/approvals/{releaseId:guid}/approve", ParticipantSim);
         Probe("POST /api/press/approvals/{releaseId:guid}/return", ParticipantSim);
         Probe("PUT /api/press/settings", ControllerOnly);
+
+        // evaluator-tools story 02: an evaluator note is the evaluator's only write (EvaluatorNoteWriterRoleFilter). The empty
+        // body makes an admitted probe stop at the handler's 400 without writing a row.
+        Probe("POST /api/evaluation/notes", EvaluatorOnly);
 
         return rows;
     }

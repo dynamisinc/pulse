@@ -34,6 +34,24 @@ public sealed class EvaluationCompositionRootWiringTests
         scope.ServiceProvider.GetService<TimelineService>().Should().NotBeNull("AddEvaluation() registers the read model");
     }
 
+    [Fact]
+    public void ProgramCs_MapsTheNotesRouteOnce_PostOnly_AndRegistersTheWriter()
+    {
+        // evaluator-tools story 02: the note write rides MapEvaluation() / AddEvaluation(); no Program.cs line of its own.
+        using var factory = new WiringProbeFactory();
+
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => string.Equals(endpoint.RoutePattern.RawText, EvaluationEndpoints.NotesRoute, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        endpoints.Should().ContainSingle("the note route is mapped exactly once");
+        endpoints[0].Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Should().Equal(["POST"], "notes are written, never updated or deleted");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetService<EvaluatorNoteService>().Should().NotBeNull("AddEvaluation() registers the note writer");
+    }
+
     /// <summary>The real <c>Program</c> host with a dummy, never-connecting connection string, so it merely builds.</summary>
     private sealed class WiringProbeFactory : WebApplicationFactory<Program>
     {

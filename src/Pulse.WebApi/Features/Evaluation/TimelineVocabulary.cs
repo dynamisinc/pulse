@@ -44,6 +44,9 @@ public static class TimelineVocabulary
     /// <summary>An inject item's first release.</summary>
     public const string KindInjectFired = "inject_fired";
 
+    /// <summary>An evaluator note (evaluator-tools story 02); listed to evaluators only.</summary>
+    public const string KindNote = "note";
+
     /// <summary>The social channel.</summary>
     public const string ChannelSocial = "social";
 
@@ -74,6 +77,12 @@ public static class TimelineVocabulary
     /// <summary>White noise (hidden unless <c>includeNoise=true</c>).</summary>
     public const string OriginNoise = "noise";
 
+    /// <summary>
+    /// The output-only origin of a <c>note</c> row (evaluator-tools story 02). Deliberately NOT in <see cref="Origins"/>:
+    /// an <c>origin</c> filter never selects notes, and selecting any origin hides them (open question 8).
+    /// </summary>
+    public const string OriginEvaluator = "evaluator";
+
     /// <summary>The stored post origin of a controller acting as a persona.</summary>
     public const string StoredControllerAsPersona = "controller-as-persona";
 
@@ -81,7 +90,7 @@ public static class TimelineVocabulary
     public static IReadOnlySet<string> Kinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         KindPost, KindReply, KindTakedown, KindContentPublished, KindContentRevised, KindContentRetracted,
-        KindAlertIssued, KindAlertCleared, KindAlertExpired, KindInjectFired,
+        KindAlertIssued, KindAlertCleared, KindAlertExpired, KindInjectFired, KindNote,
     };
 
     /// <summary>Every accepted <c>channel</c> filter value.</summary>

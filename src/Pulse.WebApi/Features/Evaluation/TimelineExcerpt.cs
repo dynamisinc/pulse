@@ -22,15 +22,23 @@ public static class TimelineExcerpt
     /// <summary>Builds the excerpt of <paramref name="text"/>.</summary>
     /// <param name="text">The stored text, or <c>null</c>.</param>
     /// <returns>The excerpt; empty for null or blank input.</returns>
-    public static string From(string? text)
+    public static string From(string? text) => From(text, MaxLength);
+
+    /// <summary>Builds the excerpt of <paramref name="text"/>, capped at <paramref name="maxLength"/> characters.</summary>
+    /// <param name="text">The stored text, or <c>null</c>.</param>
+    /// <param name="maxLength">The longest excerpt, ellipsis included; at least 2 and at most <see cref="MaxLength"/>.</param>
+    /// <returns>The excerpt; empty for null or blank input.</returns>
+    public static string From(string? text, int maxLength)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxLength, MaxLength);
         if (string.IsNullOrWhiteSpace(text))
         {
             return string.Empty;
         }
 
         var stripped = PostSanitizer.Sanitize(text);
-        var builder = new StringBuilder(Math.Min(stripped.Length, MaxLength + 1));
+        var builder = new StringBuilder(Math.Min(stripped.Length, maxLength + 1));
         var pendingSpace = false;
         foreach (var c in stripped)
         {
@@ -47,18 +55,18 @@ public static class TimelineExcerpt
             }
 
             builder.Append(c);
-            if (builder.Length > MaxLength)
+            if (builder.Length > maxLength)
             {
                 break;
             }
         }
 
-        if (builder.Length <= MaxLength)
+        if (builder.Length <= maxLength)
         {
             return builder.ToString();
         }
 
-        var cut = MaxLength - 1;
+        var cut = maxLength - 1;
         if (char.IsHighSurrogate(builder[cut - 1]))
         {
             cut--;
