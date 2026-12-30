@@ -348,6 +348,18 @@ describe('WeatherTimelinePanel: open, follow up and roles', () => {
   })
 })
 
+// This file never loads the content route, as on a fresh visit to the timeline.
+describe('WeatherTimelinePanel: add item kinds', () => {
+  it('offers both weather kinds without Channel content having loaded', async () => {
+    renderPanel()
+    const north = await screen.findByRole('region', { name: 'Northern Kestrel County' })
+    fireEvent.click(within(north).getByTestId('timeline-add'))
+    const kind = await screen.findByTestId<HTMLSelectElement>('add-item-kind')
+    expect(Array.from(kind.options).map(option => option.value))
+      .toEqual(['weather_product', 'forecast'])
+  })
+})
+
 describe('WeatherTimelinePanel: live and access', () => {
   const published = () => summary({
     channelId: 'weather',

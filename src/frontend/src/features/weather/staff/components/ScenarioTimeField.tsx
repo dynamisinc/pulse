@@ -25,12 +25,14 @@ export interface ScenarioTimeFieldProps {
   readonly readOnly: boolean
   readonly error?: string | null
   readonly testId: string
+  /** What "Now" fills. Omitted: the exercise clock. `null`: no "Now" button. */
+  readonly now?: Date | null
   readonly onChange: (local: string) => void
   readonly onBlur?: () => void
 }
 
 export function ScenarioTimeField({
-  label, value, timeZone, readOnly, error, testId, onChange, onBlur,
+  label, value, timeZone, readOnly, error, testId, now, onChange, onBlur,
 }: ScenarioTimeFieldProps) {
   const instant = value === '' ? null : zonedLocalToInstant(value, timeZone)
   return (
@@ -49,13 +51,13 @@ export function ScenarioTimeField({
           onBlur={onBlur}
           slotProps={{ inputLabel: { shrink: true }, htmlInput: { readOnly, 'data-testid': testId } }}
         />
-        {!readOnly ? (
+        {!readOnly && now !== null ? (
           <ContentButton
             label="Now"
             ariaLabel={`Set ${label.toLowerCase()} to scenario now`}
             icon={faClock}
             testId={`${testId}-now`}
-            onClick={() => onChange(instantToZonedLocal(scenarioNow(), timeZone))}
+            onClick={() => onChange(instantToZonedLocal(now ?? scenarioNow(), timeZone))}
           />
         ) : null}
       </Box>
