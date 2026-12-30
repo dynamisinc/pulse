@@ -528,7 +528,7 @@ public sealed class EasyLoginDtoContractTests
             .ToList();
 
         contractTypes.Should().HaveCount(
-            21, "one C# type per frozen TypeScript type (plus the inline item and body shapes), no more, no fewer");
+            23, "one C# type per frozen TypeScript type (plus the inline item and body shapes), no more, no fewer");
 
         var nullability = new NullabilityInfoContext();
         foreach (var type in contractTypes)

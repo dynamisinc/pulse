@@ -14,6 +14,8 @@
  *   no link ("none")    Issue link, Disable
  *   access disabled     Enable   (the person is off; turn them back on first)
  *
+ * "Change persona" (#1099, `ChangePersonaAction`) is on every enabled row.
+ *
  * Reissue, Revoke and Disable are CONSEQUENTIAL — they end the participant's
  * live sessions (EL-8) — so each sits behind a confirm dialog that says plainly
  * what will happen — including "Issue link" for someone with no link yet, because
@@ -61,6 +63,7 @@ import { CobraLinkButton } from '@/theme/styledComponents'
 import { useRosterAction } from '../../hooks/useRosterMutations'
 import type { RosterError } from '../../services/rosterService'
 import type { RosterActionKind, RosterEntryDto } from '../../types'
+import { ChangePersonaAction } from './ChangePersonaAction'
 import { ConfirmActionDialog } from './ConfirmActionDialog'
 import { RosterCredentialActions } from './RosterCredentialActions'
 import { copyToClipboard } from '../../shared/copyToClipboard'
@@ -232,6 +235,9 @@ export function RosterRowActions({ entry, onReport, timeZone }: RosterRowActions
             </CobraLinkButton>
           )
         })}
+        {entry.access === 'enabled'
+          ? <ChangePersonaAction entry={entry} onReport={onReport} />
+          : null}
         {/* #576: reset link / temporary password (their own dialog and secret handling). */}
         <RosterCredentialActions entry={entry} timeZone={timeZone} />
       </Box>

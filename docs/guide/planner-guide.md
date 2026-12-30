@@ -783,6 +783,15 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
   organization persona first, under **Exercise Settings > Personas** (see [Personas](#personas)), then
   assign the player to it.
 
+**To change someone's persona later,** select **Change persona** on their row, choose an organization or
+the player's own citizen persona, and select **Change persona** again. It works before and during the
+exercise.
+
+- Posts already made stay under the earlier persona. The next post carries the new one.
+- The player stays signed in. Ask them to reload the page, so their own screen shows the new persona.
+- Several players can share an organization persona.
+- If the AI was posting as that organization, it stops.
+
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
 
@@ -838,7 +847,7 @@ Pulse confirms with "Added *name*. Their sign-in name is *sign-in name*."
 **Uploading again is safe.** Pulse matches each row to people already on the roster, first by sign-in
 name, then by email, then by name plus agency. A match updates that person and never creates a
 duplicate. A blank cell never erases what is already stored. To correct someone's details or change
-their organization persona, fix their row and import the file again. Open **How the file is read**
+the organization personas of many people, fix their rows and import the file again. Open **How the file is read**
 on the import panel for the full matching rules.
 
 ### Importing participant accounts (older method)
