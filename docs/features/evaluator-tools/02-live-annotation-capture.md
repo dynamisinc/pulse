@@ -35,7 +35,7 @@ archive notes; there is no UI or API delete.
 | `ExerciseId` | `uniqueidentifier NOT NULL` | FK `Exercises` |
 | `AuthorStaffUserId` | `uniqueidentifier NOT NULL` | the signed-in staff user, set by the server |
 | `Category` | `nvarchar(16) NOT NULL` | `strength` \| `improvement` \| `observation`; no database default: the app stores `observation` when a request omits it |
-| `Body` | `nvarchar(500) NOT NULL` | plain text, trimmed, 1-500 characters; CRLF becomes newline and each tab becomes one space, then any other control character is rejected |
+| `Body` | `nvarchar(500) NOT NULL` | plain text, trimmed, 1-500 characters with at least one visible character (not whitespace or a Unicode format character, e.g. U+200B); CRLF becomes newline and each tab becomes one space, then any other control character is rejected |
 | `AnchorKind` | `nvarchar(16) NOT NULL` | `post` \| `moment` |
 | `AnchorPostId` | `uniqueidentifier NULL` | required for a post anchor; must be a post of the same exercise; a taken-down post can be noted |
 | `AnchorScenarioTime` | `datetimeoffset NOT NULL` | server: the post's scenario time, or for a moment the server's current scenario time at writing |
@@ -106,11 +106,12 @@ nothing. Evaluators otherwise stay read-only: writing notes is their only write.
       post's scenario time (post) or the current scenario time (moment), including while the clock is
       frozen (COR-053). With no running clock the exercise's stored scenario time is used, else the
       server time, and the row is `preStart` per story 05.
-- [ ] **B3 Validation.** Given an empty or whitespace-only body, a body over 500 characters after
-      trimming, a control character other than newline (CRLF is first normalised to newline and each
+- [ ] **B3 Validation.** Given an empty or whitespace-only body (or one with no visible character
+      once whitespace and Unicode format characters such as U+200B and U+FEFF are set aside), a body
+      over 500 characters after trimming, a request body over 16 KiB (413), a control character other than newline (CRLF is first normalised to newline and each
       tab to one space), an
       unknown category or anchor kind, a post anchor with no post id, or a moment anchor with one,
-      then 400. Given a post id that does not exist or belongs to another exercise, then the same
+      then 400 (413 for the oversized request). Given a post id that does not exist or belongs to another exercise, then the same
       404 for both. In every case no row is written.
 - [ ] **B4 Role gate.** Given an enrolled evaluator, then 201. Given a controller, planner, PIO,
       participant or shared read-only session, or staff with no live enrollment here, then 403; no
@@ -181,7 +182,7 @@ Staff world (COBRA, `@/theme/styledComponents`), desktop-first. See `implementat
   rehearsal notes survive a reset, and can sort above new ones once the scenario clock restarts.
 
 ## Linked tests
-Planned names. Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
+Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
 - `EvaluatorNoteSqlTests.AnEvaluator_CreatesAPostNoteAndAMomentNote_IncludingOnATakenDownPost` (B1)
 - `EvaluatorNoteSqlTests.AuthorExerciseAndTimes_ComeFromTheServer_AndClientSuppliedValuesAreIgnored` (B2)
 - `EvaluatorNoteSqlTests.AMomentNote_WhileTheClockIsFrozen_CarriesTheFrozenScenarioTime` (B2)
@@ -189,12 +190,13 @@ Planned names. Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
 - `EvaluatorNoteSqlTests.AMomentNote_DuringAFreeze_AndBeforeGoLive_IsStampedFromTheScenarioClockRules` (B2: the no-clock fallbacks and preStart)
 - `EvaluatorNoteSqlTests.APlainTextBody_IsStoredAsWritten_AndReturnedAsText_NeverInterpreted` (B3, NFR-004)
 - `EvaluatorNoteValidationTests.ABadBodyCategoryOrAnchor_Is400_AndWritesNothing` (B3)
-- `EvaluatorNoteValidationTests.TryNormalizeBody_*` (B3, no host)
+- `EvaluatorNoteValidationTests.TryNormalizeBody_*` (B3, no host; includes `TryNormalizeBody_RefusesABodyWithNoVisibleCharacter_AsEmpty`)
+- `EvaluatorNoteValidationTests.OnRealKestrel_ABodyOver16KiB_Is413_AndWritesNothing` (B3: the 16 KiB request limit, on real Kestrel)
 - `EvaluatorNoteSqlTests.AMissingPost_AndAnotherExercisesPost_AreTheSame404_AndWriteNothing` (B3)
 - `EvaluatorNoteRoleSqlTests.OnlyAnEnrolledEvaluator_GetsA201_EveryOtherSessionIsRefused` (B4)
 - `EvaluatorNoteRoleSqlTests.NoRoute_UpdatesOrDeletesANote` (B4)
 - `RoleMatrixTests` row `POST /api/evaluation/notes` (B4)
-- `EvaluationCompositionRootWiringTests.ProgramCs_MapsTheNotesRouteOnce_PostOnly_AndRegistersTheWriter` (B4)
+- `EvaluationCompositionRootWiringTests.ProgramCs_MapsTheNotesRouteOnce_PostOnly_AndRegistersTheWriter` (B4; also pins the route's `IRequestSizeLimitMetadata` at `MaxNoteRequestBodyBytes`)
 - `TimelineNoteRowSqlTests.NoteRows_AreMergedFilteredAndPaged_EachExactlyOnce_AndArchivedOnesAreHidden` (B5)
 - `EvaluatorNoteIsolationSqlTests.ExerciseBsEvaluator_SeesNoNoteOfExerciseA_IncludingWithACursorFromA` (B6)
 - `EvaluatorNoteIsolationSqlTests.TheNotesTable_IsConfinedByTheCentralFilter_AndAnUnsetScopeSeesNone` (B6)
@@ -204,6 +206,7 @@ Planned names. Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
 - `EvaluatorNoteLeakageSqlTests.SavingANote_SendsNoSignalRMessage_WritesNoTelemetry_AndPostRemovedIsUnchanged` (B7)
 - `EvaluatorNoteLeakageSqlTests.TheTimeline_ShowsNoNoteToAController_AndRefusesAParticipant` (B7; also the planner's 403)
 - `EvaluatorNoteLeakageSqlTests.ParticipantVisibleExports_ContainNoNote` (B7)
+- `CadenceLinkTests.Timeline_NeverCarriesAnEvaluatorNote_EvenWhenNotesExist` (B7: the Cadence-linked timeline; `Features/CadenceLink/`)
 
 Frontend (`src/frontend/src/features/evaluator/`, RTL):
 - `NoteCapture.test.tsx`: "opens from a row, the toolbar and B, focused, for evaluators only" (F1);

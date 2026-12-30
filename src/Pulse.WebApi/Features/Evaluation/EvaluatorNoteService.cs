@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Evaluation;
 
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
@@ -232,7 +233,8 @@ public sealed class EvaluatorNoteService
 
     /// <summary>
     /// Normalises and validates a body: CRLF to LF, each tab to one space, then any other control character (a lone CR
-    /// included) is refused; the result is trimmed and must hold 1 to <see cref="EvaluatorNotePolicy.MaxBodyLength"/>
+    /// included) is refused; the result is trimmed, must hold at least one visible character (one that is neither
+    /// whitespace nor a Unicode format character, category Cf), and at most <see cref="EvaluatorNotePolicy.MaxBodyLength"/>
     /// characters.
     /// </summary>
     /// <param name="raw">The client's body.</param>
@@ -260,7 +262,7 @@ public sealed class EvaluatorNoteService
         }
 
         normalized = normalized.Trim();
-        if (normalized.Length == 0)
+        if (!HasVisibleCharacter(normalized))
         {
             error = "body must not be empty.";
             return false;
@@ -274,5 +276,22 @@ public sealed class EvaluatorNoteService
 
         body = normalized;
         return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> holds a character a reader can see: anything that is neither whitespace nor a
+    /// Unicode format character (category Cf, e.g. U+200B zero-width space, U+FEFF byte-order mark).
+    /// </summary>
+    private static bool HasVisibleCharacter(string text)
+    {
+        foreach (var c in text)
+        {
+            if (!char.IsWhiteSpace(c) && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.Format)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

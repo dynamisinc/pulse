@@ -41,7 +41,7 @@ Story 01 is this feature's Wave 1 because it is the primary live surface every e
 it can list/push anything.
 
 ## Story 02 live slice (12 Jan 2027 demo)
-Independent of waves 1-3 above, which remain the mock backlog. Proposal pending sign-off (see the story).
+Independent of waves 1-3 above, which remain the mock backlog. Approved by the product owner on 30 Dec 2026 (see the story).
 - **Reuse:** the timeline cursor, merge and lookups; `ExerciseCallerRole`, `NoStoreEndpointFilter`,
   `IExerciseContext` and the central query filter, `ISoftDeletable`, the scenario clock as
   `TimelineService` reads it; `formatScenarioTime`, `formatWall`, the shared axios client.

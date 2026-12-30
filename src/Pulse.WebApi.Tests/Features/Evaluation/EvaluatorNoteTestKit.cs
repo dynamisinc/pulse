@@ -186,6 +186,33 @@ internal sealed class RecordingHub
 
     public IEnumerable<string> Methods => Sent.Select(message => message.Method);
 
+    /// <summary>
+    /// Waits until no message has arrived for <paramref name="quiet"/> (at most <paramref name="max"/>) and returns what was
+    /// sent so far. The host's start-up work (the clock rehydration's <c>ScenarioClockChanged</c> for every exercise in the
+    /// shared database) is queued and sent in the background, so a test settles it before it snapshots the traffic.
+    /// </summary>
+    public async Task<List<(string Method, string Args)>> SettledAsync(TimeSpan quiet, TimeSpan max)
+    {
+        var deadline = DateTimeOffset.UtcNow + max;
+        var count = Sent.Count;
+        var quietSince = DateTimeOffset.UtcNow;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            if (Sent.Count != count)
+            {
+                count = Sent.Count;
+                quietSince = DateTimeOffset.UtcNow;
+            }
+            else if (DateTimeOffset.UtcNow - quietSince >= quiet)
+            {
+                break;
+            }
+        }
+
+        return Sent.ToList();
+    }
+
     public Action<IServiceCollection> Register => services =>
     {
         services.RemoveAll<IHubContext<ExerciseRealtimeHub>>();

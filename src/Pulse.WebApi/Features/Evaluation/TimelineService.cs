@@ -939,7 +939,7 @@ public sealed class TimelineService
             PersonaHandle = null,
             Origin = TimelineVocabulary.OriginEvaluator,
             ActingHumanName = null,
-            Text = row.Text ?? string.Empty,
+            Text = NoteField(row.Text, nameof(Candidate.Text)),
             MediaCount = null,
             Flags = new TimelineFlagsDto
             {
@@ -953,11 +953,11 @@ public sealed class TimelineService
             Target = new TimelineTargetDto { Type = TimelineTargetTypes.Note, Id = row.EntityId.ToString("D") },
             Note = new TimelineNoteDto
             {
-                Category = row.NoteCategory ?? EvaluatorNotePolicy.CategoryObservation,
+                Category = NoteField(row.NoteCategory, nameof(Candidate.NoteCategory)),
                 Anchor = new TimelineNoteAnchorDto
                 {
-                    Kind = row.NoteAnchorKind ?? EvaluatorNotePolicy.AnchorMoment,
-                    ScenarioTime = ScenarioText(row.NoteAnchorScenarioTime ?? row.ScenarioTime, zone),
+                    Kind = NoteField(row.NoteAnchorKind, nameof(Candidate.NoteAnchorKind)),
+                    ScenarioTime = ScenarioText(NoteField(row.NoteAnchorScenarioTime, nameof(Candidate.NoteAnchorScenarioTime)), zone),
 
                     // Only a post that resolves in THIS exercise is named (a stored id is never echoed unresolved).
                     PostId = anchorPost is null ? null : row.NoteAnchorPostId!.Value.ToString("D"),
@@ -967,6 +967,17 @@ public sealed class TimelineService
             },
         };
     }
+
+    /// <summary>
+    /// A note column the projection always fills (each is NOT NULL in the table). A <c>null</c> here is a projection
+    /// bug, so it throws rather than standing in a default that would hide it.
+    /// </summary>
+    private static string NoteField(string? value, string field) =>
+        value ?? throw new InvalidOperationException($"The note projection left {field} empty.");
+
+    /// <inheritdoc cref="NoteField(string, string)"/>
+    private static DateTimeOffset NoteField(DateTimeOffset? value, string field) =>
+        value ?? throw new InvalidOperationException($"The note projection left {field} empty.");
 
     private static string ScenarioText(DateTimeOffset scenario, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTime(scenario, zone).ToString("O", CultureInfo.InvariantCulture);

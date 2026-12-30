@@ -1,15 +1,21 @@
 namespace Pulse.WebApi.Tests.Features.Evaluation;
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Xunit;
 
 /// <summary>
@@ -60,6 +66,30 @@ public sealed class EvaluatorNoteValidationTests
         error.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData("\u200b")]
+    [InlineData("\ufeff")]
+    [InlineData(" \u200b \u200b ")]
+    [InlineData("\u200b\n\ufeff\t\u2060")]
+    [InlineData("\u200e\u200f\u00ad")]
+    [InlineData("\u00a0\u3000\u200b")]
+    public void TryNormalizeBody_RefusesABodyWithNoVisibleCharacter_AsEmpty(string raw)
+    {
+        EvaluatorNoteService.TryNormalizeBody(raw, out _, out var error).Should().BeFalse(
+            "a body of only whitespace and format characters (Cf) shows nothing");
+        error.Should().Be("body must not be empty.");
+    }
+
+    [Theory]
+    [InlineData("\u200bx\u200b", "\u200bx\u200b")]
+    [InlineData("\ufeff ok", "\ufeff ok")]
+    [InlineData("\u00a0.", ".")]
+    public void TryNormalizeBody_AcceptsAVisibleCharacter_AmongFormatCharacters(string raw, string expected)
+    {
+        EvaluatorNoteService.TryNormalizeBody(raw, out var body, out var error).Should().BeTrue(error);
+        body.Should().Be(expected, "only the visibility test looks past format characters; the body is stored as trimmed");
+    }
+
     [Fact]
     public void TryNormalizeBody_CountsTheLimitAfterTrimming()
     {
@@ -84,6 +114,7 @@ public sealed class EvaluatorNoteValidationTests
             ("no body", NoteKit.Json("{\"anchorKind\":\"moment\"}")),
             ("an empty body", NoteKit.Json("{\"body\":\"\",\"anchorKind\":\"moment\"}")),
             ("a whitespace-only body", NoteKit.Json("{\"body\":\"  \\r\\n\\t \",\"anchorKind\":\"moment\"}")),
+            ("a body of only zero-width and format characters", NoteKit.Json("{\"body\":\" \\u200b\\ufeff\\u2060 \",\"anchorKind\":\"moment\"}")),
             ("a body over 500 characters", NoteKit.Json($"{{\"body\":\"{tooLong}\",\"anchorKind\":\"moment\"}}")),
             ("a control character", NoteKit.Json("{\"body\":\"bell \\u0007\",\"anchorKind\":\"moment\"}")),
             ("a lone carriage return", NoteKit.Json("{\"body\":\"a\\rb\",\"anchorKind\":\"moment\"}")),
@@ -120,5 +151,61 @@ public sealed class EvaluatorNoteValidationTests
         var atLimit = await NoteKit.CreateAsync(client, NoteKit.Moment($"  {new string('y', 500)}\t"));
         atLimit.GetProperty("text").GetString().Should().HaveLength(500);
         (await NoteKit.NotesAsync(_fixture, world.ExerciseId)).Single().Body.Should().Be(new string('y', 500));
+    }
+
+    [RequiresDockerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnRealKestrel_ABodyOver16KiB_Is413_AndWritesNothing(bool chunked)
+    {
+        // TestServer does not enforce body-size limits; Kestrel does, so this boots the real host on a loopback socket. The
+        // chunked case sends no Content-Length, so the limit has to hold while the body streams in (W-001).
+        var world = await _seed.WorldAsync();
+        var (token, evaluatorId) = await _seed.StaffAsync(world.ExerciseId, [(world.ExerciseId, EnrollmentRoles.Evaluator)]);
+        using var factory = new TimelineApiFactory(_seed.ConnectionString);
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var address = factory.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        client.DefaultRequestHeaders.Host = world.Host;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using (var underLimit = await client.PostAsync(NoteKit.NotesRoute, NoteKit.Moment("a normal note over real Kestrel")))
+        {
+            underLimit.StatusCode.Should().Be(HttpStatusCode.Created, "precondition: the session and host resolve over Kestrel");
+        }
+
+        var oversized = Encoding.UTF8.GetBytes(
+            $"{{\"body\":\"{new string('a', EvaluationEndpoints.MaxNoteRequestBodyBytes + 1024)}\",\"anchorKind\":\"moment\"}}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, NoteKit.NotesRoute)
+        {
+            Content = chunked ? new UnknownLengthContent(oversized) : new ByteArrayContent(oversized),
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        if (chunked)
+        {
+            request.Headers.TransferEncodingChunked = true;
+        }
+
+        using var over = await client.SendAsync(request);
+
+        over.StatusCode.Should().Be(
+            HttpStatusCode.RequestEntityTooLarge, "the route bounds its body at 16 KiB and refuses it while it is read (chunked: {0})", chunked);
+        request.Content.Headers.ContentLength.Should().Be(chunked ? null : (long?)oversized.Length, "precondition: chunked sends no Content-Length");
+        (await NoteKit.CountByAuthorAsync(_fixture, evaluatorId)).Should().Be(1, "only the normal note is written");
+    }
+
+    /// <summary>A body whose length is not computed up front, so the client must send it chunked.</summary>
+    private sealed class UnknownLengthContent(byte[] bytes) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(bytes, 0, bytes.Length);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = -1;
+            return false;
+        }
     }
 }

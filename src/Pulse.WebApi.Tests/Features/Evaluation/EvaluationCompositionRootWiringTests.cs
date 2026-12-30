@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +48,8 @@ public sealed class EvaluationCompositionRootWiringTests
 
         endpoints.Should().ContainSingle("the note route is mapped exactly once");
         endpoints[0].Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Should().Equal(["POST"], "notes are written, never updated or deleted");
+        endpoints[0].Metadata.GetMetadata<IRequestSizeLimitMetadata>()!.MaxRequestBodySize.Should().Be(
+            EvaluationEndpoints.MaxNoteRequestBodyBytes, "the note route bounds its body at 16 KiB (larger is a 413)");
 
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetService<EvaluatorNoteService>().Should().NotBeNull("AddEvaluation() registers the note writer");

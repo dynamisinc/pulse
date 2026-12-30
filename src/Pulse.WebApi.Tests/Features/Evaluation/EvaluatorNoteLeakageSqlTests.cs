@@ -87,9 +87,15 @@ public sealed class EvaluatorNoteLeakageSqlTests
         using var factory = new TimelineApiFactory(_seed.ConnectionString, hub.Register);
         var telemetryBefore = await NoteKit.TelemetryCountAsync(_fixture, world.ExerciseId);
 
+        // Start the host and let its start-up broadcasts drain first, so what follows is only what the saves send.
+        _ = factory.Services;
+        var sentBefore = await hub.SettledAsync(quiet: TimeSpan.FromSeconds(2), max: TimeSpan.FromSeconds(60));
+
         var (traces, _) = await WriteNotesAsync(factory, world);
 
         (await NoteKit.TelemetryCountAsync(_fixture, world.ExerciseId)).Should().Be(telemetryBefore, "saving a note writes no telemetry event");
+        (await hub.SettledAsync(quiet: TimeSpan.FromSeconds(2), max: TimeSpan.FromSeconds(10)))
+            .Should().Equal(sentBefore, "saving a note sends no SignalR message at all, to any audience");
         hub.Sent.Should().NotContain(
             message => traces.Any(trace => message.Args.Contains(trace, StringComparison.Ordinal)),
             "no SignalR message carries a note");

@@ -99,9 +99,19 @@ public sealed class EvaluatorNoteIsolationSqlTests
                 .Should().BeEmpty($"B ({query}) lists only B's own notes");
         }
 
+        // A search by A's evaluator's name finds no note written by A's evaluator, not even the one stored in B: the author
+        // match is bounded to B's own enrollments, and A's evaluator holds none in B (W-002). Without that bound, the B
+        // note seeded with A's evaluator as its author would match.
+        foreach (var nameQuery in new[] { $"Alice {a.Marker}", a.Marker })
+        {
+            var byName = TimelinePage.Parse(await clientB.GetStringAsync($"{NoteKit.TimelineRoute}?q={Uri.EscapeDataString(nameQuery)}"));
+            byName.Items.Where(item => item.GetProperty("kind").GetString() == "note")
+                .Should().BeEmpty($"B's q={nameQuery} matches no note by A's evaluator, including note:{foreignAnchor.Id:D}");
+        }
+
         // The seeded B note resolves neither A's post nor A's evaluator.
         var page = TimelinePage.Parse(await clientB.GetStringAsync(NoteKit.TimelineRoute));
-        var row = page.Row($"note:{foreignAnchor.Id:D}");
+        var row = page.Row($"note:{foreignAnchor.Id:D}"); // precondition for the name search: B does list this note
         row.GetProperty("actorName").ValueKind.Should().Be(JsonValueKind.Null, "A's evaluator holds no enrollment in B");
         var anchor = row.GetProperty("note").GetProperty("anchor");
         anchor.GetProperty("postId").ValueKind.Should().Be(JsonValueKind.Null, "A's post does not resolve in B, so its id is not echoed");
