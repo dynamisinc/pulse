@@ -47,6 +47,8 @@ const MIXED: ExerciseReadiness = {
   warnings: [
     { id: 'lead-controller', label: 'Lead controller set', status: 'open', detail: 'No lead.' },
     { id: 'noise-pool', label: 'Noise pool', status: 'ok', detail: null },
+    { id: 'press-wire-room', label: 'Press: The Wire Room', status: 'open', detail: 'Missing.' },
+    { id: 'press-publisher', label: 'Press: an organization can publish', status: 'open', detail: null },
   ],
 }
 
@@ -179,6 +181,16 @@ describe('ReadinessPanel', () => {
     expect(within(row('chrome-valid')).queryByRole('link')).toBeNull()
     expect(within(row('lead-controller')).queryByRole('link')).toBeNull()
     expect(within(row('sign-in-methods')).queryByRole('link')).toBeNull()
+  })
+
+  it('links the open Press warnings to channel content and the roster', async () => {
+    mockGet.mockResolvedValue(MIXED)
+    renderPanel()
+    await screen.findByTestId('readiness-blocking')
+
+    expect(within(row('press-wire-room')).getByRole('link')).toHaveAttribute('href', '/staff/content')
+    expect(within(row('press-publisher')).getByRole('link'))
+      .toHaveAttribute('href', '/staff/participant-admin')
   })
 
   it('links the open participant-name item to the Identity section (story 09)', async () => {

@@ -5,9 +5,12 @@
  * controller one click to add it, and tells anyone else to ask a controller.
  */
 import './registerReleaseEditor'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { WIRE_ROOM_SLUG } from '@/features/press/contract'
+import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
+import { ContentEditorView } from '../../ContentEditorView'
 import { contentMock, resetContentMock } from '../../contentMock'
 import { renderEditorView } from '../../contentTestKit'
 import type { StaffOutletDto } from '../../types'
@@ -47,17 +50,36 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('a release with no Wire Room', () => {
-  it('offers a controller one click to add The Wire Room', async () => {
+  it('offers a controller one click to add The Wire Room, and never files the release under it', async () => {
     const { rest, wire } = await withoutPress()
     const add = vi.spyOn(contentMock, 'addDefaultOutlets').mockResolvedValue([wire])
-    await renderEditorView({ item: null, kind: 'release', outlets: rest })
+    // The outlets prop changes after the add, as the reloaded list would: had the shell taken the
+    // added outlet as the draft's, the Wire Room's name would now resolve in the outlet text.
+    let setOutlets: (next: StaffOutletDto[]) => void = () => undefined
+    function Host() {
+      const [outlets, set] = useState(rest)
+      setOutlets = set
+      return (
+        <ContentEditorView
+          kind="release"
+          initialItem={null}
+          outlets={outlets}
+          canControl
+          onBack={() => undefined}
+          onNotice={() => undefined}
+        />
+      )
+    }
+    renderRunSheet(<Host />)
+    await screen.findByTestId('content-editor-view')
 
-    const notice = screen.getByTestId('no-outlet-notice')
-    expect(notice).toHaveTextContent('The Wire Room is missing.')
+    expect(screen.getByTestId('no-outlet-notice')).toHaveTextContent('The Wire Room is missing.')
     fireEvent.click(screen.getByRole('button', { name: 'Add The Wire Room' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith('press'))
-    // The release is never filed under The Wire Room: the shell does not take the added outlet.
-    expect(screen.getByTestId('shell-outlet-text')).not.toHaveTextContent('The Wire Room')
+    act(() => setOutlets([...rest, wire]))
+
+    await waitFor(() => expect(screen.queryByTestId('no-outlet-notice')).toBeNull())
+    expect(screen.getByTestId('shell-outlet-text')).toHaveTextContent(/^Outlet$/)
   })
 
   it('tells a non-controller to ask a controller, with no add button', async () => {

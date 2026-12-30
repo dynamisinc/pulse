@@ -567,8 +567,8 @@ public sealed class ExerciseReadinessServiceTests
         wire.Status.Should().Be(ReadinessItemStatuses.Open);
         wire.Label.Should().Be("Press: The Wire Room");
         wire.Detail.Should().Be(
-            "Press is on but The Wire Room is missing, so no organization can publish a release. "
-                + "Add it from Channel content → Press.");
+            "Press is on but The Wire Room is missing, so no organization can publish a release. In Channel "
+                + "content, start a new press release and add it there.");
         report.Blocking.Select(i => i.Id).Should().Equal(BlockingIds, "Press adds warnings only");
         report.Ready.Should().BeTrue("a Press warning never stops staging");
     }
@@ -591,7 +591,12 @@ public sealed class ExerciseReadinessServiceTests
         var exerciseId = await SeedPressOnAsync(wireRoom: false);
         await AddOutletAsync(exerciseId, "wire-room", deleted: true);
 
-        Warning(await ReadAsync(exerciseId), "press-wire-room").Status.Should().Be(ReadinessItemStatuses.Open);
+        var wire = Warning(await ReadAsync(exerciseId), "press-wire-room");
+        wire.Status.Should().Be(ReadinessItemStatuses.Open);
+        wire.Detail.Should().Be(
+            "Press is on but The Wire Room was deleted, so no organization can publish a release. Channel "
+                + "content cannot add it again; ask an administrator to restore it.",
+            "the defaults endpoint skips a deleted slug, so Channel content cannot add it again");
     }
 
     [RequiresDockerFact]
@@ -650,25 +655,42 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerTheory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task PressPublisher_IsOpen_WhenThePiosNewsroomIsSwitchedOffOrDeleted(bool deleted, bool enabledButOrphan)
+    [InlineData("switched-off")]
+    [InlineData("deleted-but-enabled")]
+    [InlineData("not-under-the-wire-room")]
+    [InlineData("under-a-deleted-wire-room")]
+    public async Task PressPublisher_IsOpen_WhenThePiosOnlyNewsroomCannotBeFiledUnder(string flaw)
     {
-        // Staff turned the newsroom off or deleted it: the resolver neither offers it nor recreates it. A newsroom
-        // that is not under The Wire Room is not one either.
+        // Staff switched the newsroom off or deleted it: the resolver neither offers it nor recreates it. A press outlet
+        // that is not a child of the live Wire Room is not a newsroom either. "deleted-but-enabled" keeps Enabled on, so
+        // only the soft-delete filter can hide it (a composed IgnoreQueryFilters would count it).
         var exerciseId = await SeedPressOnAsync(wireRoom: false);
-        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room");
+        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room", deleted: flaw == "under-a-deleted-wire-room");
         var orgId = await AddPioAsync(exerciseId);
+        Guid? parent = flaw == "not-under-the-wire-room" ? null : wireRoomId;
         await AddOutletAsync(
             exerciseId,
             "org-newsroom",
-            parentOutletId: enabledButOrphan ? null : wireRoomId,
+            parentOutletId: parent,
             pairedPersonaId: orgId,
-            enabled: enabledButOrphan,
-            deleted: deleted);
+            enabled: flaw != "switched-off",
+            deleted: flaw == "deleted-but-enabled");
 
         Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+    }
+
+    [RequiresDockerFact]
+    public async Task PressPublisher_IsOpen_ForAPioWithNoOutlet_WhenThereIsNoWireRoom()
+    {
+        // The provisioner creates nothing without The Wire Room, so the resolver offers the org nothing (W-003).
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        await AddPioAsync(exerciseId);
+
+        var report = await ReadAsync(exerciseId);
+
+        Warning(report, "press-wire-room").Status.Should().Be(ReadinessItemStatuses.Open);
+        Warning(report, "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+        report.Ready.Should().BeTrue("Press warnings never stop staging");
     }
 
     [RequiresDockerTheory]

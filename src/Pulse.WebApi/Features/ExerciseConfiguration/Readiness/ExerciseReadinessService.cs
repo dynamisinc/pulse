@@ -128,9 +128,9 @@ public sealed class ExerciseReadinessResult
 /// <c>EnabledChannels</c> set, as <see cref="ChannelCatalog.ResolveEnabled"/> reads it) are two more warnings appended:
 /// <c>press-wire-room</c> (the channel's standard outlet exists) and <c>press-publisher</c> (some participant can publish
 /// a release). The second mirrors what the release org resolver offers a PIO: an enabled account whose live <c>pio</c>
-/// enrollment names a persona in this exercise that has an enabled newsroom under The Wire Room, or no press outlet at
-/// all (live or deleted), which the resolver then provisions once The Wire Room exists. With Press off neither item is
-/// listed, so the warning list is unchanged.
+/// enrollment names a persona in this exercise that has an enabled newsroom under the live Wire Room, or, while The Wire
+/// Room exists, no press outlet at all (live or deleted), which the resolver then provisions. With no Wire Room both items
+/// are open. With Press off neither item is listed, so the warning list is unchanged.
 /// </para>
 /// </remarks>
 public sealed class ExerciseReadinessService
@@ -347,8 +347,11 @@ public sealed class ExerciseReadinessService
                 "press-wire-room",
                 "Press: The Wire Room",
                 pressFacts.HasWireRoom,
-                "Press is on but The Wire Room is missing, so no organization can publish a release. "
-                    + "Add it from Channel content → Press."));
+                pressFacts.WireRoomDeleted
+                    ? "Press is on but The Wire Room was deleted, so no organization can publish a release. Channel "
+                        + "content cannot add it again; ask an administrator to restore it."
+                    : "Press is on but The Wire Room is missing, so no organization can publish a release. In Channel "
+                        + "content, start a new press release and add it there."));
             warnings.Add(Check(
                 "press-publisher",
                 "Press: an organization can publish",
@@ -361,13 +364,15 @@ public sealed class ExerciseReadinessService
     }
 
     /// <summary>
-    /// The Press warnings' two facts, read only when the Press channel is on. Both reads go through the central exercise
-    /// filter (soft-deleted outlets through <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which re-applies
-    /// it) AND an explicit <c>ExerciseId</c> predicate.
+    /// The Press warnings' facts, read only when the Press channel is on. Every statement is bounded and awaited on its own:
+    /// the filtered ones go through the central exercise filter (which also hides soft-deleted rows) AND an explicit
+    /// <c>ExerciseId</c> predicate, and the two that must see deleted outlets use
+    /// <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/> over the outlet table ALONE, never composed with another
+    /// table (<c>IgnoreQueryFilters</c> would switch off every table's filter in a composed statement).
     /// </summary>
     private async Task<PressFacts> ReadPressAsync(Guid exerciseId, CancellationToken cancellationToken)
     {
-        // The Wire Room exactly as the newsroom provisioner finds it: the top-level press outlet with the standard slug.
+        // The Wire Room exactly as the newsroom provisioner finds it: the live top-level press outlet with the standard slug.
         var hasWireRoom = await _dbContext.Outlets
             .AsNoTracking()
             .AnyAsync(
@@ -377,34 +382,79 @@ public sealed class ExerciseReadinessService
                     && o.ParentOutletId == null,
                 cancellationToken);
 
-        var anyPressOutlet = _dbContext.IncludingSoftDeleted<Outlet>()
-            .Where(o => o.ExerciseId == exerciseId && o.ChannelId == ChannelVocabulary.Press);
+        // A deleted one keeps its slug, so "add the standard outlets" skips it: the detail must say so. Outlets alone.
+        var wireRoomDeleted = !hasWireRoom
+            && await _dbContext.IncludingSoftDeleted<Outlet>()
+                .AsNoTracking()
+                .AnyAsync(
+                    o => o.ExerciseId == exerciseId
+                        && o.ChannelId == ChannelVocabulary.Press
+                        && o.Slug == PressVocabulary.WireRoomSlug
+                        && o.ParentOutletId == null
+                        && o.DeletedAt != null,
+                    cancellationToken);
 
-        // A PIO can publish as an org the release org resolver would offer: an enabled account, a live pio enrollment,
-        // a persona that exists here, and either an enabled newsroom (a press child of The Wire Room paired with the
-        // persona) or no press outlet paired with it at all (the resolver provisions that one on first use).
-        var hasPublisher = await _dbContext.Accounts
+        return new PressFacts(hasWireRoom, wireRoomDeleted, await HasPublisherAsync(exerciseId, hasWireRoom, cancellationToken));
+    }
+
+    /// <summary>
+    /// Whether some PIO could publish a release, as the release org resolver decides it: an org it would OFFER. That is an
+    /// enabled account with a live <c>pio</c> enrollment naming a persona that exists here, and either an enabled newsroom
+    /// (a live press child of the live Wire Room paired with the persona), or no press outlet paired with it at all, live or
+    /// deleted, while The Wire Room exists (the resolver then provisions one; with no Wire Room the provisioner creates
+    /// nothing, so that org is not offered).
+    /// </summary>
+    private async Task<bool> HasPublisherAsync(Guid exerciseId, bool hasWireRoom, CancellationToken cancellationToken)
+    {
+        var pioPersonaIds = await _dbContext.Accounts
             .AsNoTracking()
             .Where(a => a.ExerciseId == exerciseId
                 && a.DisabledAt == null
                 && a.Enrollment.DeletedAt == null
                 && a.Enrollment.Role == EnrollmentRoles.Pio
-                && a.Enrollment.PersonaId != null)
+                && a.Enrollment.PersonaId != null
+                && _dbContext.Personas.Any(p => p.ExerciseId == exerciseId && p.Id == a.Enrollment.PersonaId))
             .Select(a => a.Enrollment.PersonaId!.Value)
-            .AnyAsync(
-                personaId => _dbContext.Personas.Any(p => p.ExerciseId == exerciseId && p.Id == personaId)
-                    && (!anyPressOutlet.Any(o => o.PairedPersonaId == personaId)
-                        || _dbContext.Outlets.Any(o => o.ExerciseId == exerciseId
-                            && o.ChannelId == ChannelVocabulary.Press
-                            && o.Enabled
-                            && o.PairedPersonaId == personaId
-                            && _dbContext.Outlets.Any(w => w.ExerciseId == exerciseId
-                                && w.Id == o.ParentOutletId
-                                && w.ChannelId == ChannelVocabulary.Press
-                                && w.Slug == PressVocabulary.WireRoomSlug))),
-                cancellationToken);
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (pioPersonaIds.Count == 0)
+        {
+            return false;
+        }
 
-        return new PressFacts(hasWireRoom, hasPublisher);
+        if (hasWireRoom)
+        {
+            // Outlets alone, deleted rows included: a persona whose newsroom staff deleted is not provisioned again.
+            var paired = await _dbContext.IncludingSoftDeleted<Outlet>()
+                .AsNoTracking()
+                .Where(o => o.ExerciseId == exerciseId
+                    && o.ChannelId == ChannelVocabulary.Press
+                    && o.PairedPersonaId != null
+                    && pioPersonaIds.Contains(o.PairedPersonaId.Value))
+                .Select(o => o.PairedPersonaId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            if (pioPersonaIds.Except(paired).Any())
+            {
+                return true;
+            }
+        }
+
+        // Filtered on both sides, so a deleted newsroom or a newsroom under a deleted Wire Room does not count.
+        return await _dbContext.Outlets
+            .AsNoTracking()
+            .AnyAsync(
+                o => o.ExerciseId == exerciseId
+                    && o.ChannelId == ChannelVocabulary.Press
+                    && o.Enabled
+                    && o.PairedPersonaId != null
+                    && pioPersonaIds.Contains(o.PairedPersonaId.Value)
+                    && _dbContext.Outlets.Any(w => w.ExerciseId == exerciseId
+                        && w.Id == o.ParentOutletId
+                        && w.ChannelId == ChannelVocabulary.Press
+                        && w.Slug == PressVocabulary.WireRoomSlug
+                        && w.ParentOutletId == null),
+                cancellationToken);
     }
 
     private static bool HasStarted(string? state) =>
@@ -444,6 +494,7 @@ public sealed class ExerciseReadinessService
 
     /// <summary>What the Press warnings read.</summary>
     /// <param name="HasWireRoom">The press channel's standard outlet exists.</param>
+    /// <param name="WireRoomDeleted">There is none because staff deleted it (it cannot be re-added as a default).</param>
     /// <param name="HasPublisher">At least one participant can publish a release as an organization.</param>
-    private sealed record PressFacts(bool HasWireRoom, bool HasPublisher);
+    private sealed record PressFacts(bool HasWireRoom, bool WireRoomDeleted, bool HasPublisher);
 }

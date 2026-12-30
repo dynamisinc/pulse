@@ -32,7 +32,8 @@
  *
  * FIX LINKS. Only ids with a REAL existing destination are mapped; none are
  * invented. Section links use the page's `?section=` addressing on `/staff/plan`;
- * the roster lives at `/staff/participant-admin`. (The paths are literals here
+ * the roster lives at `/staff/participant-admin`, channel content at `/staff/content`
+ * (`CONTENT_AUTHORING_ROUTE`). (The paths are literals here
  * rather than imported from `staffRouteRegistry`, which imports this feature.)
  *
  * SCENARIO TIME (COR-053): not applicable - staff world, no timestamps shown.
@@ -71,6 +72,7 @@ interface FixLink {
 
 const PLAN_PATH = '/staff/plan'
 const PARTICIPANT_ADMIN_PATH = '/staff/participant-admin'
+const CHANNEL_CONTENT_PATH = '/staff/content'
 
 const FIX_LINKS: Readonly<Record<string, FixLink>> = {
   'schedule-set': {
@@ -90,6 +92,10 @@ const FIX_LINKS: Readonly<Record<string, FixLink>> = {
   // the view-only/day-word access is managed - the screen that actually fixes both.
   'participant-access': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
   'personas-bound': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
+  // Press (listed only when Press is on). A new press release offers to add The Wire Room; a PIO is
+  // a participant given an organization persona on the roster.
+  'press-wire-room': { label: 'Open channel content', to: { pathname: CHANNEL_CONTENT_PATH } },
+  'press-publisher': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
 }
 
 // ---------------------------------------------------------------------------
