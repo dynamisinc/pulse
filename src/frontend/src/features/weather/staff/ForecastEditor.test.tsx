@@ -96,6 +96,17 @@ describe('the forecast form', () => {
     expect(heldDraft().headline).toBe('My own headline')
   })
 
+  it('moves a generated headline with the zone, and leaves it when the zone is cleared', async () => {
+    await open()
+    set('forecast-zone', 'kestrel-county-north')
+    set('forecast-zone', 'harbor-point')
+    expect(heldDraft().headline).toBe('Forecast for Harbor Point')
+    set('forecast-zone', '')
+    expect(heldDraft().headline).toBe('Forecast for Harbor Point')
+    set('forecast-zone', 'kestrel-county-north')
+    expect(heldDraft().headline).toBe('Forecast for Northern Kestrel County')
+  })
+
   it('the condition code is picked with icon + text', async () => {
     await open()
     set('current-condition-code', 'rain')

@@ -209,6 +209,19 @@ describe('a zone the exercise lists', () => {
     expect(forecastZone().value).toBe('north-county')
   })
 
+  it('takes its generated headline along to another zone, but never an edited one', async () => {
+    renderAt(link('forecast', 'harbor-point'))
+    await settled('forecast')
+    await waitFor(() => expect(forecastHeadline()).toBe('Forecast for Harbor Point'))
+    fireEvent.change(forecastZone(), { target: { value: 'north-county' } })
+    expect(forecastHeadline()).toBe('Forecast for North County')
+    fireEvent.change(screen.getByTestId('forecast-headline'), {
+      target: { value: 'Forecast for North County tonight' },
+    })
+    fireEvent.change(forecastZone(), { target: { value: 'harbor-point' } })
+    expect(forecastHeadline()).toBe('Forecast for North County tonight')
+  })
+
   it('is applied again only by a fresh request for another zone', async () => {
     const { router } = renderAt(link('forecast', 'harbor-point'))
     await settled('forecast')
@@ -277,7 +290,7 @@ describe.each(KINDS)('a zone a new %s must not start on', kind => {
     expect(sent).not.toContain(decodeURIComponent(slug))
   }, 15000)
 
-  it('only in another exercise, cached beside this one: starts on nothing, silently', async () => {
+  it('not in this exercise\'s fresh list, though another\'s cache has it: nothing is chosen', async () => {
     const plain = await textWith()
     const client = makeQueryClient()
     const theirs = [...weatherReadKey('another-exercise'), 'staff-zones']

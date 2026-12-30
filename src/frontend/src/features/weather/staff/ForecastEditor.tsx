@@ -121,15 +121,26 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
 
   const zoneName = zones.zones?.find(zone => zone.slug === form.zoneSlug)?.name ?? form.zoneSlug
 
-  /** A blank headline gets a plain starting line the controller can edit. */
-  const headlineFor = (name: string | undefined) => (
-    draft.headline.trim() === '' && name !== undefined ? { headline: `Forecast for ${name}` } : {}
-  )
+  const nameOf = (slug: string) => zones.zones?.find(zone => zone.slug === slug)?.name
+  const generatedHeadline = (name: string) => `Forecast for ${name}`
+  // The zone last cleared away, so its generated headline still follows the next pick.
+  const [clearedZone, setClearedZone] = useState('')
+  /**
+   * A blank headline gets a plain starting line, and that line follows the zone while it is exactly
+   * as generated. Any other text is the controller's and is never touched.
+   */
+  const headlineFor = (name: string | undefined) => {
+    if (name === undefined) return {}
+    const previous = nameOf(form.zoneSlug || clearedZone)
+    const untouched = draft.headline.trim() === ''
+      || (previous !== undefined && draft.headline === generatedHeadline(previous))
+    return untouched ? { headline: generatedHeadline(name) } : {}
+  }
   const setZone = (slug: string) => {
     // The controller's own choice ends the link's request.
     props.newDraftStart?.settle()
-    const name = zones.zones?.find(zone => zone.slug === slug)?.name
-    commit({ ...form, zoneSlug: slug }, headlineFor(name))
+    if (slug === '') setClearedZone(form.zoneSlug || clearedZone)
+    commit({ ...form, zoneSlug: slug }, headlineFor(nameOf(slug)))
   }
   useStartingZone(props.newDraftStart, zones, readOnly, zone => {
     if (form.zoneSlug !== '') return undefined
