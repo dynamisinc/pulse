@@ -7,7 +7,7 @@
  * World: participant (text only). No UI.
  */
 
-import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
+import { describeTime } from '../../approval/approvalText'
 
 export const SCHEDULE_REFUSED_TITLE = 'Not published as scheduled'
 
@@ -18,7 +18,7 @@ export function scheduleRefusedText(dueScenarioTime: string, timeZone: string): 
   if (!Number.isFinite(Date.parse(dueScenarioTime))) {
     return `This release was not published as scheduled. ${NEXT_STEP}`
   }
-  const t = createScenarioTimeFormatter(dueScenarioTime, timeZone, () => '')
-  const when = `${t.absolute()} ${t.zoneName()}`.trim()
+  // The press "absolute time + zone" wording, shared with the returned banner and the wire record.
+  const when = describeTime(dueScenarioTime, timeZone)
   return `This release was not published at ${when}. ${NEXT_STEP}`
 }

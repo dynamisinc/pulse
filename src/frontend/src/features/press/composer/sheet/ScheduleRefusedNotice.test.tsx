@@ -32,21 +32,25 @@ afterEach(() => {
 const BOTH = [MOCK_KESTREL_ORG, MOCK_HARBOR_ORG]
 const REGIONS = '[aria-live], [role="status"], [role="alert"]'
 
-function mount(release: ReleaseAuthorDto, props: Partial<Parameters<typeof ReleaseComposer>[0]> = {}) {
+type ComposerProps = Partial<Parameters<typeof ReleaseComposer>[0]>
+
+function mount(release: ReleaseAuthorDto, props: ComposerProps = {}) {
   return renderWithProviders(
     <ReleaseComposer orgs={BOTH} initialRelease={release} debounceMs={15} {...props} />,
   )
 }
 
 describe('the refused-schedule notice', () => {
-  it('shows a refused draft when it was due, in scenario time in the exercise zone, and what to do', () => {
+  it('shows when a refused draft was due (scenario time, exercise zone) and what to do', () => {
     mount(MOCK_REFUSED_RELEASE_AUTHOR)
     const notice = screen.getByTestId('schedule-refused-notice')
     expect(within(notice).getByRole('heading', { name: SCHEDULE_REFUSED_TITLE })).toBeTruthy()
     // 2026-12-02T14:00-06:00 is 3:00 PM in New York.
     expect(notice.textContent).toContain('This release was not published at Dec 2, 2026, 3:00 PM')
     expect(notice.textContent).toContain('EST')
-    expect(notice.textContent).toContain('It is back in your drafts; check it and publish or schedule it again.')
+    expect(notice.textContent).toContain(
+      'It is back in your drafts; check it and publish or schedule it again.',
+    )
     // The sheet stays editable: the notice asks the author to check it and send it again.
     expect(screen.queryByTestId('locked-note')).toBeNull()
     expect(screen.getByRole('region', { name: SCHEDULE_REFUSED_TITLE })).toBe(notice)
@@ -83,7 +87,8 @@ describe('the refused-schedule notice', () => {
     })()],
     ['a scheduled release', MOCK_EMBARGOED_RELEASE_AUTHOR],
     ['a scheduled release carrying a stale flag', {
-      ...MOCK_EMBARGOED_RELEASE_AUTHOR, scheduleRefused: { dueScenarioTime: '2026-12-02T14:00:00-06:00' },
+      ...MOCK_EMBARGOED_RELEASE_AUTHOR,
+      scheduleRefused: { dueScenarioTime: '2026-12-02T14:00:00-06:00' },
     }],
     ['a returned release', MOCK_RETURNED_RELEASE_AUTHOR],
   ] as const)('is not shown for %s', (_, release) => {
@@ -93,7 +98,11 @@ describe('the refused-schedule notice', () => {
 
   it('goes once the author schedules it again (the answered DTO no longer carries it)', () => {
     const slot: { context: ComposerSlotContext | null } = { context: null }
-    mount(MOCK_REFUSED_RELEASE_AUTHOR, { publishPanel: c => { slot.context = c; return <p>panel</p> } })
+    const publishPanel = (c: ComposerSlotContext) => {
+      slot.context = c
+      return <p>panel</p>
+    }
+    mount(MOCK_REFUSED_RELEASE_AUTHOR, { publishPanel })
     expect(screen.getByTestId('schedule-refused-notice')).toBeTruthy()
     const context = slot.context
     if (context === null) throw new Error('the publish panel slot was not rendered')
@@ -111,7 +120,8 @@ describe('the refused-schedule notice', () => {
 
   it('falls back to a timeless sentence when the due time does not read', () => {
     expect(scheduleRefusedText('not a time', 'America/New_York')).toBe(
-      'This release was not published as scheduled. It is back in your drafts; check it and publish or schedule it again.',
+      'This release was not published as scheduled. '
+        + 'It is back in your drafts; check it and publish or schedule it again.',
     )
   })
 })

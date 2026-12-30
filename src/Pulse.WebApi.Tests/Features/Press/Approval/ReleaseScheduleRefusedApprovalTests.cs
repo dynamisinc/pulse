@@ -79,5 +79,9 @@ public sealed class ReleaseScheduleRefusedApprovalTests
         view.ScheduleRefused.Should().NotBeNull("the only approval-trail rows are from before the refusal");
         view.ScheduleRefused!.DueScenarioTime.Should().Be(ContentProjector.Iso(due));
         System.Text.Json.JsonSerializer.Serialize(view).Should().NotContain("Withheld by the controller.");
+
+        // With a trail row to order against, the refusal event IS read: pruned, the notice fails closed.
+        await ReleaseScheduleRefusedTests.DeleteRefusalEventsAsync(world.World, draft.Id);
+        (await world.AuthorViewAsync(draft.Id)).ScheduleRefused.Should().BeNull("no refusal event to compare the trail with");
     }
 }

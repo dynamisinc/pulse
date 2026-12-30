@@ -72,6 +72,18 @@ public sealed class ReleaseScheduleRefusedTests
     }
 
     [Fact]
+    public async Task WithNoApprovalTrail_TheNoticeNeedsNoTelemetryRead()
+    {
+        // W-1: TelemetryEvents is indexed on ExerciseId only, so the refusal-event read runs only when an approval-trail row
+        // exists to order against. With none, removing the refusal's event changes nothing: it was never read.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var id = await RefusedAsync(world);
+        await DeleteRefusalEventsAsync(world, id);
+
+        (await ViewAsync(world, id)).ScheduleRefused.Should().NotBeNull("no trail row, so no telemetry read decides it");
+    }
+
+    [Fact]
     public async Task AnEditAfterTheRefusal_KeepsTheNotice()
     {
         // The notice asks the author to check the draft and send it again: editing it is the first half of that.
@@ -238,6 +250,18 @@ public sealed class ReleaseScheduleRefusedTests
         var item = await world.Press.Funnel.ItemAsync(draft.Id);
         item.Status.Should().Be(ChannelVocabulary.StatusDraft, "the funnel returned the refused release to draft");
         return draft.Id;
+    }
+
+    /// <summary>Removes the item's <c>content_schedule_failed</c> events (telemetry pruned).</summary>
+    internal static async Task DeleteRefusalEventsAsync(ReleaseAuthorWorld world, string id)
+    {
+        using var scope = world.Press.InA();
+        var events = scope.Db.TelemetryEvents
+            .Where(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed && e.Target != null && e.Target.EntityId == id)
+            .ToList();
+        events.Should().NotBeEmpty("the refusal recorded its event");
+        scope.Db.TelemetryEvents.RemoveRange(events);
+        await scope.Db.SaveChangesAsync();
     }
 
     internal static async Task<ReleaseAuthorDto> ViewAsync(ReleaseAuthorWorld world, string id, string human = Author)

@@ -31,7 +31,13 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// is returned the return banner speaks instead.</item>
 /// </list>
 /// Plain edits keep it: the notice tells the author to check the draft and send it again.
-/// Both reads go through the scoped context's central exercise filter, and they run only for a draft carrying a refusal.
+/// Both reads go through the scoped context's central exercise filter, and they run only for a draft carrying a refusal; the
+/// telemetry read runs only when the release has an approval trail at all.
+/// </para>
+/// <para>
+/// <b>One clock.</b> The comparison assumes a single clock source: the refusal event's <c>EmittedAt</c> and a trail row's
+/// <c>WallClock</c> both come from <see cref="TimeProvider.GetUtcNow"/> on the server. On a scaled-out plan, instance clock
+/// skew only matters for a refusal and a request within milliseconds of each other, which no human produces.
 /// </para>
 /// </remarks>
 public sealed partial class ReleaseAuthorService
@@ -45,28 +51,33 @@ public sealed partial class ReleaseAuthorService
             return null;
         }
 
-        var entityId = itemId.ToString();
-        var refusedAt = await _dbContext.TelemetryEvents
-            .AsNoTracking()
-            .Where(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed
-                && e.Target != null
-                && e.Target.EntityType == ContentTelemetry.EntityType
-                && e.Target.EntityId == entityId)
-            .OrderByDescending(e => e.EmittedAt)
-            .Select(e => (DateTimeOffset?)e.EmittedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+        // The trail first: with no approval-trail row there is nothing to order against, so the telemetry read (TelemetryEvents
+        // is indexed on ExerciseId only, so it scans the exercise's events) is skipped altogether.
         var lastTrailAt = await _dbContext.PressReleaseEvents
             .AsNoTracking()
             .Where(e => e.ContentItemId == itemId)
             .OrderByDescending(e => e.Sequence)
             .Select(e => (DateTimeOffset?)e.WallClock)
             .FirstOrDefaultAsync(cancellationToken);
-
-        // An approval-trail row after the refusal is the author's next attempt; with no refusal event to compare against
-        // (telemetry pruned), any trail row fails closed.
-        if (lastTrailAt is { } trailAt && (refusedAt is not { } failedAt || trailAt > failedAt))
+        if (lastTrailAt is { } trailAt)
         {
-            return null;
+            var entityId = itemId.ToString();
+            var refusedAt = await _dbContext.TelemetryEvents
+                .AsNoTracking()
+                .Where(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed
+                    && e.Target != null
+                    && e.Target.EntityType == ContentTelemetry.EntityType
+                    && e.Target.EntityId == entityId)
+                .OrderByDescending(e => e.EmittedAt)
+                .Select(e => (DateTimeOffset?)e.EmittedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            // An approval-trail row after the refusal is the author's next attempt; with no refusal event to compare
+            // against (telemetry pruned), any trail row fails closed.
+            if (refusedAt is not { } failedAt || trailAt > failedAt)
+            {
+                return null;
+            }
         }
 
         return new ReleaseScheduleRefusedDto { DueScenarioTime = ContentProjector.Iso(due) };

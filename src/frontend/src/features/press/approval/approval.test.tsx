@@ -1295,7 +1295,10 @@ describe('the PDF on the review (the approver can download it)', () => {
   it.each([
     ['there is no media entry for it', null],
     ['its URL is unsafe', 'javascript:alert(1)'],
-    ['its URL is absolute to another host', 'http://files.example/plan.pdf'],
+    // safeDocumentHref has no host rule: the URL is server-generated (a SAS read URL on the media
+    // storage account, an origin the frontend is not configured with), so https to any host is
+    // accepted; plain http is not.
+    ['its URL is plain http', 'http://files.example/plan.pdf'],
   ])('falls back to the name and size when %s', async (_, url) => {
     reviewReads().patch = withDocument(url)
     review()

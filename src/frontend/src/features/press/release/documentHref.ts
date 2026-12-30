@@ -5,6 +5,10 @@
  * else undefined. One rule for the participant release page (`AttachmentBlock`) and the
  * approver's review page, so an unsafe URL never becomes a link on either.
  *
+ * There is no host allow-list: the URL is server-generated (a SAS read URL minted on the media
+ * storage account, `MediaStorageOptions.ServiceUri`), and the frontend is configured with no media
+ * origin to check it against. `resolveSafeMediaUrl` still refuses every non-https scheme.
+ *
  * World: participant (data only). No UI.
  */
 
