@@ -102,6 +102,29 @@ describe('newDraftLink', () => {
   })
 })
 
+describe('newDraftLink: zone', () => {
+  const read = (zone: string | null) => readNewDraftLink('forecast', LATER, zone)
+
+  it('round-trips a zone, and leaves it out of the URL when there is none', () => {
+    const href = newDraftHref({ kind: 'forecast', at: LATER, zone: 'harbor-point' })
+    expect(href.endsWith('&zone=harbor-point')).toBe(true)
+    expect(read(new URL(href, 'http://x').searchParams.get('zone')))
+      .toEqual({ kind: 'forecast', at: LATER, zone: 'harbor-point' })
+    expect(newDraftHref({ kind: 'forecast', at: LATER })).not.toContain('zone')
+  })
+
+  it.each([null, '', 'Harbor Point', '../x', '<b>', 'a'.repeat(81)])(
+    'drops the zone %s and keeps the rest of the link',
+    zone => {
+      expect(read(zone)).toStrictEqual({ kind: 'forecast', at: LATER })
+    },
+  )
+
+  it('is not a link on its own', () => {
+    expect(readNewDraftLink(null, null, 'harbor-point')).toBeNull()
+  })
+})
+
 describe('Channel content: ?new=&at=', () => {
   it.each(['weather_product', 'forecast'] as const)(
     'opens a new %s whose first Schedule offers the chosen time, and only the first',
@@ -213,6 +236,7 @@ describe('Channel content is not restarted while the parameters it reads are unc
   it.each([
     ['the same URL again', '/staff/content'],
     ['an unrelated parameter', '/staff/content?x=1'],
+    ['a zone with no new-draft request', '/staff/content?zone=harbor-point'],
   ])('keeps the editor and the filters through %s', async (_name, url) => {
     const router = renderAt('/staff/content')
     fireEvent.change(await screen.findByTestId('filter-status'), { target: { value: 'draft' } })
@@ -228,6 +252,19 @@ describe('Channel content is not restarted while the parameters it reads are unc
     expect(screen.getByLabelText('Test headline')).toHaveValue('Still here')
     fireEvent.click(screen.getByTestId('editor-back'))
     expect(await screen.findByTestId('filter-status')).toHaveValue('draft')
+  })
+})
+
+describe('Channel content: a zone beside ?item=', () => {
+  it('does not restart the open item', async () => {
+    const router = renderAt(`/staff/content?item=${DRAFT_ID}`)
+    const editor = await screen.findByTestId('content-editor-view')
+    const before = router.state.location.key
+
+    await act(() => router.navigate(`/staff/content?item=${DRAFT_ID}&zone=harbor-point`))
+    await waitFor(() => expect(router.state.location.key).not.toBe(before))
+
+    expect(screen.getByTestId('content-editor-view')).toBe(editor)
   })
 })
 

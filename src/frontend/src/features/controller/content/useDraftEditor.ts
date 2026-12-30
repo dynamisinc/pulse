@@ -12,6 +12,10 @@
  *  - 'revise'  a PUBLISHED item. Changes stay LOCAL and are never autosaved: a published item only
  *              changes through the Revise dialog. `save()` is a no-op here.
  *
+ * SEEDING. `seed(patch)` fills a NEW, untouched draft from a link without counting it as a change:
+ * no autosave, "No changes yet", nothing to flush on leaving; the values ride the first real save.
+ * Once the draft has been edited or saved it behaves as `change`, so the values are still sent.
+ *
  * NOTHING PUBLISHES ON A SAVE. This hook only ever calls `create` and `update`, which the server
  * keeps as a draft (or a scheduled item, edited in place).
  *
@@ -99,6 +103,8 @@ export interface UseDraftEditorResult {
   readonly draftEpoch: number
   /** Merges a change into the draft (any field, including the shell-owned ones). */
   readonly change: (patch: Partial<Omit<ContentWriteRequest, 'kind' | 'version'>>) => void
+  /** Fills an untouched new draft without marking it changed (header: SEEDING). */
+  readonly seed: (patch: Parameters<UseDraftEditorResult['change']>[0]) => void
   /**
    * Saves now. Never publishes. Resolves `true` when the draft is on the server (or there was
    * nothing to save), `false` when the save was refused or hit a conflict.
@@ -293,6 +299,12 @@ export function useDraftEditor({
     setSaveState(state => (state === 'conflict' ? state : 'dirty'))
   }, [writeDraft])
 
+  const seed = useCallback((patch: Parameters<typeof change>[0]): void => {
+    const untouched = itemRef.current === null && changeCount.current === lastSaved.current
+    if (untouched) writeDraft({ ...draftRef.current, ...patch })
+    else change(patch)
+  }, [change, writeDraft])
+
   const adopt = useCallback((next: ChannelContentStaffDto): void => {
     clearTimer()
     writeItem(next)
@@ -386,12 +398,12 @@ export function useDraftEditor({
   return useMemo(
     () => ({
       mode, draft, item, saveState, validation, conflict, draftEpoch,
-      change, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
+      change, seed, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
       reload, overwrite, adopt, reportConflict,
     }),
     [
       mode, draft, item, saveState, validation, conflict, draftEpoch,
-      change, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
+      change, seed, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
       reload, overwrite, adopt, reportConflict,
     ],
   )
