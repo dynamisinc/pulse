@@ -19,7 +19,8 @@
  * fixtures in `services/mockData.ts` + `services/stageContent.ts`.
  *
  * Keyboard shortcuts (D6-003, D6-005): B opens the annotation popover
- * anywhere (except an evaluator's Timeline, where notes own it); 1/2/3 pick its category while open; Enter saves; Esc cancels
+ * anywhere (except an evaluator's Timeline, where notes own it);
+ * 1/2/3 pick its category while open; Enter saves; Esc cancels
  * (and closes flyouts); Space toggles replay playback while the Replay view
  * is active. All are wired here so every component gets them for free.
  */

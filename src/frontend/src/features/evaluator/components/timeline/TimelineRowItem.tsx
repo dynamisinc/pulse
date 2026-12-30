@@ -204,7 +204,9 @@ export const TimelineRowItem = memo(function TimelineRowItem({
           {/* A note's chip already says NOTE; its category leads instead. */}
           {(!isNote || noteCategory !== undefined) && (
             <Typography sx={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: NEUTRAL }}>
-              {isNote ? noteCategory : row.mock?.tag ?? KIND_WORD[row.kind] ?? String(row.kind).toUpperCase()}
+              {isNote
+                ? noteCategory
+                : row.mock?.tag ?? KIND_WORD[row.kind] ?? String(row.kind).toUpperCase()}
             </Typography>
           )}
           <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{actorLabel(row)}</Typography>
