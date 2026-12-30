@@ -9,6 +9,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Social;
 
 /// <summary>
@@ -73,17 +74,20 @@ public sealed class ExerciseCreationService
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseBaseDomain _baseDomain;
     private readonly IExerciseSiteDirectory? _sites;
+    private readonly JoinUrlBuilder? _joinUrls;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seam.</summary>
     /// <param name="dbContext">The persistence context every row is written through in one unit of work.</param>
     /// <param name="staffCaller">Resolves the caller's identity, role and tenant from the server-issued session.</param>
     /// <param name="baseDomain">The base domain new addresses sit under, and the address-conflict check uses.</param>
     /// <param name="sites">The held list of exercise sites, when this host answers CORS itself.</param>
+    /// <param name="joinUrls">Holds addresses for join links.</param>
     public ExerciseCreationService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
         ExerciseBaseDomain baseDomain,
-        IExerciseSiteDirectory? sites = null)
+        IExerciseSiteDirectory? sites = null,
+        JoinUrlBuilder? joinUrls = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -92,6 +96,7 @@ public sealed class ExerciseCreationService
         _staffCaller = staffCaller;
         _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
         _sites = sites;
+        _joinUrls = joinUrls;
     }
 
     /// <summary>
@@ -239,6 +244,7 @@ public sealed class ExerciseCreationService
 
         // The new site's pages may call the API at once, so "Open site" works straight after creating.
         _sites?.Invalidate();
+        _joinUrls?.Invalidate();
 
         return CreateExerciseResult.Created(
             new CreateExerciseResponseDto

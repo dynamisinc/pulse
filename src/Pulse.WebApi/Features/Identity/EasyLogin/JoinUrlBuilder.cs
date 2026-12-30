@@ -73,6 +73,7 @@ public sealed class JoinUrlBuilder
     private readonly ExerciseBaseDomain _baseDomain;
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly ConcurrentDictionary<Guid, Address> _addresses = new();
+    private int _generation;
 
     /// <summary>Creates the builder over the host configuration.</summary>
     /// <param name="configuration">The configuration holding <see cref="FrontendBaseUrlKey"/> and <see cref="ExerciseSitesKey"/>.</param>
@@ -175,16 +176,26 @@ public sealed class JoinUrlBuilder
         return site is not null;
     }
 
+    /// <summary>
+    /// Drops what is held about addresses. Called when an exercise is created: it may own the shared site, and no link made
+    /// from then on may send another exercise's participants to it.
+    /// </summary>
+    public void Invalidate() => Interlocked.Increment(ref _generation);
+
     /// <summary>What decides the exercise's site; <c>null</c> when there is no such exercise.</summary>
     private Address? ReadAddress(Guid exerciseId, string? sharedHost)
     {
         // The shared site is a setting that can be reloaded, and half of what is held is about that site.
         if (_addresses.TryGetValue(exerciseId, out var held)
             && held.SharedHost == sharedHost
+            && held.Generation == Volatile.Read(ref _generation)
             && Environment.TickCount64 - held.ReadAt < HostnameLifetime.TotalMilliseconds)
         {
             return held;
         }
+
+        // Taken before the read: an exercise created after this point makes the result old.
+        var generation = Volatile.Read(ref _generation);
 
         // Its own scope: this is a singleton, and the caller's context must not be entered mid-operation.
         using var scope = _scopeFactory!.CreateScope();
@@ -207,10 +218,10 @@ public sealed class JoinUrlBuilder
 
         return row is null
             ? null
-            : _addresses[exerciseId] = new Address(row.Hostname, sharedHost, row.SharedSiteIsAnothers, Environment.TickCount64);
+            : _addresses[exerciseId] = new Address(row.Hostname, sharedHost, row.SharedSiteIsAnothers, Environment.TickCount64, generation);
     }
 
-    private sealed record Address(string? Hostname, string? SharedHost, bool SharedSiteIsAnothers, long ReadAt);
+    private sealed record Address(string? Hostname, string? SharedHost, bool SharedSiteIsAnothers, long ReadAt, int Generation);
 
     /// <summary>
     /// Parses <see cref="ExerciseSitesKey"/>. A listed exercise maps to its normalised base, or to <c>null</c> when that

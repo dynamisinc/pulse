@@ -187,6 +187,23 @@ public sealed class ExerciseAddressTests
         urls.Build(elsewhere, "t").Should().BeNull("the shared site is now the exercise stored under that bare name");
     }
 
+    [RequiresDockerFact]
+    public async Task CreatingAnExerciseAtTheSharedSite_StopsLinksToItForOthersAtOnce()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var shared = $"shared-{Guid.NewGuid().ToString("N")[..12]}.example.org";
+        var earlier = await SeedAsync(world.OwnOrganizationId, $"earlier-{Guid.NewGuid():N}");
+        await using var factory = Factory("", shared: $"https://{shared}");
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        var urls = factory.Services.GetRequiredService<JoinUrlBuilder>();
+        urls.Build(earlier, "t").Should().Be($"https://{shared}/join/t");
+
+        var owner = await CreateAsync(client, new { name = "Owner", hostname = shared });
+
+        urls.Build(earlier, "t").Should().BeNull();
+        urls.Build(owner.GetProperty("exerciseId").GetGuid(), "t").Should().Be($"https://{shared}/join/t");
+    }
+
     private static string Unique(string name) => $"{name} {Guid.NewGuid().ToString("N")[..12]}";
 
     private static async Task<JsonElement> CreateAsync(HttpClient client, object body)
