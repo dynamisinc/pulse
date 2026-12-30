@@ -41,7 +41,8 @@ public static partial class SsoEndpoints
         services.Configure<SsoOptions>(configuration.GetSection(SsoOptions.SectionName));
         services.AddSingleton<IValidateOptions<SsoOptions>, SsoOptionsValidator>();
         services.AddDataProtection();
-        services.AddHttpClient(SsoFlow.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddHttpClient(SsoFlow.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }); // it sends the secret
         services.AddSingleton<SsoFlow>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IExerciseSiteDirectory, ExerciseSiteDirectory>();
