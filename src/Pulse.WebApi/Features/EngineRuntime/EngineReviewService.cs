@@ -581,7 +581,7 @@ public sealed partial class EngineReviewService
         var state = _autonomy.GetOrCreate(exerciseId);
         if (!state.ResumeToSuggest(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId), ifStamp))
         {
-            if (state.IsGenerationStopped && state.IsSuperseded(ifStamp))
+            if (state.IsSuperseded(ifStamp))
             {
                 return EngineAutonomyResult.Superseded();
             }

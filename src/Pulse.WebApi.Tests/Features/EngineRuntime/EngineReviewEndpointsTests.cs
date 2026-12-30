@@ -391,6 +391,30 @@ public sealed partial class EngineReviewEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task ARestoreToSuggestNamingAnOldPress_LeavesANewerSuggestOnlyPressUntouched()
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        Task<HttpResponseMessage> PostAsync(string route, object body) =>
+            host.Client.PostAsJsonAsync(new Uri($"/api/engine/autonomy/{route}", UriKind.Relative), body);
+        async Task<string?> PressAsync(string mode)
+        {
+            using var response = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode });
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("safetyStamp").GetString();
+        }
+
+        var pause = await PressAsync("full-stop");
+        using var lifted = await PostAsync("restore", new { actingHumanId = "lead-1" });
+        var newer = await PressAsync("drop-to-suggest");
+
+        using var stale = await PostAsync("restore-to-suggest", new { actingHumanId = "lead-1", ifSafetyStamp = pause });
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var current = await PostAsync("restore", new { actingHumanId = "lead-1", ifSafetyStamp = newer });
+        current.StatusCode.Should().Be(HttpStatusCode.OK, "the newer press kept its stamp");
+    }
+
+    [RequiresDockerFact]
     public async Task Restore_MissingBody_Returns400()
     {
         var exerciseId = Guid.NewGuid();
