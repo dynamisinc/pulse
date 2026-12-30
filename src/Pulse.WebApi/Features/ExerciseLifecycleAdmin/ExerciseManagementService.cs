@@ -6,8 +6,10 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Media;
 
 /// <summary>
 /// Row actions on the org exercise list (demo-feedback story 22, DF-35): <b>rename</b>
@@ -42,7 +44,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 /// <see cref="PulseDbContext"/> unit of work.
 /// </para>
 /// </remarks>
-public sealed class ExerciseManagementService
+public sealed partial class ExerciseManagementService
 {
     /// <summary>The <c>409</c> reason when archive is asked of an exercise that is not completed.</summary>
     public const string NotCompletedReason = "not-completed";
@@ -57,6 +59,8 @@ public sealed class ExerciseManagementService
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseLifecycleService _lifecycle;
+    private readonly IMediaStore? _mediaStore;
+    private readonly IExerciseClockPersistence? _clock;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -68,7 +72,9 @@ public sealed class ExerciseManagementService
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
-        ExerciseLifecycleService lifecycle)
+        ExerciseLifecycleService lifecycle,
+        IMediaStore? mediaStore = null,
+        IExerciseClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -77,6 +83,8 @@ public sealed class ExerciseManagementService
         _dbContext = dbContext;
         _staffCaller = staffCaller;
         _lifecycle = lifecycle;
+        _mediaStore = mediaStore;
+        _clock = clock as IExerciseClockPersistence;
     }
 
     /// <summary>
@@ -336,6 +344,12 @@ public enum ExerciseManagementOutcome
 
     /// <summary>Archive asked of an exercise that is not completed; 409 <c>{ reason: "not-completed" }</c>.</summary>
     NotCompleted,
+
+    /// <summary>Delete is refused by the exercise's state, or because the caller is signed in to it (409).</summary>
+    NotDeletable,
+
+    /// <summary>The exercise was deleted (204).</summary>
+    Deleted,
 }
 
 /// <summary>The result of a rename or archive. Only <see cref="ExerciseManagementOutcome.Ok"/> carries a row.</summary>
@@ -391,4 +405,15 @@ public sealed class ExerciseManagementResult
     /// <returns>A not-completed result.</returns>
     public static ExerciseManagementResult NotCompleted() =>
         new(ExerciseManagementOutcome.NotCompleted, null, null);
+
+    /// <summary>Delete refused by the exercise's state (409); <paramref name="reason"/> is the stable reason literal.</summary>
+    /// <param name="reason">The reason literal.</param>
+    /// <returns>The refusal.</returns>
+    public static ExerciseManagementResult NotDeletable(string reason) =>
+        new(ExerciseManagementOutcome.NotDeletable, null, reason);
+
+    /// <summary>The exercise and everything it owned are gone (204).</summary>
+    /// <returns>The success.</returns>
+    public static ExerciseManagementResult Deleted() =>
+        new(ExerciseManagementOutcome.Deleted, null, null);
 }

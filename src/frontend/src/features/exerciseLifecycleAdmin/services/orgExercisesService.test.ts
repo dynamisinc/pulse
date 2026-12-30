@@ -18,9 +18,12 @@ import {
   OrgExerciseError,
   archiveOrgExercise,
   createOrgExercise,
+  deleteOrgExercise,
   getOrgExercises,
   isExerciseNotFoundError,
   isNotCompletedError,
+  isNotDeletableError,
+  isSignedInToItError,
   renameOrgExercise,
 } from './orgExercisesService'
 
@@ -219,6 +222,22 @@ describe('row actions — the wire contract (story 22)', () => {
     expect(url).toBe('/org/exercises/e1/archive')
     expect(body).toBeUndefined()
     expect(row.status).toBe('archived')
+  })
+
+  it('delete POSTs the typed name, trimmed, and tells its two refusals apart', async () => {
+    mockedPost.mockResolvedValueOnce({ data: '' })
+    mockedPost.mockRejectedValueOnce(httpError(409, { reason: 'not-deletable' }))
+    mockedPost.mockRejectedValueOnce(httpError(409, { reason: 'signed-in-to-it' }))
+
+    await deleteOrgExercise('e1', ' One ')
+    const [url, body] = mockedPost.mock.calls[0] ?? []
+    expect(url).toBe('/org/exercises/e1/delete')
+    expect(body).toEqual({ confirmName: 'One' })
+
+    const ran = await deleteOrgExercise('e1', 'One').catch((error: unknown) => error)
+    const inside = await deleteOrgExercise('e1', 'One').catch((error: unknown) => error)
+    expect([isNotDeletableError(ran), isSignedInToItError(ran)]).toEqual([true, false])
+    expect([isNotDeletableError(inside), isSignedInToItError(inside)]).toEqual([false, true])
   })
 
   it('recognises the 409 not-completed reason, and a 404', async () => {

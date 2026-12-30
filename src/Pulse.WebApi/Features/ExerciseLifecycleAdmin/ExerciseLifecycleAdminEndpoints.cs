@@ -78,6 +78,12 @@ public static class ExerciseLifecycleAdminEndpoints
     public const string ArchiveExerciseRoute = "/api/org/exercises/{exerciseId:guid}/archive";
 
     /// <summary>
+    /// <c>POST</c>: deletes an exercise that never ran, and everything in it (#581). A POST with a body rather than a
+    /// DELETE, because the caller must repeat the exercise's name.
+    /// </summary>
+    public const string DeleteExerciseRoute = "/api/org/exercises/{exerciseId:guid}/delete";
+
+    /// <summary>
     /// The EXPLICIT allow-list of org-tier ENDPOINTS that take a route parameter (story 22), keyed by
     /// (HTTP method, route template) so a new verb on an existing path is a new entry, not a free ride. Every entry
     /// takes an exercise id that <see cref="ExerciseManagementService"/> authorizes against the caller's
@@ -92,6 +98,7 @@ public static class ExerciseLifecycleAdminEndpoints
         {
             ("PATCH", ExerciseByIdRoute),
             ("POST", ArchiveExerciseRoute),
+            ("POST", DeleteExerciseRoute),
         };
 
     /// <summary>
@@ -144,6 +151,9 @@ public static class ExerciseLifecycleAdminEndpoints
         endpoints.MapPost(ArchiveExerciseRoute, ArchiveExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
+        endpoints.MapPost(DeleteExerciseRoute, DeleteExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+
         return endpoints;
     }
 
@@ -194,6 +204,15 @@ public static class ExerciseLifecycleAdminEndpoints
         CancellationToken cancellationToken) =>
         ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken), siteUrls);
 
+    /// <summary>Deletes one of the caller's organization's exercises that never ran (#581).</summary>
+    private static async Task<IResult> DeleteExerciseAsync(
+        Guid exerciseId,
+        [FromBody] DeleteExerciseRequest? request,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.DeleteAsync(exerciseId, request, cancellationToken), siteUrls);
+
     /// <summary>
     /// Maps a row-action result to a status. <c>NotFound</c> is a BARE 404 with no body, the same for another
     /// customer's exercise as for an id that never existed, so the response discloses nothing about either.
@@ -207,6 +226,9 @@ public static class ExerciseLifecycleAdminEndpoints
         ExerciseManagementOutcome.NotFound => Results.NotFound(),
         ExerciseManagementOutcome.NotCompleted => Results.Conflict(
             new ExerciseActionConflictDto { Reason = ExerciseManagementService.NotCompletedReason }),
+        ExerciseManagementOutcome.NotDeletable => Results.Conflict(
+            new ExerciseActionConflictDto { Reason = result.Error! }),
+        ExerciseManagementOutcome.Deleted => Results.NoContent(),
 
         // Unreachable: an Ok outcome always carries a row. Fail closed rather than 200 an empty body.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),

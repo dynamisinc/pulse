@@ -88,9 +88,16 @@ const HTTP_BAD_REQUEST = 400
 const HTTP_NOT_FOUND = 404
 const HTTP_CONFLICT = 409
 const HTTP_CREATED = 201
+const HTTP_NO_CONTENT = 204
 
 /** The server's 409 reason when archive is asked of a not-completed exercise (story 22). */
 export const NOT_COMPLETED_REASON = 'not-completed'
+
+/** The server's 409 reason when delete is asked of an exercise that is past Build or ever ran. */
+export const NOT_DELETABLE_REASON = 'not-deletable'
+
+/** The server's 409 reason when the caller's own session is inside the exercise being deleted. */
+export const SIGNED_IN_TO_IT_REASON = 'signed-in-to-it'
 
 /** The server's name bound (`ExerciseSettingsFieldRules.MaxNameLength`), mirrored by the mock. */
 const MAX_NAME_LENGTH = 200
@@ -169,6 +176,20 @@ export function isNotCompletedError(error: unknown): boolean {
   return error instanceof OrgExerciseError
     && error.status === HTTP_CONFLICT
     && error.reason === NOT_COMPLETED_REASON
+}
+
+/** True when delete was refused because the exercise is past Build or once ran. */
+export function isNotDeletableError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === NOT_DELETABLE_REASON
+}
+
+/** True when delete was refused because the caller is signed in to that exercise. */
+export function isSignedInToItError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === SIGNED_IN_TO_IT_REASON
 }
 
 /** True when the exercise is not in the caller's organization (or no longer exists). */
@@ -347,6 +368,48 @@ const archiveMockAdapter: AxiosAdapter = config => {
   const archived: OrgExerciseBody = { ...current, status: 'archived' }
   mockExercises = mockExercises.map(e => (e.exerciseId === current.exerciseId ? archived : e))
   return mockOk(archived, config)
+}
+
+/** `POST /api/org/exercises/{id}/delete`: Build only, and only with the exact name. */
+const deleteMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+  if (current.status !== 'build') {
+    return Promise.reject(mockError(
+      HTTP_CONFLICT,
+      'Conflict',
+      'The exercise cannot be deleted.',
+      config,
+      { reason: NOT_DELETABLE_REASON },
+    ))
+  }
+
+  let parsed: unknown
+  try {
+    parsed = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
+  } catch {
+    parsed = undefined
+  }
+  const confirmName = ((parsed ?? {}) as { confirmName?: unknown }).confirmName
+  if (typeof confirmName !== 'string' || confirmName.trim() !== current.name.trim()) {
+    return Promise.reject(mockError(
+      HTTP_BAD_REQUEST,
+      'Bad Request',
+      'Type the exercise\'s name exactly to delete it.',
+      config,
+    ))
+  }
+
+  mockExercises = mockExercises.filter(e => e.exerciseId !== current.exerciseId)
+  return Promise.resolve({
+    data: '',
+    status: HTTP_NO_CONTENT,
+    statusText: 'No Content',
+    headers: {},
+    config,
+  })
 }
 
 /** `GET /api/org/exercises` — the caller's organization's portfolio. */
@@ -672,4 +735,22 @@ export async function archiveOrgExercise(exerciseId: string): Promise<OrgExercis
     throw new OrgExerciseError('archiveOrgExercise: response was empty or malformed.')
   }
   return toOrgExercise(data)
+}
+
+/**
+ * Deletes one of the caller's organization's exercises, with everything in it, for good (COR-032,
+ * #581). Only an exercise still in Build that never ran can be deleted; the server checks
+ * `confirmName` against the name it holds. The refusals are told apart with
+ * {@link isNotDeletableError} and {@link isSignedInToItError}. Throws `OrgExerciseError`.
+ */
+export async function deleteOrgExercise(exerciseId: string, confirmName: string): Promise<void> {
+  try {
+    await api.post(
+      `${orgExerciseEndpoint(exerciseId)}/delete`,
+      { confirmName: confirmName.trim() },
+      USE_MOCK_ORG_EXERCISES ? { adapter: deleteMockAdapter } : undefined,
+    )
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not delete the exercise.')
+  }
 }

@@ -59,6 +59,7 @@ export type StaffAction =
   | 'renameExercise'
   | 'archiveExercise'
   | 'unarchiveExercise'
+  | 'deleteExercise'
   | 'manageOrgPeople'
   | 'manageOrgLiveAi'
   | 'stageExercise'
@@ -101,6 +102,7 @@ const ROLE_RULES: Readonly<Partial<Record<StaffAction, readonly SessionRole[]>>>
   renameExercise: ['orgAdmin', 'planner'],
   archiveExercise: ['orgAdmin', 'planner'],
   unarchiveExercise: ['orgAdmin'],
+  deleteExercise: ['orgAdmin', 'planner'],
   manageOrgPeople: ['orgAdmin'],
   manageOrgLiveAi: ['orgAdmin'],
   stageExercise: ['planner'],

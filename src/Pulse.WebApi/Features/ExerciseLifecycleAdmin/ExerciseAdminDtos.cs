@@ -175,3 +175,11 @@ public sealed class ExerciseActionConflictDto
     [JsonPropertyName("reason")]
     public required string Reason { get; init; }
 }
+
+/// <summary>The body of <c>POST /api/org/exercises/{exerciseId}/delete</c> (#581).</summary>
+public sealed class DeleteExerciseRequest
+{
+    /// <summary>The exercise's staff-facing name, typed again: anything else is a 400 and deletes nothing.</summary>
+    [JsonPropertyName("confirmName")]
+    public string? ConfirmName { get; init; }
+}

@@ -10,6 +10,8 @@
  *    first" (the AC: not tooltip-only), tied to the button with
  *    `aria-describedby` so a screen reader hears it too. An ARCHIVED row has no
  *    Archive button at all: it is already archived, and its status cell says so.
+ *  - **Delete** only on a row still in BUILD, behind `DeleteExerciseDialog` (#581), which types the
+ *    exercise's name. The row goes with it, so focus moves to the table.
  *
  * ## Focus after a successful archive
  * MUI returns focus to the control that opened a dialog, but a successful
@@ -20,9 +22,9 @@
  * only moves focus that was lost (on `<body>`) or still inside this row, so a
  * person who has already moved on is never pulled back.
  *
- * Who sees which actions (story 17): Rename and Archive need `can('renameExercise')` /
- * `can('archiveExercise')` (org admin, planner); a controller sees neither. The page only
- * mounts for the DF-20 roles (planner, org admin, controller). An evaluator never reaches
+ * Who sees which actions (story 17): each needs its own permission, `can('renameExercise')`,
+ * `can('archiveExercise')` or `can('deleteExercise')` (org admin, planner); a controller sees
+ * none of them. The page only mounts for the DF-20 roles (planner, org admin, controller). An evaluator never reaches
  * `/staff/exercises` (the not-allowed page), so it never sees these actions;
  * `orgAdminSurfaceFamily.test.tsx` asserts that.
  *
@@ -32,16 +34,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBoxArchive, faPen } from '@fortawesome/free-solid-svg-icons'
+import { faBoxArchive, faPen, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { usePermissions } from '@/core/auth'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import { sameExercise } from '@/features/staff/components/switcherShared'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { ArchiveExerciseDialog } from './ArchiveExerciseDialog'
+import { DeleteExerciseDialog } from './DeleteExerciseDialog'
 import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
-import { isArchivedStatus, isCompletedStatus } from './exerciseRowStatus'
+import { isArchivedStatus, isBuildStatus, isCompletedStatus } from './exerciseRowStatus'
 import type { OrgExercise } from '../types'
 
 /** The visible reason a non-completed exercise cannot be archived (story 22 AC, verbatim). */
@@ -56,11 +59,13 @@ const ACTION_BUTTON_SX = {
 
 export interface ExerciseRowActionsProps {
   readonly exercise: OrgExercise
+  /** Tells the table that this row's exercise was deleted, so it can take the lost focus. */
+  readonly onDeleted: (exerciseId: string) => void
 }
 
 /** One row's actions and the dialogs they open. See the module header. */
-export function ExerciseRowActions({ exercise }: ExerciseRowActionsProps) {
-  const [open, setOpen] = useState<'rename' | 'archive' | null>(null)
+export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsProps) {
+  const [open, setOpen] = useState<'rename' | 'archive' | 'delete' | null>(null)
   // Set by a successful archive; consumed once the row has re-read as archived.
   const [focusRenameAfterArchive, setFocusRenameAfterArchive] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
@@ -74,6 +79,8 @@ export function ExerciseRowActions({ exercise }: ExerciseRowActionsProps) {
   const manages = exercise.canManage ?? permissions.role === 'orgAdmin'
   const canRename = manages && permissions.can('renameExercise')
   const canArchive = manages && permissions.can('archiveExercise')
+  const canDelete = manages && permissions.can('deleteExercise')
+    && isBuildStatus(exercise.status)
   const archived = isArchivedStatus(exercise.status)
   const completed = isCompletedStatus(exercise.status)
   // Offered for an exercise the caller holds a role in, unless this console is already in it.
@@ -147,6 +154,27 @@ export function ExerciseRowActions({ exercise }: ExerciseRowActionsProps) {
         </>
       )}
 
+      {/* Only in Build: from Staged on, archiving is the way to put an exercise away. */}
+      {canDelete && (
+        <CobraSecondaryButton
+          type="button"
+          size="small"
+          startIcon={<FontAwesomeIcon icon={faTrash} aria-hidden="true" />}
+          onClick={() => setOpen('delete')}
+          aria-label={`Delete ${exercise.name}`}
+          sx={ACTION_BUTTON_SX}
+        >
+          Delete
+        </CobraSecondaryButton>
+      )}
+
+      {open === 'delete' && (
+        <DeleteExerciseDialog
+          exercise={exercise}
+          onClose={() => setOpen(null)}
+          onDeleted={onDeleted}
+        />
+      )}
       {open === 'rename' && (
         <RenameExerciseDialog exercise={exercise} onClose={() => setOpen(null)} />
       )}

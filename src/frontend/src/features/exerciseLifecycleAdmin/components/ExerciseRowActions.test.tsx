@@ -27,6 +27,7 @@ import { ExerciseManagementPage } from '../pages/ExerciseManagementPage'
 import {
   OrgExerciseError,
   archiveOrgExercise,
+  deleteOrgExercise,
   getOrgExercises,
   renameOrgExercise,
 } from '../services/orgExercisesService'
@@ -48,6 +49,7 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
     createOrgExercise: vi.fn(),
     renameOrgExercise: vi.fn(),
     archiveOrgExercise: vi.fn(),
+    deleteOrgExercise: vi.fn(),
   }
 })
 
@@ -76,6 +78,7 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 const mockList = vi.mocked(getOrgExercises)
 const mockRename = vi.mocked(renameOrgExercise)
 const mockArchive = vi.mocked(archiveOrgExercise)
+const mockDelete = vi.mocked(deleteOrgExercise)
 
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
 const COMPLETED: OrgExercise = { exerciseId: 'ex-c', name: 'Coastal Surge', status: 'completed' }
@@ -216,6 +219,76 @@ describe('row actions per state', () => {
     const second: OrgExercise = { exerciseId: 'ex-a2', name: 'Beta Old', status: 'archived' }
     expect(sortArchivedLast([ARCHIVED, LIVE, second, BUILD]).map(e => e.exerciseId))
       .toEqual(['ex-l', 'ex-b', 'ex-a', 'ex-a2'])
+  })
+})
+
+describe('the Delete dialog (#581)', () => {
+  async function openDelete(user: ReturnType<typeof userEvent.setup>) {
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    await user.click(screen.getByRole('button', { name: `Delete ${BUILD.name}` }))
+    return screen.findByTestId('delete-exercise-dialog')
+  }
+
+  it('is offered on a Build row only, to an org admin and a planner who manages it', async () => {
+    const mine: OrgExercise = { ...BUILD, canManage: true }
+    const theirs: OrgExercise = { ...BUILD, exerciseId: 'ex-t', name: 'Theirs', canManage: false }
+    mockList.mockResolvedValue([ARCHIVED, COMPLETED, LIVE, mine, theirs])
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    expect(screen.getAllByRole('button', { name: /^Delete / }).map(b => b.getAttribute('aria-label')))
+      .toEqual([`Delete ${BUILD.name}`])
+  })
+
+  it('is absent for a controller', async () => {
+    mockList.mockResolvedValue([{ ...BUILD, canManage: true }])
+    setStubSession({ role: 'controller', isLead: true })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+  })
+
+  it('needs the exact name, then deletes, drops the row and moves focus to the table', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockResolvedValue(undefined)
+    const dialog = await openDelete(user)
+    const confirm = within(dialog).getByTestId('delete-exercise-confirm')
+    const input = within(dialog).getByTestId('delete-exercise-input')
+
+    expect(confirm).toBeDisabled()
+    await user.type(input, 'zulu build')
+    expect(confirm).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, BUILD.name)
+
+    mockList.mockResolvedValue([ARCHIVED, COMPLETED, LIVE])
+    await user.click(confirm)
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('delete-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(mockDelete).toHaveBeenCalledWith(BUILD.exerciseId, BUILD.name)
+    expect(screen.queryByTestId(`org-exercise-row-${BUILD.exerciseId}`)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
+    })
+  })
+
+  it.each([
+    ['not-deletable', 'archive it instead'],
+    ['signed-in-to-it', 'Switch to another exercise first'],
+  ])('a 409 %s keeps the dialog open and says what to do', async (reason, words) => {
+    const user = userEvent.setup()
+    mockDelete.mockRejectedValue(new OrgExerciseError('Conflict', { status: 409, reason }))
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('The exercise was not deleted.')
+    expect(alert).toHaveTextContent(words)
   })
 })
 

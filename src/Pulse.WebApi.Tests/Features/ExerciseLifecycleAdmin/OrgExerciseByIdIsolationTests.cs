@@ -38,6 +38,8 @@ public sealed class OrgExerciseByIdIsolationTests
                 client.PatchAsJsonAsync(new Uri($"/api/org/exercises/{id}", UriKind.Relative), new { name = "Cross Tenant" }),
             [("POST", ExerciseLifecycleAdminEndpoints.ArchiveExerciseRoute)] = (client, id) =>
                 client.PostAsync(new Uri($"/api/org/exercises/{id}/archive", UriKind.Relative), content: null),
+            [("POST", ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute)] = (client, id) =>
+                client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/delete", UriKind.Relative), new { confirmName = "Cross Tenant" }),
         };
 
     private readonly MsSqlContainerFixture _fixture;
@@ -96,7 +98,11 @@ public sealed class OrgExerciseByIdIsolationTests
                 }
 
                 using var ownResponse = await call(client, world.OwnExercise.Id);
-                ownResponse.StatusCode.Should().Be(HttpStatusCode.OK, "{0} as {1} on the caller's own exercise", route, role);
+                ownResponse.StatusCode.Should().Be(
+                    route.Route == ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute ? HttpStatusCode.Conflict : HttpStatusCode.OK,
+                    "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted)",
+                    route,
+                    role);
             }
         }
     }

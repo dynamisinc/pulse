@@ -56,6 +56,7 @@ public sealed class FilterBypassCompositionSweepTests
         ("Features/CadenceLink/CadenceSignOnService.cs", "Enrollments+StaffUsers", OrgJoin),
         ("Features/DirectMessages/Staff/StaffDmSendService.cs", "DmConversations+DmMessage", "the conversation subquery restates ExerciseId"),
         ("Features/ExerciseLifecycleAdmin/ExerciseListService.cs", "Enrollments+Exercises", OrgJoin),
+        ("Features/ExerciseLifecycleAdmin/ExerciseRowSet.cs", "Accounts+CredentialTokens", "the accounts subquery restates ExerciseId, and nothing else is read"),
         ("Features/ExerciseLifecycleAdmin/OrgStaffDirectoryService.cs", "Enrollments+Exercises+StaffUsers", OrgJoin),
         ("Features/Identity/Credentials/CredentialTokenService.cs", "Accounts+Exercises", OrgJoin),
         ("Features/Identity/Credentials/PasswordResetService.Account.cs", "Accounts+Exercises", OrgJoin),

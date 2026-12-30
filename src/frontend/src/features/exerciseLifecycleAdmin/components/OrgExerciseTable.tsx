@@ -33,6 +33,7 @@
  * World: STAFF (COBRA). FontAwesome only; MUI 9 `sx`-only system props.
  */
 
+import { useEffect, useRef, useState } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { format, parseISO } from 'date-fns'
 import { ExerciseRowActions } from './ExerciseRowActions'
@@ -91,9 +92,20 @@ function CreatedCell({ createdAt }: { createdAt: string | undefined }) {
 /** The organization's exercises as a real, labelled table. See the module header. */
 export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
   const rows = sortArchivedLast(exercises)
+  const tableRef = useRef<HTMLDivElement>(null)
+  const [deletedId, setDeletedId] = useState<string | null>(null)
+
+  // A delete takes the row, and the button that had focus, with it. Once the row has gone, focus
+  // moves to the table so a keyboard user keeps their place.
+  useEffect(() => {
+    if (deletedId === null || exercises.some(e => e.exerciseId === deletedId)) return
+    setDeletedId(null)
+    tableRef.current?.focus()
+  }, [deletedId, exercises])
 
   return (
     <Box
+      ref={tableRef}
       role="group"
       aria-label="Exercises table"
       tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
@@ -186,7 +198,7 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
                 <CreatedCell createdAt={exercise.createdAt} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                <ExerciseRowActions exercise={exercise} />
+                <ExerciseRowActions exercise={exercise} onDeleted={setDeletedId} />
               </Box>
             </Box>
           ))}
