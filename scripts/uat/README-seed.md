@@ -60,7 +60,7 @@ It is safe to run twice in a row.
    personas, and its Auto-confirm line passes on step 2's word; see below).
 
 `-SkipNews` leaves news out: step 1e leaves the News channel as it is, step 3 gets `-KeepNews`, step 5 is not run,
-step 6 gets `-SkipNews`.
+step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
 
 ### The exercise's set-up (#945)
 
@@ -71,13 +71,22 @@ step 6 gets `-SkipNews`.
 - **Scheduled items (1 and 1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
   the output. Otherwise it would publish itself during the demo. Unscheduled News and Weather items are then archived
   by step 3; Press releases stay as drafts. Nothing is deleted. A press release's embargo is lifted
-  this way without the Press Room's own "embargo cancelled" audit entry. Portal has no items of its own: the
-  filler stories its set-up seeds are news articles (some scheduled an hour apart), so if anyone ran Portal set-up on
-  the demo exercise, step 1 puts them back to draft and step 3 archives them. Only the demo exercise's items are
-  touched: the staff session reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and
-  scheduled scenario time) and changes nothing: it signs in as the controller, reads the list once and signs out, so
-  it needs the same staff secret as the reset. The demo seeds schedule nothing, so a ready exercise has none, and
-  check 15 fails on any.
+  this way without the Press Room's own "embargo cancelled" audit entry. Portal has no items of its own; its
+  starter stories are news articles (next bullet). Only the demo exercise's items are touched: the staff session
+  reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and scheduled scenario time) and
+  changes nothing: it waits for the API and its database as step 1 does, signs in as the controller, reads the list
+  once and signs out, so it needs the same staff secret as the reset. The demo seeds schedule nothing, so check 15
+  fails on any scheduled item except a Portal starter story, which is scheduled on purpose.
+- **Portal starter stories (1 and 3, check 17): seed them after the last reset.** Portal set-up (**Seed starter
+  stories**, `POST /api/portal/filler/seed`) adds news articles marked `pulse-filler-v1`: the first few published, the
+  rest scheduled an hour apart. A reset after that seed loses them: step 1 puts the scheduled ones back to draft, step
+  3 archives every news article, starter stories too, and **Portal set-up then adds none again**. It counts an
+  archived starter story as already seeded (checked on a local database: seed 14, reset, seed again → created 0,
+  skipped 14). With `-SkipNews` step 3 keeps news, but the unscheduled ones stay drafts: the seed does not schedule an
+  item again once it was changed. Only the clear's undo command brings archived ones back, and the ones step 1
+  unscheduled come back as drafts. So run Portal set-up once, after the last reset before the demo. Check 17 counts
+  them (published, scheduled and the next one's scenario time, draft): a WARN when there are none (fine before that
+  seed) or when one is a draft. It cannot see archived ones, so it cannot tell you a seed would be refused.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
@@ -167,10 +176,11 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none
   [PASS] 15. Scheduled items — expected none on any channel; got none
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
+  [PASS] 17. Starter stories — expected the Portal starter stories (Portal set-up, close to go-live); got 14: 4 published, 10 scheduled (the next at scenario time ...), 0 draft
   [SKIP] 4. Auto-confirm — expected on, so an official post calms the crowd; no route reports it. ...
 Signed out.
 
-READY — 32 checks, 0 warning(s), 2 skipped.
+READY — 33 checks, 0 warning(s), 2 skipped.
 ```
 
 That is the pre-flight run on its own. In the reset's step 6 the last check line reads

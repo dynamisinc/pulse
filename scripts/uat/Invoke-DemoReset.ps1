@@ -72,7 +72,8 @@
     The pre-flight's results also go to scripts/uat/logs/demo-ready-<timestamp>.json.
 
     -WhatIf prints the plan and each script's own preview, and writes nothing: no runtime reset and no restart
-    (step 1 is described, not run, apart from one read: it signs in as -StaffUsername, lists each item still
+    (step 1 is described, not run, apart from one read: it waits for /health and /health/ready as step 1 does
+    (serverless SQL may be paused), signs in as -StaffUsername, lists each item still
     scheduled, on any channel, that step 1 would put back to draft, with its channel, kind, headline and
     scheduled scenario time, and signs out; a sign-in or a list that fails is a failed preview, and the other
     previews still run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
@@ -712,7 +713,9 @@ function Show-ScheduledItems {
         else { "$($items.Count) scheduled: step 1 would put each back to draft" }
         return [pscustomobject]@{ Ok = $true; Detail = $detail }
     }
-    finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token } }
+    # A request with no answer (timeout, reset, redirect) throws in Invoke-PulseApi: a failed preview, not a stopped run.
+    catch { return [pscustomobject]@{ Ok = $false; Detail = "the scheduled items could not be listed: $(Get-PrintableText $_.Exception.Message -Max 400)" } }
+    finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
 }
 
 function Format-ScheduledItem {
@@ -948,14 +951,20 @@ function Invoke-DemoReset {
         $failures = [System.Collections.Generic.List[string]]::new()
         Write-Host "`n1. Runtime reset" -ForegroundColor Cyan
         if ($WhatIf) {
+            # The preview is often the first command on demo morning, when serverless SQL is paused: wait as step 1 does.
+            $health = Wait-ApiStatus -BaseUrl $baseUrl -Path '/health'
+            $ready = if ($health -eq 200) { Wait-ApiStatus -BaseUrl $baseUrl -Path '/health/ready' } else { 0 }
+            $awake = $health -eq 200 -and $ready -eq 200
+            if (-not $awake) { Write-Host "    $(if ($health -ne 200) { "/health -> $health after 2 min: the App Service is down or still starting" } else { "/health/ready -> $ready after 2 min: serverless SQL has not woken; run again in a minute" })." -ForegroundColor Yellow }
             if ($ExerciseId) {
-                # The one request a preview sends (an anonymous GET), so that it never previews another exercise.
+                # The first request a preview sends (an anonymous GET), so that it never previews another exercise.
                 $mismatch = try { Get-ExerciseMismatch -BaseUrl $baseUrl -ExerciseId $ExerciseId } catch { $_.Exception.Message }
                 if ($mismatch) { Write-Host "  [FAIL] 1. Runtime reset — $mismatch" -ForegroundColor Red; Write-Host 'WHATIF STOPPED: no preview was run.' -ForegroundColor Red; return 1 }
                 Write-Host "    -ExerciseId is the exercise bound to $baseUrl." -ForegroundColor DarkGray
             }
             Write-Host '    WhatIf: would unschedule every content item still scheduled, on any channel, naming each. Now (read-only):'
-            $listing = Show-ScheduledItems -BaseUrl $baseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+            $listing = if ($awake) { Show-ScheduledItems -BaseUrl $baseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName }
+            else { [pscustomobject]@{ Ok = $false; Detail = 'the scheduled items could not be listed: the API is not answering (above)' } }
             if ($listing.Ok) { Write-Host "  [PASS] 1. Scheduled items (preview) — $($listing.Detail)" -ForegroundColor Green }
             else {
                 Write-Host "  [FAIL] 1. Scheduled items (preview) — $($listing.Detail)" -ForegroundColor Red
