@@ -73,6 +73,7 @@ public sealed class EngineSettingsEndpointsTests
         ("/api/engine/autonomy/swamped-mode", new { actingHumanId = "c-1", enabled = true }),
         ("/api/engine/autonomy/kill-switch", new { actingHumanId = "c-1", mode = "drop-to-suggest" }),
         ("/api/engine/autonomy/restore", new { actingHumanId = "c-1", timeZone = "UTC" }),
+        ("/api/engine/autonomy/restore-to-suggest", new { actingHumanId = "c-1", timeZone = "UTC" }),
         ("/api/engine/settings/autonomy-default", new { actingHumanId = "c-1", level = "delayed-auto" }),
         ("/api/engine/settings/tier-policy", new { actingHumanId = "c-1", mode = "ambient" }),
 
