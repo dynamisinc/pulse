@@ -148,6 +148,8 @@ describe.each([768, 820, 1024, 1180])('StaffHeader at %ipx (tablet)', width => {
     // ...but one tap away, with text (not hover-only) naming each person.
     await user.click(screen.getByTestId('staff-header-more'))
     const menu = screen.getByTestId('staff-header-more-menu')
+    expect(within(menu).getByRole('link', { name: /^Help: user guide \(opens in a new tab\)$/ }))
+      .toHaveAttribute('target', '_blank')
     expect(within(menu).getByTestId('staff-header-wall-clock')).toBeInTheDocument()
     expect(within(menu).getByRole('group', { name: 'Staff presence' })).toBeInTheDocument()
     expect(within(menu).getByText('Test member A', { selector: 'li' })).toBeInTheDocument()

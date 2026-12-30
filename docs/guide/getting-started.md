@@ -34,7 +34,7 @@ Pulse has two separate sides, and they are kept apart on purpose.
 | Who sees it | Players | Planners, controllers, evaluators, org admins |
 | What it looks like | Familiar consumer social, news and weather apps, branded for your exercise | Dense, plain operator screens in the COBRA style |
 | Times shown | Scenario time only | Scenario time and real time |
-| Help and instructions | None inside the app | Built into the screens |
+| Help and instructions | None inside the app | Built into the screens, and **Help** in the account menu opens this guide |
 
 **Why players never see help inside the app.** The player side has to feel like the real thing, so
 it contains nothing that breaks the fiction: no help pages, no "exercise control" labels and no
@@ -225,7 +225,7 @@ The staff header also shows:
 - **Preview as participant**, which shows the real player feed read-only inside your staff screen
   (select **Exit preview** to return);
 - your **name**, on the account button: select it, then **Edit my name** to correct your display name
-  (see [Changing your own name](planner-guide.md#changing-your-own-name));
+  (see [Changing your own name](planner-guide.md#changing-your-own-name)), or **Help** to open this guide in a new tab;
 - **Sign out**.
 
 ### Working on more than one exercise
