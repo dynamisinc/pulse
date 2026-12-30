@@ -386,8 +386,9 @@ with no refresh, and with no sign that a controller sent it.
 > **Pinned** at the top.
 
 > **Accounts that belong to real people** are listed last and marked **PARTICIPANT**. A post you make from one goes
-> out under that person's name. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
-> the **Persona** list.
+> out under that person's name, so Pulse asks you to tick **Post as** (their name) first, each time. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
+> the **Persona** list, and
+> the item needs the same tick before you can save it.
 
 > **Need an account that does not exist yet?** Select **New persona** at the top of the same search list (one
 > <kbd>Tab</kbd> from the search box). See [To create a persona](#to-create-a-persona).
@@ -772,7 +773,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > refuses them too, so nothing can be fired until you resume.
 >
 > Your own **post as persona** panel is **not** locked during a Freeze. A post you send as a persona is published
-> into the frozen world and is in the feed when you resume. Do not post as a persona until you resume, unless you
+> into the frozen world and is in the feed when you resume, and the panel says so while the world is frozen. Do not post as a persona until you resume, unless you
 > mean it to be there.
 >
 > **Pause injects** and **Pause engine** refuse nothing from participants or from **post as persona**.

@@ -88,6 +88,13 @@ public sealed class InjectPostWriteRequest
     /// <summary>Optional seeded engagement counts (each 0..1,000,000).</summary>
     [JsonPropertyName("engagementBaseline")]
     public InjectEngagementBaselineWriteRequest? EngagementBaseline { get; init; }
+
+    /// <summary>
+    /// The author has confirmed that they mean to script a post as a participant's own account (#1102). Needed when the
+    /// post is new or its persona changes; a child that already had this persona keeps it without asking again.
+    /// </summary>
+    [JsonPropertyName("confirmParticipantAccount")]
+    public bool? ConfirmParticipantAccount { get; init; }
 }
 
 /// <summary>A media reference on a scripted post.</summary>

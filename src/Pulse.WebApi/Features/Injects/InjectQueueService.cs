@@ -11,6 +11,7 @@ using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The server-side scripted-post queue (inject-queue story 06; CTL-010 lite, CTL-011, CTL-014 lite): authoring,
@@ -1656,7 +1657,34 @@ public sealed partial class InjectQueueService
             postsInScope.ToHashSet(),
             editedChildren.Where(post => post.Status == InjectPostStatuses.Fired).Select(post => post.Id).ToHashSet());
 
-        return InjectItemValidator.CheckReferences(draft, referenceFacts);
+        return InjectItemValidator.CheckReferences(draft, referenceFacts)
+            ?? await CheckParticipantAccountsAsync(draft, exerciseId, editedChildren, cancellationToken);
+    }
+
+    /// <summary>
+    /// #1102: scripting a post as a participant's own account needs the author's confirmation, once: a child that already
+    /// had this persona keeps it, so an unrelated edit does not ask again. The spreadsheet import does not come through here.
+    /// </summary>
+    private async Task<string?> CheckParticipantAccountsAsync(
+        InjectItemDraft draft,
+        Guid exerciseId,
+        IEnumerable<InjectItemPost> editedChildren,
+        CancellationToken cancellationToken)
+    {
+        var already = editedChildren.ToDictionary(post => post.Id, post => post.PersonaId);
+        for (var index = 0; index < draft.Posts.Count; index++)
+        {
+            var post = draft.Posts[index];
+            var kept = post.Id is { } id && already.TryGetValue(id, out var persona) && persona == post.PersonaId;
+            if (!kept
+                && !post.ConfirmedParticipantAccount
+                && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, post.PersonaId, cancellationToken))
+            {
+                return $"Post {index + 1}: {PostAttributionResolver.ConfirmParticipantAccountMessage}";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
