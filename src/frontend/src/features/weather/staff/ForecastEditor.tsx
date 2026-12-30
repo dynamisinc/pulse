@@ -45,6 +45,7 @@ import { ForecastPreview } from '../components/preview'
 import { WEATHER_DESK_SKIN_KEY } from '../skin/weatherDeskTokens'
 import { fetchWeatherSite } from '../services/weatherSiteService'
 import { useStaffZones } from './hooks/useStaffZones'
+import { useStartingZone } from './hooks/useStartingZone'
 import { ConditionPicker } from './components/ConditionPicker'
 import { ProblemText, ReadinessSummary, ServerValidation } from './components/FieldProblem'
 import { ImageryField } from './components/ImageryField'
@@ -120,12 +121,20 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
 
   const zoneName = zones.zones?.find(zone => zone.slug === form.zoneSlug)?.name ?? form.zoneSlug
 
+  /** A blank headline gets a plain starting line the controller can edit. */
+  const headlineFor = (name: string | undefined) => (
+    draft.headline.trim() === '' && name !== undefined ? { headline: `Forecast for ${name}` } : {}
+  )
   const setZone = (slug: string) => {
     const name = zones.zones?.find(zone => zone.slug === slug)?.name
-    // A blank headline gets a plain starting line the controller can edit.
-    const extra = draft.headline.trim() === '' && name !== undefined ? { headline: `Forecast for ${name}` } : {}
-    commit({ ...form, zoneSlug: slug }, extra)
+    commit({ ...form, zoneSlug: slug }, headlineFor(name))
   }
+  useStartingZone(props.newDraftStart, zones, readOnly, zone => {
+    if (form.zoneSlug !== '') return undefined
+    const next: ForecastForm = { ...form, zoneSlug: zone.slug }
+    setForm(next)
+    return { ...headlineFor(zone.name), payload: writeForecastPayload(next, timeZone) }
+  })
 
   const doClone = async () => {
     setClone('loading')

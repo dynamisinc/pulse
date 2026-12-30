@@ -74,6 +74,24 @@ export interface ContentValidation {
   readonly messages: readonly string[]
 }
 
+/**
+ * What a NEW draft opened from a link asks to start on. Only an editor that knows the value's
+ * meaning reads it (weather); the others ignore it.
+ */
+export interface NewDraftStart {
+  /**
+   * A zone slug from the URL. UNTRUSTED: use it only if it is in the editor's own exercise-scoped
+   * list, never fetch by it, never show it otherwise.
+   */
+  readonly zone: string
+  /**
+   * Call ONCE, when the editor knows whether it can use the value; later calls do nothing.
+   * `patch` fills the draft WITHOUT marking it changed (opening a link saves nothing), unless the
+   * controller has already edited or saved, when it is an ordinary change. No `patch`: dropped.
+   */
+  readonly settle: (patch?: Partial<ContentEditableFields>) => void
+}
+
 /** What the shell passes the registered editor component. */
 export interface ContentKindEditorProps {
   readonly kind: ContentKind
@@ -120,6 +138,8 @@ export interface ContentKindEditorProps {
    * should call it. Marks the draft dirty and schedules the autosave like `onChange`.
    */
   readonly onOutletChange?: (outletId: string) => void
+  /** Present only on a new draft opened from a link, until the editor settles it. */
+  readonly newDraftStart?: NewDraftStart
 }
 
 export type ContentKindEditorComponent = ComponentType<ContentKindEditorProps>

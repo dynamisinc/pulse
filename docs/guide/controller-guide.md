@@ -1215,8 +1215,9 @@ when. Controllers, evaluators and planners can open it.
   draft, and the first time you choose **Schedule** on it, that time is already filled in. If the time has passed
   by then, the usual time (ten minutes ahead) is offered and a note says so. Nothing is scheduled until you confirm
   **Schedule**. The time is not saved with the draft: if you leave the editor first, choose it again in
-  **Schedule**. The zone is not filled in for you; pick it in the editor. The address keeps the new-item request,
-  so reloading the page, or coming back to it with Back or Forward, opens another blank draft.
+  **Schedule**. If you started from a zone, that zone is already chosen in the new draft and you can change it;
+  if it is no longer one of the exercise's zones, choose a zone yourself. The address keeps the new-item request,
+  so reloading the page, or coming back to it with Back or Forward, opens another new draft.
 - Evaluators and planners see **Preview** instead, which shows the item as participants read it.
 - Keyboard: <kbd>Up</kbd> and <kbd>Down</kbd> move between rows, <kbd>Enter</kbd> opens the focused row.
 

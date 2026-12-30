@@ -71,6 +71,7 @@ import {
 import { humanize, zoneSlugsOf } from './model/lookups'
 import { PLAIN_TEXT_HINT, cleanBlock, codePoints, measured, units } from './model/text'
 import { useStaffZones } from './hooks/useStaffZones'
+import { useStartingZone } from './hooks/useStartingZone'
 
 const ACTION_LABELS: Readonly<Record<WeatherProductAction, string>> = {
   new: 'New product',
@@ -149,6 +150,13 @@ function ProductEditorForm(props: ContentKindEditorProps) {
     setForm(next)
     onChange({ ...extra, payload: writeProductPayload(next, timeZone) })
   }
+
+  useStartingZone(props.newDraftStart, zones, readOnly, zone => {
+    if (form.zoneSlugs.length > 0) return undefined
+    const next: ProductForm = { ...form, zoneSlugs: [zone.slug] }
+    setForm(next)
+    return { payload: writeProductPayload(next, timeZone) }
+  })
 
   const setType = (value: string) => {
     const productType = (PRODUCT_TYPE_OPTIONS as readonly string[]).includes(value) ? value as WeatherProductType : ''
