@@ -1227,6 +1227,13 @@ when. Controllers, evaluators and planners can open it.
   schedule, unschedule or retract it. The address (`/staff/content?item=...`) can be bookmarked. On a published
   product, **Follow up** offers Update, Upgrade to warning and Cancel; each makes a draft you can open with
   **Open draft**.
+- **Add item at…** (controllers, beside each zone's name, or on an empty list) starts a new weather product or
+  forecast for a scenario time. Choose the kind and the time, then **Open draft**: Channel content opens a new
+  draft, and the first time you choose **Schedule** on it, that time is already filled in. If the time has passed
+  by then, the usual time (ten minutes ahead) is offered and a note says so. Nothing is scheduled until you confirm
+  **Schedule**. The time is not saved with the draft: if you leave the editor first, choose it again in
+  **Schedule**. The zone is not filled in for you; pick it in the editor. The address keeps the new-item request,
+  so reloading the page, or coming back to it with Back or Forward, opens another blank draft.
 - Evaluators and planners see **Preview** instead, which shows the item as participants read it.
 - Keyboard: <kbd>Up</kbd> and <kbd>Down</kbd> move between rows, <kbd>Enter</kbd> opens the focused row.
 
