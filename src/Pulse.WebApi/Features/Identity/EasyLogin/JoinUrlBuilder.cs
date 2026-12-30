@@ -201,16 +201,20 @@ public sealed class JoinUrlBuilder
         using var scope = _scopeFactory!.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
 
-        // org-scope-exempt(ResolutionRoot): the id is one the server resolved for the caller. What is read is the address its own
-        // participants open, and one yes or no about an address that is public by nature.
         var sharedLabel = sharedHost is null ? null : _baseDomain.LabelOf(sharedHost);
+
+        // org-scope-exempt(ResolvedScope): every caller passes the exercise of its own server-issued session or link row, never a
+        // request value. What is read is the address that exercise's own participants open.
         var row = dbContext.Exercises
             .AsNoTracking()
             .Where(exercise => exercise.Id == exerciseId)
             .Select(exercise => new
             {
                 exercise.Hostname,
-                SharedSiteIsAnothers = sharedHost != null && dbContext.Exercises.Any(other =>
+                SharedSiteIsAnothers = sharedHost != null &&
+                    // org-scope-exempt(ResolutionRoot): whom the shared address resolves to, asked before a link to it is made.
+                    // Addresses are unique across customers; the answer is one yes or no.
+                    dbContext.Exercises.Any(other =>
                     other.Id != exerciseId && (other.Hostname == sharedHost || other.BrandedDomain == sharedHost
                         || (sharedLabel != null && other.Hostname == sharedLabel))),
             })
