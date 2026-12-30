@@ -15,6 +15,9 @@
       - each check's PASS / WARN / FAIL with mocked responses (checks 1 to 10), each message naming the expected
         value; a 404 on GET /api/posts/{id}/edits is a WARN until Wave 4, not a FAIL;
       - the exit code of the real script: 1 on any FAIL, 0 with warnings only;
+      - the set-up (#945, checks 13 to 16): check 15 passes on a clean exercise and fails on a leftover scheduled
+        item in each channel; the demo seeds and packs schedule nothing; the Auto-confirm line is a SKIP on its own
+        and a PASS with -AutoConfirmApplied (the reset's word);
       - -Json writes the results (and nothing is written without it);
       - no secret, token or SAS link in any output stream or in the -Json file; the token never goes to the media
         host.
@@ -740,6 +743,53 @@ Describe 'Test-DemoReady.ps1' {
             $result = Get-Result (Invoke-Ready) 4 'Auto-confirm'
             $result.status | Should -Be 'SKIP'
             $result.detail | Should -Match 'no route reports it'
+        }
+
+        It 'auto-confirm is a PASS on the reset''s word (-AutoConfirmApplied), naming step 2 as the evidence' {
+            $run = Invoke-Ready -Extra @{ AutoConfirmApplied = $true }
+            $run.Code | Should -Be 0
+            $result = Get-Result $run 4 'Auto-confirm'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'expected on'
+            $result.detail | Should -Match "Invoke-DemoReset\.ps1's step 2 saw the server apply it in this run"
+            $result.detail | Should -Match 'a later pre-flight on its own shows SKIP'
+        }
+
+        It 'the script passes -AutoConfirmApplied through to the check' {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptFile, [ref] $null, [ref] $null)
+            @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) | Should -Contain 'AutoConfirmApplied'
+            (Get-Content -LiteralPath $script:ScriptFile -Raw) | Should -Match 'AutoConfirmApplied = \$AutoConfirmApplied'
+        }
+
+        It '15: a clean exercise passes; a leftover <Channel> item is a FAIL naming its channel, kind and scheduled scenario time' -ForEach @(
+            @{ Channel = 'news'; Kind = 'article'; Headline = 'Bridge reopens' }
+            @{ Channel = 'weather'; Kind = 'weather.product'; Headline = 'Flood warning' }
+            @{ Channel = 'press'; Kind = 'press.release'; Headline = 'Sample release' }
+            @{ Channel = 'portal'; Kind = 'notice'; Headline = 'Sample notice' }
+        ) {
+            $result = Get-Result (Invoke-Ready) 15 'Scheduled items'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'expected none on any channel; got none'
+
+            $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @(
+                [ordered]@{ id = 'i1'; channelId = $Channel; kind = $Kind; headline = $Headline; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+            )
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            $result = Get-Result $run 15 'Scheduled items'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match ("got 1: {0} {1} '{2}' at scenario time 2027-01-12 19:30 UTC" -f [regex]::Escape($Channel), [regex]::Escape($Kind), [regex]::Escape($Headline))
+        }
+
+        It '15: the demo''s starter content schedules nothing, so a freshly seeded exercise never trips it' {
+            # The seeds the reset runs (steps 2, 4 and 5) never call the schedule route, and the packs hold no scheduled item.
+            foreach ($name in 'Reset-DemoState.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1') {
+                (Get-Content -LiteralPath (Join-Path $PSScriptRoot $name) -Raw) | Should -Not -Match '/schedule\b' -Because "$name must not schedule content"
+            }
+            foreach ($pack in 'pack.json', 'news-pack.json' | ForEach-Object { Join-Path $PSScriptRoot "../../docs/demo/pack/$_" }) {
+                Test-Path -LiteralPath $pack | Should -BeTrue
+                (Get-Content -LiteralPath $pack -Raw) | Should -Not -Match '(?i)"status"\s*:\s*"scheduled"|scheduledScenarioTime' -Because "$pack must hold no scheduled item"
+            }
         }
     }
 

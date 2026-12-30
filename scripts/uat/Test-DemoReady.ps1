@@ -83,8 +83,10 @@
          (createdByStaff), with their handles. Nothing in the data tells a customer's persona from a test one that
          staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
          as one (castable).
-     Auto-confirm is a SKIP: no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not
-     apply it; a restart or a deploy after the reset turns it off, along with the engine.
+     Auto-confirm (listed under check 4): no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the
+     server does not apply it, so when the reset runs this pre-flight as its step 6 it passes -AutoConfirmApplied
+     and the line is a PASS that names the reset's step 2 as its evidence. Run on its own, the line is a SKIP. A
+     restart or a deploy after the reset turns auto-confirm off, along with the engine.
 
     SECRETS. The staff secret comes from $env:PULSE_STAFF_SECRET if set, otherwise from the API's App Service
     settings through YOUR az login (as Import-Roster.ps1 and Copy-StaffSecret.ps1 do). The secret and the session
@@ -125,6 +127,11 @@
     Check 4 accepts a live generation provider (AzureOpenAI or ClaudeFoundry) as well as Fake. Use it when the demo runs the live
     AI on purpose instead of DF-38's Fake provider; without it a live provider FAILS check 4.
 
+.PARAMETER AutoConfirmApplied
+    For Invoke-DemoReset.ps1 only: its step 2 saw the server apply auto-confirm earlier in the same run. The
+    Auto-confirm line is then a PASS that says so; without it, a SKIP. Do not pass it by hand: no route lets this
+    script see auto-confirm, so the switch is the reset's word, not a check.
+
 .EXAMPLE
     pwsh scripts/uat/Test-DemoReady.ps1
 
@@ -152,6 +159,7 @@ param(
     [switch] $Json,
     [string] $JsonPath,
     [switch] $AllowLiveProvider,
+    [switch] $AutoConfirmApplied,
     [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b',
     [string] $ResourceGroup = 'rg-pulse-uat-centralus',
     [string] $WebAppName = 'app-pulse-api-uat-dynamis'
@@ -1112,6 +1120,7 @@ function Invoke-DemoReadyCheck {
         [switch] $Json,
         [string] $JsonPath,
         [switch] $AllowLiveProvider,
+        [switch] $AutoConfirmApplied,
         [string] $Subscription,
         [string] $ResourceGroup,
         [string] $WebAppName
@@ -1171,7 +1180,8 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $(if ($feedRead) { , $feed } else { $null }) }
             Invoke-ReadyStep 15 'Scheduled items' { Test-ScheduledItems -BaseUrl $baseUrl -Token $token }
             Invoke-ReadyStep 16 'Customer personas' { Test-CustomerPersonas -BaseUrl $baseUrl -Token $token }
-            Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again'
+            if ($AutoConfirmApplied) { Add-ReadyResult 4 'Auto-confirm' PASS 'expected on, so an official post calms the crowd; got on: Invoke-DemoReset.ps1''s step 2 saw the server apply it in this run (no route reports it, so a later pre-flight on its own shows SKIP). A restart or a deploy turns it off: then run the reset again' }
+            else { Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again' }
         }
     }
     catch { Add-ReadyResult 0 'Sign-in' FAIL $_.Exception.Message }
@@ -1200,7 +1210,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 $runArguments = @{
     ExerciseId = $ExerciseId; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; PackPath = $PackPath
     NewsPackPath = $NewsPackPath; SkipNews = $SkipNews
-    Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider
+    Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider; AutoConfirmApplied = $AutoConfirmApplied
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
 }
 $exitCode = Invoke-DemoReadyCheck @runArguments | Select-Object -Last 1

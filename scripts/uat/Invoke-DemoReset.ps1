@@ -54,7 +54,9 @@
          5b. Reads the customer personas again and compares them with 1c: the run stops, naming each persona and
          the values before and after, if one was changed, archived, unbound or removed. It also runs when a step
          from 2 to 5 fails.
-      6. Test-DemoReady.ps1: the pre-flight (its check 12 is the news).
+      6. Test-DemoReady.ps1: the pre-flight (its check 12 is the news, 13 the channels, 15 the scheduled items, 16
+         the customer personas). With auto-confirm on, it gets -AutoConfirmApplied: no route reports auto-confirm,
+         so its Auto-confirm line passes on step 2's word (step 2 stops the run if the server did not apply it).
 
     -SkipNews leaves news out, for a demo that does not use the channel: step 1e leaves the News channel as it is,
     step 3 gets -KeepNews, step 5 is not run, and step 6 gets -SkipNews. Scheduled news items are still
@@ -70,7 +72,10 @@
     The pre-flight's results also go to scripts/uat/logs/demo-ready-<timestamp>.json.
 
     -WhatIf prints the plan and each script's own preview, and writes nothing: no runtime reset and no restart
-    (step 1 is described, not run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
+    (step 1 is described, not run, apart from one read: it signs in as -StaffUsername, lists each item still
+    scheduled, on any channel, that step 1 would put back to draft, with its channel, kind, headline and
+    scheduled scenario time, and signs out; a sign-in or a list that fails is a failed preview, and the other
+    previews still run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
     Clear-DemoContent.ps1 -WhatIf, Seed-DemoContent.ps1 -RunSheet exceptMsel -WhatIf, Seed-DemoNews.ps1 -WhatIf
     (which checks the news pack and prints its plan without any network call). Step 6 is not run (it
     would only report the state before the reset). A -WhatIf run goes through every preview even if one fails.
@@ -81,16 +86,16 @@
     planner's (step 1e, only when a channel must change) comes from $env:PULSE_PLANNER_SECRET, else the App Service
     setting through YOUR az login; PULSE_STAFF_SECRET is never tried for the planner.
     Step 1 reads the staff secret like Import-Roster.ps1 ($env:PULSE_STAFF_SECRET, else the App Service setting
-    through YOUR az login); the other scripts get their own: Reset-DemoState.ps1 the bootstrap secret
-    (PULSE_BOOTSTRAP_SECRET or az), Clear-DemoContent.ps1 an Entra token from your az login, Seed-DemoContent.ps1
-    and Seed-DemoNews.ps1 the staff secret from PULSE_STAFF_SECRET or a hidden prompt, which you answer in this
-    window (once each: set PULSE_STAFF_SECRET to be asked nothing). A hidden prompt's answer is not echoed, so
-    the transcript never holds it, and no script prints a secret or a token.
+    through YOUR az login), and so does its -WhatIf listing; the other scripts get their own: Reset-DemoState.ps1
+    the bootstrap secret (PULSE_BOOTSTRAP_SECRET or az), Clear-DemoContent.ps1 an Entra token from your az login,
+    Seed-DemoContent.ps1 and Seed-DemoNews.ps1 the staff secret from PULSE_STAFF_SECRET or a hidden prompt, which
+    you answer in this window (once each: set PULSE_STAFF_SECRET to be asked nothing). A hidden prompt's answer is
+    not echoed, so the transcript never holds it, and no script prints a secret or a token.
 
     Needs: az login (Shared SandBox subscription) and the SQL firewall rule for Clear-DemoContent.ps1.
 
 .PARAMETER WhatIf
-    Print the plan and each script's own preview; write nothing.
+    Print the plan, the items still scheduled, and each script's own preview; write nothing.
 
 .PARAMETER ApiHost
     The API's host name, which the exercise is bound to. An https URL is accepted and reduced to its host; http://
@@ -684,6 +689,32 @@ function Clear-ScheduledItems {
     return [pscustomobject]@{ Ok = $false; Detail = "$($left.Count) item(s) are still scheduled: $($left -join '; '). Unschedule them in the console, then run again" }
 }
 
+function Show-ScheduledItems {
+    <#
+    .SYNOPSIS
+        The -WhatIf listing for step 1: signs in, names each content item of the host's exercise still 'scheduled',
+        on any channel, and signs out. Read-only: the sign-in, one GET and the sign-out. Returns @{ Ok; Detail }.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $BaseUrl, [Parameter(Mandatory)] [string] $StaffUsername,
+        [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName
+    )
+    $session = $null
+    try {
+        try { $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName }
+        catch { return [pscustomobject]@{ Ok = $false; Detail = "the scheduled items could not be listed: $(Get-PrintableText $_.Exception.Message -Max 400)" } }
+        $list = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?status=scheduled&limit=200' -Token $session.Token
+        if ($list.Status -ne 200 -or $list.Text -notmatch '^\s*\[') { return [pscustomobject]@{ Ok = $false; Detail = "GET /api/content-items?status=scheduled -> $($list.Status): the scheduled items could not be listed" } }
+        $items = @(@($list.Json) | Where-Object { $_ -is [System.Collections.IDictionary] })
+        foreach ($item in $items) { Write-Host "    WhatIf: would unschedule (back to draft): $(Format-ScheduledItem $item)" -ForegroundColor Yellow }
+        $detail = if (-not $items.Count) { 'none scheduled on any channel: step 1 would unschedule nothing' }
+        elseif ($items.Count -ge 200) { "200 or more scheduled (only the first 200 are listed): step 1 would put every one back to draft" }
+        else { "$($items.Count) scheduled: step 1 would put each back to draft" }
+        return [pscustomobject]@{ Ok = $true; Detail = $detail }
+    }
+    finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token } }
+}
+
 function Format-ScheduledItem {
     <# "news article 'Headline' for 2027-01-12 18:05 UTC (scenario time)", printable. #>
     param([System.Collections.IDictionary] $Item)
@@ -842,6 +873,8 @@ function Get-DemoResetPlan {
     if ($ExerciseId) { $readyArguments['ExerciseId'] = $ExerciseId }
     if ($AllowLiveProvider) { $readyArguments['AllowLiveProvider'] = $true }
     if ($SkipNews) { $readyArguments['SkipNews'] = $true }
+    # Step 6 runs only after step 2 passed, and step 2 fails when the server did not apply auto-confirm.
+    if ($AutoConfirmResponses -and -not $WhatIf) { $readyArguments['AutoConfirmApplied'] = $true }
 
     # The step numbers are fixed: with -SkipNews there is no step 5, and the pre-flight is still step 6.
     @(
@@ -921,12 +954,18 @@ function Invoke-DemoReset {
                 if ($mismatch) { Write-Host "  [FAIL] 1. Runtime reset — $mismatch" -ForegroundColor Red; Write-Host 'WHATIF STOPPED: no preview was run.' -ForegroundColor Red; return 1 }
                 Write-Host "    -ExerciseId is the exercise bound to $baseUrl." -ForegroundColor DarkGray
             }
-            Write-Host '    WhatIf: would unschedule every content item still scheduled, on any channel, naming each.'
-            Write-Host '    WhatIf: would POST /api/steering/runtime-state/reset as a staff controller (no sign-in now, nothing sent).'
+            Write-Host '    WhatIf: would unschedule every content item still scheduled, on any channel, naming each. Now (read-only):'
+            $listing = Show-ScheduledItems -BaseUrl $baseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+            if ($listing.Ok) { Write-Host "  [PASS] 1. Scheduled items (preview) — $($listing.Detail)" -ForegroundColor Green }
+            else {
+                Write-Host "  [FAIL] 1. Scheduled items (preview) — $($listing.Detail)" -ForegroundColor Red
+                $failures.Add('1. Scheduled items (preview)')
+            }
+            Write-Host '    WhatIf: would POST /api/steering/runtime-state/reset as a staff controller (nothing sent).'
             Write-Host '    WhatIf: would then PUT /api/staff/noise { level: off } and wait until postedCount is still for 10 s.'
             Write-Host '    WhatIf: would then read the customer personas (staff-made) and their accounts, to compare after step 5.'
             Write-Host "    WhatIf: would then set the channels to exactly Social, News and Weather$(if ($SkipNews) { ' (News left as it is: -SkipNews)' }), as $PlannerUsername, if they are not already."
-            Write-Host '    To see the personas, scheduled items and channels as they are now, run Test-DemoReady.ps1 (read-only) yourself; this preview does not.'
+            Write-Host '    To see the personas and channels as they are now, run Test-DemoReady.ps1 (read-only) yourself; this preview does not.'
         }
         else {
             $resetArguments = @{

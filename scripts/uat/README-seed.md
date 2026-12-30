@@ -21,7 +21,7 @@ pwsh scripts/uat/Seed-DemoContent.ps1 -StaffUsername controller1 -ReloadFiredRun
 One command puts UAT into the demo's opening state, in the right order, and ends with the yes/no pre-flight:
 
 ```powershell
-pwsh scripts/uat/Invoke-DemoReset.ps1 -WhatIf                                   # the plan + each script's own preview; writes nothing
+pwsh scripts/uat/Invoke-DemoReset.ps1 -WhatIf                                   # the plan, the scheduled items, each script's own preview; writes nothing
 pwsh scripts/uat/Invoke-DemoReset.ps1                                           # THE RESET
 pwsh scripts/uat/Invoke-DemoReset.ps1 -ReloadFiredRunSheet                      # after a rehearsal that fired the run sheet
 pwsh scripts/uat/Invoke-DemoReset.ps1 -AllowLiveProvider                        # the demo runs the live AI on purpose (check 4)
@@ -56,7 +56,8 @@ It is safe to run twice in a row.
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
-6. `Test-DemoReady.ps1` (its check 12 is the news).
+6. `Test-DemoReady.ps1` (its check 12 is the news, 13 the channels, 15 the scheduled items, 16 the customer
+   personas, and its Auto-confirm line passes on step 2's word; see below).
 
 `-SkipNews` leaves news out: step 1e leaves the News channel as it is, step 3 gets `-KeepNews`, step 5 is not run,
 step 6 gets `-SkipNews`.
@@ -69,8 +70,12 @@ step 6 gets `-SkipNews`.
   replaces every exercise setting at once, so the script sends all of them back as it read them and then checks them.
 - **Scheduled items (1 and 1d, check 15):** any item still `scheduled`, on any channel, goes back to draft and is named in
   the output. Otherwise it would publish itself during the demo. Unscheduled News and Weather items are then archived
-  by step 3; Press and Portal ones stay as drafts. A press release's embargo is lifted
-  this way without the Press Room's own "embargo cancelled" audit entry.
+  by step 3; Press and Portal ones stay as drafts. Nothing is deleted. A press release's embargo is lifted
+  this way without the Press Room's own "embargo cancelled" audit entry. Only the demo exercise's items are touched:
+  the staff session reaches no other exercise. **`-WhatIf` lists them** (channel, kind, headline and scheduled
+  scenario time) and changes nothing: it signs in as the controller, reads the list once and signs out, so it
+  needs the same staff secret as the reset. The demo seeds schedule nothing, so a ready exercise has none, and check
+  15 fails on any.
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
@@ -87,15 +92,17 @@ step 6 gets `-SkipNews`.
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
   seeds, the roster and the ops routes never set it. The reset does not change them: it stops at 1c if one has a
-  handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not sign in, so before the first reset
+  handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not read the personas, so before the first reset
   of another exercise compare its check 16 list with the handles in `docs/demo/pack/pack.json`, and
   with the retired `FulcoEM` and `Newsline7`), and it compares each one, and the accounts
   bound to it, before and after, and stops if anything differs. The values before are saved in
   `scripts/uat/logs/personas-before-<timestamp>.json` (git-ignored). A **seeded** persona that staff edited is not
   covered: the seed puts the pack's values back. **`createdByStaff` cannot tell a
   customer's persona from a test one made in the same console**, so read the list check 16 prints.
-- **Auto-confirm** is a `SKIP` in the pre-flight, because no route reports it. The proof is step 2's
-  `[PASS] Official posts — auto-confirm ON`.
+- **Auto-confirm:** no route reports it, so the pre-flight cannot read it. The proof is step 2's
+  `[PASS] Official posts — auto-confirm ON`; step 2 stops the run if the server did not apply it. In the reset's own
+  step 6 the pre-flight's Auto-confirm line is therefore a `PASS` that names step 2 as its evidence. The pre-flight run
+  on its own shows it as a `SKIP`. A restart or a deploy after the reset turns auto-confirm off: run the reset again.
 
 **A second demo exercise** gets the same reset with its own `-ApiHost` (every script resolves its exercise from the
 host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run (and its `-WhatIf`) stops before it does
@@ -163,6 +170,10 @@ Signed out.
 
 READY — 32 checks, 0 warning(s), 2 skipped.
 ```
+
+That is the pre-flight run on its own. In the reset's step 6 the last check line reads
+`[PASS] 4. Auto-confirm — expected on, ...; got on: Invoke-DemoReset.ps1's step 2 saw the server apply it in this run ...`,
+and the summary counts one skip fewer.
 
 What the API cannot show, and how the pre-flight copes (its help has the detail):
 
