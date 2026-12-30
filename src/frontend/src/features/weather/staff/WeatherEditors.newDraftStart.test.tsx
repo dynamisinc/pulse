@@ -181,13 +181,14 @@ describe('a zone the exercise lists', () => {
     await settled(kind)
     if (kind === 'forecast') {
       fireEvent.change(forecastZone(), { target: { value: 'north-county' } })
+      fireEvent.change(forecastZone(), { target: { value: '' } })
     } else {
       fireEvent.click(box('north-county'))
       fireEvent.click(box('north-county'))
     }
     arrive(MINE)
     await waitFor(() => expect(client.isFetching()).toBe(0))
-    if (kind === 'forecast') expect(forecastZone().value).toBe('north-county')
+    if (kind === 'forecast') expect(forecastZone().value).toBe('')
     else for (const entry of MINE) expect(box(entry.slug).checked).toBe(false)
   })
 
@@ -215,6 +216,12 @@ describe('a zone the exercise lists', () => {
     await waitFor(() => expect(forecastHeadline()).toBe('Forecast for Harbor Point'))
     fireEvent.change(forecastZone(), { target: { value: 'north-county' } })
     expect(forecastHeadline()).toBe('Forecast for North County')
+    // Cleared: the line stays, and still follows the next pick.
+    fireEvent.change(forecastZone(), { target: { value: '' } })
+    expect(forecastHeadline()).toBe('Forecast for North County')
+    fireEvent.change(forecastZone(), { target: { value: 'harbor-point' } })
+    expect(forecastHeadline()).toBe('Forecast for Harbor Point')
+    fireEvent.change(forecastZone(), { target: { value: 'north-county' } })
     fireEvent.change(screen.getByTestId('forecast-headline'), {
       target: { value: 'Forecast for North County tonight' },
     })
@@ -265,6 +272,8 @@ describe.each(KINDS)('a zone a new %s must not start on', kind => {
       expect(forecastHeadline()).toBe('')
     } else {
       for (const entry of MINE) expect(box(entry.slug).checked).toBe(false)
+      // Nor a stray "no longer listed" box for a slug outside the list.
+      expect(document.querySelectorAll('input[data-testid^="zone-"]:checked')).toHaveLength(0)
     }
   }
   /** Everything on screen for this link reads exactly as it does with no zone at all. */

@@ -96,14 +96,26 @@ describe('the forecast form', () => {
     expect(heldDraft().headline).toBe('My own headline')
   })
 
-  it('moves a generated headline with the zone, and leaves it when the zone is cleared', async () => {
+  it('keeps the first generated headline through later zone changes (not from a link)', async () => {
     await open()
     set('forecast-zone', 'kestrel-county-north')
     set('forecast-zone', 'harbor-point')
-    expect(heldDraft().headline).toBe('Forecast for Harbor Point')
+    expect(heldDraft().headline).toBe('Forecast for Northern Kestrel County')
     set('forecast-zone', '')
-    expect(heldDraft().headline).toBe('Forecast for Harbor Point')
-    set('forecast-zone', 'kestrel-county-north')
+    set('forecast-zone', 'harbor-point')
+    expect(heldDraft().headline).toBe('Forecast for Northern Kestrel County')
+  })
+
+  it('never moves a stored headline that reads like a generated one', async () => {
+    const outlet = await weatherOutlet()
+    await open({
+      initial: blank('forecast', outlet, {
+        headline: 'Forecast for Northern Kestrel County',
+        payload: { zoneSlug: 'kestrel-county-north' },
+      }),
+    })
+    set('forecast-zone', 'harbor-point')
+    expect(heldDraft().payload).toMatchObject({ zoneSlug: 'harbor-point' })
     expect(heldDraft().headline).toBe('Forecast for Northern Kestrel County')
   })
 

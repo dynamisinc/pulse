@@ -123,30 +123,33 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
 
   const nameOf = (slug: string) => zones.zones?.find(zone => zone.slug === slug)?.name
   const generatedHeadline = (name: string) => `Forecast for ${name}`
-  // The zone last cleared away, so its generated headline still follows the next pick.
-  const [clearedZone, setClearedZone] = useState('')
-  /**
-   * A blank headline gets a plain starting line, and that line follows the zone while it is exactly
-   * as generated. Any other text is the controller's and is never touched.
-   */
-  const headlineFor = (name: string | undefined) => {
-    if (name === undefined) return {}
-    const previous = nameOf(form.zoneSlug || clearedZone)
-    const untouched = draft.headline.trim() === ''
-      || (previous !== undefined && draft.headline === generatedHeadline(previous))
-    return untouched ? { headline: generatedHeadline(name) } : {}
-  }
+  // Link drafts only: the exact line generated with the link's zone, while it still follows the
+  // zone. `null` everywhere else, and for good once the controller has edited the headline.
+  const [followedLine, setFollowedLine] = useState<string | null>(null)
+  /** A blank headline gets a plain starting line; any other headline is left alone. */
+  const headlineFor = (name: string | undefined) => (
+    draft.headline.trim() === '' && name !== undefined ? { headline: generatedHeadline(name) } : {}
+  )
   const setZone = (slug: string) => {
+    if (readOnly) return
     // The controller's own choice ends the link's request.
     props.newDraftStart?.settle()
-    if (slug === '') setClearedZone(form.zoneSlug || clearedZone)
-    commit({ ...form, zoneSlug: slug }, headlineFor(nameOf(slug)))
+    const name = nameOf(slug)
+    let extra = headlineFor(name)
+    // Clearing the zone (no name) keeps both the headline and the followed line.
+    if (name !== undefined && draft.headline === followedLine) {
+      extra = { headline: generatedHeadline(name) }
+      setFollowedLine(extra.headline)
+    }
+    commit({ ...form, zoneSlug: slug }, extra)
   }
   useStartingZone(props.newDraftStart, zones, readOnly, zone => {
     if (form.zoneSlug !== '') return undefined
     const next: ForecastForm = { ...form, zoneSlug: zone.slug }
     setForm(next)
-    return { ...headlineFor(zone.name), payload: writeForecastPayload(next, timeZone) }
+    const extra = headlineFor(zone.name)
+    setFollowedLine(extra.headline ?? null)
+    return { ...extra, payload: writeForecastPayload(next, timeZone) }
   })
 
   const doClone = async () => {
@@ -258,7 +261,10 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
             helperText={error('headline')
               ? <ProblemText message={error('headline') ?? ''} />
               : `${codePoints(draft.headline.trim())} of ${WEATHER_LIMITS.headlineMaxLength}. Stored and shown exactly as typed.`}
-            onChange={event => commit(form, { headline: event.target.value })}
+            onChange={event => {
+              if (event.target.value !== followedLine) setFollowedLine(null)
+              commit(form, { headline: event.target.value })
+            }}
             onBlur={touch('headline')}
             slotProps={{ htmlInput: { readOnly, 'data-testid': 'forecast-headline' } }}
           />
