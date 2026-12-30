@@ -340,6 +340,7 @@ public sealed class RoleMatrixTests
         Probe("DELETE /api/staff/cadence-link/", ControllerOnly);
         Probe("POST /api/integrations/cadence/injects", KeyOnly);
         Probe("POST /api/integrations/cadence/fire", KeyOnly);
+        Probe("POST /api/integrations/cadence/pause", KeyOnly);
         Probe("POST /api/integrations/cadence/sign-on", KeyOnly);
         Probe("POST /api/alerts", ControllerOnly); // channels-foundation 10: raise an in-fiction alert
         Probe("POST /api/alerts/{id:guid}/clear", ControllerOnly);

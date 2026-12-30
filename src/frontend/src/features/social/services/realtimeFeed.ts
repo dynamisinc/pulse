@@ -44,7 +44,8 @@
  * app-wide singleton is wired (bottom of the file) to record each id in the session's
  * `removedPosts` store, which is what `<Feed>` and the Explore baseline react to. A removal
  * is a push-only fact: while the transport is POLLING there is no `PostRemoved`, and the
- * post simply stops being returned by the next read (the server omits it).
+ * post simply stops being returned by the next read (the server omits it). What that misses,
+ * `removalCatchUp` (wired at the bottom too) finds once the connection is back.
  *
  * DEMO-FEEDBACK DF-7 (story 07): `PostPinChanged`. When a controller pins a post for everyone
  * (or clears it) the hub pushes `PostPinChanged { postId, pinnedForAll }` to the exercise group.
@@ -112,15 +113,19 @@
  * COBRA, no wall-clock (COR-053; scenario time rides on each post untouched).
  */
 
-import { getAccessToken } from '@/core/auth/tokenStore'
+import { getAccessToken, isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { HubConnectionState, realtimeConnection } from '@/core/realtime/connection'
 import type { RealtimeConnection, RealtimeStateReason } from '@/core/realtime/connection'
 import { parseMediaAssetView } from '@/core/media/mediaGuards'
+import { queryClient } from '@/core/services/queryClient'
 import { toParticipantView } from '@/features/social'
 import type { ParticipantPostView, Post, PostInReplyTo, PostMedia } from '@/features/social'
 import { resolveFeed } from './feedService'
+import { heldPosts } from './heldPosts'
+import { PERSONA_TIMELINE_KEY } from './personaPostsService'
+import { createRemovalCatchUp } from './removalCatchUp'
 import { removedPosts } from './removedPosts'
 import { narrowLinkPreview } from './narrowLinkPreview'
 import { editedPostsStore, type PostEditedEvent } from '../edit/editedPostsStore'
@@ -918,4 +923,16 @@ if (!USE_MOCK_DATA) {
   realtimeConnection.onStateChange(state => {
     if (state !== HubConnectionState.Connected) postCountsStore.markGap()
   })
+  // `PostRemoved` is never replayed: ask which held posts went while it could not arrive.
+  const catchUp = createRemovalCatchUp({
+    connection: realtimeConnection,
+    readPage: page => resolveFeed('all', { includeReplies: true, page }),
+    held: heldPosts,
+    removed: removedPosts,
+    canRead: () => getAccessToken() !== null && isPageIdentityCurrent(),
+    // A cached profile page nobody has open was not checked: read it again when it is opened.
+    onCaughtUp: () =>
+      queryClient.removeQueries({ queryKey: PERSONA_TIMELINE_KEY, type: 'inactive' }),
+  })
+  registerSessionReset(catchUp.reset, import.meta.hot)
 }

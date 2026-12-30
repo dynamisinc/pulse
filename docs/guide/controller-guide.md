@@ -1209,6 +1209,27 @@ content and preview but no editing controls.
      weather-delivery-options.png (locked alert, link card), weather-follow-up.png (published watch),
      weather-forecast-editor.png (periods and clone button). -->
 
+### Weather timeline
+
+**Weather timeline** (under **Conduct** in the surface launcher) lists what weather plays out in each zone, and
+when. Controllers, evaluators and planners can open it.
+
+- Items are grouped by zone, in your zone order, earliest first; drafts with no time are last. A product for
+  several zones appears under each. An item with no readable zone is under **No zone**.
+- Each row shows its type, hazard, headline, scenario and wall time, and status. A published product also shows
+  how it stands on the Weather site (pending, active, expired or cancelled) and what superseded it.
+- Extra notes are written out: **Published by hand** (not by its schedule or an inject), **Ahead of the scenario
+  clock** (participants do not see it yet), **Outlet is off**, and **Didn't publish** with the reason.
+- The **Now** line is the exercise clock. **Clock frozen** means scheduled items will not publish until it runs
+  again. Before the exercise clock starts there is no Now line.
+- The list refreshes by itself.
+- **Open** takes you to **Channel content** with that item already in its editor, where you can publish now,
+  schedule, unschedule or retract it. The address (`/staff/content?item=...`) can be bookmarked. On a published
+  product, **Follow up** offers Update, Upgrade to warning and Cancel; each makes a draft you can open with
+  **Open draft**.
+- Evaluators and planners see **Preview** instead, which shows the item as participants read it.
+- Keyboard: <kbd>Up</kbd> and <kbd>Down</kbd> move between rows, <kbd>Enter</kbd> opens the focused row.
+
 ## Using a tablet
 
 Pulse runs on a tablet (iPad or similar) from 768 px wide upward. Phones are not supported for staff

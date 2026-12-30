@@ -273,6 +273,24 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerTheory]
+    [InlineData("staged", false)]
+    [InlineData("live", true)]
+    [InlineData("paused", true)]
+    [InlineData("completed", true)]
+    public async Task ScheduleSet_NeedsNoStartTimeOnceTheExerciseHasStarted(string status, bool ok)
+    {
+        var exerciseId = await SeedReadyAsync();
+        await UpdateExerciseAsync(exerciseId, e =>
+        {
+            e.ScheduledStartAt = null;
+            e.Status = status;
+        });
+
+        Blocking(await ReadAsync(exerciseId), "schedule-set").Status.Should().Be(
+            ok ? ReadinessItemStatuses.Ok : ReadinessItemStatuses.Open);
+    }
+
+    [RequiresDockerTheory]
     [InlineData(true, true, true)]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]

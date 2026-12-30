@@ -32,6 +32,11 @@
   font-family: 'Figtree', system-ui, sans-serif;
 }
 
+/* Focused only by script, when the focused control left with a post (ThreadView.tsx). */
+.thread:focus {
+  outline: none;
+}
+
 .status {
   margin: 16px;
   color: #61707a;

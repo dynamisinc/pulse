@@ -35,6 +35,8 @@
  *     retracted during the gap. It also retries by itself
  *     (`useRecheckRecovery`). The local retraction is dropped (server truth
  *     wins) only once a read begun after the reconnect has succeeded.
+ *   - while the connection is down the item is re-read about every 30 s (`useOutageReads`); a
+ *     failed read changes nothing.
  *   - frames are bound to the exercise (a frame received before a switch is
  *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
  *     cached copy but always revalidates (a retraction missed while closed
@@ -66,6 +68,7 @@ import { stampRead, useReadConfirmation } from './readConfirmation'
 import { useRecheckRecovery } from './useRecheckRecovery'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
+import { useOutageReads } from './useOutageReads'
 
 export type ContentItemStatus = 'loading' | 'found' | 'tombstone' | 'not-found' | 'error'
 
@@ -165,12 +168,19 @@ export function useContentItem(
 
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
+  const streaming = enabled && options.stream?.enabled !== false
+  useOutageReads({
+    queryKey,
+    enabled: streaming && confirmedSinceMount && !recheckWithheld,
+    connection: options.stream?.connection,
+  })
+
   useChannelStream({
     channelId,
     outletSlug,
     ...options.stream,
     scheduleFrame: frames,
-    enabled: enabled && options.stream?.enabled !== false,
+    enabled: streaming,
     onPublished: item => {
       if (item.permalink !== permalink) return
       setRetraction({ key: keyId, frame: null })

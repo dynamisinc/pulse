@@ -150,6 +150,42 @@ public static class CadenceFireRefusals
     public const string Invalid = "invalid";
 }
 
+/// <summary>Cadence was paused or resumed.</summary>
+public sealed class CadencePauseRequest
+{
+    /// <summary>Whether Cadence is paused now.</summary>
+    [JsonPropertyName("paused")]
+    public bool? Paused { get; init; }
+}
+
+/// <summary>Whether the world is frozen, after following Cadence.</summary>
+public sealed class CadencePauseStateDto
+{
+    /// <summary>Cadence's pause froze it, so Cadence's resume lifts it.</summary>
+    public const string ByCadence = "cadence";
+
+    /// <summary>Pulse staff froze it, so only they can lift it.</summary>
+    public const string ByPulse = "pulse";
+
+    /// <summary>Whether the world is frozen.</summary>
+    [JsonPropertyName("frozen")]
+    public required bool Frozen { get; init; }
+
+    /// <summary><see cref="ByCadence"/> or <see cref="ByPulse"/>, or null when it is not frozen.</summary>
+    [JsonPropertyName("frozenBy")]
+    public required string? FrozenBy { get; init; }
+}
+
+/// <summary>Why Pulse did not follow a pause or resume. It can also be <see cref="CadenceFireRefusals.Busy"/>.</summary>
+public static class CadencePauseRefusals
+{
+    /// <summary>The Pulse exercise has not been started, so there is no running world.</summary>
+    public const string NotLive = "not-live";
+
+    /// <summary>The Pulse exercise has ended.</summary>
+    public const string Ended = CadenceFireRefusals.Ended;
+}
+
 /// <summary>Cadence asks to open Pulse for one of its users.</summary>
 public sealed class CadenceSignOnRequest
 {

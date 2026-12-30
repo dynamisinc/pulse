@@ -23,6 +23,7 @@ using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Evaluation;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.Identity.RoleMatrix;
 using Xunit;
 
@@ -354,6 +355,169 @@ public sealed class CadenceLinkTests
         (await scene.PostCountAsync()).Should().Be(0);
     }
 
+    // ---- pausing ----
+
+    [RequiresDockerFact]
+    public async Task Pausing_FreezesTheWorld_AndResumingLiftsIt_HoweverOftenEachIsRepeated()
+    {
+        await using var scene = await SceneAsync();
+        var tiers = scene.Services.GetRequiredService<PauseTierRegistry>();
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            (await scene.PauseAsync(true)).Should().Be((true, "cadence"));
+        }
+
+        tiers.GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Freeze);
+        tiers.IsClockFrozen(scene.World.ExerciseId).Should().BeTrue();
+        await ShouldRefuseAsync(await scene.FireAsync(scene.Inject()), HttpStatusCode.Conflict, CadenceFireRefusals.Frozen);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            (await scene.PauseAsync(false)).Should().Be((false, null));
+        }
+
+        tiers.GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Running);
+        tiers.IsClockFrozen(scene.World.ExerciseId).Should().BeFalse();
+
+        await using var db = scene.Db();
+        var events = await db.TelemetryEvents.Where(row => row.EventType == "steering_action").OrderBy(row => row.EmittedAt).ToListAsync();
+        events.Select(row => JsonSerializer.Deserialize<JsonElement>(row.Payload!).GetProperty("to").GetString())
+            .Should().Equal(["freeze", "running"], "a repeated call is not another pause");
+        events.Should().OnlyContain(row => row.Actor.ActingHumanId == scene.World.PersonOf(MatrixRole.Controller).ToString());
+    }
+
+    [RequiresDockerFact]
+    public async Task Resuming_LeavesAFreezeThatPulseStaffMade()
+    {
+        await using var scene = await SceneAsync();
+        var tiers = scene.Services.GetRequiredService<PauseTierRegistry>();
+        await scene.SetTierAsStaffAsync("freeze");
+
+        (await scene.PauseAsync(true)).Should().Be((true, "pulse"));
+        (await scene.PauseAsync(false)).Should().Be((true, "pulse"));
+
+        tiers.GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Freeze);
+    }
+
+    [RequiresDockerFact]
+    public async Task Resuming_LeavesWhatPulseStaffChoseDuringThePause()
+    {
+        await using var scene = await SceneAsync();
+        var tiers = scene.Services.GetRequiredService<PauseTierRegistry>();
+        await scene.PauseAsync(true);
+        await scene.SetTierAsStaffAsync("running");
+        await scene.SetTierAsStaffAsync("freeze");
+
+        (await scene.PauseAsync(false)).Should().Be((true, "pulse"));
+
+        tiers.GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Freeze);
+    }
+
+    [RequiresDockerFact]
+    public async Task ChoosingFreezeDuringThePause_MakesItTheStaffsOwn_AlsoAfterARestart()
+    {
+        await using var before = await SceneAsync();
+        await before.PauseAsync(true);
+        (await before.PauseAsync(true)).Should().Be((true, "cadence"), "a repeated pause does not take it over");
+        await before.SetTierAsStaffAsync("freeze");
+
+        (await before.PauseAsync(false)).Should().Be((true, "pulse"));
+
+        await using var after = await SceneAsync(world: before.World);
+        (await after.PauseAsync(false)).Should().Be((true, "pulse"));
+        after.Services.GetRequiredService<PauseTierRegistry>().GetTier(before.World.ExerciseId).Should().Be(PauseTier.Freeze);
+    }
+
+    [RequiresDockerFact]
+    public async Task Resuming_GoesBackToThePausedEngine_SoTheAiDoesNotStartByItself()
+    {
+        await using var scene = await SceneAsync();
+        await scene.SetTierAsStaffAsync("engine");
+
+        (await scene.PauseAsync(true)).Should().Be((true, "cadence"));
+        (await scene.PauseAsync(false)).Should().Be((false, null));
+
+        scene.Services.GetRequiredService<PauseTierRegistry>().GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Engine);
+    }
+
+    [RequiresDockerFact]
+    public async Task APause_SurvivesARestartOfPulse_AndCadenceCanStillLiftIt()
+    {
+        await using var before = await SceneAsync();
+        await before.SetTierAsStaffAsync("engine");
+        await before.PauseAsync(true);
+
+        // A second host over the same database is what a restarted server looks like.
+        await using var after = await SceneAsync(world: before.World);
+        var tiers = after.Services.GetRequiredService<PauseTierRegistry>();
+        tiers.GetTier(before.World.ExerciseId).Should().Be(PauseTier.Freeze);
+
+        (await after.PauseAsync(false)).Should().Be((false, null));
+
+        tiers.GetTier(before.World.ExerciseId).Should().Be(PauseTier.Engine);
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("staged", CadencePauseRefusals.NotLive)]
+    [InlineData("completed", CadencePauseRefusals.Ended)]
+    public async Task Pausing_OutsideARunningExercise_IsRefused_AndChangesNothing(string status, string code)
+    {
+        await using var scene = await SceneAsync();
+        await scene.SetStatusAsync(status);
+
+        await ShouldRefuseAsync(await scene.PostPauseAsync(true), HttpStatusCode.Conflict, code);
+        await ShouldRefuseAsync(await scene.PostPauseAsync(false), HttpStatusCode.Conflict, code);
+
+        scene.Services.GetRequiredService<PauseTierRegistry>().GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Running);
+    }
+
+    [RequiresDockerFact]
+    public async Task Pausing_AnExerciseThatPulsePaused_SaysSo_AndLeavesItAlone()
+    {
+        await using var scene = await SceneAsync();
+        await scene.SetStatusAsync("paused");
+
+        (await scene.PauseAsync(true)).Should().Be((true, "pulse"));
+        (await scene.PauseAsync(false)).Should().Be((true, "pulse"));
+
+        scene.Services.GetRequiredService<PauseTierRegistry>().GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Running);
+    }
+
+    [RequiresDockerFact]
+    public async Task PulsePausingTheExerciseDuringThePause_IsPulsesToLift()
+    {
+        await using var scene = await SceneAsync();
+        (await scene.PauseAsync(true)).Should().Be((true, "cadence"));
+        await scene.SetStatusAsync("paused");
+
+        (await scene.PauseAsync(true)).Should().Be((true, "pulse"));
+        (await scene.PauseAsync(false)).Should().Be((true, "pulse"));
+    }
+
+    [RequiresDockerFact]
+    public async Task Pausing_NeedsTheKeyOfAController_AndStaysInItsExercise()
+    {
+        await using var scene = await SceneAsync();
+        await using var other = await SceneAsync();
+
+        (await scene.PauseAsync(true)).Should().Be((true, "cadence"));
+        scene.Services.GetRequiredService<PauseTierRegistry>().GetTier(other.World.ExerciseId).Should().Be(PauseTier.Running);
+
+        var body = new { paused = false };
+        (await scene.ClientWithKey(null).PostAsJsonAsync($"{Api}/pause", body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await scene.Controller.PostAsJsonAsync($"{Api}/pause", body)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a session is not a key");
+        (await scene.Cadence.PostAsJsonAsync($"{Api}/pause", new { })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await using (var db = scene.Db())
+        {
+            await db.Enrollments.Where(row => row.Id == scene.World.ControllerEnrollmentId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Role, EnrollmentRoles.Evaluator));
+        }
+
+        (await scene.PostPauseAsync(false)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        scene.Services.GetRequiredService<PauseTierRegistry>().GetTier(scene.World.ExerciseId).Should().Be(PauseTier.Freeze);
+    }
+
     // ---- what players answered ----
 
     [RequiresDockerFact]
@@ -607,6 +771,29 @@ public sealed class CadenceLinkTests
             }
 
             return client;
+        }
+
+        public Task<HttpResponseMessage> PostPauseAsync(bool paused) => Cadence.PostAsJsonAsync($"{Api}/pause", new { paused });
+
+        public async Task<(bool Frozen, string? By)> PauseAsync(bool paused)
+        {
+            var response = await PostPauseAsync(paused);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var state = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return (state.GetProperty("frozen").GetBoolean(), state.GetProperty("frozenBy").GetString());
+        }
+
+        public async Task SetTierAsStaffAsync(string tier)
+        {
+            var response = await Controller.PostAsJsonAsync("/api/steering/pause-tier", new { tier, actingHumanId = "console" });
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+
+        public async Task SetStatusAsync(string status)
+        {
+            await using var db = Db();
+            await db.Exercises.Where(row => row.Id == world.ExerciseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, status));
         }
 
         public async Task<string> MakeKeyAsync()

@@ -182,8 +182,28 @@ let items: MutableItem[] = seed()
 let counter = 0
 let pendingFailure: ContentApiError | null = null
 
+type MockItemSource = () => readonly ChannelContentStaffDto[]
+
+const itemSources: MockItemSource[] = []
+
+/**
+ * Registers demo items that exist by id before anything has listed them (the weather timeline's,
+ * so a reload of `?item=` finds them). Consulted only when a lookup by id misses: the seed and the
+ * list are unchanged until then.
+ */
+export function registerMockItemSource(source: MockItemSource): void {
+  itemSources.push(source)
+}
+
 function find(id: string): MutableItem {
-  const item = items.find(candidate => candidate.id === id)
+  let item = items.find(candidate => candidate.id === id)
+  if (!item) {
+    for (const source of itemSources) {
+      const rows = source()
+      if (rows.some(row => row.id === id)) mockAddItems(rows)
+    }
+    item = items.find(candidate => candidate.id === id)
+  }
   if (!item) throw notFound()
   return item
 }
@@ -506,6 +526,15 @@ export const contentMockControls = {
   snapshot(): readonly MutableItem[] {
     return clone(items)
   },
+}
+
+/**
+ * Adds demo items that are not already stored (the weather timeline mock, weather story 12). Mock
+ * mode only; a reset drops them with everything else.
+ */
+export function mockAddItems(rows: readonly ChannelContentStaffDto[]): void {
+  const known = new Set(items.map(item => item.id))
+  items = [...items, ...rows.filter(row => !known.has(row.id)).map(row => clone(row))]
 }
 
 /** Restores the seed data and clears any queued failure. */

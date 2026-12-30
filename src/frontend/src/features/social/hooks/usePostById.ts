@@ -33,6 +33,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { toParticipantView } from '../services/postService'
 import { removedPosts } from '../services/removedPosts'
 import { isVisiblePost } from '../explore/visibility'
+import { useHeldPosts } from './useHeldPosts'
 import { resolveThread } from './useThread'
 import type { ParticipantPostView, Post } from '../types/post'
 
@@ -88,6 +89,9 @@ export function usePostById(postId: string): UsePostByIdResult {
     }
   }, [key, postId, exerciseId])
 
+  useHeldPosts(() => (resolved?.key === key && resolved.result.status === 'ready'
+    ? [resolved.result.post]
+    : []))
   const takenDown = useSyncExternalStore(
     removedPosts.subscribe,
     () => removedPosts.has(postId),

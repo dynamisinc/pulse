@@ -153,6 +153,16 @@ async function openDock(user: ReturnType<typeof userEvent.setup>) {
 const visible = (testId: string) => getComputedStyle(screen.getByTestId(testId)).visibility === 'visible'
 const tabNamed = (name: RegExp) => screen.getByRole('tab', { name })
 
+describe('after End exercise', () => {
+  it('says the exercise ended and offers no pause', async () => {
+    setMockExerciseStatus('completed')
+    await renderConsole('controller', 1024, 768)
+    expect(screen.getByTestId('console-tablet-frame')).toBeInTheDocument()
+    expect(screen.getByTestId('pause-readout')).toHaveTextContent('EXERCISE ENDED')
+    expect(screen.queryByTestId('pause-pill')).not.toBeInTheDocument()
+  })
+})
+
 describe('the signed arrangements', () => {
   it('1180x820: Live world | Run sheet side by side, Review docked at 296px', async () => {
     await renderConsole('controller', 1180, 820)

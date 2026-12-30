@@ -156,7 +156,7 @@ public sealed partial class ExerciseRuntimeStateRehydrator : IHostedService
                 }
 
                 _overlayState.Restore(exerciseId, snapshot.Overlay);
-                _pauseTiers.Restore(exerciseId, snapshot.Tier);
+                _pauseTiers.Restore(exerciseId, snapshot.Tier, snapshot.CadenceHold);
                 restored++;
 
                 if (_logger.IsEnabled(LogLevel.Information))

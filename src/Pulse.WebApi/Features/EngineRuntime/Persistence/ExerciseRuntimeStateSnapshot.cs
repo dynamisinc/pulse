@@ -15,11 +15,13 @@ using Pulse.WebApi.Features.EngineRuntime.Steering;
 /// <param name="Tier">The pause tier.</param>
 /// <param name="Clock">The clock anchor, or <c>null</c> when the clock is unstarted (all four clock columns null).</param>
 /// <param name="Overlay">The participant overlay snapshot, including its sequence.</param>
+/// <param name="CadenceHold">The tier to go back to when Cadence resumes, or <c>null</c> when Cadence froze nothing.</param>
 public sealed record ExerciseRuntimeStateSnapshot(
     Guid ExerciseId,
     PauseTier Tier,
     ExerciseClockAnchor? Clock,
-    OverlayStateSnapshot Overlay);
+    OverlayStateSnapshot Overlay,
+    PauseTier? CadenceHold = null);
 
 /// <summary>
 /// The one translation between <see cref="ExerciseRuntimeStateSnapshot"/> and the <see cref="ExerciseRuntimeState"/>
@@ -49,6 +51,7 @@ public static class ExerciseRuntimeStateMapping
         }
 
         row.PauseTier = PauseTierWire.ToWire(snapshot.Tier);
+        row.CadenceHold = snapshot.CadenceHold is { } hold ? PauseTierWire.ToWire(hold) : null;
 
         // L-3: all four clock columns together, or none.
         if (snapshot.Clock is { } clock)
@@ -119,6 +122,9 @@ public static class ExerciseRuntimeStateMapping
             return false;
         }
 
+        // A hold that cannot be read is dropped, not a reason to lose the row: staff can still lift the freeze.
+        PauseTier? cadenceHold = PauseTierWire.TryParse(row.CadenceHold, out var hold) ? hold : null;
+
         if (!TryParseClock(row, out var clock, out reason))
         {
             return false;
@@ -147,7 +153,8 @@ public static class ExerciseRuntimeStateMapping
             row.ExerciseId,
             tier,
             clock,
-            new OverlayStateSnapshot(row.OverlayState, register, row.OverlayMessage ?? string.Empty, row.OverlaySequence));
+            new OverlayStateSnapshot(row.OverlayState, register, row.OverlayMessage ?? string.Empty, row.OverlaySequence),
+            cadenceHold);
         reason = null;
         return true;
     }

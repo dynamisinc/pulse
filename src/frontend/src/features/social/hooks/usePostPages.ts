@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '@/features/social'
 import { cursorAfter, type PostCursor, type PostPageRequest } from '../services/postPaging'
+import { useHeldPosts } from './useHeldPosts'
 
 export type FetchPostPage = (page: PostPageRequest) => Promise<Post[]>
 
@@ -84,6 +85,7 @@ export function usePostPages(
 ): UsePostPagesResult {
   const [held, setHeld] = useState<State>(EMPTY)
   const state = held.source === fetchPage ? held : EMPTY
+  useHeldPosts(() => state.pages.flat())
 
   // Bumped whenever answers in flight stop being wanted.
   const generation = useRef(0)

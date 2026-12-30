@@ -101,6 +101,7 @@ import {
   useHasSocialNavigation,
   useSocialNavigation,
 } from './layout/socialNavigation'
+import { useHoldPlaceOnRemoval } from './layout/useHoldPlaceOnRemoval'
 import { usePhoneLayout } from './layout/usePhoneLayout'
 import { useRouteFocus } from './layout/useRouteFocus'
 import { useScrollRestoration } from './layout/useScrollRestoration'
@@ -144,6 +145,7 @@ function SocialFrame() {
 
   useRouteFocus(mainRef, location.pathname)
   useScrollRestoration(location.key, kind === 'browser')
+  useHoldPlaceOnRemoval(kind === 'browser')
 
   // The Post button is absent -- not disabled -- unless this mount may compose AND
   // the session can post (a persona-less session would only open a modal that says
