@@ -107,6 +107,8 @@ import { ScheduleDialog } from './ScheduleDialog'
 import { ScheduleFailureNotice } from './ScheduleFailureNotice'
 import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
+import { AlertOnBarTag } from './AlertOnBarTag'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useDraftEditor } from './useDraftEditor'
 import { noticeWithWarnings, sideEffectWarningsOf } from './sideEffectWarnings'
 import type { ContentPublishResponse, StaffOutletDto } from './types'
@@ -246,6 +248,7 @@ export function ContentEditorView({
     setPendingZone(null)
   }
   const actions = useContentActions()
+  const { alerts } = useStaffAlerts()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
   // INCLUDING archived (#53): the outlet's paired persona is a lookup and must still resolve.
@@ -511,6 +514,7 @@ export function ContentEditorView({
           {item === null ? `New ${KIND_LABELS[kind].toLowerCase()}` : mode === 'revise' ? 'Revise' : retracted ? 'Retracted item' : 'Edit'}
         </Box>
         {item ? <ContentStatusChip status={item.status} /> : null}
+        {item && alerts.some(alert => alert.contentId === item.id) ? <AlertOnBarTag /> : null}
         {engineDraft ? (
           <Box component="span" data-testid="engine-draft-flag" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
             <FontAwesomeIcon icon={faRobot} aria-hidden="true" />

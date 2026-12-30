@@ -12,7 +12,8 @@ from the Controller Console. The engine bar shows **ENGINE Â· LIVE**, **ENGINE Â
 
 **Alert bar.** A band across the top of every player screen, standing in for an emergency alert
 system. Alerts can be info, advisory or emergency, and they are always shown with words, not colour
-alone. *Controllers cannot publish alerts to it yet.*
+alone. Controllers raise one when they publish a news article or a weather product, and clear it from
+the Controller Console.
 
 **Archived.** The final [exercise state](getting-started.md#exercise-states). An archived exercise
 is closed out, read-only for staff, and cannot be reopened.

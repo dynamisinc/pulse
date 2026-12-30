@@ -31,6 +31,7 @@ import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { ToolstripProvider } from '@/features/staffShell/toolRegistry'
 import './editors'
+import { ActiveAlertsStrip } from '../alerts/ActiveAlertsStrip'
 import { ContentAuthoringShell } from './ContentAuthoringShell'
 import { readNewDraftLink } from './newDraftLink'
 import { CONTENT_AUTHORING_ROUTE } from './routeMeta'
@@ -56,6 +57,7 @@ export function ContentAuthoringRoute() {
         header={<StaffHeader surfaceName={CONTENT_AUTHORING_ROUTE.label} />}
         toolstrip={<Toolstrip />}
       >
+        <ActiveAlertsStrip />
         <ContentAuthoringShell
           key={seen.key}
           initialPreviewId={preview}

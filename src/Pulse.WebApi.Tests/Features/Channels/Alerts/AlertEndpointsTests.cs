@@ -129,6 +129,39 @@ public sealed class AlertEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task StaffRead_NamesWhoRaisedEachActiveAlert_ForAnyStaffRole_AndNoParticipant()
+    {
+        await using var host = await StartAsync();
+        var a = await host.SeedExerciseAsync();
+        var b = await host.SeedExerciseAsync();
+        host.ActAs(b.ExerciseId, b.StaffUserId);
+        await RaiseOkAsync(host, new { severity = "emergency", headline = "Another exercise's alert" });
+        host.ActAs(a.ExerciseId, a.StaffUserId);
+        await RaiseOkAsync(host, new { severity = "info", headline = "Shelter open" });
+        var gone = await RaiseOkAsync(host, new { severity = "advisory", headline = "Cleared one" });
+        await ClearAsync(host, gone);
+        var top = await RaiseOkAsync(host, new { severity = "emergency", headline = "Evacuate Zone B now" });
+
+        var response = await host.Client.GetAsync(new Uri("/api/alerts/staff", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var alerts = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("alerts").EnumerateArray().ToList();
+        alerts.Select(x => x.GetProperty("message").GetString()).Should().Equal("Evacuate Zone B now", "Shelter open");
+        alerts[0].GetProperty("id").GetString().Should().Be(top);
+        alerts[0].GetProperty("actingHumanId").GetString().Should().Be(a.StaffUserId.ToString());
+        alerts[0].GetProperty("origin").GetString().Should().Be("controller");
+        alerts[0].GetProperty("contentId").ValueKind.Should().Be(JsonValueKind.Null);
+
+        host.ActAs(a.ExerciseId, staffUserId: null); // a participant
+        (await host.Client.GetAsync(new Uri("/api/alerts/staff", UriKind.Relative)))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized, "who raised an alert is staff-only (XC-002)");
+
+        var evaluated = await host.SeedExerciseAsync(role: "evaluator");
+        host.ActAs(evaluated.ExerciseId, evaluated.StaffUserId);
+        (await host.Client.GetAsync(new Uri("/api/alerts/staff", UriKind.Relative))).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [RequiresDockerFact]
     public async Task Controller_Clears_204_ThenTheIdIs404()
     {
         await using var host = await StartAsync();

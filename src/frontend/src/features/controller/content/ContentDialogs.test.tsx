@@ -15,6 +15,8 @@ import { PublishDialog } from './PublishDialog'
 import { PublishOptionsFields } from './PublishOptionsFields'
 import { RetractDialog } from './RetractDialog'
 import { ScheduleDialog } from './ScheduleDialog'
+import { staffAlertsMock } from '../alerts/staffAlertsService'
+import { makeStaffAlert } from '../alerts/staffAlerts.testUtils'
 import { contentMock, contentMockControls, resetContentMock } from './contentMock'
 import { defaultPublishOptionsState } from './publishOptions'
 import { ContentApiError } from './types'
@@ -245,6 +247,41 @@ describe('RetractDialog (type-to-confirm)', () => {
     const input = await screen.findByTestId('retract-confirm-input')
     fireEvent.submit(input.closest('form') as HTMLFormElement)
     expect(retract).not.toHaveBeenCalled()
+  })
+})
+
+describe('RetractDialog and the alert the item raised (#1101)', () => {
+  afterEach(() => staffAlertsMock.set([]))
+
+  const retractWith = async (item: ReturnType<typeof firstWithStatus>) => {
+    const retract = vi.spyOn(contentMock, 'retract')
+    renderRunSheet(<RetractDialog item={item} onClose={noop} onDone={noop} />)
+    fireEvent.change(await screen.findByTestId('retract-confirm-input'), { target: { value: 'RETRACT' } })
+    return retract
+  }
+
+  it('asks about the alert, offers yes, and clears it with the item', async () => {
+    const item = firstWithStatus('published')
+    staffAlertsMock.set([makeStaffAlert({ contentId: item.id })])
+    const retract = await retractWith(item)
+    expect(await screen.findByRole('checkbox', { name: /also clear its alert/i })).toBeChecked()
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(retract).toHaveBeenCalledWith(item.id, true))
+  })
+
+  it('leaves the alert up when the controller says so', async () => {
+    const item = firstWithStatus('published')
+    staffAlertsMock.set([makeStaffAlert({ contentId: item.id })])
+    const retract = await retractWith(item)
+    fireEvent.click(await screen.findByTestId('retract-clear-alert'))
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(retract).toHaveBeenCalledWith(item.id, false))
+  })
+
+  it('does not ask when the only alert came from another item', async () => {
+    staffAlertsMock.set([makeStaffAlert({ contentId: 'another' })])
+    await retractWith(firstWithStatus('published'))
+    expect(screen.queryByTestId('retract-clear-alert')).toBeNull()
   })
 })
 
