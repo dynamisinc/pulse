@@ -15,6 +15,10 @@
       - each check's PASS / WARN / FAIL with mocked responses (checks 1 to 10), each message naming the expected
         value; a 404 on GET /api/posts/{id}/edits is a WARN until Wave 4, not a FAIL;
       - the exit code of the real script: 1 on any FAIL, 0 with warnings only;
+      - the set-up (#945, checks 13 to 17): check 15 passes on a clean exercise and fails on a leftover scheduled
+        item in each channel, but lets Portal's starter stories (scheduled on purpose) through; check 17 counts the
+        starter stories (none, seeded, a draft one, a refused list); the demo seeds and packs schedule nothing; the
+        Auto-confirm line is a SKIP on its own and a PASS with -AutoConfirmApplied (the reset's word);
       - -Json writes the results (and nothing is written without it);
       - no secret, token or SAS link in any output stream or in the -Json file; the token never goes to the media
         host.
@@ -139,7 +143,7 @@ BeforeAll {
                 )
             }
         }
-        # The set-up (checks 13 to 16, #945).
+        # The set-up (checks 13 to 17, #945).
         $fake.Routes['GET /api/weather/zones/staff'] = @{ Status = 200; Body = [ordered]@{ canAuthor = $true; zones = @([ordered]@{ id = 'z1'; slug = 'kestrel-county'; name = 'Kestrel County'; kind = 'county' }) } }
         $fake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 200; Body = @() }
         $fake.Routes['GET /api/content-items?status=scheduled&limit=200'] = @{ Status = 200; Body = @() }
@@ -192,6 +196,9 @@ BeforeAll {
                 (& $staffItem 'metro-desk-9' 'updated-story' 'published' 'a3')
                 (& $staffItem 'metro-desk-9' 'breaking-story' 'published' 'a4')
                 (& $staffItem 'metro-desk-9' 'withdrawn-story' 'retracted' 'a5')
+                # Portal's starter stories (seeded in Portal set-up): one published, one scheduled. Check 17 counts them.
+                [ordered]@{ id = 'f1'; outlet = [ordered]@{ slug = 'metro-desk-9' }; slug = 'library-hours'; status = 'published'; externalSource = 'pulse-filler-v1'; externalRef = 'library-hours' }
+                [ordered]@{ id = 'f2'; outlet = [ordered]@{ slug = 'metro-desk-9' }; slug = 'farmers-market'; status = 'scheduled'; externalSource = 'pulse-filler-v1'; externalRef = 'farmers-market'; scheduledScenarioTime = '2027-01-12T20:00:00+00:00' }
             )
         }
         $fake.Routes['GET /api/channels/news/content/courier-ledger/corrected-story-2'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Corrected story'; updatedScenarioTime = $now.ToString('o'); revisions = @([ordered]@{ number = 1; kind = 'correction'; note = 'Fixed.' }); payload = [ordered]@{} } }
@@ -257,11 +264,11 @@ Describe 'Test-DemoReady.ps1' {
     }
 
     Describe 'A demo-ready exercise' {
-        It 'passes every check (1 to 16), each naming its expected value, and returns 0' {
+        It 'passes every check (1 to 17), each naming its expected value, and returns 0' {
             $run = Invoke-Ready
             $run.Code | Should -Be 0
             @($run.Results | Where-Object { $_.status -ne 'PASS' -and $_.check -notin 'Noise posts in the opening feed', 'Auto-confirm' }) | Should -BeNullOrEmpty
-            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16')
+            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17')
             foreach ($result in $run.Results) { $result.detail | Should -Match 'expected' }
             $run.Text | Should -Match 'READY — '
         }
@@ -317,7 +324,7 @@ Describe 'Test-DemoReady.ps1' {
         It 'is read-only and scoped: only GETs, on the news routes, each with the session token' {
             Invoke-Ready | Out-Null
             $calls = @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or ($_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' -and $_.Query -notmatch 'weather|status=scheduled') })
-            $calls.Count | Should -Be 14       # the settings are read twice: here and for check 13
+            $calls.Count | Should -Be 15       # the settings are read twice (here and check 13), the staff list twice (here and check 17)
             @($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/channels/news/content' } | ForEach-Object Query) | Should -Be @(
                 '?outlet=metro-desk-9&featured=true&limit=50', '?outlet=courier-ledger&featured=true&limit=50'
                 '?outlet=metro-desk-9', '?outlet=courier-ledger'       # the outlet page's own read, for the lead
@@ -325,7 +332,7 @@ Describe 'Test-DemoReady.ps1' {
             @($calls.Method | Select-Object -Unique) | Should -Be 'GET'
             foreach ($call in $calls) { $call.Headers['Authorization'] | Should -BeExactly "Bearer $($global:ReadyFake.Token)" }
             ($global:ReadyFake.Calls | Where-Object Path -eq '/api/outlets/staff')[0].Query | Should -Be '?channel=news'
-            @(($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/content-items' -and $_.Query -like '*channel=news*' }).Query) | Should -Be @('?channel=news&limit=200', '?channel=news&status=retracted&limit=200')
+            @(($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/content-items' -and $_.Query -like '*channel=news*' }).Query) | Should -Be @('?channel=news&limit=200', '?channel=news&status=retracted&limit=200', '?channel=news&limit=200')
             @($global:ReadyFake.Calls | Where-Object Path -like '/api/content-items/*') | Should -BeNullOrEmpty -Because 'the staff list held every item, so none is read by id'
         }
 
@@ -602,7 +609,7 @@ Describe 'Test-DemoReady.ps1' {
             $run.Code | Should -Be 1
         }
 
-        It '-SkipNews: one SKIP line, no news request, and the run is still READY' {
+        It '-SkipNews: one SKIP line for news (and one for the starter stories), no news request, and the run is still READY' {
             foreach ($key in @($global:ReadyFake.Routes.Keys | Where-Object { $_ -like '*news*' })) { $global:ReadyFake.Routes.Remove($key) }
             $run = Invoke-Ready -Extra @{ SkipNews = $true }
             $news = @($run.Results | Where-Object number -eq '12')
@@ -623,7 +630,7 @@ Describe 'Test-DemoReady.ps1' {
         }
     }
 
-    Describe 'Checks 13 to 16: the exercise''s set-up (#945)' {
+    Describe 'Checks 13 to 17: the exercise''s set-up (#945)' {
         BeforeAll {
             function New-WeatherItem([string] $Status, [string] $Headline) { [ordered]@{ id = [guid]::NewGuid().ToString(); channelId = 'weather'; kind = 'weather.product'; headline = $Headline; status = $Status } }
         }
@@ -740,6 +747,163 @@ Describe 'Test-DemoReady.ps1' {
             $result = Get-Result (Invoke-Ready) 4 'Auto-confirm'
             $result.status | Should -Be 'SKIP'
             $result.detail | Should -Match 'no route reports it'
+        }
+
+        It 'auto-confirm is a PASS on the reset''s word (-AutoConfirmApplied), naming step 2 as the evidence' {
+            $run = Invoke-Ready -Extra @{ AutoConfirmApplied = $true }
+            $run.Code | Should -Be 0
+            $result = Get-Result $run 4 'Auto-confirm'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'expected on'
+            $result.detail | Should -Match "Invoke-DemoReset\.ps1's step 2 saw the server apply it in this run"
+            $result.detail | Should -Match 'a later pre-flight on its own shows SKIP'
+        }
+
+        It 'the real script passes -AutoConfirmApplied through to the check (PASS with it, SKIP without)' {
+            $with = & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath -AutoConfirmApplied *>&1 | Out-String
+            $LASTEXITCODE | Should -Be 0
+            $with | Should -Match '\[PASS\] 4\. Auto-confirm'
+            $without = & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath *>&1 | Out-String
+            $without | Should -Match '\[SKIP\] 4\. Auto-confirm'
+        }
+
+        It '-AutoConfirmApplied is kept out of tab completion (DontShow): it is the reset''s word, not for a person' {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptFile, [ref] $null, [ref] $null)
+            $parameter = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'AutoConfirmApplied' }
+            ($parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'Parameter' }).NamedArguments.ArgumentName | Should -Contain 'DontShow'
+        }
+
+        # The channels that hold content items (ChannelVocabulary.ContentChannelIds: news, press, weather) with their
+        # real kinds. Portal has no items of its own: its setup's filler articles are news items, some scheduled.
+        It '15: a clean exercise passes; a leftover <Case> is a FAIL naming its channel, kind and scheduled scenario time' -ForEach @(
+            @{ Case = 'news article'; Channel = 'news'; Kind = 'article'; Headline = 'Bridge reopens' }
+            @{ Case = 'weather product'; Channel = 'weather'; Kind = 'weather_product'; Headline = 'Flood warning' }
+            @{ Case = 'press release (embargo)'; Channel = 'press'; Kind = 'release'; Headline = 'Sample release' }
+            @{ Case = 'Portal filler article'; Channel = 'news'; Kind = 'article'; Headline = 'Library extends weekend hours' }
+        ) {
+            $result = Get-Result (Invoke-Ready) 15 'Scheduled items'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'expected none on any channel; got none'
+
+            $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @(
+                [ordered]@{ id = 'i1'; channelId = $Channel; kind = $Kind; headline = $Headline; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+            )
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            $result = Get-Result $run 15 'Scheduled items'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match ("got 1: {0} {1} '{2}' at scenario time 2027-01-12 19:30 UTC" -f [regex]::Escape($Channel), [regex]::Escape($Kind), [regex]::Escape($Headline))
+        }
+
+        It '15: Portal''s starter stories are scheduled on purpose: they pass, and are named as check 17''s' {
+            $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @(
+                [ordered]@{ id = 'f5'; channelId = 'news'; kind = 'article'; headline = 'Library extends weekend hours'; status = 'scheduled'; externalSource = 'pulse-filler-v1'; scheduledScenarioTime = '2027-01-12T19:00:00+00:00' }
+                [ordered]@{ id = 'f6'; channelId = 'news'; kind = 'article'; headline = 'Farmers market opens'; status = 'scheduled'; externalSource = 'pulse-filler-v1'; scheduledScenarioTime = '2027-01-12T20:00:00+00:00' }
+            )
+            $result = Get-Result (Invoke-Ready) 15 'Scheduled items'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'got none \(2 Portal starter stories are scheduled on purpose: check 17\)'
+
+            # A look-alike source (another pack, other case) is not a starter story: it still fails.
+            $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body += [ordered]@{ id = 'x1'; channelId = 'news'; kind = 'article'; headline = 'Not filler'; status = 'scheduled'; externalSource = 'PULSE-FILLER-V1'; scheduledScenarioTime = '2027-01-12T21:00:00+00:00' }
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            $result = Get-Result $run 15 'Scheduled items'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match "got 1: news article 'Not filler'"
+            $result.detail | Should -Match '2 Portal starter stories are scheduled on purpose'
+        }
+
+        Context 'Check 17: starter stories' {
+            BeforeEach {
+                $filler = { param($Id, $Status, $At) [ordered]@{ id = $Id; channelId = 'news'; kind = 'article'; outletSlug = 'metro-desk-9'; slug = "filler-$Id"; headline = "Filler $Id"; status = $Status; externalSource = 'pulse-filler-v1'; externalRef = $Id; scheduledScenarioTime = $At } }
+                $script:Filler = $filler
+            }
+
+            It 'none: a WARN that says it is fine if they are seeded later, and to seed again after a reset' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                $result = Get-Result $run 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got none\. Fine if they are seeded later: after a reset, run Portal set-up''s Seed starter stories again'
+            }
+
+            It 'seeded: a PASS counting published and scheduled, with the next one''s scenario time' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @(
+                    (& $script:Filler 'f1' 'published' $null), (& $script:Filler 'f2' 'published' $null)
+                    (& $script:Filler 'f3' 'scheduled' '2027-01-12T21:00:00+00:00'), (& $script:Filler 'f4' 'scheduled' '2027-01-12T20:00:00+00:00')
+                )
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                $result = Get-Result $run 17 'Starter stories'
+                $result.status | Should -Be 'PASS'
+                $result.detail | Should -Match 'got 4: 2 published, 2 scheduled \(the next at scenario time 2027-01-12 20:00 UTC\), 0 draft$'
+            }
+
+            It 'a draft starter story (a -SkipNews reset unscheduled and kept it) is a WARN: it never publishes by itself' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @(
+                    (& $script:Filler 'f1' 'published' $null), (& $script:Filler 'f2' 'draft' $null)
+                )
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got 2: 1 published, 0 scheduled, 1 draft\. A draft starter story never publishes by itself\. A reset with -SkipNews leaves the ones it unscheduled as drafts'
+            }
+
+            It 'the demo-ready exercise: only the starter stories count, not the seed''s pack articles or a person''s story' {
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'PASS'
+                $result.detail | Should -Match 'got 2: 1 published, 1 scheduled \(the next at scenario time 2027-01-12 20:00 UTC\), 0 draft$'
+            }
+
+            It '-SkipNews: a SKIP, and no news request' {
+                $result = Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 17 'Starter stories'
+                $result.status | Should -Be 'SKIP'
+                $result.detail | Should -Match 'not checked \(-SkipNews: they are news articles\)'
+            }
+
+            It 'none published or scheduled (all retracted, say) is a WARN, not a PASS, and the retracted ones are counted' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @((& $script:Filler 'f1' 'retracted' $null), (& $script:Filler 'f2' 'retracted' $null))
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none\. Seed starter stories skips a story that is still here .*: run the reset without -SkipNews'
+            }
+
+            It 'all drafts (a -SkipNews reset unscheduled them): the same WARN, pointing at the reset, not at a seed that would add nothing' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @((& $script:Filler 'f1' 'draft' $null), (& $script:Filler 'f2' 'draft' $null))
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 2 draft\. None is published or scheduled.*run the reset without -SkipNews \(it archives and frees them\), then seed again'
+            }
+
+            It 'a refused list is a FAIL, never a silent pass' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'] = @{ Status = 403; Body = $null }
+                $run = Invoke-Ready
+                $run.Code | Should -Be 1
+                $result = Get-Result $run 17 'Starter stories'
+                $result.status | Should -Be 'FAIL'
+                $result.detail | Should -Match 'answered 403'
+            }
+        }
+
+        It '15: the demo''s starter content schedules nothing, so a freshly seeded exercise never trips it' {
+            # The seeds the reset runs (steps 2, 4 and 5) never call the schedule route, and the packs hold no scheduled item.
+            foreach ($name in 'Reset-DemoState.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1') {
+                (Get-Content -LiteralPath (Join-Path $PSScriptRoot $name) -Raw) | Should -Not -Match '/schedule\b' -Because "$name must not schedule content"
+            }
+            foreach ($pack in 'pack.json', 'news-pack.json' | ForEach-Object { Join-Path $PSScriptRoot "../../docs/demo/pack/$_" }) {
+                Test-Path -LiteralPath $pack | Should -BeTrue
+                (Get-Content -LiteralPath $pack -Raw) | Should -Not -Match '(?i)"status"\s*:\s*"scheduled"|scheduledScenarioTime' -Because "$pack must hold no scheduled item"
+            }
         }
     }
 
