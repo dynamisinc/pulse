@@ -57,6 +57,9 @@ export interface TimelineMockTools {
   /** Replaced by "Add note" for an evaluator. */
   onBookmark: (anchor: string) => void
   onViewInSitu: (t: number, channel: WorldChannel) => void
+  /** The mock dashboard's own annotation popover: only one of the two is ever open. */
+  annotationOpen: boolean
+  closeAnnotation: () => void
 }
 
 export interface TimelineExplorerProps {
@@ -161,8 +164,11 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   // A noted row stays put while its popover has focus.
   const holding = scrolled || focused || capture?.target.anchorKind === 'post'
 
+  // The mock popover opened: this one gives way.
+  if (capture && mockTools?.annotationOpen) setCapture(null)
+  const closeAnnotation = mockTools?.closeAnnotation
+
   const openCapture = useCallback((target: NoteTarget, opener: HTMLElement) => {
-    openerRef.current = opener
     setSavedNotice(0)
     // Typed text is never thrown away: go back to it instead of starting another note.
     const field = noteFieldRef.current
@@ -170,21 +176,29 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
       field.focus()
       return
     }
+    // Only now: a kept draft still returns focus to the control that opened it.
+    openerRef.current = opener
+    closeAnnotation?.()
     setCapture(open => ({ key: (open?.key ?? 0) + 1, target }))
-  }, [])
+  }, [closeAnnotation])
 
   const addPostNote = useCallback((row: TimelineRow, opener: HTMLElement) => {
-    const handle = row.personaHandle ? ` @${row.personaHandle}` : ''
+    const handle = row.personaHandle ? `@${row.personaHandle}` : null
+    // A takedown row's time is the removal, not the post's, which the saved note shows.
+    const label = row.kind === 'takedown'
+      ? `${handle ?? actorLabel(row)}'s post (taken down)`
+      : `${actorLabel(row)}${handle ? ` ${handle}` : ''} · ${
+        formatScenarioTime(row.scenarioTime, timeZone)}`
     openCapture({
       anchorKind: 'post',
       anchorPostId: row.target.id,
-      label: `${actorLabel(row)}${handle} · ${formatScenarioTime(row.scenarioTime, timeZone)}`,
+      label,
     }, opener)
   }, [openCapture, timeZone])
 
   const {
-    feed, isLoading, isError, retry, loadEarlier, trim, noteSaved, isLoadingEarlier,
-    isEarlierError,
+    feed, isLoading, isError, retry, loadEarlier, trim, noteSaved, rereadNotes,
+    isLoadingEarlier, isEarlierError,
   } = useTimelineEvents(query, holding)
   const {
     visible, pending, jumped, nextBefore, release, announcement,
@@ -243,9 +257,14 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   }
 
   const closeCapture = () => {
-    const opener = openerRef.current
-    if (opener?.isConnected) opener.focus()
-    else listRef.current?.focus({ preventScroll: true })
+    // A late save must not pull focus from somewhere the user has since moved to.
+    const popover = noteFieldRef.current?.closest('[role="dialog"]')
+    const active = document.activeElement
+    if (active === null || active === document.body || popover?.contains(active)) {
+      const opener = openerRef.current
+      if (opener?.isConnected) opener.focus()
+      else listRef.current?.focus({ preventScroll: true })
+    }
     setCapture(null)
   }
 
@@ -303,6 +322,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
             setSavedNotice(capture.key)
             void noteSaved(id)
           }}
+          onUnconfirmed={() => void rereadNotes()}
         />
       )}
 

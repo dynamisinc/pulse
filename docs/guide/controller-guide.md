@@ -171,7 +171,8 @@ Controllers see the timeline without them.
   with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
   <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
 - The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
-- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes.
+- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes. In the channel filter
+  notes count as **SYSTEM / INJECTS**, so choosing only other channels hides them.
 
 - The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
   marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.

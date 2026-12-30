@@ -14,6 +14,8 @@
  *    A superseded poll (Retry cancels the one in flight) is aborted and reports nothing.
  *  - `noteSaved` (evaluator-tools 02) re-reads at once: a poll already in flight is cancelled, so
  *    it cannot miss the new row, and the row is never held back as "new". Rows merge by id.
+ *  - `rereadNotes` does the same after a save that got no answer: any note row it brings in is
+ *    shown at once, since it may be the reader's own.
  *  - Exercise isolation (XC-001): `exerciseId` is in the query key (never in the request) and
  *    nothing is cached past unmount (`gcTime: 0`), so a new scope starts from nothing.
  */
@@ -44,6 +46,8 @@ export interface UseTimelineEventsResult {
   trim: () => void
   /** Shows a just-saved note (by row id) without waiting for the next poll. */
   noteSaved: (id: string) => Promise<void>
+  /** Re-reads after a save with no answer, showing any new note rows. */
+  rereadNotes: () => Promise<void>
   isLoadingEarlier: boolean
   isEarlierError: boolean
 }
@@ -135,6 +139,21 @@ export function useTimelineEvents(
     await client.refetchQueries(scope)
   }, [client, exerciseId])
 
+  const rereadNotes = useCallback(async () => {
+    const scope = { queryKey: [TIMELINE_QUERY_KEY, exerciseId] }
+    const noteIds = () => client.getQueriesData<TimelineFeed>(scope).flatMap(
+      ([, held]) => held?.items.filter(row => row.kind === 'note').map(row => row.id) ?? [],
+    )
+    const before = new Set(noteIds())
+    await client.cancelQueries(scope)
+    await client.refetchQueries(scope)
+    const added = noteIds().filter(id => !before.has(id))
+    if (added.length === 0) return
+    client.setQueriesData<TimelineFeed>(scope, held => (
+      held && { ...held, ownIds: new Set([...held.ownIds, ...added]) }
+    ))
+  }, [client, exerciseId])
+
   const { refetch } = query
   const retry = useCallback(() => {
     void refetch()
@@ -150,6 +169,7 @@ export function useTimelineEvents(
     loadEarlier,
     trim,
     noteSaved,
+    rereadNotes,
     isLoadingEarlier: earlier[scopeKey] === 'loading',
     isEarlierError: earlier[scopeKey] === 'error',
   }

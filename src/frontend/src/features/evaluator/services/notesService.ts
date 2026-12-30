@@ -12,8 +12,8 @@
  *
  * Author, exercise and times are the server's alone: none of them is ever sent (XC-001, COR-053).
  *
- * The defaults awaiting product-owner sign-off also live here: who may use notes, the categories,
- * the default category and the length limit.
+ * The defaults the product owner approved (30 Dec 2026) also live here: who may use notes, the
+ * categories, the default category and the length limit.
  */
 
 import { isAxiosError } from 'axios'
@@ -151,11 +151,21 @@ export async function createNote(draft: NoteDraft): Promise<string> {
   return id
 }
 
+/** No answer at all (a timeout, a network error): the server may still have saved the note. */
+export function isLostResponse(error: unknown): boolean {
+  return isAxiosError(error) && !error.response
+}
+
 /** A readable reason a save failed. Never the server's own text. */
-export function noteErrorMessage(error: unknown): string {
+export function noteErrorMessage(error: unknown, anchorKind: NoteAnchorKind): string {
+  if (isLostResponse(error)) {
+    return 'The note may have been saved. Check the timeline before saving again.'
+  }
   const status = isAxiosError(error) ? error.response?.status : undefined
   if (status === 403) return 'Could not save: you are not allowed to add notes on this exercise.'
-  if (status === 404) return 'Could not save: that post could not be found.'
+  if (status === 404 && anchorKind === 'post') {
+    return 'Could not save: that post could not be found.'
+  }
   if (status === 400) return 'Could not save: the server did not accept this note.'
   return 'Could not save the note. Your text is still here; try again.'
 }

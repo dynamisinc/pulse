@@ -62,6 +62,7 @@ function ReadOnlyCaption() {
 function MockTimeline() {
   const {
     timelineStoryline, setTimelineStoryline, openAnnotation, jumpToReplayMoment,
+    annotationPopoverOpen, closeAnnotation,
   } = useEvaluatorState()
   return (
     <TimelineExplorer
@@ -69,6 +70,8 @@ function MockTimeline() {
         storyline: { value: timelineStoryline, onChange: setTimelineStoryline },
         onBookmark: openAnnotation,
         onViewInSitu: jumpToReplayMoment,
+        annotationOpen: annotationPopoverOpen,
+        closeAnnotation,
       }}
     />
   )

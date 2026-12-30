@@ -8,13 +8,18 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { ThemeProvider } from '@mui/material/styles'
-import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { api } from '@/core/services/api'
 import { seriousAxeViolations } from '@/test/axe'
 import { page, row } from '../timeline.testKit'
 import type { TimelineRow } from '../services/timelineService'
-import { TimelineExplorer } from './TimelineExplorer'
+import { TimelineExplorer, type TimelineMockTools } from './TimelineExplorer'
 
 const session = vi.hoisted(() => ({ role: 'evaluator' }))
 
@@ -258,6 +263,8 @@ describe('NoteCapture', () => {
     expect(field()).toHaveValue('half a thought')
     expect(field()).toHaveFocus()
     expect(dialog()).toHaveAccessibleDescription(/About: Actor b/)
+    await user.keyboard('{Escape}')
+    expect(rowButton('b')).toHaveFocus()
   })
 
   it('a saved note shows at once, is not held as new, and is not duplicated by the poll', async () => {
@@ -271,12 +278,130 @@ describe('NoteCapture', () => {
     expect(screen.getByTestId('note-announcer')).toHaveTextContent('Note saved')
     expect(screen.queryByRole('button', { name: /new$/i })).not.toBeInTheDocument()
 
-    const reads = get.mock.calls.length
+    // A row only the next read has: once it is announced as waiting, that read has merged.
+    items = [row('c', 10), ...items]
     focusManager.setFocused(false)
     focusManager.setFocused(true)
-    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads))
+    await user.click(await screen.findByRole('button', { name: '1 new' }))
+    expect(screen.getByTestId('timeline-row-c')).toBeInTheDocument()
     expect(screen.getAllByTestId('timeline-row-note:n1')).toHaveLength(1)
     focusManager.setFocused(undefined)
+  })
+
+  it('announces "Note saved" when the filters hide the note', async () => {
+    get.mockImplementation((_url, config) => {
+      const channels = (config?.params as { channel?: string[] }).channel ?? []
+      const matching = items.filter(
+        item => channels.length === 0 || channels.includes(item.channel),
+      )
+      return Promise.resolve({ data: page(matching) })
+    })
+    const { user } = await renderExplorer()
+    await user.click(screen.getByRole('button', { name: 'SOCIAL' }))
+    await screen.findByTestId('timeline-row-b')
+    await user.click(toolbarButton())
+    const reads = get.mock.calls.length
+    await user.type(field(), 'Saved body{Enter}')
+
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads))
+    expect(screen.getByTestId('note-announcer')).toHaveTextContent('Note saved')
+    expect(screen.queryByTestId('timeline-row-note:n1')).not.toBeInTheDocument()
+  })
+
+  it('a save with no answer warns, re-reads, and shows a note that was saved', async () => {
+    post.mockImplementationOnce(() => {
+      items = [noteRow, ...items]
+      return Promise.reject(new AxiosError('timeout of 20000ms exceeded', 'ECONNABORTED'))
+    })
+    const { user } = await renderExplorer()
+    // From a row, so the list is holding arrivals.
+    await user.click(rowButton('b'))
+    await user.type(field(), 'Saved body{Enter}')
+
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent(
+      'The note may have been saved. Check the timeline before saving again.',
+    )
+    expect(await screen.findByTestId('timeline-row-note:n1')).toBeInTheDocument()
+    expect(field()).toHaveValue('Saved body')
+  })
+
+  it('fails, and does not stick on "Saving…", when the browser is offline', async () => {
+    post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'))
+    const { user } = await renderExplorer()
+    await user.click(toolbarButton())
+    await user.type(field(), 'offline')
+    onlineManager.setOnline(false)
+    try {
+      await user.keyboard('{Enter}')
+      expect(await within(dialog()).findByRole('alert')).toHaveTextContent('may have been saved')
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('a late success leaves focus where the user has moved to', async () => {
+    let finish: (value: unknown) => void = () => {}
+    post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const { user } = await renderExplorer()
+    await user.click(toolbarButton())
+    await user.type(field(), 'x{Enter}')
+    const search = screen.getByRole('textbox', { name: /search/i })
+    await user.click(search)
+    finish({ status: 201, data: { id: noteRow.id } })
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(search).toHaveFocus()
+  })
+
+  it('labels a takedown row without the removal time', async () => {
+    items = [row('t', 5, { kind: 'takedown', personaHandle: 'bee' }), row('b', 2)]
+    const { user } = await renderExplorer()
+    await user.click(rowButton('t'))
+    expect(dialog()).toHaveAccessibleDescription("About: @bee's post (taken down)")
+  })
+
+  it('words a 404 on a moment note neutrally', async () => {
+    post.mockRejectedValueOnce(
+      new AxiosError('refused', 'ERR_BAD_REQUEST', undefined, null, {
+        status: 404, data: '', statusText: '', headers: {},
+        config: { headers: new AxiosHeaders() },
+      }),
+    )
+    const { user } = await renderExplorer()
+    await user.click(toolbarButton())
+    await user.type(field(), 'x{Enter}')
+    const alert = await within(dialog()).findByRole('alert')
+    expect(alert).toHaveTextContent('Could not save the note')
+    expect(alert).not.toHaveTextContent('post')
+  })
+
+  it('never shows two popovers in the mock dashboard', async () => {
+    const tools: TimelineMockTools = {
+      storyline: { value: 'All', onChange: vi.fn() },
+      onBookmark: vi.fn(),
+      onViewInSitu: vi.fn(),
+      annotationOpen: false,
+      closeAnnotation: vi.fn(),
+    }
+    const client = new QueryClient()
+    const ui = (annotationOpen: boolean) => (
+      <QueryClientProvider client={client}>
+        <ThemeProvider theme={cobraTheme}>
+          <TimelineExplorer mockTools={{ ...tools, annotationOpen }} />
+        </ThemeProvider>
+      </QueryClientProvider>
+    )
+    const view = render(ui(false))
+    await screen.findByTestId('timeline-row-b')
+    const user = userEvent.setup()
+
+    await user.click(toolbarButton())
+    expect(tools.closeAnnotation).toHaveBeenCalled()
+    expect(dialog()).toBeInTheDocument()
+    view.rerender(ui(true))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('a read already in flight at save time does not lose the note', async () => {

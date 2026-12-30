@@ -11,6 +11,7 @@ import { useMutation } from '@tanstack/react-query'
 import {
   createNote,
   DEFAULT_NOTE_CATEGORY,
+  isLostResponse,
   noteErrorMessage,
   type NoteAnchorKind,
   type NoteCategory,
@@ -28,16 +29,27 @@ export interface NoteCaptureProps {
   fieldRef: RefObject<HTMLTextAreaElement | null>
   onCancel: () => void
   onSaved: (id: string) => void
+  /** A save got no answer: re-read the timeline, in case it was saved. */
+  onUnconfirmed: () => void
 }
 
-export function NoteCapture({ target, fieldRef, onCancel, onSaved }: NoteCaptureProps) {
+export function NoteCapture({
+  target,
+  fieldRef,
+  onCancel,
+  onSaved,
+  onUnconfirmed,
+}: NoteCaptureProps) {
   const [category, setCategory] = useState<NoteCategory>(DEFAULT_NOTE_CATEGORY)
   const [body, setBody] = useState('')
   // Set before React re-renders, so two fast Enters send one request.
   const sending = useRef(false)
   const save = useMutation({
     mutationFn: createNote,
+    // Offline it must fail, not pause on "Saving…" with Cancel and Esc ignored.
+    networkMode: 'always',
     onSuccess: onSaved,
+    onError: error => { if (isLostResponse(error)) onUnconfirmed() },
     onSettled: () => { sending.current = false },
   })
 
@@ -51,7 +63,7 @@ export function NoteCapture({ target, fieldRef, onCancel, onSaved }: NoteCapture
       onBodyChange={setBody}
       fieldRef={fieldRef}
       saving={save.isPending}
-      error={save.isError ? noteErrorMessage(save.error) : null}
+      error={save.isError ? noteErrorMessage(save.error, target.anchorKind) : null}
       footnote="Notes cannot be edited or deleted"
       onCancel={onCancel}
       onSave={() => {
