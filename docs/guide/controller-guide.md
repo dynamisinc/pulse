@@ -277,7 +277,7 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 
 ### Ending the exercise (EndEx)
 
-> **In the shared demo exercise, End is turned off.** EndEx cannot be undone, and the demo reset does not restore
+> **In the shared demo exercise, End is turned off.** EndEx stops play for everyone, and the demo reset does not restore
 > an ended exercise: it puts back the content, the clock and the pause state, but not the exercise state. So
 > Dynamis operations protect the demo exercise: **End exercise** is greyed out with a lock icon, and the line
 > beside it reads "End is turned off for this exercise." Pressing it does nothing, and the server refuses End
@@ -297,9 +297,9 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 2. In **End the exercise?**, read the exercise name, then type `END` in **Type END to confirm**.
 3. Select **End exercise** (the red button). The state pill changes to **ENDEX**.
 
-**EndEx cannot be undone.** No screen reopens an ended exercise, for any role. The only step left is to archive
-it, which a planner or org admin does on **Exercise Management**. Check the exercise name in the dialog before you
-type `END`.
+**EndEx stops play for everyone.** Check the exercise name in the dialog before you type `END`. If you end by
+mistake, you can [reopen the exercise](#reopening-an-ended-exercise). Once a planner or org admin archives it on
+**Exercise Management**, it can no longer be reopened.
 
 **What EndEx changes.** Players who already have Pulse open see it change on its own, with no reload: a banner
 reading **This exercise has ended. You can still read posts, but nothing new can be posted.** appears at the top,
@@ -319,6 +319,20 @@ ambient chatter stops, and a Freeze is refused.
 as a persona once the pill reads **ENDEX**: a player who reloads or opens Pulse afterwards can see it.
 
 The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has ended.
+
+#### Reopening an ended exercise
+
+Use this when the exercise was ended by mistake. Any controller of the exercise can do it, until it is archived.
+
+1. Select **Reopen exercise**, where **End exercise** was.
+2. In **Reopen the exercise?**, select **Reopen exercise**. The state pill changes to **LIVE**.
+
+The scenario clock carries on from the minute the exercise ended, however long ago that was. The ended banner goes
+away and players can post again, with no reload. A burst that EndEx cut off carries on firing. Nothing is deleted.
+If the world was frozen when the exercise ended, it is still frozen: select **Resume** when you are ready.
+
+Pulse records the time when you end an exercise. One ended before this was added keeps the time its clock shows now, so check the scenario
+time before you fire anything.
 
 #### On a tablet
 
@@ -1427,7 +1441,6 @@ it (a device check is pending), and the console cancels the browser's own action
 - Direct messages between personas and participants, unless turned on (see [Direct messages](#direct-messages)).
 - A director-only "break fiction" broadcast; use **Freeze world** with the out-of-fiction page.
 - Undoing a takedown or a **Mark fired**.
-- Undoing EndEx: an ended exercise cannot be reopened.
 - Creating personas from the console.
 
 If something on screen does not match this guide, see [Troubleshooting](troubleshooting.md).

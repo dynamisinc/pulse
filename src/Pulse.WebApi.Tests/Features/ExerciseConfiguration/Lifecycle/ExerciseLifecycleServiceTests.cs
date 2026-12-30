@@ -10,10 +10,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Tests.Features.Identity.PersonalLinks;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Xunit;
@@ -227,7 +229,7 @@ public sealed class ExerciseLifecycleServiceTests
 
         snapshot.State.Should().Be("staged");
         snapshot.StoredStatus.Should().Be("staged");
-        snapshot.AllowedTransitions.Should().Equal(["live"]);
+        snapshot.AllowedTransitions.Should().Equal(["live", "build"]);
         snapshot.Behaviour.ClockRuns.Should().BeFalse("Staged: the clock has not started (AC7)");
         snapshot.Behaviour.ScenarioContentFires.Should().BeFalse("Staged: scheduled content is held (AC7)");
     }
@@ -468,6 +470,59 @@ public sealed class ExerciseLifecycleServiceTests
         result.Snapshot.AllowedTransitions.Should().Equal(["paused"]);
     }
 
+    /// <summary>#580: Unstage moves the exercise back to build, records it, and never counts as having gone live.</summary>
+    [RequiresDockerFact]
+    public async Task Unstage_ReturnsToBuild_AndNeverStampsFirstLiveAt()
+    {
+        var exerciseId = await SeedAsync("staged");
+
+        var result = await TransitionAsync(exerciseId, "build");
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        (await ReadStatusAsync(exerciseId)).Should().Be("build");
+        (await CountTransitionEventsAsync(exerciseId)).Should().Be(1);
+        await using var context = _fixture.CreateContext();
+        (await context.Exercises.AsNoTracking().SingleAsync(e => e.Id == exerciseId)).FirstLiveAt.Should().BeNull();
+    }
+
+    /// <summary>#580: the clock runs on after EndEx, and Reopen puts it back where the exercise ended.</summary>
+    [RequiresDockerFact]
+    public async Task Reopen_ResumesTheScenarioClockWhereItEnded()
+    {
+        var exerciseId = await SeedAsync("live");
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ExerciseClockService(time);
+        clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
+        time.Advance(TimeSpan.FromMinutes(40));
+
+        (await TransitionAsync(exerciseId, "completed", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        time.Advance(TimeSpan.FromMinutes(25));
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(65, "EndEx does not stop the clock");
+
+        (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+
+        (await ReadStatusAsync(exerciseId)).Should().Be("live");
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(40);
+        clock.IsRunning(exerciseId).Should().BeTrue();
+        time.Advance(TimeSpan.FromMinutes(5));
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(45);
+    }
+
+    /// <summary>#580: with no recorded end (it ended on an older version), the clock is left as it is.</summary>
+    [RequiresDockerFact]
+    public async Task Reopen_WithNoRecordedEnd_KeepsTheClock()
+    {
+        var exerciseId = await SeedAsync("completed");
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ExerciseClockService(time);
+        clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
+        time.Advance(TimeSpan.FromMinutes(12));
+
+        (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(12);
+    }
+
     private static ExerciseEndLock LockOf(Guid exerciseId) =>
         new(
             Options.Create(new ExerciseEndLockOptions { EndLockedExerciseIds = exerciseId.ToString() }),
@@ -493,7 +548,8 @@ public sealed class ExerciseLifecycleServiceTests
         PulseDbContext context,
         ExerciseContext exerciseContext,
         ICurrentStaffSessionAccessor staff,
-        ExerciseEndLock? endLock = null) =>
+        ExerciseEndLock? endLock = null,
+        IExerciseClock? clock = null) =>
         new(
             context,
             exerciseContext,
@@ -501,14 +557,16 @@ public sealed class ExerciseLifecycleServiceTests
             [],
             NullLogger<ExerciseLifecycleService>.Instance,
             new ExerciseReadinessService(context, exerciseContext),
-            endLock);
+            endLock,
+            clock);
 
     private async Task<ExerciseLifecycleResult> TransitionAsync(
         Guid exerciseId,
         string to,
         Guid? staffUserId = null,
         Guid? sessionId = null,
-        ExerciseEndLock? endLock = null)
+        ExerciseEndLock? endLock = null,
+        IExerciseClock? clock = null)
     {
         var staff = staffUserId is null
             ? new StubCurrentStaffSessionAccessor(null)
@@ -521,7 +579,7 @@ public sealed class ExerciseLifecycleServiceTests
         var exerciseContext = new ExerciseContext { CurrentExerciseId = exerciseId };
 
         await using var context = _fixture.CreateContext(exerciseContext);
-        var service = NewService(context, exerciseContext, staff, endLock);
+        var service = NewService(context, exerciseContext, staff, endLock, clock);
 
         return await service.TransitionAsync(new ExerciseLifecycleTransitionRequest { To = to });
     }

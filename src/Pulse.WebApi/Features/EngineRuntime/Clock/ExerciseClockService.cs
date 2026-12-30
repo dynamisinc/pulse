@@ -175,6 +175,23 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
     }
 
     /// <summary>An anchor change: the persistence sink first, then the observers.</summary>
+    /// <inheritdoc />
+    public bool SetElapsed(Guid exerciseId, TimeSpan elapsed)
+    {
+        if (!_clocks.TryGetValue(exerciseId, out var state))
+        {
+            return false;
+        }
+
+        state.SetElapsed(_timeProvider, elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
+        NotifyChanged(exerciseId);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public TimeSpan? Elapsed(Guid exerciseId) =>
+        _clocks.TryGetValue(exerciseId, out var state) ? state.Elapsed(_timeProvider) : null;
+
     private void NotifyChanged(Guid exerciseId)
     {
         _changeSink.ClockChanged(exerciseId);
@@ -321,6 +338,23 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
             {
                 _scenarioElapsedAtAnchor = ElapsedNoLock(timeProvider) + TimeSpan.FromMinutes(scenarioMinutes);
                 ReanchorNoLock(timeProvider);
+            }
+        }
+
+        public void SetElapsed(TimeProvider timeProvider, TimeSpan elapsed)
+        {
+            lock (_gate)
+            {
+                _scenarioElapsedAtAnchor = elapsed;
+                ReanchorNoLock(timeProvider);
+            }
+        }
+
+        public TimeSpan Elapsed(TimeProvider timeProvider)
+        {
+            lock (_gate)
+            {
+                return ElapsedNoLock(timeProvider);
             }
         }
 

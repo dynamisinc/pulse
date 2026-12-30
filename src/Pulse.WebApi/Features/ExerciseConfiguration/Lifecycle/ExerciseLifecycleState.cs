@@ -76,20 +76,24 @@ public static class ExerciseLifecycleStates
     /// <para>
     /// <b>Everything absent from this table is a 409, on purpose.</b> That includes self-transitions
     /// (<c>live → live</c> is not a no-op success; it is a client that thinks the world is in a state it is
-    /// not), every backward move (<c>staged → build</c>, <c>live → staged</c>), every shortcut
-    /// (<c>staged → completed</c>, <c>live → archived</c>), and everything out of <c>archived</c>, which is
-    /// terminal here: an org admin restores an archived exercise through its own route (#580), not through this table. Un-staging and abandon-without-EndEx are NOT in COR-032; if <c>exercise-build-golive</c>
-    /// needs one, it is a story that widens this table deliberately — not a builder quietly adding an edge.
+    /// not), every shortcut (<c>staged → completed</c>, <c>live → archived</c>), <c>live → staged</c>, and
+    /// everything out of <c>archived</c>, which is terminal here: an org admin restores an archived exercise
+    /// through its own route (#580), not through this table.
+    /// </para>
+    /// <para>
+    /// <b>Two backward edges, added deliberately by exercise-build-golive/07 (#580):</b> UNSTAGE
+    /// (<c>staged → build</c>, planner) and REOPEN (<c>completed → live</c>, controller). Both keep everything. The
+    /// forward edge is always listed FIRST.
     /// </para>
     /// </remarks>
     private static readonly Dictionary<string, IReadOnlyList<string>> Allowed =
         new(StringComparer.Ordinal)
         {
             [Build] = [Staged],
-            [Staged] = [Live],
+            [Staged] = [Live, Build],
             [Live] = [Paused, Completed],
             [Paused] = [Live, Completed],
-            [Completed] = [Archived],
+            [Completed] = [Archived, Live],
             [Archived] = [],
         };
 

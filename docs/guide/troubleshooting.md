@@ -136,15 +136,15 @@ sign in to read.
 2. **If new posts appear after a reload**, a controller is still using **Post as a persona**, which
    EndEx does not stop. Ask them to stop. Injects and AI posts stop on their own at EndEx. See
    [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
-3. **EndEx cannot be undone.** No screen reopens an ended exercise, and resetting a demo exercise does
-   not bring it back.
+3. **If the exercise was ended by mistake**, any controller of it can
+   [reopen it](controller-guide.md#reopening-an-ended-exercise), until it is archived.
 
 ---
 
 ## End exercise is greyed out
 
 **"End is turned off for this exercise."** with a lock icon. This is expected in the shared demo
-exercise: Dynamis operations turn End off there, because an ended exercise cannot be reopened. The
+exercise: Dynamis operations turn End off there, so that nobody ends the session early for everyone. The
 exercise director announces EndEx aloud instead. See
 [Ending the exercise](controller-guide.md#ending-the-exercise-endex) for how to finish the session.
 

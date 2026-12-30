@@ -195,4 +195,36 @@ describe('StageExerciseControl', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     await waitFor(() => expect(mockReadiness.mock.calls.length).toBeGreaterThan(1))
   })
+
+  it('unstages a staged exercise after a confirm, wiping nothing (#580)', async () => {
+    mockLifecycle.mockResolvedValue(inState('staged', ['live', 'build']))
+    mockPost.mockImplementation(async () => {
+      mockLifecycle.mockResolvedValue(inState('build', ['staged']))
+      return inState('build', ['staged'])
+    })
+    const user = userEvent.setup()
+    renderControl()
+
+    await user.click(await screen.findByRole('button', { name: 'Unstage' }))
+    const dialog = screen.getByRole('dialog', { name: 'Unstage Harbor Storm?' })
+    expect(dialog).toHaveTextContent(/Nothing is deleted/)
+    await user.click(within(dialog).getByRole('button', { name: 'Unstage' }))
+
+    expect(await screen.findByText('Exercise is back in build.')).toBeInTheDocument()
+    expect(mockPost).toHaveBeenCalledWith('build')
+    expect(await screen.findByRole('button', { name: /stage exercise/i })).toBeInTheDocument()
+  })
+
+  it('keeps the dialog open with the reason when unstaging is refused', async () => {
+    mockLifecycle.mockResolvedValue(inState('staged', ['live', 'build']))
+    mockPost.mockRejectedValue(new LifecycleError('Only the planner can do this.', 403))
+    const user = userEvent.setup()
+    renderControl()
+
+    await user.click(await screen.findByRole('button', { name: 'Unstage' }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Unstage' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The exercise was not unstaged.')
+  })
 })

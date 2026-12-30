@@ -75,7 +75,7 @@ export const LIFECYCLE_STATES: readonly LifecycleState[] = [
  * The transitions the client requests: Stage (planner, readiness-gated -- exercise-build-golive
  * story 04), StartEx and EndEx (controller).
  */
-export type LifecycleTarget = Extract<LifecycleState, 'staged' | 'live' | 'completed'>
+export type LifecycleTarget = Extract<LifecycleState, 'build' | 'staged' | 'live' | 'completed'>
 
 /** True when `value` is one of the six canonical lifecycle literals. */
 export function isLifecycleState(value: unknown): value is LifecycleState {

@@ -62,8 +62,8 @@ public sealed class ExerciseEndLockTests
     [Theory]
     [InlineData("live", new[] { "paused" })]
     [InlineData("paused", new[] { "live" })]
-    [InlineData("staged", new[] { "live" })]
-    [InlineData("completed", new[] { "archived" })]
+    [InlineData("staged", new[] { "live", "build" })]
+    [InlineData("completed", new[] { "archived", "live" })]
     public void ALockedExercise_LosesOnlyEnd(string from, string[] expected) =>
         ExerciseLifecycleService.AllowedFrom(from, firstLiveAt: null, endLocked: true).Should().Equal(
             expected, "only completed (EndEx) is removed; Start, pause, resume and archive are untouched");

@@ -174,7 +174,8 @@ export function EndExerciseDialog({
           ) : (
             'the exercise'
           )}{' '}
-          to ENDEX for everyone in it. It cannot be undone from the console.
+          to ENDEX for everyone in it. Players can no longer post. If you end by mistake, a controller
+          can reopen it.
         </Typography>
         <CobraTextField
           label="Type END to confirm"

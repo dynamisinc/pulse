@@ -210,15 +210,15 @@ public static class LifecycleOverlayComposer
 
     /// <summary>
     /// The additive <see cref="OverlayStateResponse.Ended"/> flag for a state literal: <c>true</c> exactly when the
-    /// exercise is <c>completed</c> (or the legacy <c>complete</c>), <c>false</c> for every other state and for an
-    /// unrecognized or missing one. This is how "the exercise has ended, read-only" reaches the participant shell
+    /// exercise is <c>completed</c> (or the legacy <c>complete</c>) or <c>archived</c>, <c>false</c> for every other
+    /// state and for an unrecognized or missing one. Archived counts so that <c>false</c> after an end can only mean
+    /// the exercise was REOPENED (#580), which is what lets an open participant tab give its write controls back. This is how "the exercise has ended, read-only" reaches the participant shell
     /// while the overlay state itself stays <c>none</c> (see <see cref="FromLifecycle"/>'s ruling note).
     /// </summary>
     /// <param name="state">A canonical or legacy lifecycle literal.</param>
     /// <returns><c>true</c> when the exercise has ended.</returns>
     public static bool IsEnded(string? state) =>
-        ExerciseLifecycleStates.TryParse(state, out var canonical)
-        && string.Equals(canonical, ExerciseLifecycleStates.Completed, StringComparison.Ordinal);
+        ExerciseLifecycleStates.HasEnded(state);
 
     /// <summary>Joins the two contributions into the single frozen <see cref="OverlayStateResponse"/>.</summary>
     /// <remarks>

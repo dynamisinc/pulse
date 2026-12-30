@@ -127,6 +127,8 @@ export interface UseExerciseLifecycleResult {
    * resume (the world-steering tier control), not a start.
    */
   readonly canStart: boolean
+  /** COMPLETED, and `live` is reachable: the control offers **Reopen exercise** (#580). */
+  readonly canReopen: boolean
   /** `completed` is reachable from here: the control offers **End exercise**. */
   readonly canEnd: boolean
   /**
@@ -305,6 +307,7 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     loadPhase,
     loadError,
     canStart: lifecycle?.state === 'staged' && allowedTransitions.includes('live'),
+    canReopen: lifecycle?.state === 'completed' && allowedTransitions.includes('live'),
     // The server never offers `completed` for a locked exercise; the check here only keeps the two
     // flags exclusive should an answer ever say both.
     canEnd: allowedTransitions.includes('completed') && lifecycle?.endLocked !== true,

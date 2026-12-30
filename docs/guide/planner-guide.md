@@ -26,9 +26,9 @@ refuses it and nothing changes.
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
-| Stage the exercise | Only through a planner enrollment | Yes | No | No |
+| Stage or unstage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
-| Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
+| Start, pause, resume, end or reopen the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
 | Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
@@ -1255,7 +1255,11 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+- **To go back to Build**, select **Unstage** and confirm. Participants lose access until you stage the exercise
+  again. Nothing is deleted: anything posted while the exercise was staged stays. Only a planner can unstage, and
+  only before a controller starts the exercise.
+
+> **Note:** Once staged,
 > participants can sign in and see the ambient world, and planners can no longer post as personas
 > (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
@@ -1316,8 +1320,8 @@ Work through this list the day before the exercise and again on the morning.
 ## After the exercise
 
 1. **End the exercise.** A controller selects **End exercise** in the Controller Console. The exercise
-   moves to **Completed**. **This cannot be undone:** no screen reopens an ended exercise, so never
-   end a shared demo exercise. Players' open pages switch by themselves to a read-only view with a
+   moves to **Completed**. If it was ended by mistake, a controller can
+   [reopen it](controller-guide.md#reopening-an-ended-exercise) until it is archived. Players' open pages switch by themselves to a read-only view with a
    banner saying the exercise has ended; they can still sign in and read, but nothing new can be
    posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
    firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).

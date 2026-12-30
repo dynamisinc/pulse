@@ -60,8 +60,6 @@ So that you can plan around them:
 - **No evaluator workspace.** Evaluators use the read-only Controller Console and the exercise
   report. Pulse has nowhere to record evaluator notes or observations, and there is no evaluator
   dashboard yet.
-- **No undo for exercise states.** A staged exercise cannot go back to Build, and an ended exercise
-  cannot be reopened.
 - **Emergency alerts need an item behind them.** Controllers put an alert on the players' alert bar by
   publishing a news article or a weather product with **Raise alert**. There is no button yet that raises
   an alert on its own.

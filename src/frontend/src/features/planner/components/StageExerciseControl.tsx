@@ -10,7 +10,8 @@
  * WHAT IT SHOWS, by lifecycle state (read through the EXISTING controller lifecycle hook -
  * `useExerciseLifecycle`; extended, not forked):
  *   - `build`     the **Stage exercise** button;
- *   - `staged`    "This exercise is staged. A controller starts it from the console.";
+ *   - `staged`    "This exercise is staged. A controller starts it from the console." and
+ *                 **Unstage** (#580): back to build, behind a plain confirm, wiping nothing;
  *   - `live` / `paused` / `completed` / `archived`  one status sentence, no button.
  *
  * DISABLED WITH A REASON. While the readiness read says any blocking item is `open` (or readiness
@@ -36,11 +37,19 @@ import {
   faCircleCheck,
   faCircleExclamation,
   faLayerGroup,
+  faRotateLeft,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { Box, Stack, Typography } from '@mui/material'
-import { CobraLinkButton, CobraPrimaryButton } from '@/theme/styledComponents'
+import {
+  CobraLinkButton,
+  CobraPrimaryButton,
+  CobraSecondaryButton,
+} from '@/theme/styledComponents'
 import { useActiveExerciseInternalName } from '@/features/staff/hooks/useActiveExerciseInternalName'
+import {
+  LifecycleConfirmDialog,
+} from '@/features/controller/lifecycle/LifecycleConfirmDialog'
 import { useExerciseLifecycle } from '@/features/controller/lifecycle/useExerciseLifecycle'
 import type { LifecycleState } from '@/features/controller/lifecycle/lifecycleService'
 import { READINESS_QUERY_KEY, useReadiness } from '../hooks/useReadiness'
@@ -58,6 +67,9 @@ const STATE_SENTENCE: Readonly<Record<Exclude<LifecycleState, 'build'>, string>>
 /** What the live region says after a successful stage. */
 export const STAGED_ANNOUNCEMENT = 'Exercise staged.'
 
+/** What the live region says after a successful unstage. */
+export const UNSTAGED_ANNOUNCEMENT = 'Exercise is back in build.'
+
 const REASON_ID = 'stage-exercise-reason'
 
 export function StageExerciseControl() {
@@ -67,6 +79,7 @@ export function StageExerciseControl() {
   // Staff world: the INTERNAL name (story 09), never the participant-facing scope name.
   const exerciseName = useActiveExerciseInternalName()
   const [open, setOpen] = useState(false)
+  const [unstaging, setUnstaging] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const [focusGroupOnClose, setFocusGroupOnClose] = useState(false)
   const groupRef = useRef<HTMLDivElement>(null)
@@ -112,11 +125,11 @@ export function StageExerciseControl() {
   // Focus moves to this control's group only AFTER the dialog (and its focus trap's restore to a
   // trigger that no longer exists) has unmounted; focusing earlier is undone by the trap.
   useEffect(() => {
-    if (!open && focusGroupOnClose) {
+    if (!open && !unstaging && focusGroupOnClose) {
       groupRef.current?.focus()
       setFocusGroupOnClose(false)
     }
-  }, [open, focusGroupOnClose])
+  }, [open, unstaging, focusGroupOnClose])
 
   const confirm = async () => {
     if (pending !== undefined) return
@@ -130,6 +143,27 @@ export function StageExerciseControl() {
     }
   }
 
+  const openUnstage = () => {
+    clearError()
+    setUnstaging(true)
+  }
+
+  const cancelUnstage = () => {
+    clearError()
+    setUnstaging(false)
+  }
+
+  const confirmUnstage = async () => {
+    if (await transition('build')) {
+      void queryClient.invalidateQueries({ queryKey: READINESS_QUERY_KEY })
+      reload()
+      setUnstaging(false)
+      setAnnouncement(UNSTAGED_ANNOUNCEMENT)
+      setFocusGroupOnClose(true)
+    }
+  }
+
+  const canUnstage = state === 'staged' && allowedTransitions.includes('build')
   const canStage = state === 'build' && allowedTransitions.includes('staged')
 
   return (
@@ -198,7 +232,18 @@ export function StageExerciseControl() {
           </Typography>
         )}
 
-        {!open && transitionError !== undefined && (
+        {canUnstage && (
+          <CobraSecondaryButton
+            startIcon={<FontAwesomeIcon icon={faRotateLeft} aria-hidden="true" />}
+            onClick={openUnstage}
+            aria-haspopup="dialog"
+            data-testid="unstage-exercise-button"
+          >
+            Unstage
+          </CobraSecondaryButton>
+        )}
+
+        {!open && !unstaging && transitionError !== undefined && (
           <Stack
             role="alert"
             direction="row"
@@ -223,6 +268,23 @@ export function StageExerciseControl() {
           {announcement}
         </Typography>
       </Stack>
+
+      {unstaging && (
+        <LifecycleConfirmDialog
+          title={exerciseName === null ? 'Unstage this exercise?' : `Unstage ${exerciseName}?`}
+          confirmLabel="Unstage"
+          pendingLabel="Unstaging…"
+          failedLead="The exercise was not unstaged."
+          pending={pending === 'build'}
+          error={transitionError}
+          onConfirm={() => void confirmUnstage()}
+          onCancel={cancelUnstage}
+          data-testid="unstage-exercise-dialog"
+        >
+          The exercise goes back to build, so you can fix the setup. Participants lose access until
+          you stage it again. Nothing is deleted: posts made while it was staged stay.
+        </LifecycleConfirmDialog>
+      )}
 
       {open && (
         <StageExerciseDialog

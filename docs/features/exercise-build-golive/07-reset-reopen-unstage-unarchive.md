@@ -8,8 +8,8 @@
 Exercises can only move forward today, and the demo reset is direct SQL in `Clear-DemoContent.ps1`. This story adds the four reverse/recover transitions in [`docs/design/ADMIN-IDENTITY-MODEL.md`](../../design/ADMIN-IDENTITY-MODEL.md) §5.2 and replaces the script's SQL with one service transaction. Staff world.
 
 ## Acceptance Criteria
-- [ ] **Unstage** (staged -> build): planner; keeps everything, wipes nothing.
-- [ ] **Reopen** (completed -> live): controller; refused once archived; the scenario clock resumes where it stopped; audited.
+- [x] **Unstage** (staged -> build): planner; keeps everything, wipes nothing.
+- [x] **Reopen** (completed -> live): controller; refused once archived; the scenario clock resumes where it stopped; audited.
 - [x] **Unarchive** (archived -> completed, or -> build if it was archived from build): org admin only; restores read-write per the prior state; nothing else changes.
 - [ ] **Archive** is allowed from `completed`, and from `build` when `FirstLiveAt` is set (a reset exercise being retired); planner or org admin; live sessions revoked.
 - [x] **Reset** (completed **or staged** -> build): planner or org admin, typed-name confirmation; refused in build, live, paused and archived. Keeps settings, chrome, sign-in methods, personas (with live edits), staff library media, run sheet (items back to *pending*), noise pool, **setup posts** (`IsSetupContent`), accounts, enrollments, links and the view-only code. Hard-deletes conduct posts and edits, reactions, reposts, `PostMediaItem` rows and participant-uploaded media on them, conduct follows (`Follow.IsSetupContent = false`), telemetry events, engine review items, inject-queue state, runtime state (clock, pause tier), day words and every session.
