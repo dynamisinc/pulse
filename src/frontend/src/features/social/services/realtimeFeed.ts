@@ -42,10 +42,14 @@
  * WHAT to do with a removal and cannot know which ids any surface is showing, so it
  * surfaces every well-formed id; a consumer that is not showing the post ignores it. The
  * app-wide singleton is wired (bottom of the file) to record each id in the session's
- * `removedPosts` store, which is what `<Feed>` and the Explore baseline react to. A removal
- * is a push-only fact: while the transport is POLLING there is no `PostRemoved`, and the
- * post simply stops being returned by the next read (the server omits it). What that misses,
- * `removalCatchUp` (wired at the bottom too) finds once the connection is back.
+ * `removedPosts` store, which is what `<Feed>` and the Explore baseline react to.
+ *   Unlike every other push here it is heard whether or not the feed is STARTED. The feed runs only
+ * while a screen streams posts; the server says a removal once, and what this tab holds outlives
+ * those screens (the participant's own posts, cached profile pages) or never had one (a post in a
+ * news story, a read-only observer's feed). So it must be heard on every channel (#462). The
+ * subscription is passive: it never causes a connection on a page that has no use for one.
+ *   A removal is a push-only fact: while the connection is down there is no `PostRemoved`, and what
+ * that misses `removalCatchUp` (wired at the bottom too) finds once it is back.
  *
  * DEMO-FEEDBACK DF-7 (story 07): `PostPinChanged`. When a controller pins a post for everyone
  * (or clears it) the hub pushes `PostPinChanged { postId, pinnedForAll }` to the exercise group.
@@ -237,8 +241,8 @@ export interface RealtimeFeed {
   subscribe(handler: PostStreamHandler): () => void
   /**
    * Registers a handler for each validated `PostRemoved { postId }` push (a controller
-   * took the post down). Returns an idempotent unsubscribe. Push-only: nothing is
-   * delivered while the transport is polling (see the module header).
+   * took the post down). Returns an idempotent unsubscribe. Heard until then, started or not.
+   * Push-only: nothing is delivered while the connection is down (see the module header).
    */
   subscribeRemoved(handler: PostRemovedHandler): () => void
   /**
@@ -447,7 +451,6 @@ class RealtimeFeedController implements SessionResettableFeed {
   private readonly pollIntervalMs: number
   private readonly reconnectWindowMs: number
   private readonly handlers = new Set<PostStreamHandler>()
-  private readonly removedHandlers = new Set<PostRemovedHandler>()
   private readonly pinChangedHandlers = new Set<PostPinChangedHandler>()
   private readonly editedHandlers = new Set<(event: PostEditedEvent) => void>()
   private readonly engagementHandlers = new Set<PostEngagementChangedHandler>()
@@ -468,7 +471,6 @@ class RealtimeFeedController implements SessionResettableFeed {
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private reconnectWindowTimer: ReturnType<typeof setTimeout> | null = null
   private unsubscribePush: (() => void) | null = null
-  private unsubscribeRemoved: (() => void) | null = null
   private unsubscribePinChanged: (() => void) | null = null
   private unsubscribeEdited: (() => void) | null = null
   private unsubscribeEngagement: (() => void) | null = null
@@ -500,13 +502,15 @@ class RealtimeFeedController implements SessionResettableFeed {
   }
 
   subscribeRemoved(handler: PostRemovedHandler): () => void {
-    this.removedHandlers.add(handler)
-    let active = true
-    return () => {
-      if (!active) return
-      active = false
-      this.removedHandlers.delete(handler)
-    }
+    return this.connection.subscribe(POST_REMOVED_EVENT, payload => {
+      const event = toPostRemovedEvent(payload)
+      if (event === null) return
+      try {
+        handler(event)
+      } catch {
+        // Isolated: one consumer's failure must not starve the others.
+      }
+    }, { passive: true })
   }
 
   subscribePinChanged(handler: PostPinChangedHandler): () => void {
@@ -554,9 +558,6 @@ class RealtimeFeedController implements SessionResettableFeed {
     this.unsubscribePush = this.connection.subscribe(POST_RECEIVED_EVENT, payload => {
       this.handlePush(payload)
     })
-    this.unsubscribeRemoved = this.connection.subscribe(POST_REMOVED_EVENT, payload => {
-      this.handleRemovedPush(payload)
-    })
     this.unsubscribePinChanged = this.connection.subscribe(POST_PIN_CHANGED_EVENT, payload => {
       this.handlePinChangedPush(payload)
     })
@@ -599,10 +600,6 @@ class RealtimeFeedController implements SessionResettableFeed {
     if (this.unsubscribePush !== null) {
       this.unsubscribePush()
       this.unsubscribePush = null
-    }
-    if (this.unsubscribeRemoved !== null) {
-      this.unsubscribeRemoved()
-      this.unsubscribeRemoved = null
     }
     if (this.unsubscribePinChanged !== null) {
       this.unsubscribePinChanged()
@@ -793,19 +790,6 @@ class RealtimeFeedController implements SessionResettableFeed {
     this.deliverNew(view)
   }
 
-  private handleRemovedPush(payload: unknown): void {
-    const event = toPostRemovedEvent(payload)
-    if (event === null) return
-    // A handler that throws must not starve the others (or the transport's own callback).
-    for (const handler of [...this.removedHandlers]) {
-      try {
-        handler(event)
-      } catch {
-        // Isolated: one consumer's failure is not the removal's failure.
-      }
-    }
-  }
-
   private handlePinChangedPush(payload: unknown): void {
     const event = toPostPinChangedEvent(payload)
     if (event === null) return
@@ -896,12 +880,6 @@ export const defaultEngagementChangeSource: EngagementChangeSource = USE_MOCK_DA
 // - `resetClientSession()` runs it with the other registered resets. See the module header (H-1).
 registerSessionReset(() => appWideFeed.resetForSession(), import.meta.hot)
 
-// Every valid `PostRemoved` on the app-wide transport is recorded in the session's removed-post
-// store (C5) — the one place `<Feed>` and the Explore baseline learn that a post must go. Wired
-// here (not inside the controller) so an isolated `createRealtimeFeed()` in a test never writes to
-// global state. It only registers a handler; it touches neither the network nor the connection.
-realtimeFeed.subscribeRemoved(({ postId }) => removedPosts.add(postId))
-
 // Every valid `PostEdited` on the app-wide transport lands in the version-gated edited-posts store
 // (story 20): the one place `PostBody` / `PostHeader` / the Live world row learn a post's new text.
 realtimeFeed.subscribeEdited(event => {
@@ -909,7 +887,7 @@ realtimeFeed.subscribeEdited(event => {
 })
 // Every valid `PostEngagementChanged` from the default source lands in the version-gated counts
 // store every post card reads (`usePostCounts`), so feed, thread, profile and Pinned cards all
-// move without a reload. Wired here for the same reason as the removal store above: an isolated
+// move without a reload. Wired here for the same reason as the removal store below: an isolated
 // `createRealtimeFeed()` in a test never writes to global state.
 defaultEngagementChangeSource.subscribeEngagementChanged(({ postId, counts, version }) => {
   postCountsStore.apply(postId, counts, version)
@@ -923,7 +901,12 @@ if (!USE_MOCK_DATA) {
   realtimeConnection.onStateChange(state => {
     if (state !== HubConnectionState.Connected) postCountsStore.markGap()
   })
-  // `PostRemoved` is never replayed: ask which held posts went while it could not arrive.
+  // Every valid `PostRemoved` is recorded in the session's removed-post store (C5), the one place
+  // every surface learns that a post must go. For the life of the page, whatever channel is open
+  // (module header). Wired here, not in the controller, so an isolated `createRealtimeFeed()` in a
+  // test never writes to global state.
+  realtimeFeed.subscribeRemoved(({ postId }) => removedPosts.add(postId))
+  // It is never replayed: ask which held posts went while it could not arrive.
   const catchUp = createRemovalCatchUp({
     connection: realtimeConnection,
     readPage: page => resolveFeed('all', { includeReplies: true, page }),
