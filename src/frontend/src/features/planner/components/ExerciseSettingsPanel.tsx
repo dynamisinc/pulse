@@ -280,11 +280,27 @@ function parseDateTimeInput(value: string, zone: string): Date | null {
 }
 
 /**
- * Turns a `datetime-local` value back into an ISO instant (`''` -> `null`).
+ * The instant a `datetime-local` value stands for; `null` when it is not a date.
  *
- * What the planner did not touch is sent back exactly as stored: the input has no seconds, and the
- * hour that repeats when the clocks go back reads the same twice.
+ * What the planner did not touch keeps its stored instant: the input has no seconds, and the hour
+ * that repeats when the clocks go back reads the same twice. Validation and saving both use this,
+ * so they can never disagree about an untouched schedule.
  */
+function instantOf(
+  value: string,
+  zone: string,
+  stored: string | null,
+  storedZone: string,
+): Date | null {
+  const trimmed = value.trim()
+  if (stored !== null && zone.trim() === storedZone && trimmed === toDateTimeInput(stored, storedZone)) {
+    const parsed = new Date(stored)
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+  return parseDateTimeInput(trimmed, zone)
+}
+
+/** Turns a `datetime-local` value back into an ISO instant (`''` -> `null`). */
 function fromDateTimeInput(
   value: string,
   zone: string,
@@ -293,11 +309,7 @@ function fromDateTimeInput(
 ): string | null {
   const trimmed = value.trim()
   if (trimmed.length === 0) return null
-  if (stored !== null && zone.trim() === storedZone && trimmed === toDateTimeInput(stored, storedZone)) {
-    const parsed = new Date(stored)
-    return Number.isNaN(parsed.getTime()) ? stored : parsed.toISOString()
-  }
-  return parseDateTimeInput(trimmed, zone)?.toISOString() ?? trimmed
+  return instantOf(trimmed, zone, stored, storedZone)?.toISOString() ?? trimmed
 }
 
 /** `null` (not configured) renders as an EMPTY box — never as the fallback. */
@@ -440,7 +452,7 @@ function lengthError(value: string, max: number, label: string): string | undefi
  * field-associated message instead of a round trip. The SERVER stays the
  * authority — a 400 is still surfaced verbatim.
  */
-function validate(values: ExerciseSettingsFormValues): FieldErrors {
+function validate(values: ExerciseSettingsFormValues, settings: ExerciseSettings): FieldErrors {
   const errors: FieldErrors = {}
 
   if (values.name.trim().length === 0) {
@@ -476,8 +488,10 @@ function validate(values: ExerciseSettingsFormValues): FieldErrors {
 
   const start = values.scheduledStartAt.trim()
   const end = values.scheduledEndAt.trim()
-  const startInstant = parseDateTimeInput(start, values.timeZone)
-  const endInstant = parseDateTimeInput(end, values.timeZone)
+  const startInstant = instantOf(
+    start, values.timeZone, settings.scheduledStartAt, settings.timeZone,
+  )
+  const endInstant = instantOf(end, values.timeZone, settings.scheduledEndAt, settings.timeZone)
   if (start.length > 0 && startInstant === null) {
     errors.scheduledStartAt = 'Enter a valid start date and time, or leave it empty.'
   }
@@ -630,7 +644,7 @@ function ExerciseSettingsForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = validate(values)
+    const found = validate(values, settings)
     setErrors(found)
     const failing = sectionsWithErrors(found)
     const firstFailing = failing[0]

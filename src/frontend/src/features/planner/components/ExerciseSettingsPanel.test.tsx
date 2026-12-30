@@ -468,6 +468,24 @@ describe('ExerciseSettingsPanel — the FULL-REPLACE round trip', () => {
     expect(body.outletNames).toEqual({ news: 'WXYZ 9 News' })
   })
 
+  it('saves an untouched schedule that spans the hour repeated when the clocks go back', async () => {
+    // 01:50 EDT to 01:10 EST: 20 minutes long, though the end reads earlier than the start.
+    mockGet.mockResolvedValue({
+      ...SETTINGS,
+      scheduledStartAt: '2026-11-01T05:50:00.0000000+00:00',
+      scheduledEndAt: '2026-11-01T06:10:00.0000000+00:00',
+    })
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    await user.clear(screen.getByLabelText('World name'))
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().scheduledStartAt).toBe('2026-11-01T05:50:00.000Z')
+    expect(submittedBody().scheduledEndAt).toBe('2026-11-01T06:10:00.000Z')
+  })
+
   it('preserves an outlet-name key that falls outside the channel catalog', async () => {
     mockGet.mockResolvedValue({
       ...SETTINGS,
