@@ -38,6 +38,12 @@ public sealed class ExerciseReadinessServiceTests
 
     private static readonly string[] PressWarningIds = ["press-wire-room", "press-publisher"];
 
+    private const string NoPioDetail =
+        "Press is on but no participant can publish a release. On the participant roster, give a participant an "
+            + "organization persona to operate (create the persona first if needed).";
+
+    private const string NoWireRoomPublisherDetail = "No organization can publish until The Wire Room exists (see above).";
+
     private readonly MsSqlContainerFixture _fixture;
 
     public ExerciseReadinessServiceTests(MsSqlContainerFixture fixture) => _fixture = fixture;
@@ -568,7 +574,7 @@ public sealed class ExerciseReadinessServiceTests
         wire.Label.Should().Be("Press: The Wire Room");
         wire.Detail.Should().Be(
             "Press is on but The Wire Room is missing, so no organization can publish a release. In Channel "
-                + "content, start a new press release and add it there.");
+                + "content, a controller starts a new press release and adds it there.");
         report.Blocking.Select(i => i.Id).Should().Equal(BlockingIds, "Press adds warnings only");
         report.Ready.Should().BeTrue("a Press warning never stops staging");
     }
@@ -595,7 +601,7 @@ public sealed class ExerciseReadinessServiceTests
         wire.Status.Should().Be(ReadinessItemStatuses.Open);
         wire.Detail.Should().Be(
             "Press is on but The Wire Room was deleted, so no organization can publish a release. Channel "
-                + "content cannot add it again; ask an administrator to restore it.",
+                + "content cannot add it again; contact support to restore it.",
             "the defaults endpoint skips a deleted slug, so Channel content cannot add it again");
     }
 
@@ -627,9 +633,7 @@ public sealed class ExerciseReadinessServiceTests
         var publisher = Warning(report, "press-publisher");
         publisher.Status.Should().Be(ReadinessItemStatuses.Open);
         publisher.Label.Should().Be("Press: an organization can publish");
-        publisher.Detail.Should().Be(
-            "Press is on but no participant can publish a release. On the participant roster, give a participant "
-                + "an organization persona to operate.");
+        publisher.Detail.Should().Be(NoPioDetail, "no PIO at all: the roster is the remedy");
         report.Ready.Should().BeTrue("a Press warning never stops staging");
     }
 
@@ -655,11 +659,19 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerTheory]
-    [InlineData("switched-off")]
-    [InlineData("deleted-but-enabled")]
-    [InlineData("not-under-the-wire-room")]
-    [InlineData("under-a-deleted-wire-room")]
-    public async Task PressPublisher_IsOpen_WhenThePiosOnlyNewsroomCannotBeFiledUnder(string flaw)
+    [InlineData(
+        "switched-off",
+        "Press is on but every PIO's organization newsroom is switched off, and Pulse will not create another. "
+            + "Contact support to switch it back on.")]
+    [InlineData(
+        "deleted-but-enabled",
+        "Press is on but every PIO's organization newsroom was deleted, and Pulse will not create another. "
+            + "Contact support to restore it.")]
+    [InlineData(
+        "not-under-the-wire-room",
+        "Press is on but no PIO's organization has a newsroom under The Wire Room. Contact support.")]
+    [InlineData("under-a-deleted-wire-room", NoWireRoomPublisherDetail)]
+    public async Task PressPublisher_IsOpen_WhenThePiosOnlyNewsroomCannotBeFiledUnder(string flaw, string detail)
     {
         // Staff switched the newsroom off or deleted it: the resolver neither offers it nor recreates it. A press outlet
         // that is not a child of the live Wire Room is not a newsroom either. "deleted-but-enabled" keeps Enabled on, so
@@ -676,7 +688,24 @@ public sealed class ExerciseReadinessServiceTests
             enabled: flaw != "switched-off",
             deleted: flaw == "deleted-but-enabled");
 
-        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+        var publisher = Warning(await ReadAsync(exerciseId), "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Open);
+        publisher.Detail.Should().Be(detail, "the detail names the remedy for this cause");
+    }
+
+    [RequiresDockerFact]
+    public async Task PressPublisher_IsOk_WhenOnePioCanPublish_AndAnothersNewsroomIsSwitchedOff()
+    {
+        var exerciseId = await SeedPressOnAsync(wireRoom: false);
+        var wireRoomId = await AddOutletAsync(exerciseId, "wire-room");
+        var off = await AddPioAsync(exerciseId);
+        await AddOutletAsync(exerciseId, "off-newsroom", parentOutletId: wireRoomId, pairedPersonaId: off, enabled: false);
+        var on = await AddPioAsync(exerciseId);
+        await AddOutletAsync(exerciseId, "on-newsroom", parentOutletId: wireRoomId, pairedPersonaId: on);
+
+        var publisher = Warning(await ReadAsync(exerciseId), "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Ok, "one organization that can publish is enough");
+        publisher.Detail.Should().BeNull();
     }
 
     [RequiresDockerFact]
@@ -689,7 +718,9 @@ public sealed class ExerciseReadinessServiceTests
         var report = await ReadAsync(exerciseId);
 
         Warning(report, "press-wire-room").Status.Should().Be(ReadinessItemStatuses.Open);
-        Warning(report, "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+        var publisher = Warning(report, "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Open);
+        publisher.Detail.Should().Be(NoWireRoomPublisherDetail, "the Wire Room item carries the remedy, not the roster");
         report.Ready.Should().BeTrue("Press warnings never stop staging");
     }
 
@@ -714,7 +745,9 @@ public sealed class ExerciseReadinessServiceTests
                 break;
         }
 
-        Warning(await ReadAsync(exerciseId), "press-publisher").Status.Should().Be(ReadinessItemStatuses.Open);
+        var publisher = Warning(await ReadAsync(exerciseId), "press-publisher");
+        publisher.Status.Should().Be(ReadinessItemStatuses.Open);
+        publisher.Detail.Should().Be(NoPioDetail, "a PIO that cannot release is no PIO");
     }
 
     // ---- Helpers ----

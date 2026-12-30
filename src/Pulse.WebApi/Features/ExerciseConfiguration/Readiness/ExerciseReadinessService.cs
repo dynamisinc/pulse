@@ -349,15 +349,14 @@ public sealed class ExerciseReadinessService
                 pressFacts.HasWireRoom,
                 pressFacts.WireRoomDeleted
                     ? "Press is on but The Wire Room was deleted, so no organization can publish a release. Channel "
-                        + "content cannot add it again; ask an administrator to restore it."
+                        + "content cannot add it again; contact support to restore it."
                     : "Press is on but The Wire Room is missing, so no organization can publish a release. In Channel "
-                        + "content, start a new press release and add it there."));
+                        + "content, a controller starts a new press release and adds it there."));
             warnings.Add(Check(
                 "press-publisher",
                 "Press: an organization can publish",
-                pressFacts.HasPublisher,
-                "Press is on but no participant can publish a release. On the participant roster, give a participant "
-                    + "an organization persona to operate."));
+                pressFacts.Publisher == PressPublisher.Ok,
+                PublisherDetail(pressFacts.Publisher)));
         }
 
         return ExerciseReadinessResult.Ok(new ExerciseReadinessReport(exerciseId, state, blocking, warnings));
@@ -394,7 +393,7 @@ public sealed class ExerciseReadinessService
                         && o.DeletedAt != null,
                     cancellationToken);
 
-        return new PressFacts(hasWireRoom, wireRoomDeleted, await HasPublisherAsync(exerciseId, hasWireRoom, cancellationToken));
+        return new PressFacts(hasWireRoom, wireRoomDeleted, await ReadPublisherAsync(exerciseId, hasWireRoom, cancellationToken));
     }
 
     /// <summary>
@@ -404,7 +403,9 @@ public sealed class ExerciseReadinessService
     /// deleted, while The Wire Room exists (the resolver then provisions one; with no Wire Room the provisioner creates
     /// nothing, so that org is not offered).
     /// </summary>
-    private async Task<bool> HasPublisherAsync(Guid exerciseId, bool hasWireRoom, CancellationToken cancellationToken)
+    /// <returns><see cref="PressPublisher.Ok"/>, or why not, read from the same rows (no extra query).</returns>
+    private async Task<PressPublisher> ReadPublisherAsync(
+        Guid exerciseId, bool hasWireRoom, CancellationToken cancellationToken)
     {
         var pioPersonaIds = await _dbContext.Accounts
             .AsNoTracking()
@@ -419,29 +420,32 @@ public sealed class ExerciseReadinessService
             .ToListAsync(cancellationToken);
         if (pioPersonaIds.Count == 0)
         {
-            return false;
+            return PressPublisher.NoPio;
         }
 
-        if (hasWireRoom)
+        // Without a live Wire Room no newsroom can be filed under and none is provisioned: the other item says what to do.
+        if (!hasWireRoom)
         {
-            // Outlets alone, deleted rows included: a persona whose newsroom staff deleted is not provisioned again.
-            var paired = await _dbContext.IncludingSoftDeleted<Outlet>()
-                .AsNoTracking()
-                .Where(o => o.ExerciseId == exerciseId
-                    && o.ChannelId == ChannelVocabulary.Press
-                    && o.PairedPersonaId != null
-                    && pioPersonaIds.Contains(o.PairedPersonaId.Value))
-                .Select(o => o.PairedPersonaId!.Value)
-                .Distinct()
-                .ToListAsync(cancellationToken);
-            if (pioPersonaIds.Except(paired).Any())
-            {
-                return true;
-            }
+            return PressPublisher.NoWireRoom;
+        }
+
+        // Outlets alone, deleted rows included: a persona whose newsroom staff deleted is not provisioned again. Bounded by
+        // the PIO personas; the same rows say WHY nobody can publish when that is the answer.
+        var paired = await _dbContext.IncludingSoftDeleted<Outlet>()
+            .AsNoTracking()
+            .Where(o => o.ExerciseId == exerciseId
+                && o.ChannelId == ChannelVocabulary.Press
+                && o.PairedPersonaId != null
+                && pioPersonaIds.Contains(o.PairedPersonaId.Value))
+            .Select(o => new { PersonaId = o.PairedPersonaId!.Value, Deleted = o.DeletedAt != null, o.Enabled })
+            .ToListAsync(cancellationToken);
+        if (pioPersonaIds.Except(paired.Select(o => o.PersonaId)).Any())
+        {
+            return PressPublisher.Ok;
         }
 
         // Filtered on both sides, so a deleted newsroom or a newsroom under a deleted Wire Room does not count.
-        return await _dbContext.Outlets
+        var hasNewsroom = await _dbContext.Outlets
             .AsNoTracking()
             .AnyAsync(
                 o => o.ExerciseId == exerciseId
@@ -455,7 +459,34 @@ public sealed class ExerciseReadinessService
                         && w.Slug == PressVocabulary.WireRoomSlug
                         && w.ParentOutletId == null),
                 cancellationToken);
+        if (hasNewsroom)
+        {
+            return PressPublisher.Ok;
+        }
+
+        if (paired.Any(o => !o.Deleted && !o.Enabled))
+        {
+            return PressPublisher.NewsroomSwitchedOff;
+        }
+
+        return paired.All(o => o.Deleted) ? PressPublisher.NewsroomDeleted : PressPublisher.NewsroomUnusable;
     }
+
+    /// <summary>The <c>press-publisher</c> detail for an open item: the remedy for its cause.</summary>
+    private static string PublisherDetail(PressPublisher publisher) => publisher switch
+    {
+        PressPublisher.NoWireRoom => "No organization can publish until The Wire Room exists (see above).",
+        PressPublisher.NewsroomSwitchedOff =>
+            "Press is on but every PIO's organization newsroom is switched off, and Pulse will not create another. "
+                + "Contact support to switch it back on.",
+        PressPublisher.NewsroomDeleted =>
+            "Press is on but every PIO's organization newsroom was deleted, and Pulse will not create another. "
+                + "Contact support to restore it.",
+        PressPublisher.NewsroomUnusable =>
+            "Press is on but no PIO's organization has a newsroom under The Wire Room. Contact support.",
+        _ => "Press is on but no participant can publish a release. On the participant roster, give a participant an "
+            + "organization persona to operate (create the persona first if needed).",
+    };
 
     private static bool HasStarted(string? state) =>
         state is ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused
@@ -495,6 +526,28 @@ public sealed class ExerciseReadinessService
     /// <summary>What the Press warnings read.</summary>
     /// <param name="HasWireRoom">The press channel's standard outlet exists.</param>
     /// <param name="WireRoomDeleted">There is none because staff deleted it (it cannot be re-added as a default).</param>
-    /// <param name="HasPublisher">At least one participant can publish a release as an organization.</param>
-    private sealed record PressFacts(bool HasWireRoom, bool WireRoomDeleted, bool HasPublisher);
+    /// <param name="Publisher">Whether a participant can publish a release as an organization, or why not.</param>
+    private sealed record PressFacts(bool HasWireRoom, bool WireRoomDeleted, PressPublisher Publisher);
+
+    /// <summary>Whether some PIO can publish a release, or the first reason none can.</summary>
+    private enum PressPublisher
+    {
+        /// <summary>At least one PIO's organization would be offered by the release org resolver.</summary>
+        Ok,
+
+        /// <summary>No enabled account holds a live <c>pio</c> enrollment bound to an existing persona.</summary>
+        NoPio,
+
+        /// <summary>PIOs exist, but there is no live Wire Room to file under or provision beneath.</summary>
+        NoWireRoom,
+
+        /// <summary>Every PIO org already has a press outlet, and at least one is a newsroom staff switched off.</summary>
+        NewsroomSwitchedOff,
+
+        /// <summary>Every PIO org's press outlets were deleted (never provisioned again).</summary>
+        NewsroomDeleted,
+
+        /// <summary>Every PIO org has a live, enabled press outlet, but none is a child of The Wire Room.</summary>
+        NewsroomUnusable,
+    }
 }
