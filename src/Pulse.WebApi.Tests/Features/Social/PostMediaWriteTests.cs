@@ -241,7 +241,7 @@ public class PostMediaWriteTests
         (stored.BaselineLikeCount, stored.BaselineRepostCount, stored.BaselineReplyCount).Should().Be((1450, 999, 12));
 
         // The broadcast carries the summed counts, never the baseline fields.
-        var broadcastJson = JsonSerializer.Serialize(factory.Broadcaster.Calls.Single().Post);
+        var broadcastJson = JsonSerializer.Serialize(factory.Broadcaster.Calls.Single(call => call.ExerciseId == world.Exercise).Post);
         broadcastJson.Should().Contain("\"like\":1450").And.NotContainAny("baseline", "Baseline");
     }
 
@@ -430,8 +430,8 @@ public class PostMediaWriteTests
         root.GetProperty("media")[0].GetProperty("url").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(image.Id));
         root.GetProperty("inReplyTo").GetProperty("postId").GetString().Should().Be(parent.Id.ToString());
 
-        var broadcast = factory.Broadcaster.Calls.Should().ContainSingle().Subject;
-        broadcast.ExerciseId.Should().Be(world.Exercise);
+        // This exercise's only: the host also releases what other tests left due in the shared database.
+        var broadcast = factory.Broadcaster.Calls.Where(call => call.ExerciseId == world.Exercise).Should().ContainSingle().Subject;
         broadcast.Post.Media.Should().ContainSingle().Which.Url.Should().Be(FakeMediaUrlSigner.UrlFor(image.Id));
         broadcast.Post.InReplyTo!.PostId.Should().Be(parent.Id.ToString());
         broadcast.Post.Viewer.Should().BeNull();
@@ -451,7 +451,7 @@ public class PostMediaWriteTests
         response.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var body = await response.Content.ReadAsStringAsync();
-        var broadcastPost = factory.Broadcaster.Calls.Single().Post;
+        var broadcastPost = factory.Broadcaster.Calls.Single(call => call.ExerciseId == world.Exercise).Post;
         broadcastPost.Viewer.Should().BeNull("PostReceived is one payload for everyone and stays viewer-free");
 
         // demo-feedback story 19: the creator's 201 is that same projection plus ONLY its own viewer state (the full

@@ -253,9 +253,9 @@ function JoinLinksBanner() {
         <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
       </Box>
       <Typography variant="body2">
-        <strong>Personal links are not configured on this server.</strong> People can still be
-        added and can sign in with today's word, but there are no links to copy or print until an
-        administrator sets the site address.
+        <strong>There are no personal links for this exercise yet.</strong> It has no web address
+        that players can open. You can still add people, but there is nothing to copy or print until
+        an administrator sets the address.
       </Typography>
     </Stack>
   )

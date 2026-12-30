@@ -133,6 +133,30 @@ public class ExerciseSiteDirectoryTests
         harness.Reads.Should().Be(2, "the waiting caller uses the read already running");
     }
 
+    [Fact]
+    public async Task AnInvalidationDuringARead_EvenTheFirst_MakesThatReadOld()
+    {
+        using var harness = new Harness();
+        await harness.AddAsync("one.example.com", null);
+        using var gate = new ManualResetEventSlim();
+        harness.Gate = gate;
+        var running = Task.Run(() => harness.AskAsync("one.example.com"));
+        try
+        {
+            SpinWait.SpinUntil(() => harness.Reads == 1, TimeSpan.FromSeconds(10)).Should().BeTrue();
+            harness.Invalidate();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await running;
+        await harness.AskAsync("new.example.com");
+        await harness.AskAsync("new.example.com");
+        harness.Reads.Should().Be(2, "the first list may have missed the change, the second is held as usual");
+    }
+
     private sealed class Harness : IServiceScopeFactory, IDisposable
     {
         private readonly ServiceProvider _services;
@@ -158,6 +182,8 @@ public class ExerciseSiteDirectoryTests
 
         public Task<bool> AskAsync(string host, CancellationToken cancellationToken = default)
             => _directory.IsExerciseAddressAsync(host, cancellationToken).AsTask();
+
+        public void Invalidate() => _directory.Invalidate();
 
         public IServiceScope CreateScope()
         {

@@ -74,7 +74,7 @@ an allowed site. #679 should limit those names to the base domain.
 | Item | Why | What would remove it |
 |---|---|---|
 | Site CNAME and binding | Static Web App | #679 |
-| Join-link address (`Authentication__ExerciseSites`, restart) | Links are built from settings | Building links from the exercise's stored site address |
+| Join-link address (`Authentication__ExerciseSites`, restart) | Links were built from settings | **Done (#679):** with `ExerciseAddresses:BaseDomain` set, links use the exercise's own address. The list still wins where it names an exercise |
 | End lock (restart) | Demo protection (#941) | Not wanted |
 | Media access on blob storage | Storage has its own CORS list | One rule for `https://*.pulse.cobrasoftware.com`; storage accepts a wildcard subdomain [13] |
 
@@ -107,8 +107,19 @@ WHERE a.Hostname NOT LIKE '%.%'
   AND a.Hostname + '.' + @base IN (b.Hostname, b.BrandedDomain);
 ```
 
-**Left for #679:** a database rule for the address check (today it is a check before the insert), reserved names,
-aliases and quarantine, join links built from the address, and slugs without the 8 extra characters if Tom wants them.
+**Built for #679 (30 Dec 2026), in effect once the base domain is set:**
+
+- A new exercise gets the plain slug of its name (`flood-2027`). The random ending is added only when that slug is reserved,
+  taken or under three characters. This makes an address easier to guess; what a guess reveals is in Security, above.
+- An org admin can choose only a single name under the base domain. Reserved names (`www`, `api`, `sso`, `staff` and others
+  in `ExerciseBaseDomain`), `xn--` names and other domains are refused.
+- Join links, QR cards, link emails and participant password resets use the exercise's own address with no setting.
+- An exercise with no address, where the shared site belongs to another exercise, has no join links. Before, it handed out
+  links that failed.
+- The console shows each exercise's address as a link, and a new address may call the API at once.
+
+**Left for #679:** a database rule for the address check (today it is a check before the insert), changing
+an address, aliases and quarantine.
 
 **What the shared API address changes: only the site needs a wildcard address and certificate.** The API, the live feed and
 the client-IP limits stay as they are, which removes most of the work and risk that Front Door had below.

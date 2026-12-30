@@ -100,7 +100,7 @@ administrator creates new ones. You only ever see your own organization's exerci
 ![Exercise Management, with the create form above a table of the organization's exercises.](img/exercise-management.png)
 
 The table shows each exercise's **Exercise** name, **Status** (its [exercise
-state](getting-started.md#exercise-states)), **Hostname** and **Created** date.
+state](getting-started.md#exercise-states)), **Web address** and **Created** date.
 
 ### Creating an exercise
 
@@ -116,11 +116,16 @@ would refuse the request. Ask your organization administrator to create the exer
 2. In **Exercise name**, enter the name your team will use, for example "Harbor Freeze Tabletop".
    This is an internal name: **players never see it**. What players see is the *participant-facing
    name*, which you set later in **Exercise Settings > Identity & schedule**.
-3. Leave **Hostname (optional)** blank unless Dynamis support has given you a specific web address
-   for this exercise. When it is blank, Pulse allocates a hostname for you. A hostname must be
-   unique across the whole platform. If yours is taken, Pulse says so under the field and keeps
-   everything you typed.
-4. Select **Create exercise**.
+3. Leave **Web address (optional)** blank to use an address made from the name, such as
+   `flood-2027.pulse.example.com`. Pulse shows it under the field. To choose your own, type one name
+   with letters, digits and hyphens. Each address is unique across the whole platform. If yours is
+   taken, Pulse says so under the field and keeps everything you typed.
+4. Select **Create exercise**. Pulse shows the exercise's web address, with a **Copy** button. Players
+   open that address, and their join links use it. It works straight away. The address cannot be
+   changed later.
+
+> **Rolling out:** automatic web addresses are being switched on site by site. Until yours has them,
+> the table shows a name instead of a link, and Dynamis support sets up the address.
 
 The new exercise starts in **Build**, and Pulse assigns it to you straight away (as its planner). To
 work on it, select **Open console** in the message that appears, or in the exercise's row in the table.
@@ -975,8 +980,9 @@ If **Password reset link** says "Reset links aren't available right now", this s
 contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
 link** instead.
 
-> **If you see "Personal links are not configured on this server"**, people can still be added and
-> can sign in with today's word, but there are no links to copy or print. Contact Dynamis support.
+> **If you see "There are no personal links for this exercise yet"**, the exercise has no web address
+> that players can open. You can still add people, but there are no links to copy or print. Contact
+> Dynamis support.
 
 ---
 

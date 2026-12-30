@@ -1054,7 +1054,7 @@ public class PulseDbContext : DbContext
             entity.HasOne<Person>()
                 .WithOne()
                 .HasForeignKey<StaffWorkAccount>(e => e.PersonId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<LoginChoiceCandidate>(entity =>

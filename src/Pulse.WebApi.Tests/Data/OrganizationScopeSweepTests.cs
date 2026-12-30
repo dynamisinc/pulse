@@ -169,7 +169,9 @@ public sealed class OrganizationScopeSweepTests
         // ScenarioLoopStarter (that request's id, the lifecycle transition's row, or the server's own scenario rows).
         // #640: +2 for "has it ended": ExerciseStatusReader (every caller passes its resolved scope), and InjectBurstRunner's
         // sweep, which drops the firing items of an ended exercise and returns nothing of it.
-        ["ResolvedScope"] = 43,
+        // #679: +1 for JoinUrlBuilder.ReadAddress, the host name of the exercise a join link is for: the caller's session-bound
+        // exercise, or the one on a link row the server already read in that scope.
+        ["ResolvedScope"] = 44,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and
@@ -203,7 +205,10 @@ public sealed class OrganizationScopeSweepTests
         // are unique across customers because resolution precedes the tenant; the caller learns one yes or no.
         // Work accounts: +1 for OrgStaffLoginService.LoginWithWorkAccountAsync, the email-first candidate read again, by email or
         // connected account, after the identity provider proved who the person is.
-        ["ResolutionRoot"] = 21,
+        // #679: +1 for ExerciseCreationService.AllocateHostnameAsync, "is this plain name free" before a new exercise takes it,
+        // and +1 for JoinUrlBuilder.ReadAddress, "does the shared site resolve to another exercise". Both are existence probes
+        // on an address, which is unique across customers; neither returns a row.
+        ["ResolutionRoot"] = 23,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their

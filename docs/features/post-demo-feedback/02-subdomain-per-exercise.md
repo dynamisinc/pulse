@@ -1,6 +1,6 @@
 # Story: Subdomain per exercise on an environment (PDF-11)
 
-**Feature:** Post-demo customer feedback  ·  **Epic:** E1  ·  **Phase:** 2  ·  **Status:** Not Started
+**Feature:** Post-demo customer feedback  ·  **Epic:** E1  ·  **Phase:** 2  ·  **Status:** In Progress
 **Requirements:** COR-008 (finishes its unticked provisioning AC), COR-001/XC-001 (isolation), COR-005  ·  **Design decisions:** PDF-D6 (Tom, 10/21)  ·  **Issue:** #679
 **Stack:** fullstack + infra  ·  **World:** both (participant entry + staff switcher)  ·  **Review:** Tier-2 (scope-resolution seam; always-Critical isolation)  ·  **Priority:** Must  ·  **Effort:** L
 

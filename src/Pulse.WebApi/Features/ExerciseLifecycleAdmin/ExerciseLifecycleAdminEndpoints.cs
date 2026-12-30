@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 
 /// <summary>
 /// The HTTP surface of the exercise-lifecycle-administration slice — organization-tier staff endpoints that
@@ -59,6 +62,9 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>The org-scoped exercise collection route — <c>POST</c> creates (COR-074), <c>GET</c> lists (COR-075).</summary>
     public const string ExercisesRoute = "/api/org/exercises";
 
+    /// <summary>How this environment addresses new exercises (#679): the base domain, for the create form to show.</summary>
+    public const string ExerciseAddressesRoute = "/api/org/exercise-addresses";
+
     /// <summary>The org-scoped staff-assignment read route (COR-076) — org-admin only.</summary>
     public const string StaffAssignmentsRoute = "/api/org/staff-assignments";
 
@@ -104,6 +110,7 @@ public static class ExerciseLifecycleAdminEndpoints
         services.AddScoped<ExerciseListService>();
         services.AddScoped<OrgStaffDirectoryService>();
         services.AddScoped<ExerciseManagementService>();
+        services.TryAddSingleton<JoinUrlBuilder>();
 
         return services;
     }
@@ -121,6 +128,9 @@ public static class ExerciseLifecycleAdminEndpoints
 
         endpoints.MapGet(ExercisesRoute, ListExercisesAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseAdministrators);
+
+        endpoints.MapGet(ExerciseAddressesRoute, GetExerciseAddresses)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
         endpoints.MapGet(StaffAssignmentsRoute, ListStaffAssignmentsAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
@@ -144,9 +154,11 @@ public static class ExerciseLifecycleAdminEndpoints
     private static async Task<IResult> CreateExerciseAsync(
         [FromBody] CreateExerciseRequest? request,
         [FromServices] ExerciseCreationService creationService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken)
     {
         var result = await creationService.CreateAsync(request, cancellationToken);
+        AddSite(result.Response?.Exercise, siteUrls);
 
         return result.Outcome switch
         {
@@ -170,23 +182,25 @@ public static class ExerciseLifecycleAdminEndpoints
         Guid exerciseId,
         [FromBody] RenameExerciseRequest? request,
         [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken) =>
-        ToResult(await managementService.RenameAsync(exerciseId, request, cancellationToken));
+        ToResult(await managementService.RenameAsync(exerciseId, request, cancellationToken), siteUrls);
 
     /// <summary>Archives one of the caller's organization's exercises (story 22; completed only).</summary>
     private static async Task<IResult> ArchiveExerciseAsync(
         Guid exerciseId,
         [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken) =>
-        ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken));
+        ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken), siteUrls);
 
     /// <summary>
     /// Maps a row-action result to a status. <c>NotFound</c> is a BARE 404 with no body, the same for another
     /// customer's exercise as for an id that never existed, so the response discloses nothing about either.
     /// </summary>
-    private static IResult ToResult(ExerciseManagementResult result) => result.Outcome switch
+    private static IResult ToResult(ExerciseManagementResult result, JoinUrlBuilder siteUrls) => result.Outcome switch
     {
-        ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(exercise),
+        ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(AddSite(exercise, siteUrls)),
         ExerciseManagementOutcome.Invalid => Results.BadRequest(result.Error),
         ExerciseManagementOutcome.Unauthenticated => Results.Unauthorized(),
         ExerciseManagementOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
@@ -201,11 +215,32 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>Lists the caller's organization's exercises (COR-075). A <c>null</c> result fails closed to 401.</summary>
     private static async Task<IResult> ListExercisesAsync(
         [FromServices] ExerciseListService listService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken)
     {
         var exercises = await listService.ListAsync(cancellationToken);
 
+        foreach (var exercise in exercises ?? [])
+        {
+            AddSite(exercise, siteUrls);
+        }
+
         return exercises is null ? Results.Unauthorized() : Results.Ok(exercises);
+    }
+
+    /// <summary>The base domain new exercises get a name under. It is part of every exercise's public address, so no secret.</summary>
+    private static IResult GetExerciseAddresses([FromServices] ExerciseBaseDomain baseDomain) =>
+        Results.Ok(new ExerciseAddressSettingsDto { BaseDomain = baseDomain.Domain });
+
+    /// <summary>Fills in the site the exercise's participants open, by the same rule its join links use.</summary>
+    private static OrgExerciseDto? AddSite(OrgExerciseDto? exercise, JoinUrlBuilder siteUrls)
+    {
+        if (exercise is not null && Guid.TryParse(exercise.ExerciseId, out var exerciseId))
+        {
+            exercise.SiteUrl = siteUrls.OwnSiteOf(exerciseId, exercise.Hostname);
+        }
+
+        return exercise;
     }
 
     /// <summary>Lists the caller's organization's staff assignments (COR-076). A <c>null</c> result fails closed to 401.</summary>

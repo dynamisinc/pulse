@@ -39,7 +39,7 @@ both.
 ExerciseManagementRoute.tsx   the /staff/exercises route element (StaffShellFrame + page)
 pages/ExerciseManagementPage  work-area content: heading, create form, list; the 4 read states
 components/CreateExerciseForm self-contained; owns the 409 recovery
-components/OrgExerciseTable   a real <table>: name / status / hostname / created / actions; archived last
+components/OrgExerciseTable   a real <table>: name / status / web address / created / actions; archived last
 components/ExerciseRowActions Rename + Archive per row (story 22); "End the exercise first" when not completed
 components/RenameExerciseDialog / ArchiveExerciseDialog   the two row-action dialogs (COBRA)
 components/ExerciseStatusBadge icon + word + colour — never colour alone (NFR-001)

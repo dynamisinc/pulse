@@ -3312,7 +3312,7 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasOne("Pulse.WebApi.Data.Entities.Person", null)
                         .WithOne()
                         .HasForeignKey("Pulse.WebApi.Data.Entities.StaffWorkAccount", "PersonId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

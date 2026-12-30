@@ -65,6 +65,7 @@ public sealed class OrgScopeRouteSweepTests
         ["GET /api/staff/me"] = "the caller's OWN profile (#886): their own person's display name, keyed by the session, no id",
         ["PATCH /api/staff/me"] = "the caller's OWN display name (#886): their own person, keyed by the session and InOrganization, no id",
         ["GET /api/org/exercises"] = "the org admin's exercise list, bounded by the caller's organization (InOrganization)",
+        ["GET /api/org/exercise-addresses"] = "how this environment addresses new exercises (#679): one deployment setting, no exercise or customer data, OrgAdminOnly",
         ["GET /api/org/staff-assignments"] = "the org staff directory (COR-076): the caller's organization's staff and their enrollments, org-bounded",
         ["POST /api/org/exercises"] = "org-admin exercise creation in the caller's organization",
         ["PATCH /api/org/exercises/{exerciseId:guid}"] = "org-admin exercise management, resolved InOrganization (a foreign id is the bare 404)",
