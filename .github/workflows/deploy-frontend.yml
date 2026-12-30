@@ -92,7 +92,14 @@ jobs:
 
       - name: Package the site for the exercise addresses
         if: vars.EXERCISE_SITES == 'on'
+        env:
+          API_URL: ${{ github.event.inputs.environment == 'production' && 'https' || vars.VITE_API_URL }}  # production's is fixed in the build step
         run: |
+          # The site host has no API of its own, so a build that calls /api on its own address finds no exercise.
+          case "$API_URL" in
+            https*) ;;
+            *) echo "::error::The exercise addresses need VITE_API_URL to be the API's full https address."; exit 1 ;;
+          esac
           dotnet publish src/Pulse.SiteHost/Pulse.SiteHost.csproj --configuration Release --output site-host
           cp -r src/frontend/dist site-host/wwwroot
           echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > site-host/wwwroot/deployment.txt # the check after the deploy waits for this

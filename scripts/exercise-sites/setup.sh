@@ -104,8 +104,10 @@ case "$MODE" in
     printf '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
       | gh api -X PUT "repos/$REPO/environments/$RENEWAL" --input - >/dev/null || stop "Could not create the GitHub environment $RENEWAL."
     policies="repos/$REPO/environments/$RENEWAL/deployment-branch-policies"
-    [ "$(gh api "$policies" --jq '[.branch_policies[].name] | join(",")')" = main ] \
-      || gh api -X POST "$policies" -f name=main >/dev/null || stop "Could not limit $RENEWAL to the main branch."
+    allowed() { gh api "$policies?per_page=100" --jq '[.branch_policies[] | "\(.type // "branch") \(.name)"] | join(", ")'; }
+    [ -n "$(allowed)" ] || gh api -X POST "$policies" -f name=main >/dev/null || stop "Could not limit $RENEWAL to the main branch."
+    [ "$(allowed)" = 'branch main' ] \
+      || stop "The GitHub environment $RENEWAL allows '$(allowed)'. It must allow the branch main and nothing else. Remove the others, then run this again."
     put() { printf '%s' "$2" | gh secret set "$1" --repo "$REPO" --env "$RENEWAL" >/dev/null || stop "Could not set $1."; }
     put AZURE_CLIENT_ID "$client"
     put AZURE_TENANT_ID "$(az account show --query tenantId -o tsv)"
