@@ -93,6 +93,21 @@ describe('useEngineModeSync', () => {
     expect(mode().mode).toBe('stop')
   })
 
+  it('ignores a read that began before the press and lands after its answer', async () => {
+    vi.mocked(liveActions.setMode).mockResolvedValue(undefined)
+    const { result } = renderHook(() => useEngineControl())
+    const readAt = engineControlStore.modeRevision(EXERCISE)
+
+    await act(async () => { result.current.setMode('stop') })
+    act(() => engineControlStore.followServerMode(EXERCISE, 'live', readAt))
+    expect(mode().mode).toBe('stop')
+
+    // A read begun after the answer is believed.
+    const fresh = engineControlStore.modeRevision(EXERCISE)
+    act(() => engineControlStore.followServerMode(EXERCISE, 'live', fresh))
+    expect(mode().mode).toBe('live')
+  })
+
   it('asks for a fresh read when the pause tier changes, and not before', () => {
     const refresh = vi.fn()
     const { rerender } = renderHook(() => useEngineModeSync(null, refresh))

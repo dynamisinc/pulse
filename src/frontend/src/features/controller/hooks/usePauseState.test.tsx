@@ -908,6 +908,7 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
       expect(result.current.engine.mode).toBe('stop')
       expect(result.current.pause.engineAfterResume).toBe(after)
       expect(result.current.pause.holdsEngine).toBe(true)
+      expect(result.current.pause.stoppedBeforePause).toBe(before === 'stop')
 
       await act(async () => {
         result.current.pause.resume()

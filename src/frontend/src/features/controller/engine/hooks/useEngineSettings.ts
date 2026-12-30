@@ -202,6 +202,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useControllerIdentity } from '../../identity/controllerIdentity'
+import { engineControlStore } from './useEngineControl'
 import {
   cutGenerationToFake as postCutGenerationToFake,
   describeAmbientPolicyError,
@@ -535,6 +536,29 @@ export const engineSettingsStore = { getSnapshot, subscribe, resetForTests, setF
 // ---------------------------------------------------------------------------
 
 /**
+ * When each settings answer was asked for, as the kill switch's revision at that moment (#1103).
+ * Sequence numbers order this store's own requests only; the kill switch posts outside it.
+ */
+const readAt = new WeakMap<EngineSettingsDto, number>()
+
+/** The kill switch's revision when `settings` was requested, or `undefined` if not recorded. */
+export function settingsReadAt(settings: EngineSettingsDto | null): number | undefined {
+  return settings === null ? undefined : readAt.get(settings)
+}
+
+/** Runs one settings request and records when it was asked for. */
+function stamped(
+  exerciseId: string,
+  request: () => Promise<EngineSettingsDto>,
+): Promise<EngineSettingsDto> {
+  const revision = engineControlStore.modeRevision(exerciseId)
+  return request().then(settings => {
+    if (settings) readAt.set(settings, revision)
+    return settings
+  })
+}
+
+/**
  * Issues the next sequence number and marks a request as outstanding. Returns
  * the bookkeeping object the request was issued AGAINST, not just the sequence
  * — every landing handler carries it back so it can tell whether it still
@@ -662,7 +686,7 @@ function startLiveFetch(exerciseId: string, background = false): void {
   // panel "Loading…" flash, no focus loss. It keeps the one in-flight slot and the queueing.
   if (!background) setFor(exerciseId, { ...getSnapshot(exerciseId), loading: true })
 
-  fetchSettings()
+  stamped(exerciseId, fetchSettings)
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const current = getSnapshot(exerciseId)
@@ -817,7 +841,7 @@ function runSetAutonomyDefault(
   const { internal: mine, seq: mySeq } = issue(exerciseId)
   setFor(exerciseId, { ...current, pendingAutonomyDefault: true, error: null })
 
-  postAutonomyDefault(level, ctx)
+  stamped(exerciseId, () => postAutonomyDefault(level, ctx))
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const latest = getSnapshot(exerciseId)
@@ -869,7 +893,7 @@ function runSetTierPolicyMode(
   const { internal: mine, seq: mySeq } = issue(exerciseId)
   setFor(exerciseId, { ...current, pendingTierPolicy: true, error: null })
 
-  postTierPolicyMode(mode, ctx)
+  stamped(exerciseId, () => postTierPolicyMode(mode, ctx))
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const latest = getSnapshot(exerciseId)
@@ -929,7 +953,7 @@ function runCutGenerationToFake(
   const { internal: mine, seq: mySeq } = issue(exerciseId)
   setFor(exerciseId, { ...current, pendingProviderLever: true, error: null })
 
-  postCutGenerationToFake(ctx)
+  stamped(exerciseId, () => postCutGenerationToFake(ctx))
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const latest = getSnapshot(exerciseId)
@@ -985,7 +1009,7 @@ function runRestoreGenerationProvider(
   const { internal: mine, seq: mySeq } = issue(exerciseId)
   setFor(exerciseId, { ...current, pendingProviderLever: true, error: null })
 
-  postRestoreGenerationProvider(ctx)
+  stamped(exerciseId, () => postRestoreGenerationProvider(ctx))
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const latest = getSnapshot(exerciseId)
@@ -1051,7 +1075,7 @@ function runSetAmbientPolicy(
   const { internal: mine, seq: mySeq } = issue(exerciseId)
   setFor(exerciseId, { ...current, pendingAmbientPolicy: true, ambientError: null })
 
-  postAmbientPolicy(draft, ctx)
+  stamped(exerciseId, () => postAmbientPolicy(draft, ctx))
     .then(settings => {
       if (!isLiveGeneration(exerciseId, mine)) return
       const latest = getSnapshot(exerciseId)
@@ -1149,7 +1173,7 @@ function executeSwampedMode(
       if (!isLiveGeneration(exerciseId, mine)) return undefined
       onConfirmed(applied)
       // The POST body is not settings-shaped: re-read the server's truth in this same slot.
-      return fetchSettings()
+      return stamped(exerciseId, fetchSettings)
         .then(settings => {
           if (!isLiveGeneration(exerciseId, mine)) return
           const latest = getSnapshot(exerciseId)

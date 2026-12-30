@@ -86,6 +86,7 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
     dismissRefusal: vi.fn(),
     engineAfterResume: null,
     holdsEngine: false,
+    stoppedBeforePause: false,
     ...overrides,
   }
 }

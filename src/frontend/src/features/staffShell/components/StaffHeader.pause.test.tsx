@@ -1,9 +1,9 @@
 /**
  * #1103: every staff page names the pause state on the header pill, not only the console.
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ExerciseStatus } from '@/core/exerciseContext'
 import { fetchPauseTier } from '@/features/controller/services/livePauseTierActions'
@@ -38,7 +38,10 @@ vi.mock('@/features/controller/services/livePauseTierActions', () => ({ fetchPau
 const mockedFetch = vi.mocked(fetchPauseTier)
 
 function renderHeader(props: Partial<StaffHeaderProps> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({
+    // As the app's own client: nothing re-reads on focus unless it asks to.
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 60_000 } },
+  })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -73,6 +76,20 @@ describe('StaffHeader pause state', () => {
     renderHeader()
     await waitFor(() => expect(mockedFetch).toHaveBeenCalled())
     expect(await screen.findByText('LIVE')).toBeInTheDocument()
+  })
+
+  it('re-reads as soon as the page is focused again', async () => {
+    mockedFetch.mockResolvedValue({ tier: 'running', clockFrozen: false })
+    renderHeader()
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1))
+
+    mockedFetch.mockResolvedValue({ tier: 'engine', clockFrozen: false })
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await screen.findByText('ENGINE PAUSED')).toBeInTheDocument()
+    focusManager.setFocused(undefined)
   })
 
   it('stays LIVE when the read fails', async () => {

@@ -52,6 +52,8 @@ export function useHeaderPauseLabel(enabled: boolean): string | null {
     select: selectLabel,
     enabled: active,
     refetchInterval: HEADER_PAUSE_REFRESH_MS,
+    // The shared client turns this off; a header left in the background must not keep a stale tier.
+    refetchOnWindowFocus: 'always',
   })
   return active && !isError ? data ?? null : null
 }

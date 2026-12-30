@@ -398,6 +398,9 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
       .getByRole('group', { name: 'Participants\' accounts (real people)' })
     expect(within(held).getAllByRole('option').map(o => o.getAttribute('value'))).toEqual([first.id])
     expect(field(/^Persona/).lastElementChild).toBe(held)
+    // The closed field shows the option's own words, not the group's.
+    expect(within(held).getByRole('option')).toHaveTextContent('- PARTICIPANT')
+    expect(within(field(/^Persona/)).getAllByText(/PARTICIPANT/)).toHaveLength(1)
   })
 
   it('shows no such hint when the roster loaded', () => {

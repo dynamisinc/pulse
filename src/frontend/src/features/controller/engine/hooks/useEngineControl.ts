@@ -157,7 +157,18 @@ const stateByExercise = new Map<string, EngineControlState>()
 /** Kill-switch/restore POSTs of this console that the server has not answered yet, per exercise. */
 const pendingModePosts = new Map<string, number>()
 
+/**
+ * Moves on when this console presses the switch and again when the server answers. A settings read
+ * that began before either may describe the engine as it was before the press.
+ */
+const modeRevisions = new Map<string, number>()
+
+function modeRevision(exerciseId: string): number {
+  return modeRevisions.get(exerciseId) ?? 0
+}
+
 function trackModePost(exerciseId: string, change: 1 | -1): void {
+  modeRevisions.set(exerciseId, modeRevision(exerciseId) + 1)
   pendingModePosts.set(exerciseId, Math.max(0, (pendingModePosts.get(exerciseId) ?? 0) + change))
 }
 
@@ -188,6 +199,7 @@ function subscribe(listener: () => void): () => void {
 function resetForTests(): void {
   stateByExercise.clear()
   pendingModePosts.clear()
+  modeRevisions.clear()
   listeners.clear()
 }
 
@@ -225,10 +237,12 @@ function adoptServerMode(exerciseId: string, mode: EngineMode): void {
 /**
  * Follows the position a settings read reported (#1103), so an engine stopped by hand is still
  * known after a page reload, and another controller's press reaches this console. Ignored while
- * this console's own press is unanswered: that read may be older than the press, and the settle
- * triggers a fresh one.
+ * this console's own press is unanswered, and when the read began before the latest press or its
+ * answer (`readAt`, the {@link modeRevision} at that moment): it may be older than the press, and
+ * the settle triggers a fresh one.
  */
-function followServerMode(exerciseId: string, mode: EngineMode): void {
+function followServerMode(exerciseId: string, mode: EngineMode, readAt?: number): void {
+  if (readAt !== undefined && readAt !== modeRevision(exerciseId)) return
   if ((pendingModePosts.get(exerciseId) ?? 0) > 0) return
   adoptServerMode(exerciseId, mode)
 }
@@ -243,6 +257,7 @@ export const engineControlStore = {
   resetForTests,
   adoptServerMode,
   followServerMode,
+  modeRevision,
 }
 
 // ---------------------------------------------------------------------------

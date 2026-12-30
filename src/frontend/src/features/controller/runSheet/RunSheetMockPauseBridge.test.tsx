@@ -51,6 +51,7 @@ function stub(tier: PauseTier): PauseState {
     dismissRefusal: vi.fn(),
     engineAfterResume: null,
     holdsEngine: false,
+    stoppedBeforePause: false,
   }
 }
 

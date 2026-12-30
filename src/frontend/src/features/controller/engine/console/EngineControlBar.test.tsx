@@ -243,6 +243,19 @@ describe('EngineControlBar and the pause pill use one name for one state (#1103)
     expect(killSwitch).toBeDisabled()
   })
 
+  it('an engine a person had stopped still reads STOPPED under a pause', async () => {
+    renderBarAndPill()
+    const killSwitch = await screen.findByTestId('engine-kill-switch')
+    fireEvent.click(killSwitch)
+    fireEvent.click(killSwitch)
+    await pauseWith('engine')
+
+    expect(screen.getByTestId('pause-pill')).toHaveTextContent('ENGINE PAUSED')
+    expect(killSwitch).toHaveTextContent('ENGINE · STOPPED')
+    expect(killSwitch).toBeDisabled()
+    expect(killSwitch).toHaveAttribute('title', expect.stringContaining('stays stopped'))
+  })
+
   it('a Freeze says the engine is paused and still lets it be stopped before Resume', async () => {
     renderBarAndPill()
     const killSwitch = await screen.findByTestId('engine-kill-switch')

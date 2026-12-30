@@ -94,7 +94,10 @@ function replySelectValue(reply: DraftReply): string {
 function personaOption(persona: StaffPersona) {
   return (
     <option key={persona.id} value={persona.id}>
-      {`${persona.displayName} (@${persona.handle})${persona.archived === true ? ' - Archived' : ''}`}
+      {`${persona.displayName} (@${persona.handle})`}
+      {/* In the option itself: the closed field shows this text, never the group's label. */}
+      {persona.heldByParticipant === true ? ' - PARTICIPANT' : ''}
+      {persona.archived === true ? ' - Archived' : ''}
     </option>
   )
 }

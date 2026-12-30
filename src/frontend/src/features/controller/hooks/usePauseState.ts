@@ -277,6 +277,11 @@ export interface PauseState {
   readonly engineAfterResume: EngineMode | 'unknown' | null
   /** The pause (not a person at the kill switch) is what holds the engine stopped. */
   readonly holdsEngine: boolean
+  /**
+   * The pause found the engine already stopped by a person, or could not tell. Resume leaves it
+   * stopped, so the engine bar keeps saying STOPPED rather than PAUSED.
+   */
+  readonly stoppedBeforePause: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -915,6 +920,7 @@ export function usePauseState(): PauseState {
     : state.displacedEngineMode ?? (modeKnown ? engineMode : 'unknown')
   const holdsEngine = state.tier === 'engine'
     || (state.tier === 'freeze' && state.displacedEngineMode !== null)
+  const stoppedBeforePause = holdsEngine && state.displacedEngineMode === 'stop'
 
   return useMemo<PauseState>(
     () => ({
@@ -930,6 +936,7 @@ export function usePauseState(): PauseState {
       dismissRefusal,
       engineAfterResume,
       holdsEngine,
+      stoppedBeforePause,
     }),
     [
       state.tier,
@@ -941,6 +948,7 @@ export function usePauseState(): PauseState {
       dismissRefusal,
       engineAfterResume,
       holdsEngine,
+      stoppedBeforePause,
     ],
   )
 }

@@ -123,14 +123,15 @@ const PAUSED_LABEL = 'ENGINE · PAUSED'
 /**
  * One name for one state (#1103). A pause that holds the engine reads "PAUSED" here as it does on
  * the pause pill and the header; an engine that is running in name only, because a pause tier
- * halts it, says so after its position. STOPPED is left for a person's own stop.
+ * halts it, says so after its position. STOPPED is left for a person's own stop, also when a pause
+ * came after it: Resume does not start that engine again.
  */
 function labelUnderPause(
   mode: EngineMode,
   autonomy: EngineSettingsAutonomy | null,
-  pause: { readonly holdsEngine: boolean; readonly halted: boolean },
+  pause: { readonly showsPaused: boolean; readonly halted: boolean },
 ): string {
-  if (mode === 'stop') return pause.holdsEngine ? PAUSED_LABEL : MODE_COPY.stop.label
+  if (mode === 'stop') return pause.showsPaused ? PAUSED_LABEL : MODE_COPY.stop.label
   return pause.halted ? `${MODE_COPY[mode].label} (PAUSED)` : labelFor(mode, autonomy)
 }
 
@@ -249,14 +250,20 @@ export function EngineControlBar() {
 
   const autonomy = engineSettings.settings?.autonomy ?? null
   const modeCopy = MODE_COPY[engineControl.mode]
-  const { holdsEngine, engineAfterResume } = usePauseState()
-  const pause = { holdsEngine, halted: engineAfterResume !== null }
+  const { holdsEngine, stoppedBeforePause, engineAfterResume } = usePauseState()
+  const pause = {
+    showsPaused: holdsEngine && !stoppedBeforePause,
+    halted: engineAfterResume !== null,
+  }
   const modeLabel = labelUnderPause(engineControl.mode, autonomy, pause)
   const nextModeLabel = labelFor(nextMode(engineControl.mode), autonomy)
   const nextIsRaise = nextMode(engineControl.mode) === 'live'
   // While the pause holds the engine there is nothing lower to switch to, and starting it here
   // would contradict the pause: Resume is the way back.
   const heldByPause = holdsEngine && engineControl.mode === 'stop'
+  const heldByPauseTitle = stoppedBeforePause
+    ? 'The exercise is paused. Resume with the pause control first; the engine stays stopped.'
+    : 'The engine is paused. Resume with the pause control.'
   const killSwitchLeadBlocked = nextIsRaise && !isLead && !heldByPause
   const demandFraction = useMemo(
     () => Math.min(1, demand.demand / Math.max(1, demand.budget)),
@@ -340,7 +347,7 @@ export function EngineControlBar() {
         aria-label={heldByPause
           ? `${modeLabel} — resume with the pause control`
           : `${modeLabel} — activate to switch to ${nextModeLabel}`}
-        title={heldByPause ? 'The engine is paused. Resume with the pause control.' : undefined}
+        title={heldByPause ? heldByPauseTitle : undefined}
         disabled={killSwitchLeadBlocked || heldByPause}
         aria-describedby={killSwitchLeadBlocked ? 'engine-lead-only-reason' : undefined}
         aria-haspopup={coarse && engineControl.mode === 'stop' ? 'dialog' : undefined}

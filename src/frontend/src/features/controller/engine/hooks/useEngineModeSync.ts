@@ -11,7 +11,11 @@ import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { usePauseState } from '../../hooks/usePauseState'
 import { engineControlStore, type EngineMode } from './useEngineControl'
-import type { EngineSettingsAutonomy, EngineSettingsDto } from './useEngineSettings'
+import {
+  settingsReadAt,
+  type EngineSettingsAutonomy,
+  type EngineSettingsDto,
+} from './useEngineSettings'
 
 /**
  * The engine mode as the SERVER reports it, built from the settings snapshot: stopped, else a
@@ -36,7 +40,9 @@ export function useEngineModeSync(
   useEffect(() => {
     if (USE_MOCK_DATA) return // the mock snapshot never follows the mock kill switch
     const mode = serverModeOf(settings?.autonomy ?? null)
-    if (mode !== null) engineControlStore.followServerMode(exerciseId, mode)
+    if (mode !== null) {
+      engineControlStore.followServerMode(exerciseId, mode, settingsReadAt(settings))
+    }
   }, [exerciseId, settings])
 
   const seenTier = useRef(tier)
