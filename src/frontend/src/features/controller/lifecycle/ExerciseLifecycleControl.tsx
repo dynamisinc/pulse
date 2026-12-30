@@ -244,7 +244,15 @@ function ExerciseLifecycleControlBody() {
   const nothingToShow =
     !canStart && !canEnd && !endLocked && loadPhase !== 'error' && settledCount === 0
     && inlineError === undefined
-  if (nothingToShow && !confirmingEnd) return null
+  if (nothingToShow && !confirmingEnd) {
+    // Before staging there is no button yet, so say where it will come from.
+    return lifecycle.state === 'build' ? (
+      <Typography component="span" data-testid="lifecycle-not-staged" sx={{ fontSize: 12 }}>
+        Not staged yet. A planner stages it in Exercise Settings, under Readiness. Then you can
+        start it here.
+      </Typography>
+    ) : null
+  }
 
   const statusText = lastTransition === undefined || statusClearedFor === settledCount
     ? ''

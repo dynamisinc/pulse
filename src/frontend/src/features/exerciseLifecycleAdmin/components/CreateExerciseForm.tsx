@@ -69,6 +69,7 @@ import { CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { useCreateExercise } from '../hooks/useCreateExercise'
 import { isHostnameTakenError, OrgExerciseError } from '../services/orgExercisesService'
 import { ExerciseStatusBadge } from './ExerciseStatusBadge'
+import { OpenConsoleButton } from './OpenConsoleButton'
 
 /** Where a failure belongs on screen: on a field the user can fix, or on the form. */
 interface FormErrors {
@@ -79,6 +80,7 @@ interface FormErrors {
 
 /** What the caller is told after a successful create. */
 interface CreatedNotice {
+  readonly exerciseId: string
   readonly name: string
   readonly status: string
   readonly hostname?: string
@@ -183,6 +185,7 @@ export function CreateExerciseForm() {
             // The SERVER's echoed values, not what was typed: the name has been
             // sanitized, the hostname may have been allocated or normalized, and
             // the status is whatever the server actually recorded.
+            exerciseId: result.exercise.exerciseId,
             name: result.exercise.name,
             status: result.exercise.status,
             ...(result.exercise.hostname !== undefined
@@ -345,6 +348,17 @@ export function CreateExerciseForm() {
                       It starts in
                     </Typography>
                     <ExerciseStatusBadge status={created.status} />
+                  </Stack>
+                  <Stack sx={{ alignItems: 'flex-start', gap: 0.75, mt: 0.5 }}>
+                    <Typography variant="body2">
+                      Open it to set it up, add people and stage it.
+                    </Typography>
+                    <OpenConsoleButton
+                      // A new exercise starts fresh, without an earlier one's error
+                      key={created.exerciseId}
+                      exerciseId={created.exerciseId}
+                      exerciseName={created.name}
+                    />
                   </Stack>
                 </Stack>
               </Stack>
