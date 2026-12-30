@@ -130,6 +130,43 @@ describe('PersonaPicker — search + type filter', () => {
   })
 })
 
+describe('PersonaPicker — participants are kept apart from the cast (#1102)', () => {
+  const PARTICIPANT = buildPersona({
+    id: 'persona-alex',
+    displayName: 'Alex Tommyson',
+    handle: 'alex_t',
+    personaType: 'citizen',
+    heldByParticipant: true,
+  })
+  const personas = [PARTICIPANT, ...FIXTURE_PERSONAS]
+  const group = (name: string) => screen.getByRole('rowgroup', { name })
+
+  it('lists them last, in their own group, each marked in words', () => {
+    renderPicker({ personas })
+    const row = within(group('Participants (real people)')).getByRole('row')
+    expect(row).toHaveTextContent('Alex Tommyson')
+    expect(row).toHaveTextContent('PARTICIPANT')
+    expect(within(group('All personas')).queryByText('Alex Tommyson')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('row').at(-1)).toBe(row)
+  })
+
+  it('a search never puts one ahead of a cast match', async () => {
+    const user = userEvent.setup()
+    const { onSelect } = renderPicker({ personas })
+    await user.type(screen.getByTestId('persona-picker-search'), 'tommy')
+    expect(within(group('Participants (real people)')).getByText('Alex Tommyson')).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: CITIZEN_TOMMY.id }))
+  })
+
+  it('does not offer one again under Recent', async () => {
+    const user = userEvent.setup()
+    renderPicker({ personas })
+    await user.click(screen.getByTestId('persona-picker-option-persona-alex'))
+    expect(screen.queryByTestId('persona-picker-section-recent')).not.toBeInTheDocument()
+  })
+})
+
 describe('PersonaPicker — recents + pinned favorites', () => {
   it('pinning a persona surfaces it in a "Pinned" section while browsing', async () => {
     const user = userEvent.setup()

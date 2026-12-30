@@ -390,6 +390,16 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
     expect(labels.filter(text => text.includes('Archived'))).toHaveLength(1)
   })
 
+  it('lists participants\' accounts apart from the cast, and under words that say so (#1102)', () => {
+    const [first, ...rest] = SEEDED_PERSONAS
+    if (!first) throw new Error('the seed cast needs a persona')
+    renderEditor({ personas: [{ ...first, heldByParticipant: true }, ...rest] })
+    const held = within(field(/^Persona/))
+      .getByRole('group', { name: 'Participants\' accounts (real people)' })
+    expect(within(held).getAllByRole('option').map(o => o.getAttribute('value'))).toEqual([first.id])
+    expect(field(/^Persona/).lastElementChild).toBe(held)
+  })
+
   it('shows no such hint when the roster loaded', () => {
     renderEditor()
     expect(screen.queryByTestId('assignee-roster-unavailable')).toBeNull()

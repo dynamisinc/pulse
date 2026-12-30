@@ -296,6 +296,12 @@ export interface StaffPersona extends Persona {
    * `toParticipantPersona` drops it.
    */
   readonly castable?: boolean
+  /**
+   * True when a participant plays this persona (#1102). Staff lists keep such accounts apart from
+   * the simulated cast and mark them in words. Absent (an older backend) reads as false.
+   * STAFF-ONLY (XC-002): never on a participant DTO, so `toParticipantPersona` drops it.
+   */
+  readonly heldByParticipant?: boolean
 }
 
 /**

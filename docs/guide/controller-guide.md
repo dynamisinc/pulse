@@ -357,8 +357,8 @@ This is the core controller move: speaking in-character as any account in the wo
 ### To post as a persona
 
 1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> (or select **PERSONAS** on the toolstrip).
-2. Type part of a name, handle or type in **Search personas…**. The list groups **Pinned**, **Recent** and
-   **All personas**; you can narrow it with **All types** (Agency, News, Citizen, Bad actor and so on).
+2. Type part of a name, handle or type in **Search personas…**. The list groups **Pinned**, **Recent**,
+   **All personas** and, last, **Participants (real people)**; you can narrow it with **All types** (Agency, News, Citizen, Bad actor and so on).
 3. Select the persona. The post panel opens with **PERSONA CONTEXT** (bio, **VOICE NOTES**, audience size and
    **RECENT POSTS**) so you can stay in voice.
 4. Write the post in the **Post as *name*** box. The counter shows the characters left (280 maximum).
@@ -371,6 +371,10 @@ with no refresh, and with no sign that a controller sent it.
 
 > **Tip:** Pin the personas you use most (the pin icon beside each name in the search list) so they sit under
 > **Pinned** at the top.
+
+> **Accounts that belong to real people** are listed last and marked **PARTICIPANT**. A post you make from one goes
+> out under that person's name. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
+> the **Persona** list.
 
 > **Need an account that does not exist yet?** Select **New persona** at the top of the same search list (one
 > <kbd>Tab</kbd> from the search box). See [To create a persona](#to-create-a-persona).

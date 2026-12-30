@@ -253,12 +253,19 @@ export function PersonaPicker({
   )
 
   const sections = useMemo<PickerSection[]>(() => {
+    // #1102: a real person's account never sits among the cast, where one wrong pick would put
+    // words in their mouth. They get their own group, last; only a pin moves one up, still marked.
+    const isParticipant = (persona: StaffPersona) => persona.heldByParticipant === true
+    const participantSection = (rows: PickerRow[]): PickerSection[] => (rows.length === 0
+      ? []
+      : [{ key: 'participants', label: 'Participants (real people)', rows }])
+
     if (!isBrowsing) {
-      return [{
-        key: 'results',
-        label: 'Results',
-        rows: filteredPersonas.map(persona => ({ persona, pinned: isPinned(persona.id) })),
-      }]
+      const rows = filteredPersonas.map(persona => ({ persona, pinned: isPinned(persona.id) }))
+      return [
+        { key: 'results', label: 'Results', rows: rows.filter(row => !isParticipant(row.persona)) },
+        ...participantSection(rows.filter(row => isParticipant(row.persona))),
+      ]
     }
 
     const byId = new Map(candidatePersonas.map(persona => [persona.id, persona]))
@@ -271,7 +278,7 @@ export function PersonaPicker({
     const recentRows: PickerRow[] = recentPersonaIds
       .map(id => byId.get(id))
       .filter((persona): persona is StaffPersona => persona !== undefined)
-      .filter(persona => !pinnedIdSet.has(persona.id))
+      .filter(persona => !pinnedIdSet.has(persona.id) && !isParticipant(persona))
       .map(persona => ({ persona, pinned: false }))
     const recentIdSet = new Set(recentRows.map(row => row.persona.id))
 
@@ -282,7 +289,12 @@ export function PersonaPicker({
     const result: PickerSection[] = []
     if (pinnedRows.length > 0) result.push({ key: 'pinned', label: 'Pinned', rows: pinnedRows })
     if (recentRows.length > 0) result.push({ key: 'recent', label: 'Recent', rows: recentRows })
-    result.push({ key: 'all', label: 'All personas', rows: allRows })
+    result.push({
+      key: 'all',
+      label: 'All personas',
+      rows: allRows.filter(row => !isParticipant(row.persona)),
+    })
+    result.push(...participantSection(allRows.filter(row => isParticipant(row.persona))))
     return result
   }, [
     isBrowsing,
@@ -608,6 +620,24 @@ function PersonaPickerRow({
           {/* The canonical cross-surface seal (R-001) — never a theme-colored,
               hand-rolled mark; the fixed seal-blue lives in <VerifiedMark>. */}
           {persona.verified && <VerifiedMark size={13} />}
+          {persona.heldByParticipant === true && (
+            <Typography
+              data-testid={`persona-picker-participant-${persona.id}`}
+              sx={{
+                fontSize: 9.5,
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                whiteSpace: 'nowrap',
+                color: 'text.primary',
+                border: '1px solid',
+                borderColor: 'text.primary',
+                borderRadius: '4px',
+                px: 0.5,
+              }}
+            >
+              PARTICIPANT
+            </Typography>
+          )}
           {isActive && (
             <Typography
               data-testid={`persona-picker-active-badge-${persona.id}`}

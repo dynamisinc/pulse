@@ -577,8 +577,8 @@ older version that does not report it.)
   too, which start **off**.
 - **Off:** the AI stops posting as the persona. Engine posts already **drafted or queued** for it are kept (you
   can still skip them); only new engine posts stop.
-- **A participant's account cannot be in the AI cast.** Pulse refuses to switch it on: "This persona is a
-  participant's account, so the AI cannot also post as it." Binding a participant to a persona that is in the
+- **A participant's account cannot be in the AI cast.** Its row reads "A participant's account. The AI cannot post as
+  it." in place of the switch, and Pulse refuses the change on the server too. Binding a participant to a persona that is in the
   cast takes it **out** of the cast and warns you: "@{handle} was taken out of the AI cast because a participant
   now posts as it."
 - **Archived personas** cannot be switched on; the switch is unavailable until you **Restore** the persona.
