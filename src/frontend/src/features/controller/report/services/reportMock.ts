@@ -339,6 +339,10 @@ export const MOCK_REPORT: ExerciseReport = {
     responseMinutes: inject.responseMinutes,
     respondedAsHandle: inject.responseAt === null ? null : '@KestrelCoEM',
   })),
+  reserveInjects: [
+    { ref: 'R-01', title: 'Reporter asks about school water fountains', firedAt: '2026-10-15 11:05' },
+    { ref: 'R-02', title: 'Rumor of a second main break', firedAt: null },
+  ],
   lookalikes: [
     // Story 32: the lookalike led on reposts, but not by 1.5x overall, so no verdict prints.
     {
@@ -432,6 +436,7 @@ export function mockReportFor(filters: ReportFilters = DEFAULT_REPORT_FILTERS): 
       injectMarkers: MOCK_REPORT.activity.injectMarkers.filter(marker => inWindow(marker.at)),
     },
     injectResponses: MOCK_REPORT.injectResponses.filter(row => inWindow(row.deliveredAt)),
+    reserveInjects: MOCK_REPORT.reserveInjects?.filter(row => row.firedAt === null || inWindow(row.firedAt)),
     posts,
     omittedNoiseCount: sources.includes('noise') ? 0 : MOCK_REPORT.omittedNoiseCount,
     postRecord: {

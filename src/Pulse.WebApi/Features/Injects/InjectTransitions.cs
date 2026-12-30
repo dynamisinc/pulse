@@ -123,6 +123,31 @@ public static class InjectTransitions
         return null;
     }
 
+    /// <summary>
+    /// Moves the item between the timeline and Reserve (PDF-13). Only before its first release: after that the flag is
+    /// the record of where it was fired from. The status is untouched.
+    /// </summary>
+    /// <param name="item">The item to mutate.</param>
+    /// <param name="isReserve">Where it goes.</param>
+    /// <returns>A refusal message, or <c>null</c> when applied (or already there).</returns>
+    public static string? SetReserve(InjectItem item, bool isReserve)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (item.IsReserve == isReserve)
+        {
+            return null;
+        }
+
+        if (HasStarted(item) || item.Status is InjectStatuses.Fired)
+        {
+            return "This item has already been fired, so it cannot move between the timeline and Reserve.";
+        }
+
+        item.IsReserve = isReserve;
+        return null;
+    }
+
     /// <summary>Why the item may not be deleted, or <c>null</c> when it may.</summary>
     /// <param name="item">The item.</param>
     /// <returns>A refusal message or <c>null</c>.</returns>

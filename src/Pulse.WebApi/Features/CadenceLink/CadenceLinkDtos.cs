@@ -76,6 +76,12 @@ public sealed class CadenceInjectRequest
     /// </summary>
     [JsonPropertyName("plannedMinute")]
     public int? PlannedMinute { get; init; }
+
+    /// <summary>
+    /// Whether Cadence holds the inject in Reserve (PDF-13). Absent (an older Cadence) leaves the item where it is.
+    /// </summary>
+    [JsonPropertyName("isReserve")]
+    public bool? IsReserve { get; init; }
 }
 
 /// <summary>The injects to add to, or update on, the run sheet.</summary>

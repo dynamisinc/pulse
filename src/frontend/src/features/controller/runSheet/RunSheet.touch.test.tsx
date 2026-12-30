@@ -71,6 +71,7 @@ describe('Run sheet — touch targets (story 14)', () => {
             onUnskip={vi.fn()}
             onRetry={vi.fn()}
             onMarkFired={vi.fn()}
+            onMoveReserve={vi.fn()}
             onOpen={vi.fn()}
             onRequestDelete={vi.fn()}
             onConfirmDelete={vi.fn()}
