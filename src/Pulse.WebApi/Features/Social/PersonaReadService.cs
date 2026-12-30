@@ -207,7 +207,8 @@ public sealed partial class PersonaReadService
 
     /// <summary>
     /// The personas a participant plays in the resolved exercise (#1102), by the rule the cast switch and archive already
-    /// refuse on (<see cref="PersonaAdminQueries.IsParticipantBoundAsync"/>): an active participant or PIO enrollment.
+    /// refuse on (<see cref="PersonaAdminQueries.IsParticipantBoundAsync"/>): an active participant or PIO enrollment,
+    /// or the citizen account made for a participant who now posts as an organization (#1099).
     /// </summary>
     private async Task<HashSet<Guid>> ReadHeldPersonaIdsAsync(CancellationToken cancellationToken)
     {
@@ -216,7 +217,11 @@ public sealed partial class PersonaReadService
                 && (row.Role == EnrollmentRoles.Participant || row.Role == EnrollmentRoles.Pio))
             .Select(row => row.PersonaId!.Value)
             .ToListAsync(cancellationToken);
-        return [.. ids];
+        var own = await _dbContext.Accounts
+            .Where(row => row.CitizenPersonaId != null)
+            .Select(row => row.CitizenPersonaId!.Value)
+            .ToListAsync(cancellationToken);
+        return [.. ids, .. own];
     }
 
     /// <summary>The one scoped entity read both projections share (central query filter only, COR-001).</summary>

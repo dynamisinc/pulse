@@ -269,6 +269,7 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/roster/{id:guid}/link/revoke", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/disable", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/enable", PlannerOrController);
+        Probe("PUT /api/staff/roster/{id:guid}/persona", PlannerOrController); // #1099 (fresh id: writes nothing)
         Probe("POST /api/staff/roster/{id:guid}/password-reset", PlannerOrController);     // identity-auth-roles/21 decision 7 (fresh id: bare 404 / 503)
         Probe("POST /api/staff/roster/{id:guid}/temporary-password", PlannerOrController); // identity-auth-roles/21 decision 8 (fresh id: bare 404)
         Probe("PUT /api/staff/day-word", PlannerOrController);

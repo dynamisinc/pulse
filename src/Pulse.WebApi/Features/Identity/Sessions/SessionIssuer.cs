@@ -148,6 +148,7 @@ public sealed partial class SessionIssuer : ISessionIssuer
         _dbContext.Sessions.Add(session);
         var revoked = await RevokeOtherWorldSessionsAsync(session, now, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await FollowPersonaChangeAsync(session, now, cancellationToken);
 
         // #858 review M4: inside the CALLER's transaction (a serialized staff mint) nothing has committed yet — the
         // revocations may still roll back, and the caller is holding the person lock — so the cut is deferred to the
@@ -172,6 +173,24 @@ public sealed partial class SessionIssuer : ISessionIssuer
     {
         ArgumentNullException.ThrowIfNull(issued);
         return CutRevokedConnectionsAsync(issued.DeferredConnectionCuts, cancellationToken);
+    }
+
+    /// <summary>
+    /// Staff may have changed this participant's persona after the login method read it (#1099). The session exists now, so
+    /// either this read sees that change, or the change commits later and moves this session itself.
+    /// </summary>
+    private async Task FollowPersonaChangeAsync(Session session, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (session is not { AccountId: { } accountId, ExerciseId: { } exerciseId }
+            || _dbContext.Database.CurrentTransaction is not null
+            || await ParticipantSessionBinding.ReadAsync(_dbContext, exerciseId, accountId, cancellationToken) is not { } held
+            || (held.PersonaId == session.PersonaId && held.Role == session.Role))
+        {
+            return;
+        }
+
+        await ParticipantSessionBinding.FollowEnrollmentAsync(_dbContext, exerciseId, accountId, now, cancellationToken);
+        await _dbContext.Entry(session).ReloadAsync(cancellationToken);
     }
 
     /// <summary>
