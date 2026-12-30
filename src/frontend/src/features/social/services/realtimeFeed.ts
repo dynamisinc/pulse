@@ -46,7 +46,8 @@
  *   Unlike every other push here it is heard whether or not the feed is STARTED. The feed runs only
  * while a screen streams posts; the server says a removal once, and what this tab holds outlives
  * those screens (the participant's own posts, cached profile pages) or never had one (a post in a
- * news story, a read-only observer's feed). So it must be heard on every channel (#462).
+ * news story, a read-only observer's feed). So it must be heard on every channel (#462). The
+ * subscription is passive: it never causes a connection on a page that has no use for one.
  *   A removal is a push-only fact: while the connection is down there is no `PostRemoved`, and what
  * that misses `removalCatchUp` (wired at the bottom too) finds once it is back.
  *
@@ -509,7 +510,7 @@ class RealtimeFeedController implements SessionResettableFeed {
       } catch {
         // Isolated: one consumer's failure must not starve the others.
       }
-    })
+    }, { passive: true })
   }
 
   subscribePinChanged(handler: PostPinChangedHandler): () => void {
@@ -886,7 +887,7 @@ realtimeFeed.subscribeEdited(event => {
 })
 // Every valid `PostEngagementChanged` from the default source lands in the version-gated counts
 // store every post card reads (`usePostCounts`), so feed, thread, profile and Pinned cards all
-// move without a reload. Wired here for the same reason as the removal store above: an isolated
+// move without a reload. Wired here for the same reason as the removal store below: an isolated
 // `createRealtimeFeed()` in a test never writes to global state.
 defaultEngagementChangeSource.subscribeEngagementChanged(({ postId, counts, version }) => {
   postCountsStore.apply(postId, counts, version)
@@ -903,7 +904,7 @@ if (!USE_MOCK_DATA) {
   // Every valid `PostRemoved` is recorded in the session's removed-post store (C5), the one place
   // every surface learns that a post must go. For the life of the page, whatever channel is open
   // (module header). Wired here, not in the controller, so an isolated `createRealtimeFeed()` in a
-  // test never writes to global state. It opens no connection: whoever starts the shared one does.
+  // test never writes to global state.
   realtimeFeed.subscribeRemoved(({ postId }) => removedPosts.add(postId))
   // It is never replayed: ask which held posts went while it could not arrive.
   const catchUp = createRemovalCatchUp({

@@ -7,6 +7,7 @@
  * would otherwise bring the post back. Live build: the real Social channel, stores and shared
  * connection over a fake hub, and a scripted API. The connection is open throughout, as the shell
  * keeps it. The "return" tests also fail if the post is in the document at ANY moment after it.
+ * The feed, threads and notifications read again on return: their tests only guard that.
  */
 import { useEffect } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -42,6 +43,8 @@ const { ShellContextProvider } = await import('@/features/participant-shell/moun
 const { SocialChannel } = await import('@/features/social')
 const { ownPostStore } = await import('@/features/social/services/ownPostStore')
 const { removedPosts } = await import('@/features/social/services/removedPosts')
+
+const openedByLoading = transport.fakes.length
 
 const persona = (id: string, handle: string, displayName: string) => ({
   id, exerciseId: 'ex-1', displayName, handle, kind: 'human', verified: false, initials: 'XX',
@@ -195,6 +198,10 @@ afterEach(async () => {
   clearTokens()
   localStorage.clear()
   vi.restoreAllMocks()
+})
+
+it('loading the app asks for no connection: a page without live data has none', () => {
+  expect(openedByLoading).toBe(0)
 })
 
 it('the feed: somebody else\'s post', () => awayAndBack('/home', 'theirs', 'kept'))

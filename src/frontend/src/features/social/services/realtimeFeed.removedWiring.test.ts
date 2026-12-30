@@ -4,7 +4,8 @@
  * The app-wide `realtimeFeed` singleton is wired to the session's `removedPosts` store
  * (demo-polish C5, story 22): a valid `PostRemoved { postId }` on the SHARED connection records
  * the id, a malformed one records nothing - which is what `<Feed>` and the Explore baseline
- * react to - whether or not the feed is started. An isolated `createRealtimeFeed()` (the unit tests' kind) writes to NO global state.
+ * react to - whether or not the feed is started. An isolated `createRealtimeFeed()` (the unit
+ * tests' kind) writes to NO global state.
  *
  * The shared connection is replaced by a controllable fake at the module boundary
  * (`@/core/realtime/connection`); everything else is real.
