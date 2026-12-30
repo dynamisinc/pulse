@@ -148,12 +148,32 @@ function marked(row: TimelineRow, causes: readonly TimelineRow[]): TimelineRow {
   return result
 }
 
-/** Folds a newest-page read into what is held. `trim: false` leaves the cap for later. */
-export function mergeNewestPage(
-  held: TimelineFeed | undefined,
-  page: TimelinePage,
-  { trim = true }: { trim?: boolean } = {},
+/** `feed` with every note row among `rows` that is not in `before` counted as the reader's own. */
+export function ownNewNotes(
+  feed: TimelineFeed,
+  rows: readonly TimelineRow[],
+  before: ReadonlySet<string>,
 ): TimelineFeed {
+  const added = rows.filter(row => row.kind === 'note' && !before.has(row.id))
+  if (added.length === 0) return feed
+  return { ...feed, ownIds: new Set([...feed.ownIds, ...added.map(row => row.id)]) }
+}
+
+/**
+ * Folds a newest-page read into what is held. `trim: false` leaves the cap for later.
+ * `notesBeforeSave` is given after a save with no answer: a note row not in it is the reader's own.
+ */
+export function mergeNewestPage(
+  previous: TimelineFeed | undefined,
+  page: TimelinePage,
+  { trim = true, notesBeforeSave }: {
+    trim?: boolean
+    notesBeforeSave?: ReadonlySet<string>
+  } = {},
+): TimelineFeed {
+  const held = previous && notesBeforeSave
+    ? ownNewNotes(previous, page.items, notesBeforeSave)
+    : previous
   if (held === undefined) {
     return {
       items: page.items,

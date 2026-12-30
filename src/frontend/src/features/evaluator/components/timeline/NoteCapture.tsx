@@ -29,8 +29,10 @@ export interface NoteCaptureProps {
   fieldRef: RefObject<HTMLTextAreaElement | null>
   onCancel: () => void
   onSaved: (id: string) => void
+  /** As a save starts: the note rows already on the timeline. */
+  onSaveStart: () => ReadonlySet<string>
   /** A save got no answer, or a gateway's: re-read the timeline, in case it was saved. */
-  onUnconfirmed: () => void
+  onUnconfirmed: (notesBefore: ReadonlySet<string>) => void
 }
 
 export function NoteCapture({
@@ -38,6 +40,7 @@ export function NoteCapture({
   fieldRef,
   onCancel,
   onSaved,
+  onSaveStart,
   onUnconfirmed,
 }: NoteCaptureProps) {
   const [category, setCategory] = useState<NoteCategory>(DEFAULT_NOTE_CATEGORY)
@@ -48,8 +51,11 @@ export function NoteCapture({
     mutationFn: createNote,
     // Offline it must fail, not pause on "Saving…" with Cancel and Esc ignored.
     networkMode: 'always',
+    onMutate: () => onSaveStart(),
     onSuccess: onSaved,
-    onError: error => { if (isLostResponse(error)) onUnconfirmed() },
+    onError: (error, _draft, notesBefore) => {
+      if (isLostResponse(error) && notesBefore) onUnconfirmed(notesBefore)
+    },
     onSettled: () => { sending.current = false },
   })
 

@@ -14,8 +14,10 @@
  *    A superseded poll (Retry cancels the one in flight) is aborted and reports nothing.
  *  - `noteSaved` (evaluator-tools 02) re-reads at once: a poll already in flight is cancelled, so
  *    it cannot miss the new row, and the row is never held back as "new". Rows merge by id.
- *  - `rereadNotes` does the same after a save that got no answer: any note row it brings in is
- *    shown at once, since it may be the reader's own.
+ *  - `rereadNotes` does the same after a save that got no answer. It takes the note ids held when
+ *    the save STARTED (`noteIds`): every note row not among them, whether a poll brought it in
+ *    while the save waited or the re-read does, may be the reader's own, so it is shown at once
+ *    and not announced as new.
  *  - Exercise isolation (XC-001): `exerciseId` is in the query key (never in the request) and
  *    nothing is cached past unmount (`gcTime: 0`), so a new scope starts from nothing.
  */
@@ -27,6 +29,7 @@ import {
   appendEarlierPage,
   capFeed,
   mergeNewestPage,
+  ownNewNotes,
   type TimelineFeed,
 } from '../services/timelineFeed'
 import { fetchTimeline, type TimelineQuery } from '../services/timelineService'
@@ -46,8 +49,10 @@ export interface UseTimelineEventsResult {
   trim: () => void
   /** Shows a just-saved note (by row id) without waiting for the next poll. */
   noteSaved: (id: string) => Promise<void>
-  /** Re-reads after a save with no answer, showing any new note rows. */
-  rereadNotes: () => Promise<void>
+  /** The note rows held now: taken as a save starts. */
+  noteIds: () => ReadonlySet<string>
+  /** Re-reads after a save with no answer, showing every note row not in `before`. */
+  rereadNotes: (before: ReadonlySet<string>) => Promise<void>
   isLoadingEarlier: boolean
   isEarlierError: boolean
 }
@@ -68,6 +73,8 @@ export function useTimelineEvents(
   const [pollFailed, setPollFailed] = useState<Readonly<Record<string, boolean>>>({})
   const [earlier, setEarlier] = useState<Readonly<Record<string, EarlierStatus>>>({})
   const inFlight = useRef(new Set<string>())
+  // Set by `rereadNotes` until a newest-page read has been merged with it.
+  const unconfirmed = useRef<ReadonlySet<string> | null>(null)
   const holdingRef = useRef(holding)
   useEffect(() => {
     holdingRef.current = holding
@@ -82,8 +89,11 @@ export function useTimelineEvents(
         signal.throwIfAborted()
         setPollFailed(failed => ({ ...failed, [scopeKey]: false }))
         // Read what is held AFTER the request, so a "Load earlier" that landed meanwhile is kept.
+        const notesBeforeSave = unconfirmed.current
+        unconfirmed.current = null
         return mergeNewestPage(client.getQueryData<TimelineFeed>(queryKey), page, {
           trim: !holdingRef.current,
+          ...(notesBeforeSave ? { notesBeforeSave } : {}),
         })
       } catch (error) {
         if (!signal.aborted) setPollFailed(failed => ({ ...failed, [scopeKey]: true }))
@@ -139,19 +149,21 @@ export function useTimelineEvents(
     await client.refetchQueries(scope)
   }, [client, exerciseId])
 
-  const rereadNotes = useCallback(async () => {
-    const scope = { queryKey: [TIMELINE_QUERY_KEY, exerciseId] }
-    const noteIds = () => client.getQueriesData<TimelineFeed>(scope).flatMap(
+  const noteIds = useCallback((): ReadonlySet<string> => new Set(
+    client.getQueriesData<TimelineFeed>({ queryKey: [TIMELINE_QUERY_KEY, exerciseId] }).flatMap(
       ([, held]) => held?.items.filter(row => row.kind === 'note').map(row => row.id) ?? [],
-    )
-    const before = new Set(noteIds())
+    ),
+  ), [client, exerciseId])
+
+  const rereadNotes = useCallback(async (before: ReadonlySet<string>) => {
+    const scope = { queryKey: [TIMELINE_QUERY_KEY, exerciseId] }
     await client.cancelQueries(scope)
-    await client.refetchQueries(scope)
-    const added = noteIds().filter(id => !before.has(id))
-    if (added.length === 0) return
+    // A poll may already have brought the note in while the save waited.
     client.setQueriesData<TimelineFeed>(scope, held => (
-      held && { ...held, ownIds: new Set([...held.ownIds, ...added]) }
+      held && ownNewNotes(held, held.items, before)
     ))
+    unconfirmed.current = before
+    await client.refetchQueries(scope)
   }, [client, exerciseId])
 
   const { refetch } = query
@@ -169,6 +181,7 @@ export function useTimelineEvents(
     loadEarlier,
     trim,
     noteSaved,
+    noteIds,
     rereadNotes,
     isLoadingEarlier: earlier[scopeKey] === 'loading',
     isEarlierError: earlier[scopeKey] === 'error',

@@ -197,7 +197,7 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   }, [openCapture, timeZone])
 
   const {
-    feed, isLoading, isError, retry, loadEarlier, trim, noteSaved, rereadNotes,
+    feed, isLoading, isError, retry, loadEarlier, trim, noteSaved, noteIds, rereadNotes,
     isLoadingEarlier, isEarlierError,
   } = useTimelineEvents(query, holding)
   const {
@@ -322,7 +322,8 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
             setSavedNotice(capture.key)
             void noteSaved(id)
           }}
-          onUnconfirmed={() => void rereadNotes()}
+          onSaveStart={noteIds}
+          onUnconfirmed={before => void rereadNotes(before)}
         />
       )}
 

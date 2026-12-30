@@ -176,6 +176,7 @@ describe('NoteCapture', () => {
   it.each([
     [404, '', 'that post could not be found'],
     [400, { title: 'One or more validation errors occurred.' }, 'did not accept this note'],
+    [500, '', 'Could not save the note'],
   ])('shows a %i as an alert and keeps the text', async (status, data, message) => {
     post.mockRejectedValueOnce(
       new AxiosError('refused', 'ERR_BAD_REQUEST', undefined, null, {
@@ -323,6 +324,28 @@ describe('NoteCapture', () => {
     )
     expect(await screen.findByTestId('timeline-row-note:n1')).toBeInTheDocument()
     expect(field()).toHaveValue('Saved body')
+    // It may be the reader's own note: not announced as a new event.
+    expect(screen.getByTestId('timeline-announcer')).not.toHaveTextContent('new event')
+  })
+
+  it('shows a note a poll brought in while the unanswered save was waiting', async () => {
+    let fail: (reason: unknown) => void = () => {}
+    post.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    const { user } = await renderExplorer()
+    // From a row, so the list is holding arrivals.
+    await user.click(rowButton('b'))
+    await user.type(field(), 'Saved body{Enter}')
+
+    items = [noteRow, ...items]
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    expect(await screen.findByRole('button', { name: '1 new' })).toBeInTheDocument()
+    expect(screen.queryByTestId('timeline-row-note:n1')).not.toBeInTheDocument()
+
+    fail(new AxiosError('timeout of 20000ms exceeded', 'ECONNABORTED'))
+    expect(await screen.findByTestId('timeline-row-note:n1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '1 new' })).not.toBeInTheDocument()
+    focusManager.setFocused(undefined)
   })
 
   it('treats a 504 like no answer: may have been saved, and re-reads', async () => {
