@@ -326,6 +326,39 @@ describe('your drafts on the wire', () => {
     expect(screen.queryByTestId('press-drafts-error')).toBeNull()
   }, 10_000)
 
+  it('reads afresh when someone becomes an author after mount, even over a fresh cache', async () => {
+    // The app's default staleTime (60 s) would call a cached list fresh; the orgs arrive late.
+    const STALE = draft({ id: 'draft-stale', headline: 'Cached before they were an author' })
+    const real = api.get.bind(api)
+    let letOrgs = () => {}
+    let letDrafts = () => {}
+    const orgsHeld = new Promise<void>(resolve => { letOrgs = resolve })
+    const draftsHeld = new Promise<void>(resolve => { letDrafts = resolve })
+    const get = vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url === '/press/orgs') return orgsHeld.then(() => real(url, config))
+      if (isDraftRead(url, config)) return draftsHeld.then(() => ok([SHELTER])) as never
+      return real(url, config)
+    })
+    const { client } = mountPress('/press')
+    client.setDefaultOptions({ queries: { retry: false, staleTime: 60_000 } })
+    act(() => {
+      client.setQueryData(['press', 'ex-1', 'drafts'], [STALE])
+    })
+    await screen.findAllByTestId('release-row')
+    expect(screen.queryByTestId('press-drafts')).toBeNull()
+
+    letOrgs()
+    const section = await screen.findByRole('region', { name: 'Your drafts' })
+    await waitFor(() => expect(draftReads(get)).toBe(1))
+    // The rows cached before they were an author are not shown while the fresh read runs.
+    expect(within(section).getByText('Finding your drafts')).toBeTruthy()
+    expect(screen.queryByText(STALE.headline)).toBeNull()
+
+    letDrafts()
+    expect(await screen.findByRole('link', { name: SHELTER.headline })).toBeTruthy()
+    expect(screen.queryByText(STALE.headline)).toBeNull()
+  })
+
   it('is axe clean with drafts listed', async () => {
     stubDrafts(() => ok([SHELTER, UNTITLED]))
     const { container } = mountPress('/press')

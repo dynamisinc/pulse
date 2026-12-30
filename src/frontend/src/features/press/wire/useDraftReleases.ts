@@ -12,10 +12,15 @@
  * is said again. Keyed by exercise (XC-001), never sent.
  *
  * FRESHNESS, as the wire list itself (`useContentList`): the list is read again on every mount,
- * and the CACHED rows are not shown meanwhile. Until a read that settled after this mount has
+ * and the CACHED rows are not shown meanwhile. Until a read that landed after this mount has
  * SUCCEEDED the hook is `loading`, or `error` if that read failed. Once confirmed, the rows stay
  * through background reads, failed ones included. A write in this tab that moves a release out
  * of draft (`data/draftCache`) drops its row from the cache at once.
+ *
+ * The confirmation is keyed by exercise AND authorship: when someone becomes an author after
+ * mount (their orgs arrive, or come back), confirmation starts over, and `staleTime: 0` makes
+ * enabling the query always read, even while the app's default (60 s) would call the cache
+ * fresh. Without both, the section could wait on `loading` forever, or show rows cached before.
  *
  * Newest SAVE first (`savedScenarioTime`, else `updatedScenarioTime`; a draft with neither goes
  * last, in the server's order).
@@ -24,7 +29,7 @@
  */
 
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/core/services/api'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useCanWrite } from '@/features/participant-shell/writeGate'
@@ -91,26 +96,47 @@ export function useDraftReleases(): DraftReleasesState {
   const canWrite = useCanWrite()
   const membership = useReleaseOrgs()
   const author = canWrite && membership.status === 'ready'
-  const query = useQuery({
-    queryKey: pressDraftsKey(exerciseId),
+  const queryClient = useQueryClient()
+  const queryKey = pressDraftsKey(exerciseId)
+  // Every field used below is read here, up front: React Query re-renders only for fields read,
+  // and the gate needs a re-render when a read lands even while it shows no rows.
+  const { data, isSuccess, isError, isFetching, error, refetch } = useQuery({
+    queryKey,
     queryFn: ({ signal }) => fetchDraftReleases(signal),
     enabled: author,
     refetchOnMount: 'always',
+    // Enabling the query later (the orgs arrived) always reads, whatever the app default.
+    staleTime: 0,
     retry: (count, error) => count < 2 && !isDenied(error),
   })
-  // Confirmed once a read that settled after this mount succeeded; it then stays confirmed.
-  const [confirmed, setConfirmed] = useState(false)
-  if (!confirmed && query.isFetchedAfterMount && query.isSuccess) setConfirmed(true)
-  const shown = confirmed || (query.isFetchedAfterMount && query.isSuccess)
+
+  // The freshness gate. It starts (again) on mount and whenever the exercise or authorship
+  // changes, at the cache's current data-write count; it confirms on the first successful
+  // write after that, and then stays confirmed until it starts again.
+  // NOTE: `dataUpdateCount` (like `isFetchedAfterMount`) also counts `setQueryData` writes, not
+  // only server reads. Today the only same-page writer is `data/draftCache`'s `dropDraft`, which
+  // runs on the composer, not while this hook waits. A future write to this key on the wire
+  // while the gate waits would confirm the cached rows early: keep such writes off this page,
+  // or make them invalidate only.
+  const writes = queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0
+  const gateKey = `${exerciseId}|${author}`
+  const [gate, setGate] = useState({ key: gateKey, baseline: writes, confirmed: false })
+  if (gate.key !== gateKey) {
+    setGate({ key: gateKey, baseline: writes, confirmed: false })
+  } else if (!gate.confirmed && isSuccess && writes > gate.baseline) {
+    setGate({ ...gate, confirmed: true })
+  }
+  const shown = gate.key === gateKey
+    && (gate.confirmed || (isSuccess && writes > gate.baseline))
 
   const mine = new Set(membership.orgs.map(o => o.personaId))
   const drafts = author && shown
-    ? newestSavedFirst((query.data ?? [])
+    ? newestSavedFirst((data ?? [])
       .filter(r => r.state === 'draft' && mine.has(r.orgPersonaId)))
     : []
   let status: DraftReleasesState['status'] = 'loading'
-  if (!author || (query.isError && isDenied(query.error))) status = 'hidden'
+  if (!author || (isError && isDenied(error))) status = 'hidden'
   else if (shown) status = 'ready'
-  else if (query.isError && !query.isFetching) status = 'error'
-  return { status, drafts, orgs: membership.orgs, refetch: query.refetch }
+  else if (isError && !isFetching) status = 'error'
+  return { status, drafts, orgs: membership.orgs, refetch }
 }

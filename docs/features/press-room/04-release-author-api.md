@@ -179,11 +179,11 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - `boilerplate` and `crossPost` are carried forward from the stored payload; the outlet never moves; another granted org in
   the body is 400, an ungranted one 404.
 - `lastEditedBy` is the display name of the latest revision's human (else the creator) among the exercise's accounts; a
-  staff editor reads as null.
-- `savedScenarioTime` (additive, press fault F3, 12/30) is when the release was last saved, in scenario time: the latest
-  revision's time, else the creation. Autosaves within the 60 s coalescing window do not move it, so it can trail the true
-  last save by up to the window. A draft has no `updatedScenarioTime`, so the wire's "Your drafts" rows read this. `returnNote` is null until story 06. `revisions` lists visible revisions only (edits are not
+  staff editor reads as null. `returnNote` is null until story 06. `revisions` lists visible revisions only (edits are not
   visible revisions in the foundation).
+- `savedScenarioTime` (additive, press fault F3, 12/30): the last save in scenario time (latest revision, else creation),
+  read by the wire's "Your drafts". Autosaves within the 60 s wall-clock coalescing window do not move it, so in scenario
+  time it can trail the true last save by longer than 60 s.
 - `AddPress()` replaces `IDocumentUploadAuthorizer` with `PressDocumentUploadAuthorizer`, and guards the rate-limit policy
   against a second `AddPress()`.
 

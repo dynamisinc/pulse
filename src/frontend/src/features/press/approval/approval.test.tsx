@@ -301,6 +301,15 @@ describe('approve = one confirm', () => {
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
   })
 
+  it('F3: an approver\u2019s decision reads "Your drafts" again', async () => {
+    const { client } = review()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await userEvent.click(await approveButton())
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
+    await screen.findByTestId('review-result')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'drafts'] })
+  })
+
   it('states the author\u2019s embargo time and embargoes on approval', async () => {
     await submit(RETURNED, { scenarioTime: '2026-12-02T13:00:00-05:00' }, 'schedule')
     mountAt(`/press/approvals/${RETURNED}`)
@@ -694,6 +703,16 @@ describe('the author sees the return', () => {
     expect(screen.queryByRole('heading', { name: 'Pending approval' })).toBeNull()
     expect(screen.getByTestId('composer-live').textContent)
       .toContain('Returned for revision by Chief Alana Pierce.')
+  })
+
+  it('F3: the followed decision settles "Your drafts" (the wire record\u2019s catch-up)', async () => {
+    const { client } = mountAt(`/press/compose/${PENDING}`)
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await decideInMock(PENDING, 'return', { note: 'Add the detour.' })
+    await act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'audit'] }))
+    await banner()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'drafts'] })
   })
 })
 

@@ -183,9 +183,10 @@ export interface ReleaseAuthorDto {
   readonly updatedScenarioTime: string | null
   /**
    * When the release was last saved (scenario time; press fault F3): its latest
-   * revision, else its creation. Autosaves within the server's 60 s coalescing
-   * window fold into one revision without moving its time, so this is the first
-   * save in such a burst. A draft has one; `updatedScenarioTime` does not.
+   * revision, else its creation. Autosaves within the server's coalescing
+   * window (60 s of WALL clock) fold into one revision without moving its time,
+   * so this is the first save in such a burst; in scenario time the lag can be
+   * longer than 60 s. A draft has one; `updatedScenarioTime` does not.
    * Null when the server could not read it, or predates the field (the read fills null).
    */
   readonly savedScenarioTime: string | null

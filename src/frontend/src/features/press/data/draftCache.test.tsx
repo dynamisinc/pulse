@@ -12,7 +12,7 @@ import { MOCK_PUBLISHED_RELEASE_AUTHOR, MOCK_RETURNED_RELEASE_AUTHOR } from '../
 import { installComposerHarness } from '../composer/sheet/testing/composerTestUtils'
 import { dropDraft, refreshDrafts, settleDraft } from './draftCache'
 import { pressDraftsKey } from './pressKeys'
-import { useDeleteRelease } from './useRelease'
+import { useDeleteRelease, useSaveRelease } from './useRelease'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'UTC' }),
@@ -62,6 +62,17 @@ describe('the drafts cache', () => {
     dropDraft(client, 'ex-1', 'a')
     refreshDrafts(client, 'ex-1')
     expect(client.getQueryData(KEY)).toBeUndefined()
+  })
+
+  it('a save reads the drafts list again (a new draft, or a returned one saved back)', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ data: draft('c'), status: 201 })
+    const { client, invalidate } = seeded()
+    const wrapper = ({ children }: { readonly children: ReactNode }) =>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useSaveRelease(), { wrapper })
+    await act(() => result.current.mutateAsync({ id: null, body: {} as never }))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: KEY })
+    expect(ids(client)).toEqual(['a', 'b'])
   })
 
   it('a delete drops the draft and reads the list again', async () => {
