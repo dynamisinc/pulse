@@ -122,10 +122,15 @@ describe('ChangePersonaAction', () => {
     expect(onReport).not.toHaveBeenCalled()
   })
 
-  it('is not offered on a disabled row', async () => {
-    renderWithProviders(<LiveRow id={JORDAN} />)
-    await screen.findByRole('group', { name: 'Actions for Jordan Pike' })
-    expect(screen.queryByRole('button', { name: /change persona/i })).not.toBeInTheDocument()
+  it('works on a disabled row, and says they stay disabled', async () => {
+    const { user, dialog, select } = await openDialog(JORDAN, 'Jordan Pike')
+    expect(dialog).toHaveTextContent('Jordan Pike stays disabled')
+
+    await user.selectOptions(select, 'FairhavenWater')
+    await user.click(within(dialog).getByRole('button', { name: 'Change persona' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(changePersona).toHaveBeenCalledExactlyOnceWith(JORDAN, { personaHandle: 'FairhavenWater' })
   })
 
   it('says when a persona is shared, and when it leaves the AI cast', () => {

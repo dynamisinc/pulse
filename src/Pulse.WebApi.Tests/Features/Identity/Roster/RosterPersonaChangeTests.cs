@@ -9,9 +9,12 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Roster;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.PersonalLinks;
@@ -120,6 +123,64 @@ public sealed class RosterPersonaChangeTests
         (await PersonalLinkSeed.ReadSessionAsync(_fixture, behind.Id)).PersonaId.Should().Be(orgId);
         await using var read = _fixture.CreateContext(Scope(world));
         (await read.TelemetryEvents.CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>The sign-in read the account, then staff changed the persona, then the session was saved.</summary>
+    [RequiresDockerFact]
+    public async Task ASignInThatReadTheOldPersona_StillEndsUpOnTheNewOne()
+    {
+        var world = await RosterSeed.ExerciseAsync(_fixture);
+        var orgId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM");
+        var account = await RosterSeed.AccountAsync(_fixture, world.ExerciseId, "rchen", "Riley Chen");
+        await using var signIn = _fixture.CreateContext(Scope(world));
+        var stale = await signIn.Accounts.Include(a => a.Enrollment).SingleAsync(a => a.Id == account.Id);
+
+        await using (var harness = RosterHarness.For(_fixture, world))
+        {
+            (await harness.Service.ChangePersonaAsync(account.Id, new RosterPersonaChangeBody { PersonaHandle = "FulcoEM" }))
+                .Body!.SessionsMoved.Should().Be(0);
+        }
+
+        var issuer = new SessionIssuer(
+            signIn,
+            Options.Create(new SessionOptions()),
+            new ExerciseFactsReader(signIn),
+            Options.Create(new EasyLoginOptions()),
+            TimeProvider.System,
+            NullLogger<SessionIssuer>.Instance);
+        var issued = await issuer.IssueAsync(ParticipantSessionRequests.For(stale, world.ExerciseId));
+
+        (issued.Session.PersonaId, issued.Session.Role).Should().Be((orgId, "pio"));
+        (await PersonalLinkSeed.ReadSessionAsync(_fixture, issued.Session.Id)).PersonaId.Should().Be(orgId);
+    }
+
+    /// <summary>Whichever of several changes at once lasts, the roster and the open session name the same persona.</summary>
+    [RequiresDockerFact]
+    public async Task ChangesAtTheSameMoment_LeaveTheSessionOnThePersonaTheRosterShows()
+    {
+        var world = await RosterSeed.ExerciseAsync(_fixture);
+        string[] handles = ["FulcoEM", "KestrelWater", "HarborNews", "CityHall"];
+        foreach (var handle in handles)
+        {
+            await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, handle);
+        }
+
+        var account = await RosterSeed.AccountAsync(_fixture, world.ExerciseId, "rchen", "Riley Chen");
+        var live = await PersonalLinkSeed.ParticipantSessionAsync(_fixture, world.ExerciseId, account.Id);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var results = await Task.WhenAll(handles.Select(async handle =>
+            {
+                await using var harness = RosterHarness.For(_fixture, world);
+                return await harness.Service.ChangePersonaAsync(account.Id, new RosterPersonaChangeBody { PersonaHandle = handle });
+            }));
+            results.Should().OnlyContain(result => result.Outcome == RosterOutcome.Ok);
+
+            await using var read = _fixture.CreateContext(Scope(world));
+            var held = (await read.Enrollments.SingleAsync(e => e.Id == account.EnrollmentId)).PersonaId;
+            (await PersonalLinkSeed.ReadSessionAsync(_fixture, live.Id)).PersonaId.Should().Be(held);
+        }
     }
 
     [RequiresDockerFact]

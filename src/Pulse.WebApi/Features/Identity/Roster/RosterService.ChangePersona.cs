@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.Identity.Roster;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 
@@ -19,9 +20,9 @@ public sealed partial class RosterService
 
     /// <summary>Moves one participant to another persona and carries their open sessions over.</summary>
     /// <remarks>
-    /// The new persona is committed BEFORE the sessions are read, so a sign-in racing this change either reads the new
-    /// persona or has committed its session in time to be moved (the order <c>ParticipantAccessService.DisableAsync</c>
-    /// uses). Sessions are moved on a repeat too: a request that failed between the two steps is repaired by asking again.
+    /// Two steps, in this order, each under the enrollment's row lock: the new persona is committed, then the sessions are
+    /// set to what the enrollment holds (<see cref="ParticipantSessionBinding"/> says why no sign-in or second change can
+    /// slip between them). Sessions are moved on a repeat too, so a request that failed in between is repaired by asking again.
     /// </remarks>
     /// <param name="accountId">The participant's account id. Another exercise's id is not found, like an unknown one.</param>
     /// <param name="request">The target persona.</param>
@@ -47,6 +48,9 @@ public sealed partial class RosterService
         {
             return RosterPersonaChangeResult.Failed(RosterOutcome.Invalid, PersonaTargetMessage);
         }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await ParticipantSessionBinding.LockEnrollmentAsync(_dbContext, caller.ExerciseId, accountId, cancellationToken);
 
         // The central filter confines this to the resolved exercise; a staff account is not a roster entry.
         var account = await _dbContext.Accounts
@@ -104,11 +108,17 @@ public sealed partial class RosterService
                 return RosterPersonaChangeResult.Failed(RosterOutcome.Conflict, ConcurrentChangeMessage);
             }
 
+            await transaction.CommitAsync(cancellationToken);
+
             // After the commit: a running loop stops voicing the persona on its next tick.
             _castSwitch.ExcludeLive(caller.ExerciseId, persona.Id);
         }
 
-        var sessionsMoved = await MoveSessionsAsync(caller.ExerciseId, account.Id, persona.Id, role, now, cancellationToken);
+        // Ends the first step when it had nothing to write; after a commit this does nothing.
+        await transaction.DisposeAsync();
+
+        var sessionsMoved = await ParticipantSessionBinding.FollowEnrollmentAsync(
+            _dbContext, caller.ExerciseId, account.Id, now, cancellationToken);
 
         return RosterPersonaChangeResult.Changed(new RosterPersonaChangeDto
         {
@@ -170,36 +180,6 @@ public sealed partial class RosterService
         _dbContext.Personas.Add(created);
         account.CitizenPersonaId = created.Id;
         return created;
-    }
-
-    /// <summary>
-    /// Points every session of this participant that is still usable at the new persona, so their next post carries it
-    /// without signing in again. The server attributes a post from the session, never from the request.
-    /// </summary>
-    private async Task<int> MoveSessionsAsync(
-        Guid exerciseId, Guid accountId, Guid personaId, string role, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        // Session is NOT IExerciseScoped: the ExerciseId predicate is the isolation here, not a style point.
-        var live = await _dbContext.Sessions
-            .Where(s => s.ExerciseId == exerciseId
-                && s.AccountId == accountId
-                && s.RevokedAt == null
-                && (s.ExpiresAt > now || s.RefreshExpiresAt > now)
-                && (s.PersonaId != personaId || s.Role != role))
-            .ToListAsync(cancellationToken);
-
-        foreach (var session in live)
-        {
-            session.PersonaId = personaId;
-            session.Role = role;
-        }
-
-        if (live.Count > 0)
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
-
-        return live.Count;
     }
 }
 

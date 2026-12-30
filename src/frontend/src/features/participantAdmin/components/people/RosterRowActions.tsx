@@ -235,9 +235,7 @@ export function RosterRowActions({ entry, onReport, timeZone }: RosterRowActions
             </CobraLinkButton>
           )
         })}
-        {entry.access === 'enabled'
-          ? <ChangePersonaAction entry={entry} onReport={onReport} />
-          : null}
+        <ChangePersonaAction entry={entry} onReport={onReport} />
         {/* #576: reset link / temporary password (their own dialog and secret handling). */}
         <RosterCredentialActions entry={entry} timeZone={timeZone} />
       </Box>

@@ -31,12 +31,15 @@ export function consequenceText(entry: RosterEntryDto): string {
   const { name, persona, liveSessions } = entry
   const now = persona === undefined
     ? `${name} has no persona and cannot post yet.`
-    : `${name} posts as @${persona.handle} now. Posts already made stay under @${persona.handle}.`
+    : `${name}'s persona is @${persona.handle} now. Posts already made stay under @${persona.handle}.`
   const session = liveSessions > 0
     ? ` ${name} stays signed in, and the next post carries the new persona. Ask them to reload the`
       + ' page so their own screen shows it too.'
     : ''
-  return now + session
+  const access = entry.access === 'disabled'
+    ? ` ${name} stays disabled, and has the new persona if you enable them again.`
+    : ''
+  return now + session + access
 }
 
 /** What choosing this persona also does, if anything. */
