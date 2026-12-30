@@ -125,9 +125,10 @@ export interface RealtimeConnection {
    * Registers `handler` for a hub event. Returns an idempotent unsubscribe.
    * Adding a handler never opens a new connection — it attaches to the shared one.
    *
-   * `passive`: hears the event whenever a connection is up, but is no reason to have one. It never
-   * counts as "somebody is subscribed" when this module decides whether to (re)connect by itself.
-   * For a handler that lives as long as the page, whatever is on screen.
+   * `passive`: hears the event whenever a connection is up, but is no reason to have one: it is
+   * not counted as "somebody is subscribed" when this module decides whether to keep trying, or to
+   * start again after a refused exercise switch. For a handler that lives as long as the page,
+   * whatever is on screen.
    */
   subscribe(
     eventName: string,
