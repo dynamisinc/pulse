@@ -131,8 +131,9 @@ the client-IP limits stay as they are, which removes most of the work and risk t
 | **Front Door in front of the site** | Supported [7] | Managed wildcard certificates need a manual DNS step at each renewal. One kept in Key Vault is picked up within 72 hours of renewal [7] | 100 per profile (Standard) [14] | About $44 plus usage |
 
 Static Web Apps is enough for about five exercises and then stops, so it does not reach the goal. Tom decided on 29 Oct to
-choose at build. On today's facts App Service looks the better fit: it adds no new service. The renewal job and its owner
-are the open point for both.
+choose at build. On today's facts App Service looks the better fit: it adds no new service. **It is built and switched off
+(30 Dec 2026):** the site host, the infrastructure and the renewal job are in
+[`EXERCISE-SITES-RUNBOOK.md`](EXERCISE-SITES-RUNBOOK.md). Switching it on needs the owner's yes, per environment.
 
 **One wildcard cannot serve two environments.** `*.pulse.cobrasoftware.com` points at one place, and a wildcard certificate
 covers one level only. If UAT and a later production both need slug addresses, one of them needs its own base domain, for
