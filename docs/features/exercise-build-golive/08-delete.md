@@ -27,10 +27,13 @@ Staff world; COBRA type-to-confirm. Paths: `Features/ExerciseLifecycleAdmin/Exer
 
 As built (#581): `POST /api/org/exercises/{exerciseId}/delete` with `{ confirmName }`.
 `ExerciseRowSet` reads the table list and the delete order from the EF model, and a test fails when a
-new exercise-owned table is not covered. Blobs are deleted after the commit, best effort: a failure
-is logged and leaves an unreachable file, never a half-deleted exercise. A caller whose own session is
+new exercise-owned table is not covered. The delete writes a `DeletedExercises` row in its own
+transaction, and `DeletedExerciseCleaner` removes the files under the exercise's prefix afterwards,
+retrying until storage confirms it. It runs once more an hour later, for an upload that was still
+streaming during the delete. The name, the state, the caller's session and their planner role are all
+read under the caller's and the exercise's row locks. A caller whose own session is
 inside the exercise is refused (409 `signed-in-to-it`), since the delete would remove that session.
-The dialog points to archiving once the exercise has ended, because archive from Build does not exist.
+A Build row that has run (`hasRun`) offers Archive instead of Delete.
 
 ## Dependencies
 Wave A3, after A1 and 07 shares the transaction/outbox helper (build the helper in 07 or a shared file owned by 07; serial edge on that file).

@@ -52,6 +52,11 @@ export interface OrgExercise {
    * backend that predates the field; when absent the row actions fall back to "org admin only".
    */
   readonly canManage?: boolean
+  /**
+   * Whether it has ever been live. In Build it decides the action: one that never ran is deleted,
+   * one that ran (and was reset) is archived. Absent from an older backend.
+   */
+  readonly hasRun?: boolean
 }
 
 /**

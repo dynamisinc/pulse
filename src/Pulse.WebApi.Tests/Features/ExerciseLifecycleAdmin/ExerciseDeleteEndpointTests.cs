@@ -1,17 +1,24 @@
 namespace Pulse.WebApi.Tests.Features.ExerciseLifecycleAdmin;
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
+using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Social.AvatarLibrary;
 using Xunit;
 
 /// <summary>
@@ -119,6 +126,19 @@ public sealed class ExerciseDeleteEndpointTests
                 TimeZone = "UTC",
                 Status = "build",
             });
+            await write.SaveChangesAsync();
+        }
+
+        // Same organization, but not their exercise: the same bare 404 as another customer's.
+        using (var notTheirs = await DeleteAsync(client, second, "Made by mistake"))
+        {
+            notTheirs.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await notTheirs.Content.ReadAsStringAsync()).Should().BeEmpty();
+            (await ExistsAsync(second)).Should().BeTrue();
+        }
+
+        await using (var write = _fixture.CreateContext())
+        {
             write.Enrollments.Add(new Enrollment
             {
                 Id = Guid.NewGuid(),
@@ -150,6 +170,82 @@ public sealed class ExerciseDeleteEndpointTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "{0}", role);
             (await ExistsAsync(world.OwnExercise.Id)).Should().BeTrue();
         }
+    }
+
+    [RequiresDockerFact]
+    public async Task Delete_RemovesTheFiles_RetriesAfterAnOutage_AndComesBackForALateUpload()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStateAsync(world.OwnExercise.Id, "build");
+        var id = world.OwnExercise.Id;
+        var store = new InMemoryMediaStore { EraseFault = new IOException("storage is down") };
+        string Name(Guid exerciseId) => MediaBlobNames.Build(exerciseId, Guid.NewGuid(), "png");
+        store.Blobs[Name(id)] = ("image/png", [1]);
+        var others = Name(world.OtherExercise.Id);
+        store.Blobs[others] = ("image/png", [1]);
+        await using var probe = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        await using var factory = probe.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IMediaStore>(store);
+            // Run by hand below, so the test and the hosted service never race.
+            services.RemoveAll<IHostedService>();
+        }));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", world.Token);
+        var cleaner = factory.Services.GetRequiredService<DeletedExerciseCleaner>();
+
+        using var response = await DeleteAsync(client, id, world.OwnExercise.Name);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await cleaner.RunDueAsync();
+        var owed = await OwedAsync(id);
+        owed!.CleanedAt.Should().BeNull("storage was down");
+        owed.NextRunAt.Should().BeAfter(DateTimeOffset.UtcNow);
+        store.Blobs.Should().HaveCount(2);
+
+        store.EraseFault = null;
+        await MakeDueAsync(id);
+        await cleaner.RunDueAsync();
+        (await OwedAsync(id))!.CleanedAt.Should().NotBeNull();
+        store.Blobs.Keys.Should().Equal(others);
+
+        // An upload that was streaming during the delete lands afterwards, file and row.
+        store.Blobs[Name(id)] = ("image/png", [1]);
+        await using (var write = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = id }))
+        {
+            write.MediaAssets.Add(new MediaAsset
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = id,
+                Kind = "image",
+                ContentType = "image/png",
+                BlobName = Name(id),
+                OriginalFileName = "late.png",
+                UploadedByHumanId = "late",
+                CreatedScenarioTime = DateTimeOffset.UtcNow,
+                CreatedWallClock = DateTimeOffset.UtcNow,
+            });
+            await write.SaveChangesAsync();
+        }
+
+        await MakeDueAsync(id);
+        await cleaner.RunDueAsync();
+        store.Blobs.Keys.Should().Equal(others);
+        (await CountRowsAsync(id)).Should().Be(0);
+        (await OwedAsync(id)).Should().BeNull("nothing is owed any more");
+    }
+
+    private async Task<DeletedExercise?> OwedAsync(Guid exerciseId)
+    {
+        await using var read = _fixture.CreateContext();
+        return await read.DeletedExercises.AsNoTracking().SingleOrDefaultAsync(row => row.Id == exerciseId);
+    }
+
+    private async Task MakeDueAsync(Guid exerciseId)
+    {
+        await using var write = _fixture.CreateContext();
+        await write.DeletedExercises.Where(row => row.Id == exerciseId)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.NextRunAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
     }
 
     private static Task<HttpResponseMessage> DeleteAsync(HttpClient client, Guid exerciseId, string? confirmName) =>

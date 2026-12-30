@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Features.BackgroundWork;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 
@@ -118,6 +119,11 @@ public static class ExerciseLifecycleAdminEndpoints
         services.AddScoped<OrgStaffDirectoryService>();
         services.AddScoped<ExerciseManagementService>();
         services.TryAddSingleton<JoinUrlBuilder>();
+
+        // #581: removes the files of a deleted exercise, and retries until storage confirms it.
+        services.AddWakeSignal<DeletedExerciseSignal>(wakeOnClockChange: false);
+        services.AddSingleton<DeletedExerciseCleaner>();
+        services.AddHostedService(provider => provider.GetRequiredService<DeletedExerciseCleaner>());
 
         return services;
     }

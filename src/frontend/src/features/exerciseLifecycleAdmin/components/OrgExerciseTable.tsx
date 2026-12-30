@@ -33,7 +33,7 @@
  * World: STAFF (COBRA). FontAwesome only; MUI 9 `sx`-only system props.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { format, parseISO } from 'date-fns'
 import { ExerciseRowActions } from './ExerciseRowActions'
@@ -45,6 +45,10 @@ import type { OrgExercise } from '../types'
 export interface OrgExerciseTableProps {
   /** The organization's exercises, in server order (archived ones are moved last here). */
   readonly exercises: readonly OrgExercise[]
+  /** The scrolling box around the table, so the page can move focus to it. */
+  readonly tableRef?: RefObject<HTMLDivElement | null>
+  /** Called with an exercise's id once it is deleted. */
+  readonly onDeleted: (exerciseId: string) => void
 }
 
 /** Cell padding/border shared by header and body cells. */
@@ -90,19 +94,8 @@ function CreatedCell({ createdAt }: { createdAt: string | undefined }) {
 }
 
 /** The organization's exercises as a real, labelled table. See the module header. */
-export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
+export function OrgExerciseTable({ exercises, tableRef, onDeleted }: OrgExerciseTableProps) {
   const rows = sortArchivedLast(exercises)
-  const tableRef = useRef<HTMLDivElement>(null)
-  const [deletedId, setDeletedId] = useState<string | null>(null)
-
-  // A delete takes the row, and the button that had focus, with it. Once the row has gone, focus
-  // moves to the table so a keyboard user keeps their place.
-  useEffect(() => {
-    if (deletedId === null || exercises.some(e => e.exerciseId === deletedId)) return
-    setDeletedId(null)
-    tableRef.current?.focus()
-  }, [deletedId, exercises])
-
   return (
     <Box
       ref={tableRef}
@@ -198,7 +191,7 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
                 <CreatedCell createdAt={exercise.createdAt} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                <ExerciseRowActions exercise={exercise} onDeleted={setDeletedId} />
+                <ExerciseRowActions exercise={exercise} onDeleted={onDeleted} />
               </Box>
             </Box>
           ))}

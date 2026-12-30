@@ -4,13 +4,13 @@
  * The ACTIONS cell of one org exercise row (demo-feedback story 22, DF-35).
  *
  *  - **Rename** on every row: opens `RenameExerciseDialog`.
- *  - **Archive** only does something on a COMPLETED exercise, behind
+ *  - **Archive** only does something on a COMPLETED exercise, or one in Build that has run, behind
  *    `ArchiveExerciseDialog`. On any other live state the button is shown
  *    disabled AND the reason is visible text beside it, "End the exercise
  *    first" (the AC: not tooltip-only), tied to the button with
  *    `aria-describedby` so a screen reader hears it too. An ARCHIVED row has no
  *    Archive button at all: it is already archived, and its status cell says so.
- *  - **Delete** only on a row still in BUILD, behind `DeleteExerciseDialog` (#581), which types the
+ *  - **Delete** only on a row in BUILD that never ran, behind `DeleteExerciseDialog` (#581), which types the
  *    exercise's name. The row goes with it, so focus moves to the table.
  *
  * ## Focus after a successful archive
@@ -80,9 +80,11 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const canRename = manages && permissions.can('renameExercise')
   const canArchive = manages && permissions.can('archiveExercise')
   const canDelete = manages && permissions.can('deleteExercise')
-    && isBuildStatus(exercise.status)
+    && isBuildStatus(exercise.status) && exercise.hasRun !== true
   const archived = isArchivedStatus(exercise.status)
-  const completed = isCompletedStatus(exercise.status)
+  // The server's own rule: a run that has ended, or one that ran and is back in Build.
+  const canArchiveNow = isCompletedStatus(exercise.status)
+    || (isBuildStatus(exercise.status) && exercise.hasRun === true)
   // Offered for an exercise the caller holds a role in, unless this console is already in it.
   const activeId = useOptionalExerciseContext()?.exerciseId
   const isActive = activeId !== undefined && sameExercise(activeId, exercise.exerciseId)
@@ -134,14 +136,14 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
             size="small"
             startIcon={<FontAwesomeIcon icon={faBoxArchive} aria-hidden="true" />}
             onClick={() => setOpen('archive')}
-            disabled={!completed}
+            disabled={!canArchiveNow}
             aria-label={`Archive ${exercise.name}`}
-            aria-describedby={completed ? undefined : reasonId}
+            aria-describedby={canArchiveNow ? undefined : reasonId}
             sx={ACTION_BUTTON_SX}
           >
             Archive
           </CobraSecondaryButton>
-          {completed ? null : (
+          {canArchiveNow ? null : (
             <Typography
               id={reasonId}
               variant="caption"
@@ -154,7 +156,7 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
         </>
       )}
 
-      {/* Only in Build: from Staged on, archiving is the way to put an exercise away. */}
+      {/* Only before a first run: after one, archiving is the way to put an exercise away. */}
       {canDelete && (
         <CobraSecondaryButton
           type="button"

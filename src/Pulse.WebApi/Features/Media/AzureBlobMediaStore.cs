@@ -119,7 +119,7 @@ public static class MediaBlobServiceClientFactory
 /// Uploads never overwrite (<c>If-None-Match: *</c>).
 /// </para>
 /// </remarks>
-public sealed partial class AzureBlobMediaStore : IMediaStore, IMediaBlobReader
+public sealed partial class AzureBlobMediaStore : IMediaStore, IMediaBlobReader, IExerciseMediaEraser
 {
     /// <summary>The block size (and single-shot threshold) for uploads.</summary>
     public const int TransferBlockBytes = 4 * 1024 * 1024;
@@ -204,6 +204,22 @@ public sealed partial class AzureBlobMediaStore : IMediaStore, IMediaBlobReader
             }
 
             throw;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task EraseExerciseAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        // An empty id would still be a well-formed prefix, but never one this store writes.
+        ArgumentOutOfRangeException.ThrowIfEqual(exerciseId, Guid.Empty);
+
+        await foreach (var blob in _container
+            .GetBlobsAsync(BlobTraits.None, BlobStates.None, $"{exerciseId:D}/", cancellationToken)
+            .ConfigureAwait(false))
+        {
+            await _container.GetBlobClient(blob.Name)
+                .DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

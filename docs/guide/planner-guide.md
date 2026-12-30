@@ -167,7 +167,7 @@ accounts, personas, run sheet, posts and media, and frees its hostname. **It can
 
 Pulse refuses in two cases, and says so in the dialog:
 
-- **The exercise has been live before.** Its record is kept for the after-action review. Archive it once it has ended.
+- **The exercise has been live before.** Its record is kept for the after-action review. Archive it instead.
 - **You are signed in to that exercise.** Switch to another exercise first, or ask an organization administrator to
   delete it.
 

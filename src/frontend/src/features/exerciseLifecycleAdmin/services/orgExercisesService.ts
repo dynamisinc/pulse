@@ -118,6 +118,8 @@ interface OrgExerciseBody {
   readonly createdAt?: string | null
   /** WR-005; required by the current backend, accepted absent (older backend). */
   readonly canManage?: boolean
+  /** #581; absent from an older backend. */
+  readonly hasRun?: boolean
 }
 
 /** Wire shape of the creation response (`CreateExerciseResponseDto`). */
@@ -509,6 +511,7 @@ function isOrgExerciseBody(value: unknown): value is OrgExerciseBody {
     && (body.createdAt === undefined || body.createdAt === null
       || typeof body.createdAt === 'string')
     && (body.canManage === undefined || typeof body.canManage === 'boolean')
+    && (body.hasRun === undefined || typeof body.hasRun === 'boolean')
   )
 }
 
@@ -539,6 +542,7 @@ function toOrgExercise(body: OrgExerciseBody): OrgExercise {
       ? { createdAt: body.createdAt }
       : {}),
     ...(typeof body.canManage === 'boolean' ? { canManage: body.canManage } : {}),
+    ...(typeof body.hasRun === 'boolean' ? { hasRun: body.hasRun } : {}),
   }
 }
 

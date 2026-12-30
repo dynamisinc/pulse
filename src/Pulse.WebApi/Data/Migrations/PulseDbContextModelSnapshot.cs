@@ -569,6 +569,25 @@ namespace Pulse.WebApi.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DeletedExercise", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CleanedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("NextRunAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DeletedExercises");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmConversation", b =>
                 {
                     b.Property<Guid>("Id")

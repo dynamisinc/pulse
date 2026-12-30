@@ -7,11 +7,13 @@
  * Deleting removes the exercise and everything in it, and nothing brings it back, so the person
  * types the exercise's name first. The server makes the same comparison and is the authority; the
  * check here only keeps the button from being pressed too early. The row offers this for a Build
- * exercise only. The server still refuses one that once ran, or the one this person is signed in
- * to, and the dialog then stays open and says what to do instead (`role="alert"`).
+ * exercise that never ran. The server still refuses one that did, or the one this person is signed
+ * in to, and the dialog then stays open and says what to do instead (`role="alert"`).
  *
  * After a delete the row is gone, so the control that opened the dialog is too. `onDeleted` tells
- * `OrgExerciseTable`, which moves focus to the table once the row has left it.
+ * `ExerciseManagementPage`, which moves focus once the row has left the list. An exercise that
+ * someone else deleted first (404) goes the same way: the list re-read takes this dialog with it, so
+ * that message is a toast.
  *
  * Pending posture as `RenameExerciseDialog`: `aria-disabled` controls, Esc and Cancel ignored
  * while the request is in flight.
@@ -41,14 +43,11 @@ const PENDING_SX = {
 function reasonText(error: OrgExerciseError): string {
   if (isNotDeletableError(error)) {
     return 'Only an exercise that is still in Build and never ran can be deleted. '
-      + 'Once it has ended, archive it instead.'
+      + 'If it ran, archive it instead.'
   }
   if (isSignedInToItError(error)) {
     return 'You are signed in to this exercise. Switch to another exercise first, or ask an org '
       + 'admin to delete it.'
-  }
-  if (isExerciseNotFoundError(error)) {
-    return 'This exercise is no longer in your organization’s list.'
   }
   return error.serverMessage ?? 'Try again.'
 }
@@ -58,7 +57,7 @@ export interface DeleteExerciseDialogProps {
   readonly exercise: OrgExercise
   /** Closes the dialog on Cancel / Esc when nothing is in flight, and after a delete. */
   readonly onClose: () => void
-  /** Called after a delete, with the deleted exercise's id. */
+  /** Called with the exercise's id once it is gone, whoever deleted it. */
   readonly onDeleted: (exerciseId: string) => void
 }
 
@@ -89,7 +88,12 @@ export function DeleteExerciseDialog({ exercise, onClose, onDeleted }: DeleteExe
         onDeleted(exercise.exerciseId)
         onClose()
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (!isExerciseNotFoundError(error)) return
+        toast.error(`${exercise.name} is no longer in your organization’s list.`)
+        onDeleted(exercise.exerciseId)
+        onClose()
+      })
   }
 
   return (

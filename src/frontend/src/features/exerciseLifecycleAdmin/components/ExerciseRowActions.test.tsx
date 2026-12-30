@@ -21,6 +21,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
+import { toast } from 'react-toastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { ExerciseManagementPage } from '../pages/ExerciseManagementPage'
@@ -274,6 +275,50 @@ describe('the Delete dialog (#581)', () => {
     await waitFor(() => {
       expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
     })
+  })
+
+  it('deleting the only exercise, by keyboard, moves focus to the list heading', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockResolvedValue(undefined)
+    mockList.mockResolvedValue([BUILD])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    screen.getByRole('button', { name: `Delete ${BUILD.name}` }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByTestId('delete-exercise-dialog')
+    mockList.mockResolvedValue([])
+    await user.keyboard(`${BUILD.name}{Enter}`)
+
+    expect(await screen.findByTestId('org-exercises-empty')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /exercises$/, level: 2 })).toHaveFocus()
+    })
+  })
+
+  it('says so on the page when someone else deleted it first', async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
+    mockDelete.mockRejectedValue(new OrgExerciseError('Not found', { status: 404 }))
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    mockList.mockResolvedValue([LIVE])
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('delete-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('no longer in your organization'))
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
+    })
+  })
+
+  it('a Build exercise that has run is archived, not deleted', async () => {
+    mockList.mockResolvedValue([{ ...BUILD, hasRun: true }])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Archive ${BUILD.name}` })).toBeEnabled()
   })
 
   it.each([

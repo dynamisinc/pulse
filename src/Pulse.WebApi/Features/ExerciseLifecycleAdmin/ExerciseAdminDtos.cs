@@ -89,6 +89,13 @@ public sealed class OrgExerciseDto
     /// </summary>
     [JsonPropertyName("canManage")]
     public required bool CanManage { get; init; }
+
+    /// <summary>
+    /// Whether the exercise has ever been live. In <c>build</c> it decides between deleting (never ran) and archiving (ran,
+    /// and was reset). Additive.
+    /// </summary>
+    [JsonPropertyName("hasRun")]
+    public required bool HasRun { get; init; }
 }
 
 /// <summary>The <c>GET /api/org/exercise-addresses</c> body: how this environment addresses new exercises (#679).</summary>

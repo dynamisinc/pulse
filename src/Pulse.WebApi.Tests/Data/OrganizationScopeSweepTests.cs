@@ -208,7 +208,9 @@ public sealed class OrganizationScopeSweepTests
         // #679: +1 for ExerciseCreationService.AllocateHostnameAsync, "is this plain name free" before a new exercise takes it,
         // and +1 for JoinUrlBuilder.ReadAddress, "does the shared site resolve to another exercise". Both are existence probes
         // on an address, which is unique across customers; neither returns a row.
-        ["ResolutionRoot"] = 23,
+        // #581: +1 for DeletedExerciseCleaner, which checks that an exercise its organization deleted is really gone before it
+        // removes leftovers. A background service with no tenant; one yes or no by id, and nothing is returned.
+        ["ResolutionRoot"] = 24,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their

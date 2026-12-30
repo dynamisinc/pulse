@@ -9,7 +9,6 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
-using Pulse.WebApi.Features.Media;
 
 /// <summary>
 /// Row actions on the org exercise list (demo-feedback story 22, DF-35): <b>rename</b>
@@ -59,7 +58,7 @@ public sealed partial class ExerciseManagementService
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseLifecycleService _lifecycle;
-    private readonly IMediaStore? _mediaStore;
+    private readonly DeletedExerciseSignal? _deletedExercises;
     private readonly IExerciseClockPersistence? _clock;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
@@ -69,12 +68,14 @@ public sealed partial class ExerciseManagementService
     /// The request-scoped COR-032 lifecycle service (same <see cref="PulseDbContext"/> instance), entered through its
     /// tenant-checked <c>TransitionTenantCheckedAsync</c>, never through the caller's active exercise scope.
     /// </param>
+    /// <param name="clock">The exercise clock; a deleted exercise's is cleared.</param>
+    /// <param name="deletedExercises">Wakes the clean-up of a deleted exercise's files.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
         ExerciseLifecycleService lifecycle,
-        IMediaStore? mediaStore = null,
-        IExerciseClock? clock = null)
+        IExerciseClock? clock = null,
+        DeletedExerciseSignal? deletedExercises = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -83,8 +84,8 @@ public sealed partial class ExerciseManagementService
         _dbContext = dbContext;
         _staffCaller = staffCaller;
         _lifecycle = lifecycle;
-        _mediaStore = mediaStore;
         _clock = clock as IExerciseClockPersistence;
+        _deletedExercises = deletedExercises;
     }
 
     /// <summary>
@@ -273,6 +274,7 @@ public sealed partial class ExerciseManagementService
         Hostname = exercise.Hostname,
         CreatedAt = exercise.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
         CanManage = true,
+        HasRun = exercise.FirstLiveAt is not null,
     };
 
     /// <summary>
