@@ -102,3 +102,41 @@ describe('usePauseState with the server clock installed', () => {
     expect(getExerciseClock()).toBe(pausableExerciseClock)
   })
 })
+
+describe('usePauseState while the server clock is not started (F4)', () => {
+  const notStarted = {
+    started: false, frozen: false, scenarioTime: null, serverTime: '2026-10-21T15:00:00.000Z',
+  } as const
+
+  it('labels the running tier CLOCK NOT STARTED, not RUNNING', () => {
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    const { result } = renderHook(() => usePauseState())
+
+    expect(result.current.tier).toBe('running')
+    expect(result.current.label).toBe('CLOCK NOT STARTED')
+    expect(result.current.isPaused).toBe(false)
+  })
+
+  it('keeps a pause tier\'s own label: a pause is still a pause', () => {
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    const { result } = renderHook(() => usePauseState())
+
+    act(() => result.current.setTier('injects'))
+
+    expect(result.current.label).toBe('INJECTS PAUSED')
+  })
+
+  it('reads RUNNING once the server reports the clock started', () => {
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    const { result } = renderHook(() => usePauseState())
+
+    act(() => serverExerciseClock.apply({
+      started: true, frozen: false, scenarioTime: SERVER_SCENARIO, serverTime: '2026-10-21T15:00:00.000Z',
+    }))
+
+    expect(result.current.label).toBe('RUNNING')
+  })
+})

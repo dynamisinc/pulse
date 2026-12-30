@@ -28,7 +28,9 @@ public static class ExerciseClockServiceCollectionExtensions
     /// <c>AddExerciseRuntimePersistence()</c> replaces it (in either wiring order) with the queue that writes the
     /// anchor through to <c>ExerciseRuntimeStates</c>.
     /// <see cref="StartClockOnLiveObserver"/> joins the lifecycle's transition observers, so going live runs the clock
-    /// (engine-runtime/09). <c>Program.cs</c> calls this before <c>AddPauseParticipantOverlay()</c>, so the clock starts
+    /// (engine-runtime/09). It is also registered as itself so the ops bootstrap can start the clock of an exercise it
+    /// creates already live (F4) through the same start rule; it holds no state of its own, so the second instance is
+    /// harmless. <c>Program.cs</c> calls this before <c>AddPauseParticipantOverlay()</c>, so the clock starts
     /// ahead of the overlay push, which can take seconds.
     /// A <see cref="TimeProvider"/> is registered (<see cref="TimeProvider.System"/>) only if the host has not
     /// already supplied one, so the monotonic time source is swappable for tests.
@@ -45,6 +47,7 @@ public static class ExerciseClockServiceCollectionExtensions
         services.TryAddScoped<IScenarioClock, ScenarioClockAdapter>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IExerciseLifecycleTransitionObserver, StartClockOnLiveObserver>());
+        services.TryAddSingleton<StartClockOnLiveObserver>();
 
         return services;
     }

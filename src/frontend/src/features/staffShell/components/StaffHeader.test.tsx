@@ -56,7 +56,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StaffHeader, STAFF_CLASSIFICATION } from './StaffHeader'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope, ExerciseStatus } from '@/core/exerciseContext'
-import { resetExerciseClock, setExerciseClock } from '@/core/clock'
+import { resetExerciseClock, serverExerciseClock, setExerciseClock } from '@/core/clock'
 import { endSession } from '@/core/auth'
 import { STAFF_LOGIN_PATH } from '@/features/app-shell/constants'
 import { STAFF_SIGN_IN_SLUG_KEY } from '@/core/auth/staffSignInSlug'
@@ -548,5 +548,69 @@ describe('StaffHeader — sign-out control (feature: login, story 04; COR-012)',
     await user.keyboard('{Enter}')
 
     await waitFor(() => expect(mockEndSession).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('StaffHeader — a scenario clock the server has not started (F4)', () => {
+  const notStarted = {
+    started: false,
+    frozen: false,
+    scenarioTime: null,
+    serverTime: '2026-07-16T10:00:00.000Z',
+  } as const
+
+  afterEach(() => {
+    serverExerciseClock.reset()
+    resetExerciseClock()
+  })
+
+  it('reads "Clock not started" under SCENARIO, never the wall time', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    mockScope({ timeZone: 'UTC' })
+
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    const slot = screen.getByTestId('staff-header-scenario-clock')
+    expect(slot).toHaveTextContent('SCENARIO')
+    expect(slot).toHaveTextContent('Clock not started')
+    expect(slot).not.toHaveTextContent('10:00:00')
+    // Named by its SCENARIO label, so a screen reader hears "SCENARIO, Clock not started".
+    expect(screen.getByTestId('staff-header-scenario-clock-not-started'))
+      .toHaveAttribute('aria-labelledby', 'staff-header-scenario-clock-label')
+  })
+
+  it('shows the scenario time as soon as the server reports the clock started', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
+    setExerciseClock(serverExerciseClock)
+    serverExerciseClock.apply(notStarted)
+    mockScope({ timeZone: 'UTC' })
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    act(() => {
+      serverExerciseClock.apply({
+        started: true,
+        frozen: true,
+        scenarioTime: '2033-09-04T08:15:30.000Z',
+        serverTime: '2026-07-16T10:00:00.000Z',
+      })
+    })
+
+    const slot = screen.getByTestId('staff-header-scenario-clock')
+    expect(slot).toHaveTextContent('08:15:30')
+    expect(slot).not.toHaveTextContent('Clock not started')
+  })
+
+  it('keeps the digits before the first read and on a clock with no server source (mock mode)', () => {
+    setExerciseClock({ scenarioNow: () => new Date('2031-11-20T21:42:37Z') })
+    mockScope({ timeZone: 'UTC' })
+
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    expect(screen.getByTestId('staff-header-scenario-clock')).toHaveTextContent('21:42:37')
+    expect(screen.queryByTestId('staff-header-scenario-clock-not-started')).not.toBeInTheDocument()
   })
 })

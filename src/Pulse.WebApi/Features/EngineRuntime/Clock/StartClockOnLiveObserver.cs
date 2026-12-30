@@ -52,26 +52,56 @@ public sealed partial class StartClockOnLiveObserver : IExerciseLifecycleTransit
     public Task OnTransitionedAsync(Exercise exercise, string fromState, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(exercise);
+        TryStartForLiveExercise(exercise);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Cold-starts the scenario clock of an exercise that is live, by the same rule a transition into <c>live</c> uses.
+    /// The one start path shared by the lifecycle (through <see cref="OnTransitionedAsync"/>) and by
+    /// <c>POST /api/ops/bootstrap-exercise</c>, which creates an exercise ALREADY live with no transition (F4).
+    /// </summary>
+    /// <remarks>
+    /// Touches only <paramref name="exercise"/>'s own id (COR-001). Does nothing when the exercise is not live, and never
+    /// restarts, moves or unfreezes a clock that already exists. Never throws: both callers have already committed, so a
+    /// failed start is logged rather than turned into a failed request.
+    /// </remarks>
+    /// <param name="exercise">The exercise row, as committed. Read only.</param>
+    /// <returns><c>true</c> when this call started the clock.</returns>
+    public bool TryStartForLiveExercise(Exercise exercise)
+    {
+        ArgumentNullException.ThrowIfNull(exercise);
 
         if (!string.Equals(exercise.Status, ExerciseLifecycleStates.Live, StringComparison.Ordinal))
         {
-            return Task.CompletedTask;
+            return false;
         }
 
-        var start = ColdClockStart.Resolve(
-            exercise.CurrentScenarioTime, exercise.TimeZone, _timeProvider.GetUtcNow());
-
-        if (_clock.StartIfUnstarted(exercise.Id, start.ScenarioStart, start.TimeZone))
+        try
         {
+            var start = ColdClockStart.Resolve(
+                exercise.CurrentScenarioTime, exercise.TimeZone, _timeProvider.GetUtcNow());
+
+            if (!_clock.StartIfUnstarted(exercise.Id, start.ScenarioStart, start.TimeZone))
+            {
+                return false;
+            }
+
             if (start.TimeZoneFailure is { } failure)
             {
                 LogTimeZoneFallback(failure, exercise.TimeZone, exercise.Id);
             }
 
             LogClockStarted(exercise.Id, start.ScenarioStart, start.TimeZone.Id);
+            return true;
         }
-
-        return Task.CompletedTask;
+#pragma warning disable CA1031 // Best effort by design: the caller's change has committed; a failed start must not undo or fail it.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogStartFailed(ex, exercise.Id);
+            return false;
+        }
     }
 
     /// <summary>Source-generated "Start ran the clock" log (CA1848).</summary>
@@ -86,4 +116,11 @@ public sealed partial class StartClockOnLiveObserver : IExerciseLifecycleTransit
         Message = "{TimeZoneId} is not a recognised time zone for exercise {ExerciseId}; going live started its scenario " +
                   "clock in UTC instead. Fix the exercise's TimeZone column (XC-008).")]
     private partial void LogTimeZoneFallback(Exception exception, string timeZoneId, Guid exerciseId);
+
+    /// <summary>Source-generated error for a start that threw (CA1848).</summary>
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Exercise {ExerciseId} is live but its scenario clock could not be started; scheduled content will not " +
+                  "publish until it is (Freeze then Resume, or pause and resume the exercise).")]
+    private partial void LogStartFailed(Exception exception, Guid exerciseId);
 }

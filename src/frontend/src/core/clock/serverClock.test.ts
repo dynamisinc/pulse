@@ -32,6 +32,37 @@ describe('server exercise clock', () => {
     expect(clock.isSynced).toBe(false)
   })
 
+  it('says notStarted only once the server has said so, and wakes subscribers when it learns it (F4)', () => {
+    const { clock } = harness()
+    const listener = vi.fn()
+    clock.subscribe(listener)
+    expect(clock.notStarted).toBe(false) // nothing read yet: unknown, not "not started"
+
+    clock.apply(state({ started: false, scenarioTime: null }))
+    expect(clock.notStarted).toBe(true)
+    expect(listener).toHaveBeenCalledTimes(1) // wall before and after, but now known
+
+    clock.apply(state({ started: false, scenarioTime: null })) // the periodic resync
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    clock.apply(state())
+    expect(clock.notStarted).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('is not notStarted under an optimistic Freeze, and forgets it on reset', () => {
+    const { clock } = harness()
+    clock.apply(state({ started: false, scenarioTime: null }))
+
+    clock.optimisticFreeze() // a Freeze on a cold clock starts it server-side
+    expect(clock.notStarted).toBe(false)
+    clock.clearOptimistic()
+    expect(clock.notStarted).toBe(true)
+
+    clock.reset()
+    expect(clock.notStarted).toBe(false)
+  })
+
   it('stays the wall clock when the server says not started', () => {
     const { clock } = harness()
     clock.apply(state({ started: false, scenarioTime: null }))

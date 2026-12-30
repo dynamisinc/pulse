@@ -50,7 +50,7 @@
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { getExerciseClock, onExerciseClockSwapped } from './exerciseClock'
+import { getExerciseClock, isScenarioClockNotStarted, onExerciseClockSwapped } from './exerciseClock'
 
 /**
  * Neutral default zone when a consumer doesn't (yet) supply one. Deliberately
@@ -198,6 +198,36 @@ export function useScenarioTime(
   )
 
   return { now, format }
+}
+
+/** Follows the active clock's change-notification, and the active clock being replaced. */
+function subscribeClockStatus(listener: () => void): () => void {
+  let unsubscribeClock = getExerciseClock().subscribe?.(listener)
+  const stopSwap = onExerciseClockSwapped(() => {
+    unsubscribeClock?.()
+    unsubscribeClock = getExerciseClock().subscribe?.(listener)
+    listener()
+  })
+  return () => {
+    unsubscribeClock?.()
+    stopSwap()
+  }
+}
+
+/**
+ * `true` while the server says the exercise's scenario clock has not started
+ * (`GET /api/clock` read `started: false`; F4). `scenarioNow()` is then the WALL
+ * clock, so a surface that shows "now" as scenario time (the staff header, the
+ * pause control) must say "Clock not started" rather than present wall time as
+ * scenario time. `false` before the first read and under a clock with no server
+ * source (mock mode), so those keep their current rendering.
+ */
+export function useScenarioClockNotStarted(): boolean {
+  return useSyncExternalStore(
+    subscribeClockStatus,
+    isScenarioClockNotStarted,
+    isScenarioClockNotStarted,
+  )
 }
 
 // -----------------------------------------------------------------------------

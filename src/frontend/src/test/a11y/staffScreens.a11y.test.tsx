@@ -26,6 +26,7 @@ import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPag
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
+import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { seriousAxeViolations } from '../axe'
 
 // Whole-console renders plus axe are slow on a loaded box.
@@ -93,6 +94,20 @@ describe('staff screens: no serious or critical axe violation', () => {
     await screen.findByTestId('controller-console')
     expect(await screen.findByTestId('run-sheet-panel')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('controller console while the scenario clock has not started (F4)', async () => {
+    setExerciseClock({ scenarioNow: () => new Date(), notStarted: true })
+    try {
+      renderStaff(<ControllerConsoleRoute />)
+      await screen.findByTestId('controller-console')
+      expect(await screen.findByTestId('staff-header-scenario-clock-not-started'))
+        .toHaveTextContent('Clock not started')
+      expect(screen.getByTestId('pause-pill')).toHaveTextContent('CLOCK NOT STARTED')
+      expect(await seriousAxeViolations(document.body)).toEqual([])
+    } finally {
+      resetExerciseClock()
+    }
   })
 
   it('controller console with an active alert, and the dialog that clears it', async () => {

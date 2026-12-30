@@ -83,6 +83,18 @@ function stub(tier: PauseTier, overrides: Partial<PauseState> = {}): PauseState 
 }
 
 describe('PausePill — active-tier display (NFR-001: text + icon, never colour-only)', () => {
+  it('says CLOCK NOT STARTED, with a clock icon rather than play, while the scenario clock has not started (F4)', () => {
+    mockedUsePauseState.mockReturnValue(stub('running', { label: 'CLOCK NOT STARTED' }))
+    renderWithTheme(<PausePill />)
+
+    const pill = screen.getByTestId('pause-pill')
+    expect(pill).toHaveTextContent('CLOCK NOT STARTED')
+    expect(pill).not.toHaveTextContent('RUNNING')
+    expect(pill).toHaveAttribute('aria-label', 'Pause control — current state: CLOCK NOT STARTED')
+    expect(pill.querySelector('svg[data-icon="clock"]')).not.toBeNull()
+    expect(pill.querySelector('svg[data-icon="play"]')).toBeNull()
+  })
+
   it('shows RUNNING with its label text and an icon when unpaused', () => {
     mockedUsePauseState.mockReturnValue(stub('running'))
     renderWithTheme(<PausePill />)

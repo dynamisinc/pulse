@@ -2,10 +2,13 @@ namespace Pulse.WebApi.Tests.Features.Ops.Bootstrap;
 
 using System;
 using System.Linq;
+using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Ops.Bootstrap;
 
 /// <summary>
 /// Composition-root guard for the Ops bootstrap slice (plain <see cref="FactAttribute"/>, no Docker),
@@ -63,6 +66,26 @@ public sealed class CompositionRootWiringTests
             + "mapped inside the existing MapBootstrapEndpoints(), so no new Program.cs line is needed and the "
             + "#310/#317 'merged green but never wired, dead at 404' failure mode cannot recur; the slice's own "
             + "self-mapped TestServer tests could not have caught that");
+    }
+
+    /// <summary>
+    /// F4: the bootstrap takes its clock starter as an OPTIONAL dependency (test hosts have no clock), so a real host that
+    /// lost <c>AddExerciseClock()</c>'s registration would still build and would silently leave every bootstrapped live
+    /// exercise without a scenario clock. This pins that the real host hands it one.
+    /// </summary>
+    [Fact]
+    public void ProgramCs_GivesTheBootstrapItsLiveClockStarter()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+
+        var service = scope.ServiceProvider.GetRequiredService<BootstrapService>();
+        var starter = typeof(BootstrapService)
+            .GetField("_liveClockStarter", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(service);
+
+        starter.Should().BeOfType<StartClockOnLiveObserver>(
+            "without it, an exercise bootstrapped straight to live never starts its scenario clock, so nothing scheduled publishes");
     }
 
     private static int CountRoutes(EndpointDataSource dataSource, string method, string rawText)

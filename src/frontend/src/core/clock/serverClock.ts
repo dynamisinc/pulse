@@ -16,6 +16,8 @@
  *   - NOT STARTED / UNREACHABLE (nothing applied yet, or `started: false`):
  *     `scenarioNow()` is the wall clock and `mirrorsWallClock` is true — exactly
  *     today's behaviour, so the participant dateline still renders nothing.
+ *     `notStarted` is true only after the server actually said `started: false`
+ *     (not before the first read), so the staff header can say so (F4).
  *   - RUNNING: `scenarioNow() = Date.now() + offset`, with
  *     `offset = scenarioTime - serverTime` (the contract's formula).
  *   - FROZEN: `scenarioNow()` is the constant `scenarioTime`.
@@ -121,6 +123,9 @@ export function createServerExerciseClock(
   const wallNowMs = options.wallNowMs ?? (() => Date.now())
   let server: Anchor = { kind: 'wall' }
   let optimistic: Anchor | null = null
+  // The last applied server state said `started: false` (F4). Wall anchor either way; this
+  // tells "the server says not started" apart from "nothing read yet".
+  let serverNotStarted = false
   const listeners = new Set<() => void>()
 
   const notify = (): void => {
@@ -142,6 +147,9 @@ export function createServerExerciseClock(
     },
     get isSynced(): boolean {
       return server.kind !== 'wall'
+    },
+    get notStarted(): boolean {
+      return serverNotStarted && current().kind === 'wall'
     },
 
     scenarioNow(): Date {
@@ -170,10 +178,14 @@ export function createServerExerciseClock(
       }
       const hadOverride = optimistic !== null
       const unchanged = sameAnchor(server, next)
+      const nextNotStarted = next.kind === 'wall'
+      const notStartedChanged = nextNotStarted !== serverNotStarted
       optimistic = null
+      serverNotStarted = nextNotStarted
       // An unchanged state (the periodic resync) keeps the existing anchor and wakes nobody,
-      // unless it just cancelled an optimistic override (the visible clock moved back).
-      if (unchanged && !hadOverride) return
+      // unless it just cancelled an optimistic override (the visible clock moved back) or is the
+      // first read to say the clock is not started (wall before, wall now, but now known).
+      if (unchanged && !hadOverride && !notStartedChanged) return
       if (!unchanged) server = next
       notify()
     },
@@ -181,6 +193,7 @@ export function createServerExerciseClock(
     reset(): void {
       server = { kind: 'wall' }
       optimistic = null
+      serverNotStarted = false
       notify()
     },
 

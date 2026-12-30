@@ -158,6 +158,58 @@ public sealed class StartClockOnLiveObserverTests
         _clock.CurrentScenarioTime(exerciseId).Should().Be(World, "the Freeze must not restart the clock at its own start point");
     }
 
+    /// <summary>F4: the start the ops bootstrap calls for an exercise it creates already live, with no transition.</summary>
+    [Fact]
+    public void TryStartForLiveExercise_StartsALiveExercisesColdClock_AndSaysSo()
+    {
+        var exercise = ExerciseIn("live", timeZone: "America/Chicago");
+
+        Observer().TryStartForLiveExercise(exercise).Should().BeTrue();
+
+        _clock.CurrentScenarioTime(exercise.Id).Should().Be(Now, "the same rule as going live: the stored instant, else now");
+        _clock.CurrentScenarioTime(exercise.Id)!.Value.Offset.Should().Be(TimeSpan.FromHours(-6));
+    }
+
+    [Fact]
+    public void TryStartForLiveExercise_NeverMovesARunningClock()
+    {
+        var exercise = ExerciseIn("live");
+        _clock.Start(exercise.Id, World, TimeZoneInfo.Utc);
+        _time.Advance(TimeSpan.FromMinutes(7));
+
+        Observer().TryStartForLiveExercise(exercise).Should().BeFalse();
+
+        _clock.CurrentScenarioTime(exercise.Id).Should().Be(World.AddMinutes(7));
+    }
+
+    [Theory]
+    [InlineData("build")]
+    [InlineData("staged")]
+    [InlineData("paused")]
+    public void TryStartForLiveExercise_LeavesANonLiveExercisesClockCold(string status)
+    {
+        var exercise = ExerciseIn(status);
+
+        Observer().TryStartForLiveExercise(exercise).Should().BeFalse();
+
+        _clock.CurrentScenarioTime(exercise.Id).Should().BeNull();
+    }
+
+    [Fact]
+    public void TryStartForLiveExercise_NeverThrows_ItLogsAFailedStart()
+    {
+        var exercise = ExerciseIn("live");
+        exercise.Id = Guid.Empty; // the clock refuses the unscoped id
+
+        var act = () => Observer().TryStartForLiveExercise(exercise);
+
+        act.Should().NotThrow("both callers have already committed; a failed start must not fail the request")
+            .Which.Should().BeFalse();
+        _logs.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+    }
+
+    private StartClockOnLiveObserver Observer() => new(_clock, _time, new RecordingLogger(_logs));
+
     private Task NotifyAsync(Exercise exercise) =>
         new StartClockOnLiveObserver(_clock, _time, new RecordingLogger(_logs))
             .OnTransitionedAsync(exercise, ExerciseLifecycleStates.Staged, CancellationToken.None);

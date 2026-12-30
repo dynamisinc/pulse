@@ -89,6 +89,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faChevronDown,
   faCirclePause,
+  faClock,
   faFlagCheckered,
   faMasksTheater,
   faPause,
@@ -108,6 +109,7 @@ import {
 } from '@mui/material'
 import { CobraLinkButton, CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import {
+  CLOCK_NOT_STARTED_LABEL,
   PAUSE_TIER_LABELS,
   usePauseState,
   type OverlayRegister,
@@ -239,6 +241,8 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
     refusal,
     dismissRefusal,
   } = usePauseState()
+  // F4: not paused, but the scenario clock is not running either, so no "play" icon.
+  const restingIcon = label === CLOCK_NOT_STARTED_LABEL ? faClock : faPlay
 
   // The selected participant pause page, restated on the Freeze confirm step so the
   // guarded action names exactly what participants will see.
@@ -354,7 +358,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
           sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ended ? chrome.inkFaint : TIER_DOT[tier], flexShrink: 0 }}
         />
         <FontAwesomeIcon
-          icon={ended ? faFlagCheckered : held ? faCirclePause : faPlay}
+          icon={ended ? faFlagCheckered : held ? faCirclePause : restingIcon}
           aria-hidden="true"
           style={{ fontSize: 10 }}
         />
@@ -408,7 +412,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
           }}
         />
         <FontAwesomeIcon
-          icon={isPaused ? faCirclePause : faPlay}
+          icon={isPaused ? faCirclePause : restingIcon}
           aria-hidden="true"
           style={{ fontSize: 10 }}
         />

@@ -61,6 +61,14 @@ export interface IExerciseClock {
    * (COR-053; mobile-tablet story 17). Story 01's real provider omits it.
    */
   readonly mirrorsWallClock?: boolean
+  /**
+   * Optional: `true` only when the clock's SOURCE has said scenario time has not
+   * begun (the server's `GET /api/clock` / `ScenarioClockChanged` read
+   * `started: false`). `scenarioNow()` is then the wall clock, so a surface that
+   * shows "now" as scenario time must say the clock is not started instead (F4).
+   * Not set before the first read, or by a clock with no server source.
+   */
+  readonly notStarted?: boolean
 }
 
 /**
@@ -127,6 +135,15 @@ export function onExerciseClockSwapped(listener: () => void): () => void {
  */
 export function isWallMirroringExerciseClock(): boolean {
   return activeClock.mirrorsWallClock === true
+}
+
+/**
+ * True while the active clock's source says scenario time has not begun
+ * (`notStarted`): today, the server clock after a `started: false` read. See
+ * {@link useScenarioClockNotStarted} for the React form.
+ */
+export function isScenarioClockNotStarted(): boolean {
+  return activeClock.notStarted === true
 }
 
 /** Restores the default Wave-0 mock (wall-clock-mirroring) exercise clock. */

@@ -182,7 +182,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { isAxiosError } from 'axios'
 import { registerSessionReset } from '@/core/auth/sessionReset'
-import { isServerClockInstalled, serverExerciseClock, setExerciseClock } from '@/core/clock'
+import {
+  isServerClockInstalled,
+  serverExerciseClock,
+  setExerciseClock,
+  useScenarioClockNotStarted,
+} from '@/core/clock'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { buildAndEmit } from '@/core/telemetry'
 import { wallClockNowIso } from '@/core/time/wallClock'
@@ -207,7 +212,19 @@ import {
 export type PauseTier = 'running' | 'injects' | 'engine' | 'freeze'
 
 /** The participant-visible pill label for each tier (NFR-001: text, not colour). */
-export type PauseLabel = 'RUNNING' | 'INJECTS PAUSED' | 'ENGINE PAUSED' | 'WORLD FROZEN'
+export type PauseLabel =
+  | 'RUNNING'
+  | 'INJECTS PAUSED'
+  | 'ENGINE PAUSED'
+  | 'WORLD FROZEN'
+  | typeof CLOCK_NOT_STARTED_LABEL
+
+/**
+ * The `running` tier's label while the server says the scenario clock has not started (F4):
+ * nothing is paused, but nothing is running on the scenario clock either, so RUNNING would
+ * be untrue. The pause tiers keep their own labels — a pause is still a pause.
+ */
+export const CLOCK_NOT_STARTED_LABEL = 'CLOCK NOT STARTED'
 
 /**
  * Which register `participant-shell` renders a triggered overlay in — an
@@ -243,7 +260,10 @@ export interface PauseRefusal {
 export interface PauseState {
   /** The active tier. */
   readonly tier: PauseTier
-  /** The active tier's display label (INJECTS PAUSED / ENGINE PAUSED / WORLD FROZEN / RUNNING). */
+  /**
+   * The active tier's display label (INJECTS PAUSED / ENGINE PAUSED / WORLD FROZEN / RUNNING), or
+   * CLOCK NOT STARTED for the running tier while the server's scenario clock has not started (F4).
+   */
   readonly label: PauseLabel
   /** Whether any pause tier is active (i.e. `tier !== 'running'`). */
   readonly isPaused: boolean
@@ -888,6 +908,7 @@ export function usePauseState(): PauseState {
   )
 
   const resume = useCallback(() => setTier('running'), [setTier])
+  const clockNotStarted = useScenarioClockNotStarted()
 
   const setOverlayRegister = useCallback((register: OverlayRegister) => {
     applyOverlayRegister(register)
@@ -900,7 +921,9 @@ export function usePauseState(): PauseState {
   return useMemo<PauseState>(
     () => ({
       tier: state.tier,
-      label: PAUSE_TIER_LABELS[state.tier],
+      label: state.tier === 'running' && clockNotStarted
+        ? CLOCK_NOT_STARTED_LABEL
+        : PAUSE_TIER_LABELS[state.tier],
       isPaused: state.tier !== 'running',
       isFrozen: state.tier === 'freeze',
       overlayRegister: state.overlayRegister,
@@ -912,6 +935,7 @@ export function usePauseState(): PauseState {
     }),
     [
       state.tier,
+      clockNotStarted,
       state.overlayRegister,
       state.refusal,
       setTier,

@@ -44,7 +44,10 @@
  *   3. Dual clock pair — SCENARIO (from `useScenarioTime`, sourced from the
  *      exercise clock, never wall-clock) and LOCAL (real wall-clock time,
  *      ticking ~1s — staff surfaces are EXEMPT from the participant
- *      scenario-time-only lint ban, see eslint.config.js).
+ *      scenario-time-only lint ban, see eslint.config.js). While the server
+ *      says the scenario clock has not started (F4), the SCENARIO slot reads
+ *      "Clock not started" in text — the exercise clock is then wall time, and
+ *      wall time must never sit under the SCENARIO label.
  *   4. Exercise state pill — dot + TEXT, never color-only (NFR-001).
  *   5. Classification tag — `STAFF_CLASSIFICATION`, persistent, mono,
  *      config-driven in exactly one place (D7-010: no separate exercise bar).
@@ -99,7 +102,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useResolvedScope } from '@/core/exerciseContext'
 import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
-import { useScenarioTime } from '@/core/clock'
+import { useScenarioClockNotStarted, useScenarioTime } from '@/core/clock'
 import { endSession } from '@/core/auth'
 import type { StaffRouteRegistry, StaffSurfaceRole } from '@/features/app-shell'
 import {
@@ -264,6 +267,9 @@ export function StaffHeader({
   const navigate = useNavigate()
 
   const { now: scenarioInstant } = useScenarioTime(timeZone, CLOCK_TICK_MS)
+  // F4: with the server clock not started, `scenarioInstant` is wall time. Say so instead of
+  // showing it under the SCENARIO label.
+  const scenarioNotStarted = useScenarioClockNotStarted()
   const wallInstant = useWallClockNow()
 
   // Sign-out (point 8, module header). See the inline note below for the
@@ -321,16 +327,31 @@ export function StaffHeader({
       >
         SCENARIO
       </Typography>
-      <Typography
-        aria-labelledby="staff-header-scenario-clock-label"
-        sx={{
-          fontFamily: staffShellTokens.classificationTag.fontFamily,
-          fontSize: 20,
-          fontWeight: 700,
-        }}
-      >
-        {scenarioTimeText}
-      </Typography>
+      {scenarioNotStarted ? (
+        <Typography
+          aria-labelledby="staff-header-scenario-clock-label"
+          data-testid="staff-header-scenario-clock-not-started"
+          sx={{
+            fontSize: 13,
+            fontWeight: 700,
+            lineHeight: '20px',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Clock not started
+        </Typography>
+      ) : (
+        <Typography
+          aria-labelledby="staff-header-scenario-clock-label"
+          sx={{
+            fontFamily: staffShellTokens.classificationTag.fontFamily,
+            fontSize: 20,
+            fontWeight: 700,
+          }}
+        >
+          {scenarioTimeText}
+        </Typography>
+      )}
     </Stack>
   )
 

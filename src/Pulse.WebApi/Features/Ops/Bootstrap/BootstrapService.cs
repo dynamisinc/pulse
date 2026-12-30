@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -117,6 +118,7 @@ public sealed class BootstrapService
     private readonly ExerciseBaseDomain _baseDomain;
     private readonly IExerciseSiteDirectory? _sites;
     private readonly JoinUrlBuilder? _joinUrls;
+    private readonly StartClockOnLiveObserver? _liveClockStarter;
 
     /// <summary>Creates the bootstrap service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context every seed row is written through in one unit of work.</param>
@@ -129,6 +131,10 @@ public sealed class BootstrapService
     /// <param name="baseDomain">The base domain rule the address-conflict check uses.</param>
     /// <param name="sites">The held list of exercise sites, when this host answers CORS itself.</param>
     /// <param name="joinUrls">Holds addresses for join links.</param>
+    /// <param name="liveClockStarter">
+    /// Starts the scenario clock of an exercise this call creates already live (F4), by the rule going live uses. The real
+    /// host always supplies it (<c>AddExerciseClock</c>); it is optional only for test hosts that have no clock.
+    /// </param>
     public BootstrapService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
@@ -139,7 +145,8 @@ public sealed class BootstrapService
         PersonaCastSwitch castSwitch,
         ExerciseBaseDomain baseDomain,
         IExerciseSiteDirectory? sites = null,
-        JoinUrlBuilder? joinUrls = null)
+        JoinUrlBuilder? joinUrls = null,
+        StartClockOnLiveObserver? liveClockStarter = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -159,6 +166,7 @@ public sealed class BootstrapService
         _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
         _sites = sites;
         _joinUrls = joinUrls;
+        _liveClockStarter = liveClockStarter;
     }
 
     /// <summary>
@@ -374,6 +382,14 @@ public sealed class BootstrapService
             // As in ExerciseCreationService: the new address counts at once.
             _sites?.Invalidate();
             _joinUrls?.Invalidate();
+
+            // F4: the exercise was created live with no lifecycle transition, so no observer started its scenario clock;
+            // without one, scheduled content never publishes and the staff header has no scenario time. Start it now,
+            // after the commit, by the same rule a transition into live uses (persisted to ExerciseRuntimeStates, so it is
+            // restored after a restart). Only the clock: the other transition observers (the AI story loop, the overlay
+            // push) are not part of creating an exercise. A REUSED exercise is never touched, and the clock start never
+            // restarts a clock that already runs. Never throws.
+            _liveClockStarter?.TryStartForLiveExercise(exercise);
         }
 
         // After the commit: a running loop stops voicing the bound persona on its next tick.
