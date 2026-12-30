@@ -79,7 +79,7 @@ if ! getent hosts "$site" >/dev/null; then
   exit 0
 fi
 end=$(openssl s_client -connect "$site:${HTTPS_PORT:-443}" -servername "$site" -verify_hostname "$site" -verify_return_error </dev/null 2>/dev/null \
-  | openssl x509 -enddate -noout 2>/dev/null | cut -d= -f2) || true
+  | openssl x509 -enddate -noout 2>/dev/null | cut -d= -f2) || end= # a certificate that fails verification can still be printed
 if [ -z "$end" ]; then
   # The DNS records come before the stage 'serve', so a first certificate can exist before anyone is given it.
   [ "${SERVING:-}" = true ] || { echo "::warning::$site does not answer with the certificate yet. This is expected before the stage 'serve'."; exit 0; }

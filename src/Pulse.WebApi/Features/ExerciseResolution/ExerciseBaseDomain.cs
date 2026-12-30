@@ -37,6 +37,7 @@ public sealed class ExerciseBaseDomain
         "staff", "org", "ops", "cadence", "pulse", "cobra", "dynamis", "cdn", "static", "assets", "media", "files", "mail",
         "email", "smtp", "ftp", "ns", "ns1", "ns2", "dns", "autodiscover", "status", "health", "help", "support", "docs",
         "security", "billing", "uat", "test", "dev", "staging", "prod", "production", "localhost",
+        "asuid", // the record that proves the domain to Azure; it hides the wildcard for its own name
         "certificate-check", // what scripts/exercise-sites opens to check the hosting
     };
 

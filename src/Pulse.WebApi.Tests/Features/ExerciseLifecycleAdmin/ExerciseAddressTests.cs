@@ -79,7 +79,7 @@ public sealed class ExerciseAddressTests
     {
         await using var app = await StartAsync();
 
-        foreach (var refused in new[] { "api", "SSO", "certificate-check", $"www.{Base}", "x.evil.example", $"a.b.{Base}", Base, "xn--pulse-abc" })
+        foreach (var refused in new[] { "api", "SSO", "certificate-check", "asuid", $"www.{Base}", "x.evil.example", $"a.b.{Base}", Base, "xn--pulse-abc" })
         {
             using var response = await app.Client.PostAsJsonAsync(
                 ExerciseLifecycleAdminEndpoints.ExercisesRoute, new { name = "Refused", hostname = refused });

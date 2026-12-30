@@ -95,6 +95,7 @@ jobs:
         run: |
           dotnet publish src/Pulse.SiteHost/Pulse.SiteHost.csproj --configuration Release --output site-host
           cp -r src/frontend/dist site-host/wwwroot
+          echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > site-host/wwwroot/deployment.txt # the check after the deploy waits for this
 
       - name: Upload the package
         if: vars.EXERCISE_SITES == 'on'
@@ -156,9 +157,10 @@ jobs:
       - name: Check that the exercise addresses have this build
         if: vars.EXERCISE_SITES == 'on'
         run: |
-          # The old process keeps answering for a while, so wait for this build's own page: its script names are unique to it.
+          # The old process keeps answering for a while, so wait for this package's own stamp. The page alone could be
+          # the same as before when only the host or the header rules changed.
           for i in $(seq 1 30); do
-            curl -s --max-time 10 "https://${SITES_APP}.azurewebsites.net/" | cmp -s - src/frontend/dist/index.html && exit 0
+            curl -s --max-time 10 "https://${SITES_APP}.azurewebsites.net/deployment.txt" | cmp -s - site-host/wwwroot/deployment.txt && exit 0
             sleep 10
           done
           echo "::error::$SITES_APP still does not serve this build. The main site is deployed; the exercise addresses are not up to date."
