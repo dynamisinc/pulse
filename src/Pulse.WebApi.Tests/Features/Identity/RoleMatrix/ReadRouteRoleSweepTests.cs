@@ -23,6 +23,8 @@ public sealed class ReadRouteRoleSweepTests
     /// <summary>Reads anyone may make before signing in.</summary>
     private static readonly HashSet<string> Public = new(StringComparer.Ordinal)
     {
+        // Only the names of the offered ways to sign in, for the sign-in page.
+        "/api/auth/sso/methods",
         "/api/build",
         "/api/exercise-context",
         "/health",
