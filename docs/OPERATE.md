@@ -350,10 +350,18 @@ Cadence can send its social media injects to an exercise's run sheet and fire th
 
 - **To connect:** a controller opens the run sheet, chooses **Connect Cadence**, makes a key and pastes it into the
   exercise's settings in Cadence. The key is shown once; Pulse stores only its SHA-256.
-- **What a key can do:** send and fire injects in that one exercise, and read who answered them and what was posted. It never
+- **What a key can do:** send and fire injects, and freeze and resume, in that one exercise, and read who answered them and what was posted. It never
   gets withdrawn text or which member of staff posted as a persona. Its actions are recorded under the controller who made
   it. It stops working if that person is disabled or is no longer a controller there, or when someone chooses
   **Disconnect** or makes a new key.
+- **Pausing in Cadence freezes this exercise too**, and resuming there lifts the freeze. Players see "EXERCISE PAUSED". It goes
+  back to how it was, so AI carries on, or stays paused if a controller had chosen **Pause engine**. It works one way: a
+  freeze made here never pauses Cadence.
+  - A freeze chosen by a controller here is not lifted from Cadence. Resume it here.
+  - Any pause or resume chosen here while Cadence holds the freeze takes over from Cadence. Choosing **Freeze world** again
+    keeps it frozen when Cadence resumes.
+  - It is refused until the exercise is live and after it has ended.
+  - Completing the exercise in Cadence while it is paused leaves this one frozen: resume or end it here.
 - **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
 - **The Cadence server needs** `Pulse__BaseUrl` set to this API's address.
 - **After a rehearsal, reset both apps.** An item that has fired here is not posted again, so resetting the inject only in

@@ -38,6 +38,7 @@ public sealed partial class ExerciseRuntimeStateWriter : IExerciseRuntimeStatePe
 {
     private readonly IExerciseRuntimeStateStore _store;
     private readonly PauseTierReader _tierReader;
+    private readonly CadenceHoldReader? _cadenceHoldReader;
     private readonly IExerciseClock _clock;
     private readonly OverlayStateService _overlayState;
     private readonly ILogger<ExerciseRuntimeStateWriter> _logger;
@@ -51,13 +52,15 @@ public sealed partial class ExerciseRuntimeStateWriter : IExerciseRuntimeStatePe
     /// <param name="overlayState">The participant overlay store.</param>
     /// <param name="logger">Logs a failed write at Error.</param>
     /// <param name="options">Retry tuning; defaults apply when <c>null</c>.</param>
+    /// <param name="cadenceHoldReader">Reads whether Cadence froze the world, lazily like the tier.</param>
     public ExerciseRuntimeStateWriter(
         IExerciseRuntimeStateStore store,
         PauseTierReader tierReader,
         IExerciseClock clock,
         OverlayStateService overlayState,
         ILogger<ExerciseRuntimeStateWriter> logger,
-        IOptions<ExerciseRuntimePersistenceOptions>? options = null)
+        IOptions<ExerciseRuntimePersistenceOptions>? options = null,
+        CadenceHoldReader? cadenceHoldReader = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(tierReader);
@@ -67,6 +70,7 @@ public sealed partial class ExerciseRuntimeStateWriter : IExerciseRuntimeStatePe
 
         _store = store;
         _tierReader = tierReader;
+        _cadenceHoldReader = cadenceHoldReader;
         _clock = clock;
         _overlayState = overlayState;
         _logger = logger;
@@ -83,7 +87,8 @@ public sealed partial class ExerciseRuntimeStateWriter : IExerciseRuntimeStatePe
             exerciseId,
             _tierReader(exerciseId),
             (_clock as IExerciseClockPersistence)?.GetAnchor(exerciseId),
-            _overlayState.Get(exerciseId));
+            _overlayState.Get(exerciseId),
+            _cadenceHoldReader?.Invoke(exerciseId));
 
     /// <inheritdoc />
     public async Task<bool> PersistAsync(Guid exerciseId, CancellationToken cancellationToken = default)

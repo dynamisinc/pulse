@@ -500,11 +500,17 @@ let supersedeSequence = 0
 export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
   if (USE_MOCK_DATA) return Promise.resolve()
   const startedAt = supersedeSequence
+  noteServerFreeze()
+  const freezeChangesAtStart = freezeChanges
   return fetchPauseTier()
     .then(server => {
       // Superseded: the controller acted (or the session ended) while the GET was
       // in flight. Their choice is newer than this snapshot — never overwrite it.
       if (supersedeSequence !== startedAt) return
+
+      // The server froze or resumed while the GET was in flight, so the answer may be from before
+      // it. Adopting it could put a freeze back over a running world: ask again instead.
+      if (freezeChanges !== freezeChangesAtStart) return refreshPauseTierFromServer(exerciseId)
 
       // Never adopt a freeze the server itself reports as not applied.
       const adopted = applyTierSequenced(authoritativeTier(server))
@@ -541,6 +547,43 @@ export function refreshPauseTierFromServer(exerciseId: string): Promise<void> {
     })
 }
 
+/** Pause-tier POSTs of this console that the server has not answered yet. */
+let pendingTierPosts = 0
+
+/** Raised when a session ends, so that its late answers leave the next one's bookkeeping alone. */
+let sessionGeneration = 0
+
+/** More than one surface mounts the hook; one read is enough for all of them. */
+let followInFlight = false
+
+/** The last frozen state the server clock showed, and how often it has changed since the first. */
+let lastFrozen: boolean | null = null
+let freezeChanges = 0
+
+/** Counts a freeze or resume once, however many surfaces mount the hook. */
+function noteServerFreeze(): void {
+  if (!serverExerciseClock.isSynced || serverExerciseClock.isFrozen === lastFrozen) return
+  if (lastFrozen !== null) freezeChanges++
+  lastFrozen = serverExerciseClock.isFrozen
+}
+
+/**
+ * Follows a freeze or resume that did not come from this console: another controller's, or a pause
+ * in a connected Cadence exercise. The server pushes every clock change, so a clock that disagrees
+ * with the tier shown means the tier is out of date. Not while this console's own change is on its
+ * way: the push for an earlier click would undo a later one on screen.
+ */
+function followServerFreeze(exerciseId: string): void {
+  if (USE_MOCK_DATA || pendingTierPosts > 0 || followInFlight) return
+  if (!isServerClockInstalled() || !serverExerciseClock.isSynced) return
+  if (serverExerciseClock.isFrozen === (storeState.tier === 'freeze')) return
+  followInFlight = true
+  const generation = sessionGeneration
+  void refreshPauseTierFromServer(exerciseId).finally(() => {
+    if (generation === sessionGeneration) followInFlight = false
+  })
+}
+
 /**
  * TEST-ONLY reset: returns the module store + ambient clock to the `running`
  * baseline between tests. Not for production — production has one long-lived
@@ -554,6 +597,9 @@ export function resetPauseStateForTest(): void {
   supersedeSequence = 0
   engineModeBeforePause = null
   transitionSequence = 0
+  pendingTierPosts = 0
+  lastFrozen = null
+  followInFlight = false
   emitStoreChange()
 }
 
@@ -571,6 +617,10 @@ function resetPauseStateForSession(): void {
   storeState = { tier: 'running', overlayRegister: 'out-of-fiction', refusal: null }
   resyncStarted = false
   engineModeBeforePause = null
+  sessionGeneration++
+  pendingTierPosts = 0
+  followInFlight = false
+  lastFrozen = null
   transitionSequence++
   supersedeSequence++
   emitStoreChange()
@@ -695,7 +745,25 @@ export function usePauseState(): PauseState {
   const setTier = useCallback(
     (next: PauseTier) => {
       const applied = applyTierSequenced(next)
-      if (!applied) return
+      if (!applied) {
+        // Choosing Freeze over a freeze that Cadence made keeps the world frozen when Cadence
+        // resumes. Nothing changes on screen, so the server only has to be told.
+        if (next === 'freeze' && !USE_MOCK_DATA) {
+          setRefusal(null)
+          const sequence = transitionSequence
+          setPauseTier(next, { actingHumanId, timeZone, overlayRegister: currentOverlayRegister() })
+            .catch((error: unknown) => {
+              if (!isLatest(sequence)) return
+              const refusal = asPauseTierRefusal(error)
+              setRefusal({
+                tier: next,
+                outcome: refusal?.outcome ?? 'failed',
+                reason: refusal?.reason ?? 'Pulse could not be reached. Try again.',
+              })
+            })
+        }
+        return
+      }
       const { transition, sequence } = applied
       supersedeSequence++
 
@@ -748,6 +816,8 @@ export function usePauseState(): PauseState {
       // The selected overlay register rides along (story 08): the server's overlay
       // publisher pushes THIS register to participants, so the controller's choice
       // between the in-fiction and out-of-fiction holding page actually takes.
+      pendingTierPosts++
+      const generation = sessionGeneration
       setPauseTier(next, { actingHumanId, timeZone, overlayRegister: currentOverlayRegister() })
         .then(server => {
           if (!isLatest(sequence)) return
@@ -769,6 +839,11 @@ export function usePauseState(): PauseState {
             return
           }
           reconcileAfterFailure(transition, sequence)
+        })
+        .finally(() => {
+          if (generation !== sessionGeneration) return
+          pendingTierPosts--
+          followServerFreeze(exerciseId)
         })
     },
     [
@@ -802,6 +877,15 @@ export function usePauseState(): PauseState {
     resyncStarted = true
     void refreshPauseTierFromServer(exerciseId)
   }, [exerciseId])
+
+  // Checked after the current task: this console's own click moves the clock before the tier.
+  useEffect(
+    () => serverExerciseClock.subscribe(() => {
+      noteServerFreeze()
+      queueMicrotask(() => followServerFreeze(exerciseId))
+    }),
+    [exerciseId],
+  )
 
   const resume = useCallback(() => setTier('running'), [setTier])
 

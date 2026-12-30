@@ -867,6 +867,17 @@ public sealed partial class ReactionLoopDriver
             // A guard-failing or diversity-failing burst is dropped here — it never becomes a review item (§8.5).
             if (generateResult.Disposition != GenerateDisposition.Accepted)
             {
+                if (generateResult.FailingChecks.Any(check => check is GenerateStage.PromptFilteredCheck or GenerateStage.OutputFilteredCheck))
+                {
+                    LogBurstFiltered(registration.ExerciseId, storyline.Id, string.Join(", ", generateResult.FailingChecks));
+
+                    // Wait the normal cadence before asking again, instead of sending the refused prompt on every tick.
+                    if (kind == ReactionTriggerKind.Inaction)
+                    {
+                        storyline.RecordEngineReaction(scenarioMinute);
+                    }
+                }
+
                 continue;
             }
 
@@ -1277,6 +1288,12 @@ public sealed partial class ReactionLoopDriver
         Level = LogLevel.Information,
         Message = "Official post {Reference} resolved as {Kind} (confidence {Confidence}) against storyline {StorylineId}.")]
     private partial void LogOfficialPostResolved(string reference, MatchKind kind, double confidence, Guid? storylineId);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Warning,
+        Message = "The AI provider's content filter stopped a burst for exercise {ExerciseId}, storyline {StorylineId} ({Checks}). No draft was made. Check the scenario text and persona notes.")]
+    private partial void LogBurstFiltered(Guid exerciseId, Guid storylineId, string checks);
 
     /// <summary>
     /// What one tick's official posts answered: every storyline a genuine match reached (never also voiced as an

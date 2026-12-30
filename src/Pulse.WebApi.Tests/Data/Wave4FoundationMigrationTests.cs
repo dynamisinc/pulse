@@ -95,9 +95,9 @@ public class Wave4FoundationMigrationTests
             {
                 "ExerciseId", "PauseTier", "ClockScenarioStart", "ClockTimeZone", "ClockElapsedAtAnchorTicks",
                 "ClockWallAnchorUtc", "ClockFrozen", "OverlayState", "OverlayRegister", "OverlayMessage",
-                "OverlaySequence", "UpdatedAt",
+                "OverlaySequence", "UpdatedAt", "CadenceHold",
             },
-            "ExerciseRuntimeState has exactly the columns WAVE-4.md names");
+            "ExerciseRuntimeState has the columns WAVE-4.md names, plus what a pause in Cadence holds");
 
         AssertColumn(state, nameof(ExerciseRuntimeState.PauseTier), nullable: false, maxLength: 16, defaultValue: "running");
         AssertColumn(state, nameof(ExerciseRuntimeState.ClockScenarioStart), nullable: true);
@@ -110,6 +110,7 @@ public class Wave4FoundationMigrationTests
         AssertColumn(state, nameof(ExerciseRuntimeState.OverlayMessage), nullable: true, maxLength: 500);
         AssertColumn(state, nameof(ExerciseRuntimeState.OverlaySequence), nullable: false, defaultValue: 0L);
         AssertColumn(state, nameof(ExerciseRuntimeState.UpdatedAt), nullable: false);
+        AssertColumn(state, nameof(ExerciseRuntimeState.CadenceHold), nullable: true, maxLength: 16);
 
         var fresh = new ExerciseRuntimeState();
         fresh.PauseTier.Should().Be("running", "a new row starts with the world running");
@@ -196,6 +197,7 @@ public class Wave4FoundationMigrationTests
             ["ExerciseRuntimeStates.OverlayMessage"] = "nvarchar(500) NULL",
             ["ExerciseRuntimeStates.OverlaySequence"] = "bigint NOT NULL",
             ["ExerciseRuntimeStates.UpdatedAt"] = "datetimeoffset NOT NULL",
+            ["ExerciseRuntimeStates.CadenceHold"] = "nvarchar(16) NULL",
             ["PostEdits.Id"] = "uniqueidentifier NOT NULL",
             ["PostEdits.ExerciseId"] = "uniqueidentifier NOT NULL",
             ["PostEdits.PostId"] = "uniqueidentifier NOT NULL",
@@ -214,7 +216,7 @@ public class Wave4FoundationMigrationTests
             actual[column].Should().Be(type, "{0} is specified as {1}", column, type);
         }
 
-        actual.Keys.Count(k => k.StartsWith("ExerciseRuntimeStates.", StringComparison.Ordinal)).Should().Be(12);
+        actual.Keys.Count(k => k.StartsWith("ExerciseRuntimeStates.", StringComparison.Ordinal)).Should().Be(13);
         actual.Keys.Count(k => k.StartsWith("PostEdits.", StringComparison.Ordinal)).Should().Be(8);
         (await ScalarAsync<string>(DefaultConstraintSql("Posts", "EditCount"))).Should().Be(
             "((0))", "existing and raw-inserted posts read 'never edited'");

@@ -568,6 +568,30 @@ public sealed class ReactionLoopEnginePauseTests
         throw new TimeoutException("The reaction loop did not reach the expected state in time.");
     }
 
+    [Fact]
+    public async Task Tick_WhenTheProvidersFilterRefusesOneStoryline_KeepsTheOther_AndDoesNotAskAgainOnTheNextTick()
+    {
+        var exerciseId = Guid.NewGuid();
+        var time = new ManualTimeProvider(ScenarioStart);
+        var provider = new CountingGenerationProvider { RefusePromptsContaining = "Refused concern" };
+        await using var host = BuildHost(time, provider);
+        host.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        var handles = new[] { "@ana_m", "@neighbor_pat" };
+        var registration = Registration(
+            exerciseId,
+            [SeededStoryline(exerciseId, "Refused concern", handles), SeededStoryline(exerciseId, "Allowed concern", handles)],
+            Cast(handles));
+        time.Advance(TimeSpan.FromMinutes(25));
+
+        var first = await RunOneTickAsync(host, registration);
+        var callsAfterFirst = provider.Refusals;
+        await RunOneTickAsync(host, registration);
+
+        first.ReviewItemsEnqueued.Should().Be(1, "a refused prompt costs its own burst, never the rest of the tick");
+        callsAfterFirst.Should().Be(1);
+        provider.Refusals.Should().Be(1, "a refused prompt waits for the reaction cadence");
+    }
+
     /// <summary>Wraps the deterministic fake provider and counts every call, so a test can prove none was made.</summary>
     private sealed class CountingGenerationProvider : IGenerationProvider
     {
@@ -579,6 +603,11 @@ public sealed class ReactionLoopEnginePauseTests
         /// <summary>Runs inside every call, before the fake answers: lets a test change state mid-generation.</summary>
         public Action? OnCall { get; set; }
 
+        /// <summary>Answers like the provider's content filter for a prompt that contains this.</summary>
+        public string? RefusePromptsContaining { get; init; }
+
+        public int Refusals { get; private set; }
+
         public string Name => _inner.Name;
 
         public GenerationGovernance Governance => _inner.Governance;
@@ -587,6 +616,12 @@ public sealed class ReactionLoopEnginePauseTests
         {
             Interlocked.Increment(ref _calls);
             OnCall?.Invoke();
+            if (RefusePromptsContaining is { } text && request.SystemPrompt.Contains(text, StringComparison.Ordinal))
+            {
+                Refusals++;
+                throw new GenerationContentFilteredException("filtered", promptRefused: true);
+            }
+
             return _inner.GenerateAsync(request, cancellationToken);
         }
     }

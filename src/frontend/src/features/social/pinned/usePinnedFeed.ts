@@ -22,6 +22,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHeldPosts } from '../hooks/useHeldPosts'
 import { realtimeFeed, type PinChangeSource } from '../services/realtimeFeed'
 import type { ParticipantPostView } from '../types/post'
 import { resolvePinnedFeed } from './pinnedFeedService'
@@ -51,6 +52,7 @@ function withPinnedForAll(post: ParticipantPostView, pinnedForAll: boolean): Par
 export function usePinnedFeed(pinChanges: PinChangeSource = realtimeFeed): UsePinnedFeedResult {
   const [items, setItems] = useState<readonly PinnedFeedItem[]>([])
   const [status, setStatus] = useState<PinnedFeedStatus>('loading')
+  useHeldPosts(() => items.map(item => item.post))
 
   const aliveRef = useRef(true)
   const inFlightRef = useRef(false)

@@ -38,6 +38,8 @@ import { postStore } from './postStore'
 export const MAX_TIMELINE_TAKE = 50
 /** How many posts one "Load older posts" press asks for. */
 export const TIMELINE_PAGE_SIZE = 20
+/** The React Query key every persona's timeline starts with. */
+export const PERSONA_TIMELINE_KEY = ['social', 'persona-posts'] as const
 
 export interface PersonaPostsQuery extends Partial<PostPageRequest> {
   /** The persona's replies too (the "Posts & replies" tab). Default: top-level posts only. */

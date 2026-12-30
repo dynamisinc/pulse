@@ -27,15 +27,25 @@ a refresh.
       unknown ids ignored) to subscribers; a small `removedPosts` store records the ids; `Feed` hides any
       displayed post whose id is removed, immediately, without a refresh — including a post still in the "new
       posts" buffer — and moves focus to the feed region if the focused card was removed.
-- [ ] **Quiet elsewhere.** Profile and hashtag lists drop the post on their next fetch (the server omits it); a
-      removed reply shows the thread tombstone on the next thread read (B2); no participant payload or DOM
-      retains the removed post's text (XC-002).
+- [ ] **Quiet elsewhere.** The post also leaves the open profile, hashtag, search, Pinned and thread views (a
+      removed reply shows the thread tombstone, B2); no participant payload or DOM retains the removed post's
+      text (XC-002).
 - [ ] **Staff world only** for the action (`@/theme/styledComponents`), participant CSS Modules for the feed
       change; no scenario wall-clock leaks to participants.
 
+- [x] **After an outage (added 2026-12-29, #462).** `PostRemoved` is pushed once. A post taken down while a
+      participant's connection was down leaves when the connection is back, without a reload and without moving
+      the reader: the main feed (All Posts, Following, older pages, posts behind the "new posts" button),
+      hashtag, search, profile, thread, Pinned, an embedded post and notifications. Nothing is removed on an
+      answer that failed, was malformed, or belongs to another sign-in (COR-001). "Without moving the reader" is
+      about the view that is open, and is checked in Chromium, with its scroll anchoring and without it; not yet
+      on an iPhone.
+- [x] **Open threads (added 2026-12-29, #462).** A thread that is open drops the post at once: a reply becomes
+      the tombstone, a post above it goes, and the thread's own post makes the thread unavailable.
+
 ## Out of Scope
 Restore/undo, Director notification, an incident report view, bulk takedown, participant self-delete, AAR/replay
-filtering, removing the post from profile/hashtag lists live.
+filtering.
 
 ## Technical Notes
 - Files: implementation.md §4.1 row C5 — new `controller/liveWorld/TakedownAction.tsx` and
@@ -46,6 +56,10 @@ filtering, removing the post from profile/hashtag lists live.
 - Mock mode: `takedownService` removes from `postStore` and notifies the same `removedPosts` store, so the full
   beat is demonstrable on `npm run dev`.
 
+- After an outage: `social/services/removalCatchUp.ts` reads `GET /api/feed?includeReplies=true` around the
+  posts the tab holds (`heldPosts`) and records the missing ones in `removedPosts`. A new surface that shows
+  posts registers with `hooks/useHeldPosts` and filters by `removedPosts`.
+
 ## Dependencies
 B6 (endpoint), C2 (row slot), F2 (`realtimeFeed.ts`), F4 (`Feed.tsx`). **Live check** once B6 is deployed: take
 a post down from the console, the open participant feed drops it.
@@ -55,3 +69,5 @@ a post down from the console, the open participant feed drops it.
   states, absent for non-controller, exactly one telemetry call.
 - `realtimeFeed.test.ts`: `PostRemoved` valid/invalid/unknown id; `removedPosts` store; `Feed` hides displayed
   and buffered posts and moves focus; regression of the existing feed/pill tests.
+- After an outage: `removalCatchUp.test.ts` (rules), `removalCatchUp.surfaces.test.tsx` (each surface),
+  `src/test/removedDuringOutage.test.tsx` (wiring).

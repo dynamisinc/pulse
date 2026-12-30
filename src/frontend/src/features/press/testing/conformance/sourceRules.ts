@@ -77,14 +77,54 @@ export function findImports(sources: Sources, banned: readonly RegExp[]): string
 }
 
 /**
- * Participant code: the COBRA theme / staff modules, the staff feature trees and MUI (press is
- * skinned with CSS modules; `twoWorlds.conformance` names its one exemption).
+ * The `features/` folders only staff mount (the COBRA world), by who mounts them. `weather/staff`
+ * is the one staff tree nested in a participant folder. A NEW staff-only folder is added here,
+ * with its fixture in `twoWorlds.conformance`. Not listed, because participants mount them or
+ * share them: `app-shell`, `channels`, `deviceCheck`, `login`, `personas` and the participant
+ * features.
  */
-export const PARTICIPANT_BANNED_IMPORTS: readonly RegExp[] = [
-  ...FORBIDDEN_SPECIFIER_PATTERNS,
-  /^@mui\//,
-  // Relative spellings arrive here already resolved (`resolveSpecifier`).
-  /^@\/features\/(controller|evaluator|planner|exerciseLifecycleAdmin)(\/|$)/,
+const STAFF_ONLY_FEATURES: readonly string[] = [
+  'controller',
+  'evaluator',
+  'exerciseLifecycleAdmin',
+  'home', // the COBRA scaffold landing page; nothing mounts it today
+  'liveAi',
+  'orgDirectory',
+  'participantAdmin', // staff managing the roster, despite the name
+  'personaLibrary',
+  'planner',
+  'readyScenarios',
+  'staff',
+  'staffAccount',
+  'staffPasswordReset',
+  'staffShell',
+  'weather/staff',
+]
+
+/** Relative spellings arrive here already resolved (`resolveSpecifier`). */
+function participantRules(staffFeatures: readonly string[]): readonly RegExp[] {
+  return [
+    ...FORBIDDEN_SPECIFIER_PATTERNS,
+    /^@mui\//,
+    new RegExp(`^@/features/(${staffFeatures.join('|')})(/|$)`),
+  ]
+}
+
+/**
+ * Participant code: the COBRA theme / staff modules, every staff-only feature folder
+ * (`STAFF_ONLY_FEATURES`) and MUI (press is skinned with CSS modules; `twoWorlds.conformance`
+ * names its one exemption).
+ */
+export const PARTICIPANT_BANNED_IMPORTS = participantRules(STAFF_ONLY_FEATURES)
+
+/**
+ * The staff "Preview as participant" half, which lives in `staffShell/`: the participant rules,
+ * except that it may import its own neighbours there (exact module names). The rest of that
+ * folder is COBRA staff chrome.
+ */
+export const PREVIEW_BANNED_IMPORTS: readonly RegExp[] = [
+  ...participantRules(STAFF_ONLY_FEATURES.filter(folder => folder !== 'staffShell')),
+  /^@\/features\/staffShell(?!\/preview(Context|Router|Channels)$)(\/|$)/,
 ]
 
 /**

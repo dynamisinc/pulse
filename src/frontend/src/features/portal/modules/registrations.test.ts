@@ -31,5 +31,5 @@ describe('portal module registrations', () => {
     expect(byId.get('trending')).toBe(TrendingModule)
     expect(byId.get('pressLatest')).toBe(PressLatestModule)
     expect(byId.get('weather')).toBe(WeatherModule)
-  })
+  }, 60_000) // Loading the channel compiles it: slow on a loaded machine, so not the 10 s default.
 })
