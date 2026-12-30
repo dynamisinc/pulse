@@ -22,6 +22,11 @@ using Pulse.WebApi.Features.Realtime;
 /// <returns>The exercise's currently-recorded pause tier.</returns>
 public delegate PauseTier PauseTierReader(Guid exerciseId);
 
+/// <summary>Reads <see cref="PauseTierRegistry.GetCadenceHold"/>, lazily for the same reason as <see cref="PauseTierReader"/>.</summary>
+/// <param name="exerciseId">The exercise to inspect.</param>
+/// <returns>The tier to go back to when Cadence resumes, or <c>null</c>.</returns>
+public delegate PauseTier? CadenceHoldReader(Guid exerciseId);
+
 /// <summary>
 /// Reads the COMPOSED participant overlay for an exercise — exactly what <c>GET /api/overlay-state</c> serves: the
 /// exercise row through <c>ExerciseShellConfigSource</c> (or its unconfigured fallback), then the registered

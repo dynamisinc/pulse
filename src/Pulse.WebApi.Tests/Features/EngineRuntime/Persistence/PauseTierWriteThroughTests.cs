@@ -65,6 +65,22 @@ public sealed class PauseTierWriteThroughTests
     }
 
     [Fact]
+    public async Task ARepeatedPauseFromCadence_RetriesTheWriteThatFailed()
+    {
+        var persister = new RecordingPersister { Result = false };
+        var registry = Registry(persister);
+        var exerciseId = Guid.NewGuid();
+
+        (await registry.FollowCadenceAsync(exerciseId, paused: true, "controller-1", ClockStart)).Persisted.Should().BeFalse();
+        persister.Result = true;
+        var repeated = await registry.FollowCadenceAsync(exerciseId, paused: true, "controller-1", ClockStart);
+
+        (repeated.Outcome, repeated.Persisted).Should().Be((PauseTierOutcome.Unchanged, true));
+        persister.Persisted.Should().HaveCount(2);
+        registry.GetCadenceHold(exerciseId).Should().Be(PauseTier.Running);
+    }
+
+    [Fact]
     public async Task Unchanged_WritesNothing()
     {
         var persister = new RecordingPersister();

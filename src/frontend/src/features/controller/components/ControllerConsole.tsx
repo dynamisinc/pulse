@@ -147,7 +147,7 @@ import {
   faTowerBroadcast,
 } from '@fortawesome/free-solid-svg-icons'
 import { useStaffPersonas, type StaffPersona } from '@/features/personas'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useExerciseContext, type ExerciseStatus } from '@/core/exerciseContext'
 import { hasOtherModalMounted } from '@/core/a11y/modalPriority'
 import { useRegisterSurfaceTool, useToolstrip } from '@/features/staffShell/toolRegistry'
 import { ConsoleShortcutStrip } from '../shortcutHints'
@@ -197,6 +197,9 @@ import {
 } from '../console/consoleLayout'
 import { ConsoleTabletFrame } from '../console/ConsoleTabletFrame'
 import { PaneBadgeContext, usePaneBadgeStore } from '../console/paneBadges'
+
+/** After End: nothing is left to pause. */
+const ENDED_STATUSES: readonly ExerciseStatus[] = ['completed', 'archived', 'complete']
 
 /** The docked review-queue column's fixed width (D5 §6 "336px, sole tenant"). */
 const REVIEW_QUEUE_WIDTH_PX = 336
@@ -372,7 +375,8 @@ export function ControllerConsole(
   // Story 17: the persona palette / dock (persona edit, setup posting) is planner + controller;
   // the composer inside still gates posting by build-versus-conduct, reply-as stays controller.
   const canPersonas = useCanEditContent()
-  const { exerciseId, timeZone } = useExerciseContext()
+  const { exerciseId, timeZone, status } = useExerciseContext()
+  const ended = ENDED_STATUSES.includes(status)
   const { isActive, toggleTool } = useToolstrip()
   // The console's root element: the reference point for "is some OTHER modal on top of
   // the console?" (see the ⌘K handler below).
@@ -655,6 +659,7 @@ export function ControllerConsole(
       >
         {consoleLayout.layout !== null ? (
           <ConsoleTabletFrame
+            ended={ended}
             band={consoleLayout.band}
             layout={consoleLayout.layout}
             hasLiveWorld={Boolean(liveWorldSlot)}
@@ -743,7 +748,7 @@ export function ControllerConsole(
                         data-testid="world-steering-row"
                         sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}
                       >
-                        <PausePill />
+                        <PausePill ended={ended} />
                         <NoiseControl />
                       </Stack>
                     </Stack>

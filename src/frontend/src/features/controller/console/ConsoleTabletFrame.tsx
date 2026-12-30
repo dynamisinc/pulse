@@ -94,6 +94,8 @@ const TAB_LABELS: Readonly<Record<ConsolePaneId, string>> = {
 }
 
 export interface ConsoleTabletFrameProps {
+  /** The exercise has ended, so the pause pill says so. */
+  readonly ended?: boolean
   readonly band: ConsoleTabletBand
   readonly layout: ConsoleTabletLayout
   /** Whether each main-area slot was supplied (an absent slot is no pane and no tab). */
@@ -114,6 +116,7 @@ export interface ConsoleTabletFrameProps {
 }
 
 export function ConsoleTabletFrame({
+  ended = false,
   band,
   layout,
   hasLiveWorld,
@@ -222,7 +225,7 @@ export function ConsoleTabletFrame({
           <EngineControlBar />
         </Box>
         <Box sx={{ flex: 'none', py: CobraStyles.Spacing.IconAndText, pl: CobraStyles.Spacing.FormFields }}>
-          <PausePill />
+          <PausePill ended={ended} />
         </Box>
         {lifecycleSlot !== null && lifecycleSlot !== undefined && (
           <Box

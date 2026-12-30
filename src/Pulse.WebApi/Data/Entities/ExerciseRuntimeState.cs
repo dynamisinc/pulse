@@ -53,6 +53,12 @@ public sealed class ExerciseRuntimeState : IExerciseScoped
     /// <summary>The pause tier's wire literal (<c>running</c> / <c>injects</c> / <c>engine</c> / <c>freeze</c>). Defaults to <c>running</c>.</summary>
     public string PauseTier { get; set; } = DefaultPauseTier;
 
+    /// <summary>
+    /// The tier to go back to when Cadence resumes (same literals as <see cref="PauseTier"/>). Null unless a pause in
+    /// Cadence is what froze the world.
+    /// </summary>
+    public string? CadenceHold { get; set; }
+
     /// <summary>The scenario instant the clock started at; null when the clock is unstarted (see the clock-column rule in the remarks).</summary>
     public DateTimeOffset? ClockScenarioStart { get; set; }
 
