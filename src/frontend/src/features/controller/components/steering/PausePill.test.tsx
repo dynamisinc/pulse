@@ -593,6 +593,30 @@ describe('PausePill — a REFUSED Freeze is announced, not silently reverted (WR
   })
 })
 
+describe('PausePill — the dot while the scenario clock is not running (F4)', () => {
+  it('is the neutral ink, not the running green, beside CLOCK NOT STARTED and CHECKING CLOCK', () => {
+    const cases = [
+      { label: 'CLOCK NOT STARTED', clockStatus: 'notStarted' },
+      { label: 'CHECKING CLOCK', clockStatus: 'unknown' },
+    ] as const
+    mockedUsePauseState.mockReturnValue(stub('running'))
+    const { unmount: unmountRunning } = renderWithTheme(<PausePill />)
+    const runningDot = getComputedStyle(
+      screen.getByTestId('pause-pill').querySelector('span[aria-hidden="true"]') as Element,
+    ).backgroundColor
+    unmountRunning()
+
+    for (const overrides of cases) {
+      mockedUsePauseState.mockReturnValue(stub('running', overrides))
+      const { unmount } = renderWithTheme(<PausePill />)
+      const dot = screen.getByTestId('pause-pill').querySelector('span[aria-hidden="true"]') as Element
+      expect(getComputedStyle(dot).backgroundColor).toBe('rgb(127, 145, 167)') // chrome.inkFaint
+      expect(getComputedStyle(dot).backgroundColor).not.toBe(runningDot)
+      unmount()
+    }
+  })
+})
+
 describe('PausePill after the exercise has ended', () => {
   it('says the exercise ended, whatever tier was last recorded, and offers no pause', () => {
     for (const tier of ['running', 'freeze'] as const) {

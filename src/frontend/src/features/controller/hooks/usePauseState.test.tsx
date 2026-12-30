@@ -39,7 +39,13 @@
 import { act, renderHook } from '@testing-library/react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getExerciseClock, resetExerciseClock, scenarioNow } from '@/core/clock'
+import {
+  getExerciseClock,
+  resetExerciseClock,
+  scenarioNow,
+  serverExerciseClock,
+  setExerciseClock,
+} from '@/core/clock'
 import { useExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
 import { useControllerIdentity, type ControllerIdentity } from '../identity/controllerIdentity'
@@ -636,6 +642,34 @@ describe('usePauseState — live mode (server-authoritative; USE_MOCK_DATA=false
     expect(result.current.tier).toBe('running')
     expect(result.current.isFrozen).toBe(false)
     expect(result.current.label).toBe('RUNNING')
+  })
+
+  it('still POSTs a Freeze pressed before the server clock was read, and its revert holds up (F4)', async () => {
+    // With no read yet there is no scenario instant to hold optimistically, so the clock stays
+    // unknown, but the request must still reach the server, and the "not applied" revert must
+    // run cleanly with no optimistic anchor to undo.
+    serverExerciseClock.reset()
+    setExerciseClock(serverExerciseClock)
+    mockedSetPauseTier.mockResolvedValue(serverState('freeze', false))
+    try {
+      const { result } = renderHook(() => usePauseState())
+
+      await act(async () => {
+        result.current.setTier('freeze')
+        expect(result.current.clockStatus).toBe('unknown')
+        await flushMicrotasks()
+      })
+
+      expect(mockedSetPauseTier).toHaveBeenCalledWith('freeze', expect.objectContaining({
+        actingHumanId: 'human-controller-01',
+      }))
+      expect(result.current.tier).toBe('running')
+      expect(result.current.clockStatus).toBe('unknown')
+      expect(result.current.label).toBe('CHECKING CLOCK')
+    } finally {
+      serverExerciseClock.reset()
+      resetExerciseClock()
+    }
   })
 
   it('reverts a Freeze the server REFUSED (an UNPARSEABLE 409), after ASKING what is true', async () => {

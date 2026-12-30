@@ -619,6 +619,20 @@ describe('StaffHeader — a scenario clock the server has not started (F4)', () 
     expect(group).not.toHaveTextContent('Clock not started')
   })
 
+  it('keeps the placeholder when Freeze is pressed before the first read', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
+    serverExerciseClock.reset()
+    setExerciseClock(serverExerciseClock)
+    mockScope({ timeZone: 'UTC' })
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    act(() => serverExerciseClock.optimisticFreeze())
+
+    expect(screen.getByTestId('staff-header-scenario-clock-pending')).toHaveTextContent('--:--:--')
+    expect(screen.getByTestId('staff-header-scenario-clock')).not.toHaveTextContent('10:00:00')
+  })
+
   it('goes back to the placeholder when the clock is reset on a session switch', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))

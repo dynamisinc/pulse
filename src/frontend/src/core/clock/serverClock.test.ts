@@ -67,11 +67,25 @@ describe('server exercise clock', () => {
     expect(clock.awaitingServer).toBe(true) // a session switch: unknown again until the next read
   })
 
-  it('is not awaitingServer under an optimistic Freeze before the first read', () => {
-    const { clock } = harness()
+  it('stays unknown when Freeze is pressed before the first read: no wall instant is held', () => {
+    const { clock, advance } = harness()
+    const listener = vi.fn()
+    clock.subscribe(listener)
+
     clock.optimisticFreeze()
+
+    expect(clock.awaitingServer).toBe(true)
+    expect(clock.isFrozen).toBe(false)
+    expect(listener).not.toHaveBeenCalled()
+    advance(5_000)
+    clock.optimisticResume() // a refused Freeze rolls back: nothing was set, nothing breaks
+    clock.clearOptimistic()
+    expect(clock.awaitingServer).toBe(true)
+
+    // The server's push brings the real frozen instant.
+    clock.apply(state({ frozen: true }))
     expect(clock.awaitingServer).toBe(false)
-    expect(clock.notStarted).toBe(false)
+    expect(clock.scenarioNow().toISOString()).toBe('2026-10-21T14:00:00.000Z')
   })
 
   it('stays the wall clock when the server says not started', () => {

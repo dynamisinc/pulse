@@ -241,8 +241,10 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
     refusal,
     dismissRefusal,
   } = usePauseState()
-  // F4: not paused, but the scenario clock is not running (or not known to be), so no "play" icon.
+  // F4: not paused, but the scenario clock is not running (or not known to be), so no "play" icon
+  // and no "running" dot.
   const restingIcon = clockStatus === 'started' ? faPlay : faClock
+  const dotColor = tier === 'running' && clockStatus !== 'started' ? chrome.inkFaint : TIER_DOT[tier]
 
   // The selected participant pause page, restated on the Freeze confirm step so the
   // guarded action names exactly what participants will see.
@@ -330,10 +332,16 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
   // After End nobody can pause, and the last recorded tier (often RUNNING) describes nothing.
   if (!canControl || ended) {
     const held = isPaused && !ended
+    // While the clock is still being read the readout is not a live region, and it is mounted
+    // afresh once the status is known: the live region then arrives WITH its text, which is not
+    // announced, so a screen reader never hears "CHECKING CLOCK" turn into "RUNNING" on every
+    // load (F4). Every change after that (a pause, a resume) is announced as before.
+    const reading = !ended && clockStatus === 'unknown'
     return (
       <Box
+        key={reading ? 'reading' : 'known'}
         component="span"
-        role="status"
+        role={reading ? undefined : 'status'}
         data-testid="pause-readout"
         sx={{
           display: 'inline-flex',
@@ -355,7 +363,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
         <Box
           component="span"
           aria-hidden="true"
-          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ended ? chrome.inkFaint : TIER_DOT[tier], flexShrink: 0 }}
+          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ended ? chrome.inkFaint : dotColor, flexShrink: 0 }}
         />
         <FontAwesomeIcon
           icon={ended ? faFlagCheckered : held ? faCirclePause : restingIcon}
@@ -407,7 +415,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
             width: 8,
             height: 8,
             borderRadius: '50%',
-            bgcolor: TIER_DOT[tier],
+            bgcolor: dotColor,
             flexShrink: 0,
           }}
         />
