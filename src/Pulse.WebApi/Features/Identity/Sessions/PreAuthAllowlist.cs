@@ -66,6 +66,9 @@ using Microsoft.AspNetCore.Routing;
 ///   </description></item>
 ///   <item><description><c>/api/auth/staff/cadence</c> — opens Pulse from Cadence. The one-time code in the body IS the
 ///   credential; every refusal is the same bodyless 401, behind the staff-login rate limiter.</description></item>
+///   <item><description><c>/api/auth/sso/*</c> — signing in with a work account. The first three make no session and read
+///   no account: which providers there are, the provider's address to open, and what the provider posts back. The last needs
+///   an encrypted ticket and the value kept by the browser that began. Off unless an environment turns it on.</description></item>
 ///   <item><description><c>/api/build</c> (#617) — the running build's commit, polled credential-less by the
 ///   Deploy Backend smoke to prove the NEW build is serving. Returns only <c>{"commit":"…"}</c>, no-store.
 ///   </description></item>
@@ -95,6 +98,10 @@ public static class PreAuthAllowlist
         "POST /api/auth/staff/login",
         "POST /api/auth/staff/login/choose",
         "POST /api/auth/staff/cadence",
+        "GET /api/auth/sso/methods",
+        "POST /api/auth/sso/start",
+        "POST /api/auth/sso/callback",
+        "POST /api/auth/sso/complete",
         "POST /api/auth/password/reset",
         "POST /api/auth/password/forgot",
         "POST /api/auth/participant/password/forgot",

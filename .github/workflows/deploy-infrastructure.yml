@@ -161,6 +161,9 @@ jobs:
           # secret fails the deploy with a clear message (an alert nobody receives is worse than none).
           PULSE_ALERT_OWNER_EMAIL: ${{ secrets.PULSE_ALERT_OWNER_EMAIL }}
           CADENCE_SIGN_ON_PUBLIC_KEY: ${{ vars.CADENCE_SIGN_ON_PUBLIC_KEY }} # Open in Pulse (#529)
+          SSO_MICROSOFT_CLIENT_ID: ${{ secrets.SSO_MICROSOFT_CLIENT_ID }}
+          SSO_MICROSOFT_CLIENT_SECRET: ${{ secrets.SSO_MICROSOFT_CLIENT_SECRET }}
+          SSO_MICROSOFT_TRUSTED: ${{ secrets.SSO_MICROSOFT_TRUSTED }}
         run: |
           echo "## Infrastructure What-If Preview" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** ${{ github.event.inputs.environment }}" >> $GITHUB_STEP_SUMMARY
@@ -192,6 +195,9 @@ jobs:
           # Provider alert rules (engine-telemetry-tuning/04) — see the What-If step above.
           PULSE_ALERT_OWNER_EMAIL: ${{ secrets.PULSE_ALERT_OWNER_EMAIL }}
           CADENCE_SIGN_ON_PUBLIC_KEY: ${{ vars.CADENCE_SIGN_ON_PUBLIC_KEY }} # Open in Pulse (#529)
+          SSO_MICROSOFT_CLIENT_ID: ${{ secrets.SSO_MICROSOFT_CLIENT_ID }}
+          SSO_MICROSOFT_CLIENT_SECRET: ${{ secrets.SSO_MICROSOFT_CLIENT_SECRET }}
+          SSO_MICROSOFT_TRUSTED: ${{ secrets.SSO_MICROSOFT_TRUSTED }}
         run: |
           az deployment group create \
             --resource-group ${{ steps.env.outputs.resource_group }} \

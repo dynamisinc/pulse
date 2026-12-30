@@ -118,13 +118,14 @@ import { faCircleNotch, faTriangleExclamation } from '@fortawesome/free-solid-sv
 import {
   CobraLinkButton,
   CobraPrimaryButton,
-  CobraSecondaryButton,
   CobraTextField,
 } from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { STAFF_FORGOT_PATH } from '@/features/app-shell/constants'
 import { resolveExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { ORG_SLUG_PATTERN } from '@/core/auth/staffSignInSlug'
+import { OrganizationChoice } from '../components/OrganizationChoice'
+import { WorkAccountButtons } from '../components/WorkAccountButtons'
 import { completeSignIn } from '../completeSignIn'
 import {
   isStaffOrgChoiceResponse,
@@ -455,7 +456,6 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
   const [focusRequest, setFocusRequest] = useState<{ field: FocusField; n: number } | null>(null)
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
-  const choiceHeading = useRef<HTMLHeadingElement>(null)
   const lastField = useRef<FocusField>('email')
 
   // Carry the org address so the reset request names the right org (#576). A fixed path plus a
@@ -476,11 +476,6 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
     if (!focusRequest) return
     ;(focusRequest.field === 'email' ? emailRef : passwordRef).current?.focus()
   }, [focusRequest])
-
-  // Move focus to the choice heading when the step appears (keyboard + screen-reader users).
-  useEffect(() => {
-    if (choice) choiceHeading.current?.focus()
-  }, [choice])
 
   /** Stores a session, or opens the choice step. Throws a 401-shaped error for an empty list. */
   const finish = (result: StaffOrgLoginResponse) => {
@@ -588,62 +583,18 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
   }
 
   if (choice) {
-    // No live region around the step: the heading takes focus and `aria-describedby` makes the
-    // expiry note part of what a screen reader announces with it.
     return (
-      <Stack data-testid="staff-org-choice" sx={{ gap: 2, width: '100%', maxWidth: 360 }}>
-        <Box>
-          <Typography
-            variant="h6"
-            component="h2"
-            tabIndex={-1}
-            ref={choiceHeading}
-            aria-describedby="staff-org-choice-expiry"
-            sx={{ fontWeight: 700, outline: 'none' }}
-          >
-            Choose an organization
-          </Typography>
-          <Typography
-            id="staff-org-choice-expiry"
-            variant="body2"
-            sx={{ color: 'text.secondary' }}
-          >
-            Your sign-in matches {choice.choose.length} organizations. This choice expires in 2
-            minutes.
-          </Typography>
-        </Box>
-        <Stack
-          component="ul"
-          aria-label="Organizations"
-          sx={{ gap: 1, m: 0, p: 0, listStyle: 'none' }}
-        >
-          {choice.choose.map(org => (
-            <li key={org.slug}>
-              <CobraSecondaryButton
-                type="button"
-                fullWidth
-                aria-disabled={submitting}
-                onClick={() => handleChoose(org)}
-                sx={ARIA_DISABLED_SX}
-              >
-                {org.orgName}
-              </CobraSecondaryButton>
-            </li>
-          ))}
-        </Stack>
+      <OrganizationChoice
+        choose={choice.choose}
+        submitting={submitting}
+        onChoose={handleChoose}
+        onBack={() => {
+          if (!guard.busy()) backToForm(null)
+        }}
+      >
         {submitting ? <SubmittingStatus /> : null}
         {errorMessage ? <SignInAlert message={errorMessage} /> : null}
-        <CobraLinkButton
-          type="button"
-          onClick={() => {
-            if (!guard.busy()) backToForm(null)
-          }}
-          aria-disabled={submitting}
-          sx={ARIA_DISABLED_SX}
-        >
-          Use a different account
-        </CobraLinkButton>
-      </Stack>
+      </OrganizationChoice>
     )
   }
 
@@ -823,15 +774,20 @@ function StaffSignInFormBody({ slug }: { readonly slug?: string }) {
     )
   }
 
-  return mode === 'email' ? (
-    <OrgSignInForm
-      key={slugKey(slug)}
-      orgSlug={orgSlug}
-      invalidSlug={invalidSlug}
-      onUseSecret={() => setChosenMode('secret')}
-    />
-  ) : (
-    <ExerciseBoundForm contextQuery={contextQuery} onUseEmail={() => setChosenMode('email')} />
+  return (
+    <>
+      {mode === 'email' ? (
+        <OrgSignInForm
+          key={slugKey(slug)}
+          orgSlug={orgSlug}
+          invalidSlug={invalidSlug}
+          onUseSecret={() => setChosenMode('secret')}
+        />
+      ) : (
+        <ExerciseBoundForm contextQuery={contextQuery} onUseEmail={() => setChosenMode('email')} />
+      )}
+      <WorkAccountButtons orgSlug={orgSlug} />
+    </>
   )
 }
 

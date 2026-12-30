@@ -76,6 +76,11 @@ param cadenceLinkEnabled = true
 param cadenceSignOnEnabled = !empty(readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', ''))
 param cadenceSignOnPublicKey = readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', '')
 
+// Signing in with a work account. Off until the GitHub environment has these three secrets. See docs/OPERATE.md.
+param ssoMicrosoftClientId = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_ID', '')
+param ssoMicrosoftClientSecret = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_SECRET', '')
+param ssoMicrosoftTrusted = readEnvironmentVariable('SSO_MICROSOFT_TRUSTED', '')
+
 // --- SQL --------------------------------------------------------------------------
 param sqlAdminLogin = 'sqladmin'
 param sqlAdminPassword = readEnvironmentVariable('SQL_ADMIN_PASSWORD', '')

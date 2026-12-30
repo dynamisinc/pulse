@@ -89,6 +89,9 @@ public sealed class Session
     /// <summary>The <see cref="SignInMethod"/> of a staff session opened from Cadence.</summary>
     public const string CadenceSignInMethod = "cadence";
 
+    /// <summary>The <see cref="SignInMethod"/> of a staff session opened with a work account. It has an <see cref="EndsAt"/>.</summary>
+    public const string WorkAccountSignInMethod = "sso";
+
     /// <summary>
     /// How the person signed in, when that limits the session; otherwise <c>null</c>. A <see cref="CadenceSignInMethod"/>
     /// session stays in its exercise: it cannot switch to another or go to organization scope.

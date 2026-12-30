@@ -407,6 +407,38 @@ and changes nothing.
   Cadence writes to its own audit log. A refusal carries the real reason, which the person is not shown. When the statement
   itself was not valid, or the setting is off, the event has the reason only, because nothing in the statement can be trusted.
 
+## Signing in with a work account
+
+Staff can sign in with the account their employer gives them, next to email and password. It is off until an environment has
+the settings below. It works without Cadence, which has the same feature with its own copy of the code.
+
+- **Who gets in:** a person who is already enabled staff in Pulse under the same email address. No account is ever created, and
+  the role is the one they hold in Pulse. Nothing about roles or groups is read from the work account.
+- **Whose accounts:** the customer's tenant must be listed, together with the email domains it may speak for. Both must match
+  exactly, and a subdomain needs its own entry. List a domain only after confirming that the customer owns it. Guests in a
+  customer's tenant and personal Microsoft accounts are refused.
+- **After the first time,** the person is recognized by the permanent id of their work account and not by email. The connection
+  ends if their email in Pulse changes. Disabling and enabling them on the People page also ends it, so that a new work account
+  can be connected.
+- **Somebody leaves:** disable them in Pulse, which ends their sessions. Disabling them at Microsoft stops new sign-ins only.
+  A session lasts 12 hours at most.
+- **Players** are not affected. They keep their links, cards and passwords.
+
+| GitHub environment secret | App setting | Value |
+|---|---|---|
+| `SSO_MICROSOFT_CLIENT_ID` | `Sso__Providers__microsoft__ClientId` | Application (client) id. The feature is on when this is set |
+| `SSO_MICROSOFT_CLIENT_SECRET` | `Sso__Providers__microsoft__ClientSecret` | Client secret. It expires: replace it before then |
+| `SSO_MICROSOFT_TRUSTED` | `Sso__Providers__microsoft__Trusted` | `tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org` |
+
+**Deploy Infrastructure** writes the app settings, with `Sso__Enabled` and `Sso__CallbackUrl`
+(`https://<api host>/api/auth/sso/callback`, which must match the registration exactly). There is no admin page for them on
+purpose: whoever can change them can sign in as any staff member in the listed domains. If they are wrong, work accounts stay
+off, the log says why, and everything else runs as usual.
+
+Another OpenID Connect provider takes the same settings under its own key, with `Entra` set to `false`, its `Authority` and
+`DisplayName`, and `Trusted` as a plain list of domains. It must send `email` and `email_verified`. The infrastructure files
+carry only the Microsoft one so far.
+
 ## Trusted proxy (forwarded headers, #480)
 
 Behind App Service every request arrives from the platform front end, so without forwarded headers every

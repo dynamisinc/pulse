@@ -490,6 +490,9 @@ public sealed partial class OrgPeopleService
             {
                 person.DisabledAt = null;
 
+                // They connect their work account anew, which is also how an administrator moves them to a different one.
+                await _dbContext.StaffWorkAccounts.Where(row => row.PersonId == person.Id).ExecuteDeleteAsync(cancellationToken);
+
                 // W-001: a session that outlived the disable must not come back to life with the enable. Every still-live
                 // session of the person is revoked; they sign in again.
                 revokedSessionIds = await PersonSessionRevoker.StageRevokeAsync(

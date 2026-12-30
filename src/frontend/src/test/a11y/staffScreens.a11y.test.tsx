@@ -20,6 +20,7 @@ import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseR
 import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
 import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPage'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
@@ -74,6 +75,13 @@ describe('staff screens: no serious or critical axe violation', () => {
   it('staff sign in, inside a main landmark', async () => {
     renderStaff(<StaffSignInPage />)
     expect(await screen.findByRole('main')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('back from a work account, with something wrong', async () => {
+    renderStaff(<StaffWorkAccountPage />)
+    expect(await screen.findByRole('main')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
