@@ -513,13 +513,19 @@ public sealed partial class EngineReviewService
     /// suspended as a consequence (their effective level is no longer Delayed-auto, so the auto-HOLD tick
     /// holds them instead of auto-sending — even under swamped mode).
     /// </summary>
-    public async Task<EngineAutonomyResult> EngageKillSwitchAsync(
+    public Task<EngineAutonomyResult> EngageKillSwitchAsync(
         KillSwitchMode mode,
         EngineReviewActionInput input,
-        CancellationToken cancellationToken = default)
-    {
-        await Task.CompletedTask;
+        CancellationToken cancellationToken = default) =>
+        EngageKillSwitchAsync(mode, input, ifStamp: null, cancellationToken);
 
+    /// <summary>The kill switch, left undone when a press newer than <paramref name="ifStamp"/> is in place (#1103).</summary>
+    private async Task<EngineAutonomyResult> EngageKillSwitchAsync(
+        KillSwitchMode mode,
+        EngineReviewActionInput input,
+        string? ifStamp,
+        CancellationToken cancellationToken)
+    {
         if (!TryResolveScope(out var exerciseId))
         {
             return EngineAutonomyResult.ScopeUnresolved();
@@ -531,7 +537,13 @@ public sealed partial class EngineReviewService
         }
 
         var state = _autonomy.GetOrCreate(exerciseId);
-        var fired = state.EngageKillSwitch(mode, input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId));
+        var fired = state.EngageKillSwitchUnlessSuperseded(
+            mode, input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId), ifStamp);
+        if (fired is null)
+        {
+            return EngineAutonomyResult.Superseded();
+        }
+
         var fromPosture = EngineSteeringLeverRecords.PostureOf(fired.WasStopped, fired.WasClamped);
         await PersistSafetyAsync(exerciseId);
 
@@ -581,12 +593,7 @@ public sealed partial class EngineReviewService
         var state = _autonomy.GetOrCreate(exerciseId);
         if (!state.ResumeToSuggest(input.ActingHumanId, _clock.CurrentScenarioMinute(exerciseId), ifStamp))
         {
-            if (state.IsSuperseded(ifStamp))
-            {
-                return EngineAutonomyResult.Superseded();
-            }
-
-            return await EngageKillSwitchAsync(KillSwitchMode.DropToSuggest, input, cancellationToken);
+            return await EngageKillSwitchAsync(KillSwitchMode.DropToSuggest, input, ifStamp, cancellationToken);
         }
 
         if (!await IsStillLeadAsync(exerciseId, sessionPersonId, CancellationToken.None))

@@ -217,6 +217,20 @@ public sealed class EngineAutonomyState : IEngineSafetySwitch
     }
 
     /// <summary>
+    /// <see cref="EngageKillSwitch"/>, unless a press newer than the one <paramref name="ifStamp"/> names replaced it: then
+    /// nothing changes and this returns null. The check and the press are one step, so a press landing at the same moment
+    /// is never overwritten.
+    /// </summary>
+    public EngineKillSwitchFired? EngageKillSwitchUnlessSuperseded(
+        KillSwitchMode mode, string actor, int scenarioMinute, string? ifStamp)
+    {
+        lock (_safetyGate)
+        {
+            return IsSuperseded(ifStamp) ? null : EngageKillSwitch(mode, actor, scenarioMinute);
+        }
+    }
+
+    /// <summary>
     /// Lifts an active safety clamp (kill switch / degraded mode) — an explicit controller action (§8.2:
     /// automation never raises; a human restores). Base levels resume underneath, so per-storyline
     /// configuration is not lost, and the degraded alert (<see cref="DegradedReason"/>) is cleared. No-op
