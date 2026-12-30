@@ -438,6 +438,25 @@ describe('createRealtimeConnection — stop() (identity change, COR-001)', () =>
       await stopping
     })
 
+    it('a passive subscriber opens nothing, not even after a refused switch, but hears events once connected', async () => {
+      setTokens({ token: 'token' })
+      const transport = createFakeTransport()
+      const heard: unknown[] = []
+      transport.connection.subscribe('X', payload => heard.push(payload), { passive: true })
+      void transport.connection.beginExerciseSwitch()
+      transport.connection.endExerciseSwitch()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(transport.fakes).toHaveLength(0)
+
+      await transport.connection.start()
+      transport.latest().emit('X', 1)
+      await transport.connection.stop()
+      await transport.connection.start()
+      transport.latest().emit('X', 2)
+      expect(heard).toEqual([1, 2])
+      clearTokens()
+    })
+
     it('re-attaches every handler that is still subscribed, and none that was unsubscribed', async () => {
       const { connection, fakes } = createFakeTransport()
       const kept: unknown[] = []

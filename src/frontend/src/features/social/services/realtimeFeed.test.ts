@@ -839,17 +839,23 @@ describe('createRealtimeFeed - PostRemoved (demo-polish C5)', () => {
     feed.stop()
   })
 
-  it('releases its hub subscription on stop() and re-acquires it on start() (no leak, no double delivery)', async () => {
-    const { connection, feed, removed } = await startedFeed()
-    expect(connection.removedSubscriberCount()).toBe(1)
+  it('delivers with the feed stopped, and once when it runs again; only unsubscribing ends it', async () => {
+    const connection = new FakeConnection()
+    const feed = createRealtimeFeed({ connection, fetchFeed: () => Promise.resolve([]) })
+    const removed: string[] = []
+    const unsubscribe = feed.subscribeRemoved(({ postId }) => removed.push(postId))
 
-    feed.stop()
-    expect(connection.removedSubscriberCount()).toBe(0)
-
+    connection.pushRemoved({ postId: 'before-start' })
     await feed.start()
-    expect(connection.removedSubscriberCount()).toBe(1)
-    connection.pushRemoved({ postId: 'post-gone' })
-    expect(removed).toEqual([{ postId: 'post-gone' }])
+    connection.pushRemoved({ postId: 'running' })
+    feed.stop()
+    connection.pushRemoved({ postId: 'stopped' })
+    await feed.start()
+    connection.pushRemoved({ postId: 'running-again' })
+    expect(removed).toEqual(['before-start', 'running', 'stopped', 'running-again'])
+
+    unsubscribe()
+    expect(connection.removedSubscriberCount()).toBe(0)
     feed.stop()
   })
 

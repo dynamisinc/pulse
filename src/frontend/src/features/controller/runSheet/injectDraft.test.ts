@@ -44,6 +44,7 @@ describe('draftToWrite', () => {
       kind: 'post',
       title: 'Boil-water advisory',
       assigneeId: 'human-controller-01',
+      isReserve: false,
       posts: [{ personaId: 'persona-a', text: 'Hello' }],
     })
   })
@@ -146,6 +147,7 @@ describe('draftFromItem', () => {
       notes: 'after the advisory',
       plannedMinute: 15,
       assigneeId: 'human-controller-02',
+      isReserve: true,
       burstWindowSeconds: 120,
       posts: [
         makePost({ id: 'p1', sequence: 1, text: 'one', media: [{ mediaId: 'm', alt: 'alt' }] }),
@@ -166,6 +168,7 @@ describe('draftFromItem', () => {
       notes: 'after the advisory',
       plannedMinute: 15,
       assigneeId: 'human-controller-02',
+      isReserve: true,
       burstWindowSeconds: 120,
       posts: [
         {

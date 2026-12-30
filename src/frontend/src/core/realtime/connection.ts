@@ -65,10 +65,10 @@
  * at once on `online` or when the tab becomes visible, until it is connected. Consumers need no
  * recovery driver of their own (a page without the social feed has none, and its alert bar stayed
  * frozen until a reload). It tries only while THIS page's sign-in is the stored one (another tab
- * may have replaced it: COR-001) and somebody is subscribed, never after `stop()` or during an
- * exercise switch. Every try is an ordinary `start()`, so one a consumer makes meanwhile joins it:
- * there is never a second attempt or connection. A failed try is not announced: listeners hear
- * `Connected` when it ends.
+ * may have replaced it: COR-001) and somebody is subscribed (not just passively), never after
+ * `stop()` or during an exercise switch. Every try is an ordinary `start()`, so one a consumer
+ * makes meanwhile joins it: there is never a second attempt or connection. A failed try is not
+ * announced: listeners hear `Connected` when it ends.
  *
  * A staff EXERCISE SWITCH does not keep this connection alive across the switch: the console
  * reloads the page (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope
@@ -124,8 +124,17 @@ export interface RealtimeConnection {
   /**
    * Registers `handler` for a hub event. Returns an idempotent unsubscribe.
    * Adding a handler never opens a new connection — it attaches to the shared one.
+   *
+   * `passive`: hears the event whenever a connection is up, but is no reason to have one: it is
+   * not counted as "somebody is subscribed" when this module decides whether to keep trying, or to
+   * start again after a refused exercise switch. For a handler that lives as long as the page,
+   * whatever is on screen.
    */
-  subscribe(eventName: string, handler: RealtimeEventHandler): () => void
+  subscribe(
+    eventName: string,
+    handler: RealtimeEventHandler,
+    options?: { readonly passive?: boolean },
+  ): () => void
 
   /**
    * Observes connection-state transitions (Connected / Reconnecting / Disconnected).
@@ -309,6 +318,7 @@ function createDefaultHubConnection(hubUrl: string): HubConnection {
 interface Subscription {
   readonly eventName: string
   readonly handler: RealtimeEventHandler
+  readonly passive: boolean
 }
 
 /** Why a start that `stop()` overtook was rejected (the real SignalR reports its own abort). */
@@ -404,11 +414,16 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     return this.isLost
   }
 
-  subscribe(eventName: string, handler: RealtimeEventHandler): () => void {
-    const connection = this.ensureConnection()
-    const subscription: Subscription = { eventName, handler }
+  subscribe(
+    eventName: string,
+    handler: RealtimeEventHandler,
+    { passive = false }: { readonly passive?: boolean } = {},
+  ): () => void {
+    if (!passive) this.ensureConnection()
+    const subscription: Subscription = { eventName, handler, passive }
     this.subscriptions.add(subscription)
-    connection.on(eventName, handler)
+    // None yet (passive): `ensureConnection` attaches it when one is built.
+    this.connection?.on(eventName, handler)
     return () => {
       if (!this.subscriptions.delete(subscription)) return
       // The CURRENT connection: it may have been rebuilt since this subscribe.
@@ -478,7 +493,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
       // subscribed and a session token exists. Consumer start()s made by the announcement above
       // share this memoised start, so exactly one connection is built; a failure is retried
       // like any other.
-      if (this.subscriptions.size > 0 && getAccessToken() !== null) {
+      if (this.isWanted() && getAccessToken() !== null) {
         this.start().catch(() => {})
       }
     })
@@ -544,7 +559,12 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
 
   /** Signed out, replaced by another tab's sign-in, or nobody listening: do not try. */
   private mayRetry(): boolean {
-    return isSignedIn() && this.subscriptions.size > 0
+    return isSignedIn() && this.isWanted()
+  }
+
+  /** Somebody is subscribed who needs a connection to be up. */
+  private isWanted(): boolean {
+    return [...this.subscriptions].some(({ passive }) => !passive)
   }
 
   private readonly retryNow = (): void => {

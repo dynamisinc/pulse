@@ -255,12 +255,26 @@ describe('ExerciseReportPage', () => {
       ...MOCK_REPORT,
       exercise: { ...MOCK_REPORT.exercise, latestDay: null },
       summary: { ...MOCK_REPORT.summary, posts: 0 },
+      reserveInjects: [],
       posts: [],
       omittedNoiseCount: 0,
     }))
     renderPage()
     expect(screen.getByText('Building the report…')).toBeInTheDocument()
     expect(await screen.findByTestId('report-empty')).toHaveTextContent('nothing to report')
+  })
+
+  it('shows the report for reserve injects even when no posts were published', async () => {
+    stubApi(() => ({
+      ...MOCK_REPORT,
+      exercise: { ...MOCK_REPORT.exercise, latestDay: null },
+      summary: { ...MOCK_REPORT.summary, posts: 0 },
+      posts: [],
+      omittedNoiseCount: 0,
+    }))
+    renderPage()
+    expect(await screen.findByTestId('report-sheet')).toHaveTextContent('Rumor of a second main break')
+    expect(screen.queryByTestId('report-empty')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -819,7 +833,7 @@ describe('ExerciseReportPage', () => {
       stubApi()
       renderPage()
       await screen.findByTestId('report-sheet')
-      const table = screen.getByRole('table')
+      const table = within(screen.getByRole('group', { name: 'Inject response times table' })).getByRole('table')
       expect(within(table).getByRole('cell', { name: 'Pressure drop' })).toBeInTheDocument()
       expect(within(table).getByRole('cell', { name: 'Impersonator: brown water' })).toBeInTheDocument()
       expect(within(table).getByRole('cell', { name: '#2 Boil-water advisory issued' })).toBeInTheDocument()
@@ -831,7 +845,7 @@ describe('ExerciseReportPage', () => {
       stubApi()
       renderPage()
       await screen.findByTestId('report-sheet')
-      const table = screen.getByRole('table')
+      const table = within(screen.getByRole('group', { name: 'Inject response times table' })).getByRole('table')
       expect(within(table).getByText('15 Oct 09:04')).toBeInTheDocument()
       expect(within(table).getByText('7 min · 15 Oct 09:11')).toBeInTheDocument()
       const key = screen.getByTestId('marker-key')

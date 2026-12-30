@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Roster;
@@ -326,7 +327,8 @@ public sealed partial class ExerciseReportService
                     : TimeZoneInfo.ConvertTime(scoped.Min(post => post.CreatedScenarioTime), zone).ToString(DateFormat, CultureInfo.InvariantCulture),
                 PreparedAt = FormatAt(now, zone),
                 LatestDay = LatestDay(posts, zone),
-                SpansMultipleDays = SpansMultipleDays(scoped, listed, injects.RespondedAt, zone),
+                SpansMultipleDays = SpansMultipleDays(
+                    scoped, listed, injects.RespondedAt.Concat(ReserveFiredAt(lookups, filter, zone)), zone),
                 ScenarioNow = ExerciseReportBuilder.ScenarioNow(
                         _exerciseClock?.CurrentScenarioTime(exerciseId) ?? facts.StoredScenarioTime,
                         posts.Count == 0 ? null : posts.Max(post => post.CreatedScenarioTime)) is { } scenarioNow
@@ -367,6 +369,7 @@ public sealed partial class ExerciseReportService
                 InjectMarkers = injects.Markers,
             },
             InjectResponses = injects.Responses,
+            ReserveInjects = BuildReserve(lookups, filter, zone),
             Lookalikes = pairs.Select(pair => ToLookalike(
                 ToAccount(pair.Verified.Id, scoped, lookups, engagement),
                 ToAccount(pair.Lookalike.Id, scoped, lookups, engagement),
@@ -421,13 +424,13 @@ public sealed partial class ExerciseReportService
 
     /// <summary>
     /// Whether the printed times fall on more than one exercise-zone date: in-scope post times, inject first-response
-    /// times and the listed posts' takedown and last-edit times (inject delivery times are in-scope post times).
+    /// times, the times reserve injects were fired (one marked as fired has no post) and the listed posts' takedown and last-edit times (inject delivery times are in-scope post times).
     /// </summary>
     private static bool SpansMultipleDays(
-        List<PostRow> scoped, List<PostRow> listed, IEnumerable<DateTimeOffset> respondedAt, TimeZoneInfo zone)
+        List<PostRow> scoped, List<PostRow> listed, IEnumerable<DateTimeOffset> injectTimes, TimeZoneInfo zone)
     {
         var instants = scoped.Select(post => post.CreatedScenarioTime)
-            .Concat(respondedAt)
+            .Concat(injectTimes)
             .Concat(listed.Select(post => post.DeletedAt).OfType<DateTimeOffset>())
             .Concat(listed.Where(post => post.EditCount > 0).Select(post => post.LastEditedScenarioTime).OfType<DateTimeOffset>());
 
@@ -549,6 +552,32 @@ public sealed partial class ExerciseReportService
 
         return new InjectSection(responses, markers, ExerciseReportBuilder.Median(minutes), respondedAt);
     }
+
+    /// <summary>
+    /// The injects held in Reserve (PDF-13): fired ones in the window by the time they were fired, then the unused ones by
+    /// title. An unused one has no time, so the window does not narrow it.
+    /// </summary>
+    private static List<ReportReserveInjectDto> BuildReserve(
+        ReportLookups lookups, ExerciseReportFilter filter, TimeZoneInfo zone) =>
+        lookups.Injects.Values
+            .Where(item => item.InReserve && (item.FiredAt is not { } at || filter.InWindow(at, zone)))
+            .OrderBy(item => item.FiredAt ?? DateTimeOffset.MaxValue)
+            .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
+            .Select(item => new ReportReserveInjectDto
+            {
+                Ref = item.Ref,
+                Title = item.Title,
+                FiredAt = item.FiredAt is { } at ? FormatAt(at, zone) : null,
+            })
+            .ToList();
+
+    private static IEnumerable<DateTimeOffset> ReserveFiredAt(
+        ReportLookups lookups, ExerciseReportFilter filter, TimeZoneInfo zone) =>
+        lookups.Injects.Values
+            .Where(item => item.InReserve)
+            .Select(item => item.FiredAt)
+            .OfType<DateTimeOffset>()
+            .Where(at => filter.InWindow(at, zone));
 
     private static ReportLookalikeDto ToLookalike(ReportAccountDto verified, ReportAccountDto lookalike, bool named) => new()
     {
@@ -745,13 +774,15 @@ public sealed partial class ExerciseReportService
 
         var injects = await _dbContext.InjectItems
             .AsNoTracking()
-            .Select(item => new { item.Id, item.Title, item.ExternalRef, item.FiredScenarioTime, item.DeletedAt })
+            .Select(item => new { item.Id, item.Title, item.ExternalRef, item.FiredScenarioTime, item.DeletedAt, item.IsReserve })
             .ToDictionaryAsync(
                 item => item.Id,
                 item => new InjectLabel(
-                    string.IsNullOrWhiteSpace(item.ExternalRef) ? null : item.ExternalRef,
+                    CadencePushService.InjectNumberOf(item.ExternalRef),
                     item.Title,
-                    item.FiredScenarioTime is not null && item.DeletedAt is null),
+                    item.FiredScenarioTime is not null && item.DeletedAt is null,
+                    item.IsReserve && item.DeletedAt is null,
+                    item.FiredScenarioTime),
                 cancellationToken);
 
         return new ReportLookups(personas, humans, staffRoles, injects, signedIn);
@@ -913,8 +944,8 @@ public sealed partial class ExerciseReportService
     private sealed record PersonaLabel(
         Guid Id, string Handle, string DisplayName, bool Verified, Guid? AvatarMediaId, Guid? ImitatesPersonaId);
 
-    /// <summary>An inject item's MSEL reference (<c>null</c> when blank), title and whether it counts as delivered (fired, not deleted).</summary>
-    private sealed record InjectLabel(string? Ref, string Title, bool Delivered);
+    /// <summary>An inject item's MSEL reference (<c>null</c> when blank), title, whether it counts as delivered (fired, not deleted), whether it was held in Reserve (not deleted), and when it was fired.</summary>
+    private sealed record InjectLabel(string? Ref, string Title, bool Delivered, bool InReserve, DateTimeOffset? FiredAt);
 
     /// <summary>The inject table, the chart markers, the median and the first-response instants (for the date span).</summary>
     private sealed record InjectSection(

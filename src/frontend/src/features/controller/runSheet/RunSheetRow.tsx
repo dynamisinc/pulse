@@ -37,9 +37,11 @@ import {
   faArrowDown,
   faArrowUp,
   faBolt,
+  faBoxOpen,
   faCircleInfo,
   faEye,
   faForwardStep,
+  faListOl,
   faPause,
   faPen,
   faPlay,
@@ -60,14 +62,16 @@ import { MarkFiredAction } from './MarkFiredAction'
 import {
   canDelete,
   canFire,
-  canHold,
+  canHoldItem,
   canMarkFired,
+  canMoveReserve,
   canRelease,
   canRetry,
   canSkip,
   canUnskip,
   failureReason,
   isEditable,
+  isReserveItem,
   plannedLabel,
 } from './injectRules'
 import { MESSAGES } from './injectMessages'
@@ -111,6 +115,8 @@ export interface RunSheetRowProps {
   readonly onRetry: () => void
   /** DF-36: mark the item fired without posting (called after the confirm). */
   readonly onMarkFired: () => void
+  /** #681: to Reserve, or back to the timeline. */
+  readonly onMoveReserve: () => void
   /** Opens the editor (read-only when the item is no longer editable). */
   readonly onOpen: () => void
   readonly onRequestDelete: () => void
@@ -155,6 +161,7 @@ export function RunSheetRow({
   onUnskip,
   onRetry,
   onMarkFired,
+  onMoveReserve,
   onOpen,
   onRequestDelete,
   onConfirmDelete,
@@ -173,6 +180,7 @@ export function RunSheetRow({
   const canControl = useCanControl()
   // Story 17: planners may also edit / delete / reorder injects; fire, hold, skip stay controller.
   const canEdit = useCanEditContent()
+  const reserve = isReserveItem(item)
   const contentItemId = contentItemIdOf(item)
   const first = item.posts[0]
   const more = item.kind === 'burst' ? Math.max(0, item.total - 1) : 0
@@ -217,18 +225,21 @@ export function RunSheetRow({
     >
       {/* Line 1 — T+N · status · title */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
-        <Box
-          component="span"
-          data-testid="planned-minute"
-          sx={{
-            fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-            fontSize: 11.5,
-            color: chrome.inkMuted,
-            flex: 'none',
-          }}
-        >
-          {plannedLabel(item.plannedMinute)}
-        </Box>
+        {/* A Reserve row has no place on the timeline, so no T+N (#681) */}
+        {reserve ? null : (
+          <Box
+            component="span"
+            data-testid="planned-minute"
+            sx={{
+              fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+              fontSize: 11.5,
+              color: chrome.inkMuted,
+              flex: 'none',
+            }}
+          >
+            {plannedLabel(item.plannedMinute)}
+          </Box>
+        )}
         <RunSheetStatusChip item={item} />
         <Box
           component="span"
@@ -349,7 +360,7 @@ export function RunSheetRow({
             onClick={onRelease}
           />
         ) : null}
-        {canControl && canHold(item.status) ? (
+        {canControl && canHoldItem(item) ? (
           <RunSheetButton
             icon={faPause}
             label="Hold"
@@ -390,6 +401,16 @@ export function RunSheetRow({
           testId="row-open"
           onClick={onOpen}
         />
+        {canEdit && canMoveReserve(item) ? (
+          <RunSheetButton
+            icon={reserve ? faListOl : faBoxOpen}
+            label={reserve ? 'To timeline' : 'To Reserve'}
+            ariaLabel={reserve ? `Move ${item.title} to the timeline` : `Move ${item.title} to Reserve`}
+            disabled={busy}
+            testId="row-move-reserve"
+            onClick={onMoveReserve}
+          />
+        ) : null}
         {canEdit && canDelete(item.status) && !confirmingDelete ? (
           <RunSheetButton
             icon={faTrash}

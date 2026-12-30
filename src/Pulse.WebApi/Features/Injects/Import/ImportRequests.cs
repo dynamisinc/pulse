@@ -54,6 +54,9 @@ public static class ImportRequests
             : candidate;
 
         var assignee = candidate.KeepExistingAssignee ? item.AssigneeId : candidate.AssigneeId;
+
+        // Reserve (PDF-13): a file without the column leaves the item where it is, and so does an item already released.
+        update = update with { IsReserve = InjectTransitions.HasStarted(item) ? item.IsReserve : candidate.IsReserve ?? item.IsReserve };
         return Build(update, assignee, child?.Id, replyTo, baseline);
     }
 
@@ -83,6 +86,11 @@ public static class ImportRequests
         if (item.PlannedMinute != draft.PlannedMinute)
         {
             changes.Add("planned minute");
+        }
+
+        if (draft.IsReserve is { } isReserve && item.IsReserve != isReserve)
+        {
+            changes.Add("reserve");
         }
 
         if (item.AssigneeId != draft.AssigneeId)
@@ -166,6 +174,7 @@ public static class ImportRequests
             Title = candidate.Title,
             Notes = candidate.Notes,
             PlannedMinute = candidate.PlannedMinute,
+            IsReserve = candidate.IsReserve,
             AssigneeId = assigneeId?.ToString(),
             ExternalRef = candidate.ExternalRef,
             Posts =

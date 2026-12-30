@@ -28,6 +28,10 @@ public sealed class ExerciseReportDto
     [JsonPropertyName("injectResponses")]
     public required IReadOnlyList<ReportInjectResponseDto> InjectResponses { get; init; }
 
+    /// <summary>The injects held in Reserve (PDF-13): the ones fired in the window, then the ones never used.</summary>
+    [JsonPropertyName("reserveInjects")]
+    public required IReadOnlyList<ReportReserveInjectDto> ReserveInjects { get; init; }
+
     /// <summary>Verified vs. lookalike pairs.</summary>
     [JsonPropertyName("lookalikes")]
     public required IReadOnlyList<ReportLookalikeDto> Lookalikes { get; init; }
@@ -311,6 +315,22 @@ public sealed class ReportInjectResponseDto
     /// <summary>The responding persona's <c>@handle</c>; <c>null</c> when nobody responded.</summary>
     [JsonPropertyName("respondedAsHandle")]
     public required string? RespondedAsHandle { get; init; }
+}
+
+/// <summary>An inject that was held in Reserve (PDF-13).</summary>
+public sealed class ReportReserveInjectDto
+{
+    /// <summary>The MSEL Inject # (DF-10); <c>null</c> when the item has none.</summary>
+    [JsonPropertyName("ref")]
+    public required string? Ref { get; init; }
+
+    /// <summary>The item title.</summary>
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+
+    /// <summary>When it was fired, <c>yyyy-MM-dd HH:mm</c>; <c>null</c> when it was never used.</summary>
+    [JsonPropertyName("firedAt")]
+    public required string? FiredAt { get; init; }
 }
 
 /// <summary>A verified persona and its lookalike.</summary>

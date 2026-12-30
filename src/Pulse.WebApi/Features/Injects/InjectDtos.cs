@@ -62,6 +62,10 @@ public sealed class InjectItemDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? PlannedMinute { get; init; }
 
+    /// <summary>Whether the item is held in Reserve rather than on the timeline (PDF-13).</summary>
+    [JsonPropertyName("isReserve")]
+    public required bool IsReserve { get; init; }
+
     /// <summary>The assigned staff user's id, when assigned.</summary>
     [JsonPropertyName("assigneeId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -153,6 +157,7 @@ public sealed class InjectItemDto
             Title = item.Title,
             Notes = item.Notes,
             PlannedMinute = item.PlannedMinute,
+            IsReserve = item.IsReserve,
             AssigneeId = item.AssigneeId?.ToString(),
             BurstWindowSeconds = item.BurstWindowSeconds,
             Order = order,

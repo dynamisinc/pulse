@@ -137,6 +137,9 @@ export function isEditable(status: InjectStatus): boolean {
 export const canFire = (status: InjectStatus): boolean => status === 'pending'
 /** `pending -> held`, and `firing -> held` for a burst (suspends its remaining posts). */
 export const canHold = (status: InjectStatus): boolean => status === 'pending' || status === 'firing'
+/** Button or key: a pending Reserve item is off the timeline already; only its firing burst holds. */
+export const canHoldItem = (item: Pick<InjectItemDto, 'status' | 'isReserve'>): boolean =>
+  canHold(item.status) && !(item.isReserve === true && item.status === 'pending')
 export const canRelease = (status: InjectStatus): boolean => status === 'held'
 export const canSkip = (status: InjectStatus): boolean => status === 'pending' || status === 'held'
 export const canUnskip = (status: InjectStatus): boolean => status === 'skipped'
@@ -147,6 +150,18 @@ export const canMarkFired = (status: InjectStatus): boolean =>
 /** Delete is offered for pending / held / skipped only (the server also refuses fired/firing). */
 export const canDelete = (status: InjectStatus): boolean =>
   status === 'pending' || status === 'held' || status === 'skipped'
+
+/**
+ * #681: moving between the timeline and Reserve is offered only before the first release. After
+ * that the flag is the record of where the item was fired from.
+ */
+export const canMoveReserve = (item: Pick<InjectItemDto, 'status' | 'firedByHumanId'>): boolean =>
+  item.firedByHumanId === undefined &&
+  (item.status === 'pending' || item.status === 'held' || item.status === 'skipped')
+
+/** #681: a back-pocket item. An older server sends no flag: everything is on the timeline. */
+export const isReserveItem = (item: Pick<InjectItemDto, 'isReserve'>): boolean =>
+  item.isReserve === true
 
 // ---------------------------------------------------------------------------
 // Filters
@@ -193,9 +208,12 @@ export function filterItems(
     .sort((a, b) => a.order - b.order)
 }
 
-/** "Fire next": the first `pending` item of the (already filtered) list; held ones are skipped. */
+/**
+ * "Fire next": the first `pending` TIMELINE item of the (already filtered) list. Held ones are
+ * skipped, and so is Reserve: a back-pocket item is only ever fired on purpose (#681).
+ */
 export function firstPending(items: readonly InjectItemDto[]): InjectItemDto | undefined {
-  return items.find(item => item.status === 'pending')
+  return items.find(item => item.status === 'pending' && !isReserveItem(item))
 }
 
 // ---------------------------------------------------------------------------

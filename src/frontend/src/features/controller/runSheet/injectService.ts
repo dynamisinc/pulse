@@ -80,6 +80,11 @@ export interface InjectService {
    * from pending / held / failed only (anything else, or a stale version -> 409).
    */
   markFired(id: string, expectedVersion: number): Promise<InjectItemDto>
+  /**
+   * `POST /injects/{id}/reserve` (#681): moves the item between the timeline and Reserve. Only
+   * before its first release (then, or with a stale version -> 409).
+   */
+  setReserve(id: string, isReserve: boolean, expectedVersion: number): Promise<InjectItemDto>
 }
 
 const INJECTS_PATH = '/injects'
@@ -170,6 +175,12 @@ export function createLiveInjectService(): InjectService {
     async markFired(id, expectedVersion) {
       const route = `${itemPath(id)}/mark-fired`
       const data = await call(() => api.post<unknown>(route, { expectedVersion }))
+      return expectItem(data, `POST /api${route}`)
+    },
+
+    async setReserve(id, isReserve, expectedVersion) {
+      const route = `${itemPath(id)}/reserve`
+      const data = await call(() => api.post<unknown>(route, { isReserve, expectedVersion }))
       return expectItem(data, `POST /api${route}`)
     },
 

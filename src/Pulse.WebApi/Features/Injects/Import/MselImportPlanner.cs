@@ -82,6 +82,12 @@ public static class MselImportPlanner
     /// <summary>The Pulse extension column (story 16, DF-21): the post's engagement baseline <c>reply</c>.</summary>
     public const string PulseRepliesHeader = "Pulse Replies";
 
+    /// <summary>
+    /// The Reserve column (PDF-13), the same in Cadence's MSEL export: <c>Yes</c> holds the row in Reserve; <c>No</c> or
+    /// blank puts it on the timeline.
+    /// </summary>
+    public const string ReserveHeader = "Reserve";
+
     /// <summary>The separator between the entries of a <see cref="PulseMediaAltHeader"/> cell.</summary>
     public const char AltSeparator = '|';
 
@@ -94,7 +100,7 @@ public static class MselImportPlanner
     [
         InjectNumberHeader, TitleHeader, DescriptionHeader, ScheduledTimeHeader, ScenarioDayHeader, ScenarioTimeHeader,
         SourceHeader, DeliveryMethodHeader, NotesHeader, ResponsibleControllerHeader, PulseMediaHeader,
-        PulseMediaAltHeader, PulseLikesHeader, PulseRepostsHeader, PulseRepliesHeader,
+        PulseMediaAltHeader, PulseLikesHeader, PulseRepostsHeader, PulseRepliesHeader, ReserveHeader,
     ];
 
     private static readonly string[] TimeFormats =
@@ -335,6 +341,14 @@ public static class MselImportPlanner
             return Fail(baselineFailure, handle);
         }
 
+        // Reserve (PDF-13). A cell that says neither yes nor no fails the row: guessing would put a held-back inject on the
+        // timeline.
+        var isReserve = ParseReserve(cells[ReserveHeader]);
+        if (isReserve is null)
+        {
+            return Fail($"{ReserveHeader} '{Clean(cells[ReserveHeader])}' is not Yes or No.", handle);
+        }
+
         // Assignee by display name; unknown is a warning, never a failure. Only a MATCHED name says who the item is for:
         // a blank or unmatched cell leaves a new item unassigned and an existing item with whoever it has (Gate-1 M-2),
         // so re-importing the same Cadence file never wipes an assignment made in the console.
@@ -371,7 +385,8 @@ public static class MselImportPlanner
             like.Value,
             repost.Value,
             reply.Value,
-            engagementInFile);
+            engagementInFile,
+            IsReserve: cells.Has(ReserveHeader) ? isReserve : null);
 
         return PlannedImportRow.ForCandidate(row.RowNumber, injectNumber, title, handle, planned.Minute, candidate, warnings);
     }
@@ -529,6 +544,17 @@ public static class MselImportPlanner
         return true;
     }
 
+    /// <summary>
+    /// The Reserve cell (PDF-13), case-insensitive: <c>Yes</c>, <c>Y</c>, <c>True</c>, <c>1</c>, <c>X</c> or <c>Reserve</c>
+    /// is <c>true</c>; blank, <c>No</c>, <c>N</c>, <c>False</c> or <c>0</c> is <c>false</c>; anything else is <c>null</c>.
+    /// </summary>
+    private static bool? ParseReserve(string cell) => cell.Trim().ToUpperInvariant() switch
+    {
+        "YES" or "Y" or "TRUE" or "1" or "X" or "RESERVE" => true,
+        "" or "NO" or "N" or "FALSE" or "0" => false,
+        _ => null,
+    };
+
     private static string Count(int count, string singular, string plural) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural)}");
 
@@ -552,7 +578,7 @@ public static class MselImportPlanner
     /// <summary>
     /// DF-11: minutes from the earliest (Scenario Day, Scenario Time) of ANY data row (the StartEx row) to the row's own;
     /// Scenario Day defaults to 1. When no row has a Scenario Time, the same rule on Scheduled Time. A row without the
-    /// chosen time is unplanned (<c>null</c>).
+    /// chosen time is unplanned (<c>null</c>). So is a Reserve row (PDF-13), and its time never moves the start.
     /// </summary>
     private static Dictionary<int, PlannedMinuteResult> PlannedMinutes(
         IReadOnlyList<MselRow> rows,
@@ -561,6 +587,11 @@ public static class MselImportPlanner
         var parsed = rows.Select(row =>
         {
             var cells = new RowCells(row, columns);
+            if (ParseReserve(cells[ReserveHeader]) is true)
+            {
+                return (Row: row, Day: (1, null), Scenario: string.Empty, Scheduled: string.Empty);
+            }
+
             return (Row: row, Day: ParseDay(cells[ScenarioDayHeader]), Scenario: cells[ScenarioTimeHeader].Trim(),
                 Scheduled: cells[ScheduledTimeHeader].Trim());
         }).ToList();
@@ -795,6 +826,7 @@ public sealed record PlannedMedia(Guid AssetId, string Alt);
 /// Whether an update keeps the item's attachments (#529: Cadence has none to send). A file never sets it: there, no
 /// <c>Pulse Media</c> means no attachments.
 /// </param>
+/// <param name="IsReserve">Whether the row is held in Reserve (PDF-13), or <c>null</c> when the file has no such column.</param>
 public sealed record ImportCandidate(
     string ExternalRef,
     string Title,
@@ -809,7 +841,8 @@ public sealed record ImportCandidate(
     int? BaselineRepost,
     int? BaselineReply,
     bool EngagementInFile,
-    bool KeepExistingMedia = false);
+    bool KeepExistingMedia = false,
+    bool? IsReserve = null);
 
 /// <summary>One data row's plan: a final outcome (skipped/failed), or a candidate the queue decides on.</summary>
 public sealed class PlannedImportRow
@@ -902,16 +935,16 @@ public sealed class PlannedImportRow
         new(rowNumber, injectNumber, title, personaHandle, plannedMinute, null, null, candidate, warnings);
 
     /// <summary>
-    /// This row as another product sent it rather than a file (#529): with the planned minute it was sent with, and
-    /// keeping the attachments a controller added in the console. A skipped or failed row is returned as it is.
+    /// This row as another product sent it rather than a file (#529): with the planned minute and Reserve flag it was
+    /// sent with, and keeping the attachments a controller added in the console. A skipped or failed row is returned as it is.
     /// </summary>
-    /// <param name="plannedMinute">The planned minute.</param>
+    /// <param name="sent">What was sent with the row.</param>
     /// <returns>The row.</returns>
-    public PlannedImportRow AsSent(int? plannedMinute) => Candidate is null
+    public PlannedImportRow AsSent(SentRowValues sent) => Candidate is null
         ? this
         : new(
-            RowNumber, InjectNumber, Title, PersonaHandle, plannedMinute, FinalStatus, Message,
-            Candidate with { PlannedMinute = plannedMinute, KeepExistingMedia = true }, Warnings);
+            RowNumber, InjectNumber, Title, PersonaHandle, sent.PlannedMinute, FinalStatus, Message,
+            Candidate with { PlannedMinute = sent.PlannedMinute, IsReserve = sent.IsReserve, KeepExistingMedia = true }, Warnings);
 
     /// <summary>The report row for this plan with <paramref name="status"/> and the given extra message.</summary>
     /// <param name="status">The status.</param>
@@ -978,3 +1011,8 @@ public sealed class MselImportPlan
     /// <returns>The plan.</returns>
     public static MselImportPlan Refused(string error) => new([], 0, error);
 }
+
+/// <summary>What another product sends with a row that a file's cells cannot say (#529).</summary>
+/// <param name="PlannedMinute">The planned minute, or <c>null</c> for an unplanned one.</param>
+/// <param name="IsReserve">Whether it is held in Reserve (PDF-13), or <c>null</c> when it does not say: the item then stays where it is.</param>
+public sealed record SentRowValues(int? PlannedMinute, bool? IsReserve);
