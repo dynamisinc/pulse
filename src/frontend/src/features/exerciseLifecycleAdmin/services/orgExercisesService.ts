@@ -26,6 +26,9 @@
  *     404 -> no such exercise in the caller's organization
  *     409 -> { reason: "not-completed" } (only a completed exercise archives)
  *
+ *   GET /api/org/exercise-addresses                             (#679)
+ *     200 -> { baseDomain: string | null } (org admin only, like create)
+ *
  * ## `/api/org/*`, and ids only where the server allow-lists them
  * Every other staff read in this app is `/api/staff/*` and is scoped to the ONE
  * server-resolved exercise. These span the caller's whole CUSTOMER TENANT, which
@@ -72,10 +75,14 @@ import axios, {
 } from 'axios'
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { isSiteUrl } from '../exerciseAddress'
 import type { CreateExerciseInput, CreateExerciseResult, OrgExercise } from '../types'
 
 /** The org-scoped exercise collection, relative to the shared client's `/api` base URL. */
 const ORG_EXERCISES_ENDPOINT = '/org/exercises'
+
+/** How this environment addresses new exercises (#679). */
+const EXERCISE_ADDRESSES_ENDPOINT = '/org/exercise-addresses'
 
 const HTTP_BAD_REQUEST = 400
 const HTTP_NOT_FOUND = 404
@@ -99,6 +106,8 @@ interface OrgExerciseBody {
   readonly name: string
   readonly status: string
   readonly hostname?: string | null
+  /** #679; absent from an older backend. */
+  readonly siteUrl?: string | null
   readonly createdAt?: string | null
   /** WR-005; required by the current backend, accepted absent (older backend). */
   readonly canManage?: boolean
@@ -185,6 +194,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Coastal Surge (Mock Exercise)',
     status: 'live',
     hostname: 'coastal-surge',
+    siteUrl: 'https://coastal-surge.pulse.example.com',
     createdAt: '2026-05-11T13:20:00.000Z',
   },
   {
@@ -192,6 +202,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Ridgeline Wildfire TTX',
     status: 'staged',
     hostname: 'ridgeline-wildfire',
+    siteUrl: 'https://ridgeline-wildfire.pulse.example.com',
     createdAt: '2026-06-02T09:05:00.000Z',
   },
   {
@@ -199,6 +210,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Harbor Freeze Tabletop',
     status: 'build',
     hostname: 'harbor-freeze',
+    siteUrl: 'https://harbor-freeze.pulse.example.com',
     createdAt: '2026-07-19T16:45:00.000Z',
   },
   {
@@ -207,6 +219,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Riverbend Flood FSE',
     status: 'completed',
     hostname: 'riverbend-flood',
+    siteUrl: 'https://riverbend-flood.pulse.example.com',
     createdAt: '2026-04-02T08:00:00.000Z',
   },
 ]
@@ -258,6 +271,12 @@ function mockError(
     { status, statusText, data, headers: {}, config },
   )
 }
+
+/** The mock environment's base domain. `example.com` is reserved, so a mock link reaches nobody. */
+const MOCK_BASE_DOMAIN = 'pulse.example.com'
+
+/** `GET /api/org/exercise-addresses`. */
+const addressesMockAdapter: AxiosAdapter = config => mockOk({ baseDomain: MOCK_BASE_DOMAIN }, config)
 
 /** Reads the exercise id out of a by-id mock URL (`/org/exercises/{id}[/archive]`). */
 function mockExerciseIdFromUrl(url: string | undefined): string {
@@ -374,6 +393,7 @@ const createMockAdapter: AxiosAdapter = config => {
   }
 
   mockSequence += 1
+  const hostname = proposed.length > 0 ? proposed : allocateMockHostname(name)
   const created: OrgExerciseBody = {
     exerciseId: `ex-mock-${mockSequence.toString().padStart(4, '0')}`,
     // The live server STRIPS markup on ingest (NFR-004). The mock does the same
@@ -382,7 +402,8 @@ const createMockAdapter: AxiosAdapter = config => {
     name: name.replace(/<[^>]*>/g, '').trim(),
     // COR-032: a newly created exercise is ALWAYS `build`, never anything else.
     status: 'build',
-    hostname: proposed.length > 0 ? proposed : allocateMockHostname(name),
+    hostname,
+    siteUrl: `https://${hostname}.${MOCK_BASE_DOMAIN}`,
     createdAt: new Date().toISOString(),
   }
   mockExercises = [...mockExercises, created]
@@ -421,6 +442,7 @@ function isOrgExerciseBody(value: unknown): value is OrgExerciseBody {
     && typeof body.name === 'string' && body.name.length > 0
     && typeof body.status === 'string' && body.status.length > 0
     && (body.hostname === undefined || body.hostname === null || typeof body.hostname === 'string')
+    && (body.siteUrl === undefined || body.siteUrl === null || typeof body.siteUrl === 'string')
     && (body.createdAt === undefined || body.createdAt === null
       || typeof body.createdAt === 'string')
     && (body.canManage === undefined || typeof body.canManage === 'boolean')
@@ -449,6 +471,7 @@ function toOrgExercise(body: OrgExerciseBody): OrgExercise {
     ...(typeof body.hostname === 'string' && body.hostname.length > 0
       ? { hostname: body.hostname }
       : {}),
+    ...(typeof body.siteUrl === 'string' && isSiteUrl(body.siteUrl) ? { siteUrl: body.siteUrl } : {}),
     ...(typeof body.createdAt === 'string' && body.createdAt.length > 0
       ? { createdAt: body.createdAt }
       : {}),
@@ -581,6 +604,26 @@ export async function createOrgExercise(
     exercise: toOrgExercise(body.exercise),
     assignedRole: body.assignedRole,
   }
+}
+
+/**
+ * The domain a new exercise gets a name under (#679), or `null` when this environment gives
+ * exercises no address of their own. Throws `OrgExerciseError` when it cannot be read.
+ */
+export async function getExerciseBaseDomain(): Promise<string | null> {
+  let data: unknown
+  try {
+    const response = await api.get<unknown>(
+      EXERCISE_ADDRESSES_ENDPOINT,
+      USE_MOCK_ORG_EXERCISES ? { adapter: addressesMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not read how exercises are addressed.')
+  }
+
+  const baseDomain = (data as { baseDomain?: unknown } | null)?.baseDomain
+  return typeof baseDomain === 'string' && baseDomain.length > 0 ? baseDomain : null
 }
 
 /**

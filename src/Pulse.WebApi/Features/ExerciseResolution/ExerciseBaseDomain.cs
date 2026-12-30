@@ -26,6 +26,19 @@ public sealed class ExerciseBaseDomain
     /// <summary>No base domain: no host has a label.</summary>
     public static readonly ExerciseBaseDomain None = new(null);
 
+    /// <summary>
+    /// Labels no exercise may take under the base domain: names people expect to belong to the platform, and names a later
+    /// platform host may need. A name in use by one is a full DNS record, which wins over the wildcard, so an exercise that
+    /// took it would never be reachable.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReservedLabels = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "www", "api", "app", "apps", "auth", "login", "signin", "sso", "oauth", "account", "accounts", "admin", "console",
+        "staff", "org", "ops", "cadence", "pulse", "cobra", "dynamis", "cdn", "static", "assets", "media", "files", "mail",
+        "email", "smtp", "ftp", "ns", "ns1", "ns2", "dns", "autodiscover", "status", "health", "help", "support", "docs",
+        "security", "billing", "uat", "test", "dev", "staging", "prod", "production", "localhost",
+    };
+
     private readonly string? _suffix;
 
     /// <summary>Creates the rule for one base domain.</summary>
@@ -40,6 +53,21 @@ public sealed class ExerciseBaseDomain
 
     /// <summary>Whether a usable base domain is configured.</summary>
     public bool IsSet => _suffix is not null;
+
+    /// <summary>The configured base domain, for example <c>exercises.example.com</c>; <c>null</c> when none is set.</summary>
+    public string? Domain => _suffix?[1..];
+
+    /// <summary>
+    /// Whether an exercise may take <paramref name="label"/>: not reserved, and not an internationalized (<c>xn--</c>) name,
+    /// which a browser can show as a look-alike of another exercise's address.
+    /// </summary>
+    /// <param name="label">A single normalized label.</param>
+    /// <returns><c>true</c> when the label can be given to an exercise.</returns>
+    public static bool IsAssignable(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return !ReservedLabels.Contains(label) && !label.StartsWith("xn--", StringComparison.Ordinal);
+    }
 
     /// <summary>The label of an address directly under the base domain.</summary>
     /// <param name="normalizedHost">A host name already normalized by <see cref="ExerciseHostName.TryNormalize"/>.</param>
@@ -64,5 +92,25 @@ public sealed class ExerciseBaseDomain
     {
         ArgumentNullException.ThrowIfNull(hostname);
         return _suffix is null || hostname.Contains('.', StringComparison.Ordinal) ? null : hostname + _suffix;
+    }
+
+    /// <summary>
+    /// The site participants of an exercise open, <c>https://{address}</c>, when its stored name is a label under the base
+    /// domain, a full name directly under it, or the base domain itself.
+    /// </summary>
+    /// <param name="hostname">The stored host name; <c>null</c> when the exercise has none.</param>
+    /// <returns>
+    /// The site, or <c>null</c> when there is no base domain or the name lies elsewhere (UAT's first exercise is stored under
+    /// the API's own host name, which is no site).
+    /// </returns>
+    public string? SiteOf(string? hostname)
+    {
+        if (_suffix is null || !ExerciseHostName.TryNormalize(hostname, out var host))
+        {
+            return null;
+        }
+
+        var address = AddressOf(host) ?? (LabelOf(host) is not null || host == Domain ? host : null);
+        return address is null ? null : "https://" + address;
     }
 }

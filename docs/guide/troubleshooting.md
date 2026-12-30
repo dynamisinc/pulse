@@ -276,8 +276,8 @@ in from.
 
 ## Cards, email and import problems
 
-**"Personal links are not configured on this server."** The server has no site address to build
-links from. Players can still be added and can sign in with today's word. Contact Dynamis support.
+**"There are no personal links for this exercise yet."** The exercise has no web address that players
+can open. You can still add people. Contact Dynamis support to have an address set up.
 
 **"There are no cards to print."** None of the selected people has an active personal link. Issue or
 reissue their links first.

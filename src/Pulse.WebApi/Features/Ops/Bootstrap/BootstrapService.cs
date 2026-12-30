@@ -10,6 +10,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.SharedAccess;
@@ -114,6 +115,8 @@ public sealed class BootstrapService
     private readonly OpsPersonaResolver _personaResolver;
     private readonly PersonaCastSwitch _castSwitch;
     private readonly ExerciseBaseDomain _baseDomain;
+    private readonly IExerciseSiteDirectory? _sites;
+    private readonly JoinUrlBuilder? _joinUrls;
 
     /// <summary>Creates the bootstrap service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context every seed row is written through in one unit of work.</param>
@@ -124,6 +127,8 @@ public sealed class BootstrapService
     /// <param name="personaResolver">The shared, exercise-confined persona resolver an optional account persona binding is resolved through (story identity-auth-roles/10, COR-001).</param>
     /// <param name="castSwitch">Takes a newly bound persona out of the AI cast (persona-management 07, #971).</param>
     /// <param name="baseDomain">The base domain rule the address-conflict check uses.</param>
+    /// <param name="sites">The held list of exercise sites, when this host answers CORS itself.</param>
+    /// <param name="joinUrls">Holds addresses for join links.</param>
     public BootstrapService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
@@ -132,7 +137,9 @@ public sealed class BootstrapService
         ParticipantPasswordHasher participantPasswordHasher,
         OpsPersonaResolver personaResolver,
         PersonaCastSwitch castSwitch,
-        ExerciseBaseDomain baseDomain)
+        ExerciseBaseDomain baseDomain,
+        IExerciseSiteDirectory? sites = null,
+        JoinUrlBuilder? joinUrls = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -150,6 +157,8 @@ public sealed class BootstrapService
         _personaResolver = personaResolver;
         _castSwitch = castSwitch;
         _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
+        _sites = sites;
+        _joinUrls = joinUrls;
     }
 
     /// <summary>
@@ -360,6 +369,12 @@ public sealed class BootstrapService
 
         // One SaveChanges — the write-guard runs here; every scoped row carries the non-empty exercise id.
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (exerciseCreated)
+        {
+            // As in ExerciseCreationService: the new address counts at once.
+            _sites?.Invalidate();
+            _joinUrls?.Invalidate();
+        }
 
         // After the commit: a running loop stops voicing the bound persona on its next tick.
         if (boundPersonaId is { } liveExcluded)

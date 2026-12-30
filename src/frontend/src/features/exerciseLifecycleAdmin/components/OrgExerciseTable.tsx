@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * The ORG EXERCISE LIST (feature: exercise-lifecycle-admin, story 02 AC2 —
  * COR-075, NFR-001). Four columns, which is exactly what the AC asks for and
- * exactly what the endpoint serves: name, lifecycle status, hostname, created
+ * exactly what the endpoint serves: name, lifecycle status, web address, created
  * date — "enough to distinguish exercises without opening each one".
  *
  * ## A REAL table
@@ -37,6 +37,7 @@ import { Box, Stack, Typography } from '@mui/material'
 import { format, parseISO } from 'date-fns'
 import { ExerciseRowActions } from './ExerciseRowActions'
 import { sortArchivedLast } from './exerciseRowStatus'
+import { ExerciseSiteLink } from './ExerciseSiteLink'
 import { ExerciseStatusBadge } from './ExerciseStatusBadge'
 import type { OrgExercise } from '../types'
 
@@ -129,7 +130,7 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
               Status
             </Box>
             <Box component="th" scope="col" sx={{ ...CELL_SX, fontSize: 12, fontWeight: 700 }}>
-              Hostname
+              Web address
             </Box>
             <Box component="th" scope="col" sx={{ ...CELL_SX, fontSize: 12, fontWeight: 700 }}>
               Created
@@ -164,20 +165,22 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
                 <ExerciseStatusBadge status={exercise.status} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                {exercise.hostname !== undefined
-                  ? (
-                    <Typography
-                      variant="body2"
-                      sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
-                    >
-                      {exercise.hostname}
-                    </Typography>
-                  )
-                  : (
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                      Not set
-                    </Typography>
-                  )}
+                {exercise.siteUrl !== undefined
+                  ? <ExerciseSiteLink siteUrl={exercise.siteUrl} exerciseName={exercise.name} />
+                  : exercise.hostname !== undefined
+                    ? (
+                      <Typography
+                        variant="body2"
+                        sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
+                      >
+                        {exercise.hostname}
+                      </Typography>
+                    )
+                    : (
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Not set
+                      </Typography>
+                    )}
               </Box>
               <Box component="td" sx={CELL_SX}>
                 <CreatedCell createdAt={exercise.createdAt} />
