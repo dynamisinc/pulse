@@ -1249,7 +1249,11 @@ describe('accessibility (axe)', () => {
 })
 
 describe('the PDF on the review (the approver can download it)', () => {
-  const DOCUMENT = { mediaId: MOCK_RELEASE_DOCUMENT_MEDIA.id, fileName: 'dock-road-closure.pdf', sizeBytes: 184_320 }
+  const DOCUMENT = {
+    mediaId: MOCK_RELEASE_DOCUMENT_MEDIA.id,
+    fileName: 'dock-road-closure.pdf',
+    sizeBytes: 184_320,
+  }
   const VISIBLE = `Download PDF: ${DOCUMENT.fileName} (${formatBytes(DOCUMENT.sizeBytes)})`
 
   /** The pending release with a PDF, its media entry carrying `url` (or no media entry at all). */
@@ -1260,7 +1264,9 @@ describe('the PDF on the review (the approver can download it)', () => {
       release: {
         ...release,
         payload: { ...release.payload, document: DOCUMENT },
-        media: url === null ? release.media : [...release.media, { ...MOCK_RELEASE_DOCUMENT_MEDIA, url }],
+        media: url === null
+          ? release.media
+          : [...release.media, { ...MOCK_RELEASE_DOCUMENT_MEDIA, url }],
       },
     }
   }
@@ -1303,7 +1309,8 @@ describe('the PDF on the review (the approver can download it)', () => {
     reviewReads().patch = withDocument(url)
     review()
     const attachment = await screen.findByTestId('review-attachment')
-    expect(attachment.textContent).toBe(`Attachment: ${DOCUMENT.fileName} (${formatBytes(DOCUMENT.sizeBytes)})`)
+    expect(attachment.textContent)
+      .toBe(`Attachment: ${DOCUMENT.fileName} (${formatBytes(DOCUMENT.sizeBytes)})`)
     expect(within(attachment).queryByRole('link')).toBeNull()
   })
 

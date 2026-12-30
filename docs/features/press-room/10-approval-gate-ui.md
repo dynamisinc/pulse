@@ -19,6 +19,8 @@ The approval chain is itself evaluated, so the gate lives where the PIO and the 
 - [x] **Accessibility (NFR-001, #680).** Inbox and diff are keyboard-operable; new-pending arrivals announced in a polite live region; diff semantics exposed via `<ins>`/`<del>` plus visible labels; dialogs focus-trapped; axe clean.
 - [x] **Mobile-first, two worlds.** Review fits 360px (diff stacks), wire-room skin only, no COBRA/default MUI look.
 - [x] **No leak (XC-002).** The UI renders only fields in the approval DTO; approver-only wall-clock data is never displayed.
+- [x] **Author told of a refused schedule (follow-up, 2026-12-30).** Given a scheduled release the publish funnel refused at its due time, then the author's composer shows "Not published as scheduled" with the due scenario time only (never the reason), in the returned-banner pattern with no second live region (#1043). It stays through plain edits and goes once the author reschedules, publishes or resubmits for approval. *(Backend: story 06 `ReleaseAuthorDto.scheduleRefused`.)*
+- [x] **Approver downloads the PDF (follow-up, 2026-12-30).** Given a pending release with a PDF, then the review links "Download PDF: name (size)" to its signed URL, in a new tab, named by its visible text (WCAG 2.5.3). With no media entry or an unsafe URL it falls back to "Attachment: name (size)". Only the routed approver gets the URL.
 
 ## Out of Scope
 Backend (06); staff settings UI (14); multi-stage chains; notifications beyond the wire; approving revisions to published releases.
@@ -70,9 +72,15 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
 - **C-1.** The view branches on no role. That a controller's decision is recorded as a controller approval is story 06.
 
 ### Follow-ups
-- The author is not told when a release is refused at publish time (a scheduled one is just a draft again). Story 06 lists
-  this as not yet built: it needs `ReleaseAuthorDto`, the story 04 golden.
-- The approver cannot download the attached PDF: it is name and size only.
+- ~~The author is not told when a release is refused at publish time.~~ **Done 2026-12-30** (AC "Author told of a refused
+  schedule"): `composer/sheet/ScheduleRefusedNotice.test.tsx`; backend tests in story 06's Tests ("Story 10 follow-ups").
+  Still open:
+  - No wire or list marker for a refused draft: the notice is in the composer only (a marker needs the draft list to carry it).
+  - An open composer does not refetch, so a refusal that lands while it is open shows on the next read (reopen or reload).
+  - The server's telemetry read has no index on event type (`TelemetryEvents` is indexed on `ExerciseId` only); it runs only
+    for a release with an approval trail. The clean fix, a filtered index, is a schema change.
+- ~~The approver cannot download the attached PDF.~~ **Done 2026-12-30** (AC "Approver downloads the PDF"):
+  `approval/approval.test.tsx` "the PDF on the review (the approver can download it)"; access in story 06's Tests.
 - The pending panel names the account from the org's current pairing; the record carries the post's text, not the handle.
 - **Backend.** The server should reserve the `approvals` newsroom slug, together with the existing follow-up to reserve
   `compose` (the client links neither).
