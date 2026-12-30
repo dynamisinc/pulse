@@ -215,11 +215,12 @@ What the API cannot show, and how the pre-flight copes (its help has the detail)
   before the anchor). The server's scenario clock does have one, `GET /api/clock` (started, frozen and the scenario
   time; the participant app runs on it), so check 9 FAILS when the clock is not started, WARNS when it is frozen, and
   warns when the server's scenario time is outside 0 to 720 minutes after the anchor (Trending's 12 hours). After a
-  reset the engine loop starts the clock within seconds, so an unstarted clock is read again every 5 s for up to 30 s
-  before the FAIL. If it stays unstarted, a controller starts it from the console's pause pill: **Freeze world**
-  (confirm), then **Pause engine** and **Change**. A Freeze starts an unstarted clock and leaving Freeze runs it;
-  ending on Pause engine keeps check 2's tier. (**Resume** runs it too, but leaves the tier running: pause the engine
-  again.)
+  reset the engine loop starts the clock within seconds, so an unstarted clock is read again every 5 s (30 s of
+  waiting) before the FAIL. If it stays unstarted, a controller starts it from the console's pause pill: **Freeze
+  world** (confirm), then **Pause engine** and **Change**. A Freeze starts an unstarted clock and leaving Freeze runs
+  it; ending on Pause engine keeps check 2's tier. (**Resume** runs it too, but leaves the tier running: pause the
+  engine again.) The server refuses a Freeze unless the exercise is live. On a **staged** exercise the clock does not
+  run until StartEx, which starts it, so there an unstarted clock is a WARN: run the pre-flight again after StartEx.
 
 Tests: `Invoke-Pester scripts/uat/Test-DemoReady.Tests.ps1, scripts/uat/Invoke-DemoReset.Tests.ps1 -Output Detailed`
 (no network).

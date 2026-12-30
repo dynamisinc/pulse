@@ -67,7 +67,8 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 - Check 9: `GET /api/clock` reads the server's scenario clock (`started`, `frozen`, `scenarioTime`; the participant
   app runs on it). It FAILS when the clock is not started, after reading it again every 5 s for up to 30 s (the engine
   loop starts it within seconds of a reset), and says how to start it (console pause pill: Freeze world, then Pause
-  engine). It WARNS when frozen. The seed's anchor still comes from the feed (a pack post's `scenarioTime` +
+  engine; a Freeze needs a live exercise). On a staged exercise (check 11) an unstarted clock is a WARN, read once:
+  StartEx starts it (COR-032). It WARNS when frozen. The seed's anchor still comes from the feed (a pack post's `scenarioTime` +
   `minutesBeforeAnchor`), and the server's scenario time must fall 0-720 minutes after it (Trending's 12 h): WARN
   otherwise. (Before the clock fix there was no read route, and the check judged the window from the wall clock.)
 - Check 10: `GET /api/posts/{id}/edits` 404 is a WARN until story 19 deploys.

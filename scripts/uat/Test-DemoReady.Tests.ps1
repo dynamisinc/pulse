@@ -1356,12 +1356,52 @@ Describe 'Test-DemoReady.ps1' {
             $run = Invoke-Ready
             $result = Get-Result $run 9 'Scenario clock'
             $result.status | Should -Be 'FAIL'
-            $result.detail | Should -Match '^expected the server''s scenario clock started; got not started after waiting 30s\.'
+            $result.detail | Should -Match '^expected the server''s scenario clock started; got not started after 30s of waiting between reads\.'
             $result.detail | Should -Match 'Freeze world and confirms, then chooses Pause engine and presses Change'
+            $result.detail | Should -Not -Match 'Freeze is refused' -Because 'the exercise is live (check 11)'
             @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 7
             Should -Invoke Start-Sleep -Times 6 -Exactly -ParameterFilter { $Seconds -eq 5 }
             $run.Code | Should -Be 1
             $run.Text | Should -Match 'NOT READY'
+        }
+
+        It 'not started on a STAGED exercise: WARN, read once with no wait, saying StartEx starts it (a Freeze is refused there)' {
+            Set-Clock -Started $false
+            $global:ReadyFake.Routes['GET /api/staff/exercise-lifecycle'].Body.state = 'staged'
+            $run = Invoke-Ready
+            $result = Get-Result $run 9 'Scenario clock'
+            $result.status | Should -Be 'WARN'
+            $result.detail | Should -Match 'got not started, and the exercise is staged \(check 11\): its clock does not run until StartEx, and going live starts it'
+            $result.detail | Should -Not -Match 'Freeze world'
+            @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 1
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -eq 5 }
+        }
+
+        It 'a STAGED exercise whose clock is started is judged like a live one' {
+            $global:ReadyFake.Routes['GET /api/staff/exercise-lifecycle'].Body.state = 'staged'
+            (Get-Result (Invoke-Ready) 9 'Scenario clock').status | Should -Be 'PASS'
+        }
+
+        It 'not started when check 11 could not read the lifecycle: FAIL after the wait, and says a Freeze needs a live exercise' {
+            Set-Clock -Started $false
+            $global:ReadyFake.Routes['GET /api/staff/exercise-lifecycle'] = @{ Status = 500; Body = $null }
+            $result = Get-Result (Invoke-Ready) 9 'Scenario clock'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match 'Freeze is refused unless the exercise is live: check 11'
+            @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 7
+        }
+
+        It 'frozen is reported on every path: <Name>' -ForEach @(
+            @{ Name = 'no pack post in the feed'; Status = 'WARN'; Setup = { $global:ReadyFake.Routes['GET /api/feed'].Body = @() }; Extra = @{} }
+            @{ Name = 'the pack did not load'; Status = 'FAIL'; Setup = { }; Extra = @{ PackPath = 'missing' } }
+        ) {
+            Set-Clock -Started $true -Frozen $true
+            & $Setup
+            $arguments = @{}
+            if ($Extra.PackPath) { $arguments['PackPath'] = Join-Path $TestDrive 'missing-pack.json' }
+            $result = Get-Result (Invoke-Ready -Extra $arguments) 9 'Scenario clock'
+            $result.status | Should -Be $Status
+            $result.detail | Should -Match 'the server''s clock is FROZEN'
         }
 
         It 'not started, then started during the wait: PASS after the reads it took, and no more' {
