@@ -980,6 +980,16 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.Text | Should -Match '\[FAIL\] 1\. Scheduled items \(preview\) — the scheduled items could not be listed: the API is not answering'
         }
 
+        It '-WhatIf -ExerciseId with the API asleep: stops, saying the exercise could not be checked; no sign-in, no preview' {
+            1..12 | ForEach-Object { $global:ResetFake.ReadyCodes.Enqueue(503) }
+            $run = Invoke-Reset -Extra @{ WhatIf = $true; ExerciseId = $global:ResetFake.ExerciseId }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match '\[FAIL\] 1\. Runtime reset — could not check -ExerciseId: the API is not answering'
+            $run.Text | Should -Match 'WHATIF STOPPED: no preview was run\.'
+            @($global:ResetFake.Calls | Where-Object Path -in '/api/exercise-context', '/api/auth/staff/login') | Should -BeNullOrEmpty
+            Get-ScriptNames | Should -BeNullOrEmpty
+        }
+
         It '-WhatIf waits through a slow wake and then lists' {
             1..3 | ForEach-Object { $global:ResetFake.ReadyCodes.Enqueue(503) }
             $run = Invoke-Reset -Extra @{ WhatIf = $true }

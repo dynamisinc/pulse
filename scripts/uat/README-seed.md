@@ -86,11 +86,13 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
   created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
   them (published, scheduled and the next one's scenario time, draft), with a WARN when there are none or one is a
-  draft. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
+  draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them: seed,
+  then run `Test-DemoReady.ps1` again. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
   an item again once it was changed, and deleting one in the console archives it without freeing it): reset without
   `-SkipNews`, then seed. The clear's
-  undo puts a restored starter story's source back; if a newer set holds the same stories by then, the whole restore
-  is refused and changes nothing (restore with `-KeepNews`, or clear first).
+  undo puts a restored starter story's source back. If a newer set holds the same stories by then (live, or deleted in
+  the console), the whole restore is refused before the live-news guard and changes nothing: restore with
+  `-KeepNews`, or clear first and then restore.
 - **Ready-made scenarios (Load a ready scenario): don't reset an exercise built from one.** A ready pack loads only
   while the exercise is in Build or Staged. The reset archives its stories and opening posts, and a live exercise
   has no way to load them again, so the reset would leave that exercise without them.
@@ -181,7 +183,7 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 14. Weather products — expected none left over; got none
   [PASS] 14. Weather alerts — expected no active alert; got none
   [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none
-  [PASS] 15. Scheduled items — expected none on any channel; got none
+  [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17)
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
   [PASS] 17. Starter stories — expected the Portal starter stories (Portal set-up, close to go-live); got 14: 4 published, 10 scheduled (the next at scenario time ...), 0 draft
   [SKIP] 4. Auto-confirm — expected on, so an official post calms the crowd; no route reports it. ...
@@ -192,7 +194,8 @@ READY — 33 checks, 0 warning(s), 2 skipped.
 
 That is the pre-flight run on its own. In the reset's step 6 the last check line reads
 `[PASS] 4. Auto-confirm — expected on, ...; got on: Invoke-DemoReset.ps1's step 2 saw the server apply it in this run ...`,
-and the summary counts one skip fewer.
+and the summary counts one skip fewer; check 17 is a WARN there (step 3 has just archived the starter stories), so
+seed them and run the pre-flight again.
 
 What the API cannot show, and how the pre-flight copes (its help has the detail):
 
@@ -467,7 +470,9 @@ The clear archives **every** news article of the demo exercise created before it
 person, whatever its status: one SQL `UPDATE` on `ContentItems`, scoped to the exercise id and `ChannelId = 'news'`,
 inside the same transaction as the posts, setting `DeletedAt` and bumping `Version` as the staff page's Delete does.
 Nothing is deleted. Outlets, and press and portal content, are never touched (weather is archived by its own statements, above). The restore manifest records
-the count, and `-RestoreManifest` puts back exactly the rows of that run.
+the count, and `-RestoreManifest` puts back exactly the rows of that run. A second `UPDATE` in the same transaction
+frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
+including ones archived before this run; the restore puts the source back only on the rows it un-archives.
 
 Good to know:
 
@@ -490,7 +495,8 @@ Good to know:
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
-  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the two `SELECT`s and shows the counts.
+  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, starter stories)
+  and shows them.
 
 ### 4. Check
 

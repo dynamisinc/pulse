@@ -1065,9 +1065,11 @@ function Test-StarterStories {
     }
     $count = { param([string] $Status) @($stories | Where-Object { $_['status'] -eq $Status }).Count }
     $next = @($stories | Where-Object { $_['status'] -eq 'scheduled' } | ForEach-Object { ConvertTo-Instant $_['scheduledScenarioTime'] } | Where-Object { $_ } | Sort-Object) | Select-Object -First 1
-    $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft"
+    $retracted = & $count 'retracted'
+    $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft$(if ($retracted) { ", $retracted retracted" })"
     $drafts = & $count 'draft'
-    if ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself: a reset with -SkipNews unscheduled it and kept it, and Portal set-up does not schedule it again. Run the reset without -SkipNews, then seed them again" }
+    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none: run Portal set-up's Seed starter stories" }
+    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Seed starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }
 

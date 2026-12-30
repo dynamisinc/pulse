@@ -1128,14 +1128,28 @@ Describe 'Clear-DemoContent.ps1: Portal starter stories (#945)' {
             $global:ClearFake.Log | Should -Not -Contain 'commit'
         }
 
-        It 'live news without -RestoreNewsOverLive: the news guard refuses the news as before; the starter check and source are left alone' {
+        It 'a newer set is live and no -RestoreNewsOverLive: refused whole, before the live-news guard could commit a partial restore' {
+            # Without this, the guard would restore the rest, refuse the news and say "delete the live articles and run
+            # again"; deleting them in the console does not free their references, so the second run would be refused
+            # after the first had already committed half.
             $global:ClearFake.LiveNews = 14
             $global:ClearFake.StarterTaken = 14
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14) } -AllowError
+
+            "$($run.Error)" | Should -Match 'RESTORE REFUSED, nothing was changed: 14 Portal starter stories'
+            "$($run.Error)" | Should -Match 'deleting them in the console does not change that'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+        }
+
+        It 'live news that is not a newer starter set: the news guard refuses the news as before (exit 2); the starter source is left alone' {
+            $global:ClearFake.LiveNews = 9
 
             $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 14 -Starter 14) }
 
             $run.Code | Should -Be 2
-            Get-Call '^SELECT COUNT\(\*\) FROM ContentItems AS r' | Should -BeNullOrEmpty
+            @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems AS r').Count | Should -Be 1 -Because 'the starter check runs whenever there is news to restore'
             Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty -Because 'the starter stories stay archived, so they stay freed'
             $run.Text | Should -Match 'News: NOT restored'
         }

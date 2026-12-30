@@ -852,7 +852,7 @@ Describe 'Test-DemoReady.ps1' {
                 )
                 $result = Get-Result (Invoke-Ready) 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got 2: 1 published, 0 scheduled, 1 draft\. A draft starter story never publishes by itself: a reset with -SkipNews unscheduled it and kept it'
+                $result.detail | Should -Match 'got 2: 1 published, 0 scheduled, 1 draft\. A draft starter story never publishes by itself\. A reset with -SkipNews leaves the ones it unscheduled as drafts'
             }
 
             It 'the demo-ready exercise: only the starter stories count, not the seed''s pack articles or a person''s story' {
@@ -865,6 +865,15 @@ Describe 'Test-DemoReady.ps1' {
                 $result = Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 17 'Starter stories'
                 $result.status | Should -Be 'SKIP'
                 $result.detail | Should -Match 'not checked \(-SkipNews: they are news articles\)'
+            }
+
+            It 'none published or scheduled (all retracted, say) is a WARN, not a PASS, and the retracted ones are counted' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @((& $script:Filler 'f1' 'retracted' $null), (& $script:Filler 'f2' 'retracted' $null))
+                $result = Get-Result (Invoke-Ready) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none'
             }
 
             It 'a refused list is a FAIL, never a silent pass' {

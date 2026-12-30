@@ -96,10 +96,11 @@
          one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
          to restore the news too, and it ends with exit code 2 (not a clean restore).
          -RestoreNewsOverLive restores the news anyway. A starter story the restore un-archives gets its source
-         back, so Portal set-up counts it as seeded again. If a starter story seeded since that clear holds the
+         back, so Portal set-up counts it as seeded again; one that was already archived before that clear (by an
+         earlier clear or in the console) keeps its new tag. If a starter story seeded since that clear holds the
          same reference (live, or archived in the console and not yet freed by a clear), the unique index would
-         refuse it: the WHOLE restore is then refused before any write, and the message says what to do (restore
-         with -KeepNews, or clear first). Weather has no such guard, because the
+         refuse it: the WHOLE restore is then refused before any write, whatever the live-news guard would say,
+         and the message says what to do (restore with -KeepNews, or clear first). Weather has no such guard, because the
          reset does not seed it again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
          the restore says how many there are. Direct messages have no guard either: a restored message goes back
          into its own conversation, at its own number, before any message sent since the clear.
@@ -246,6 +247,8 @@ $LiveNewsSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND Cha
 # current clock. Only rows of this exercise, the news channel, archived, whose source is exactly 'pulse-filler-v1'
 # (binary collation: no look-alike in another case). The tag holds the row's own archive time, so it is unique per
 # reference, and a restore by stamp puts the source back on exactly the rows it un-archives.
+# FillerPack.cs: a new pack would be a new source (pulse-filler-v2); this frees only v1, and a longer source would not
+# fit the 32-character tag (the clear would roll back).
 $StarterSource = 'pulse-filler-v1'
 $StarterSql = @'
 SELECT Headline, Status, CASE WHEN DeletedAt IS NULL THEN 0 ELSE 1 END AS Archived
@@ -386,12 +389,13 @@ try {
         if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
             $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
             $newsGoes = $liveNews -eq 0 -or $RestoreNewsOverLive
-        }
-        if ($newsGoes) {
             # A Portal starter story this run retagged gets its source back only if no row holds that reference now.
+            # Checked whenever the manifest has news to restore, even when the live-news guard would refuse the news:
+            # deleting the newer set in the console does not free its references, so the guard's "delete them and
+            # run again" would only lead here after a partial restore. Refusing the whole restore now changes nothing.
             $taken = [int] (Invoke-Sql $StarterTakenSql $starterParameters -Transaction $transaction -Scalar)
             if ($taken -gt 0) {
-                throw "RESTORE REFUSED, nothing was changed: $taken Portal starter stor$(if ($taken -eq 1) { 'y' } else { 'ies' }) in this manifest share a reference with a starter story seeded since that clear (live, or archived in the console), and the unique index allows one row per reference, archived or not. To restore everything except the news, run this restore again with -KeepNews. To restore the news too, clear first (Clear-DemoContent.ps1 archives the newer set and frees its references), then restore this manifest."
+                throw "RESTORE REFUSED, nothing was changed: $taken Portal starter stor$(if ($taken -eq 1) { 'y' } else { 'ies' }) in this manifest share a reference with a starter story seeded since that clear (live, or archived in the console), and the unique index allows one row per reference, archived or not; deleting them in the console does not change that. To restore everything except the news, run this restore again with -KeepNews. To restore the news too, clear first (Clear-DemoContent.ps1 archives the newer set and frees its references), then restore this manifest."
             }
         }
         $posts = Invoke-Sql 'UPDATE Posts SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp' @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery

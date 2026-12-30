@@ -72,7 +72,7 @@
     The pre-flight's results also go to scripts/uat/logs/demo-ready-<timestamp>.json.
 
     -WhatIf prints the plan and each script's own preview, and writes nothing: no runtime reset and no restart
-    (step 1 is described, not run, apart from one read: it waits for /health and /health/ready as step 1 does
+    (step 1 is described, not run, apart from reads: it waits for /health and /health/ready as step 1 does
     (serverless SQL may be paused), signs in as -StaffUsername, lists each item still
     scheduled, on any channel, that step 1 would put back to draft, with its channel, kind, headline and
     scheduled scenario time, and signs out; a sign-in or a list that fails is a failed preview, and the other
@@ -957,7 +957,9 @@ function Invoke-DemoReset {
             $awake = $health -eq 200 -and $ready -eq 200
             if (-not $awake) { Write-Host "    $(if ($health -ne 200) { "/health -> $health after 2 min: the App Service is down or still starting" } else { "/health/ready -> $ready after 2 min: serverless SQL has not woken; run again in a minute" })." -ForegroundColor Yellow }
             if ($ExerciseId) {
-                # The first request a preview sends (an anonymous GET), so that it never previews another exercise.
+                # Before any sign-in (an anonymous GET), so that it never previews another exercise. If the API did not
+                # wake, the exercise cannot be checked, so the preview stops: it would otherwise sign in somewhere unchecked.
+                if (-not $awake) { Write-Host "  [FAIL] 1. Runtime reset — could not check -ExerciseId: the API is not answering (above)" -ForegroundColor Red; Write-Host 'WHATIF STOPPED: no preview was run.' -ForegroundColor Red; return 1 }
                 $mismatch = try { Get-ExerciseMismatch -BaseUrl $baseUrl -ExerciseId $ExerciseId } catch { $_.Exception.Message }
                 if ($mismatch) { Write-Host "  [FAIL] 1. Runtime reset — $mismatch" -ForegroundColor Red; Write-Host 'WHATIF STOPPED: no preview was run.' -ForegroundColor Red; return 1 }
                 Write-Host "    -ExerciseId is the exercise bound to $baseUrl." -ForegroundColor DarkGray
