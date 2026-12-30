@@ -23,13 +23,13 @@ import { OrganizationChoice } from '../components/OrganizationChoice'
 import { completeSignIn } from '../completeSignIn'
 import {
   isStaffOrgChoiceResponse,
-  staffOrgChoose,
   StaffSignInError,
   type StaffOrgChoice,
   type StaffOrgChoiceResponse,
   type StaffOrgLoginResponse,
 } from '../services/staffSignInService'
 import {
+  chooseWorkAccountOrganization,
   completeWorkAccountSignIn,
   forgetPendingWorkAccountSignIn,
   readPendingWorkAccountSignIn,
@@ -166,7 +166,9 @@ function WorkAccountBody() {
   const loginPath = pending?.orgSlug ? `/o/${pending.orgSlug}` : STAFF_LOGIN_PATH
   if (choice) {
     const choose = (picked: StaffOrgChoice) =>
-      void run(() => staffOrgChoose({ choiceToken: choice.choiceToken, orgSlug: picked.slug }))
+      void run(() => chooseWorkAccountOrganization({
+        choiceToken: choice.choiceToken, orgSlug: picked.slug,
+      }))
     return (
       <>
         <Typography variant="h5" component="h1">Signing in to Pulse</Typography>
@@ -189,7 +191,9 @@ function WorkAccountBody() {
         {problem ? 'Pulse could not sign you in' : 'Signing in to Pulse'}
       </Typography>
       {problem ? <Message>{problem.message}</Message> : <Message waiting>Signing you in…</Message>}
-      {problem?.canRetry ? <CobraPrimaryButton onClick={finish}>Try again</CobraPrimaryButton> : null}
+      {problem?.canRetry ? (
+        <CobraPrimaryButton onClick={finish}>Try again</CobraPrimaryButton>
+      ) : null}
       {problem ? (
         <Box
           component={Link}

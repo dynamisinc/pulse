@@ -111,7 +111,10 @@ describe('StaffWorkAccountPage', () => {
 
     await waitFor(() => expect(completeSignIn).toHaveBeenCalledTimes(1))
     expect(mockPost).toHaveBeenLastCalledWith(
-      '/auth/staff/login/choose', { choiceToken: 'c1', orgSlug: 'lakeside' })
+      '/auth/staff/login/choose',
+      { choiceToken: 'c1', orgSlug: 'lakeside' },
+      { _pulseSkipAuthAttach: true },
+    )
   })
 
   it('starts over when the choice took too long', async () => {

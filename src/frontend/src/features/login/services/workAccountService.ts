@@ -7,9 +7,17 @@
 
 import type { AxiosRequestConfig } from 'axios'
 import { api, type PulseRequestFlags } from '@/core/services/api'
-import { postOrgLogin, toStaffSignInError, type StaffOrgLoginResponse } from './staffSignInService'
+import {
+  postOrgLogin,
+  toStaffSignInError,
+  type StaffOrgChooseRequest,
+  type StaffOrgLoginResponse,
+} from './staffSignInService'
 
 const STORAGE_KEY = 'pulse.workAccountSignIn'
+
+/** Before sign-in: a token left from another session would only get the request refused. */
+const NO_TOKEN: AxiosRequestConfig & PulseRequestFlags = { _pulseSkipAuthAttach: true }
 
 /** A way to sign in, for one button. */
 export interface WorkAccountMethod {
@@ -31,7 +39,7 @@ function base64Url(bytes: Uint8Array): string {
 
 /** The ways to sign in here. Empty where work accounts are off. */
 export async function listWorkAccountMethods(): Promise<readonly WorkAccountMethod[]> {
-  const { data } = await api.get<unknown>('/auth/sso/methods')
+  const { data } = await api.get<unknown>('/auth/sso/methods', NO_TOKEN)
   return Array.isArray(data) ? (data as WorkAccountMethod[]) : []
 }
 
@@ -41,7 +49,7 @@ export async function beginWorkAccountSignIn(provider: string, orgSlug?: string)
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
   try {
     const { data } = await api.post<{ url: string }>(
-      '/auth/sso/start', { provider, challenge: base64Url(new Uint8Array(hash)) })
+      '/auth/sso/start', { provider, challenge: base64Url(new Uint8Array(hash)) }, NO_TOKEN)
     const pending: PendingWorkAccountSignIn = { verifier, ...(orgSlug ? { orgSlug } : {}) }
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pending))
     return data.url
@@ -73,6 +81,12 @@ export function forgetPendingWorkAccountSignIn(): void {
 export async function completeWorkAccountSignIn(
   ticket: string, pending: PendingWorkAccountSignIn,
 ): Promise<StaffOrgLoginResponse> {
-  const config: AxiosRequestConfig & PulseRequestFlags = { _pulseSkipAuthAttach: true }
-  return postOrgLogin('/auth/sso/complete', { ticket, ...pending }, 'completeWorkAccount', config)
+  return postOrgLogin('/auth/sso/complete', { ticket, ...pending }, 'completeWorkAccount', NO_TOKEN)
+}
+
+/** The organization they picked, after a work account that is staff in several. */
+export async function chooseWorkAccountOrganization(
+  choice: StaffOrgChooseRequest,
+): Promise<StaffOrgLoginResponse> {
+  return postOrgLogin('/auth/staff/login/choose', choice, 'chooseWorkAccountOrganization', NO_TOKEN)
 }

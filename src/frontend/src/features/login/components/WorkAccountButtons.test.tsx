@@ -31,7 +31,8 @@ describe('WorkAccountButtons', () => {
   it('shows nothing where the server offers nothing', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: [] })
     const { container } = renderButtons()
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/sso/methods'))
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(
+      '/auth/sso/methods', { _pulseSkipAuthAttach: true }))
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -49,7 +50,7 @@ describe('WorkAccountButtons', () => {
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/auth/sso/start', {
       provider: 'microsoft',
       challenge: createHash('sha256').update(verifier).digest('base64url'),
-    })
+    }, { _pulseSkipAuthAttach: true })
     await waitFor(() => expect(window.location.hash).toBe('#identity-provider'))
   })
 

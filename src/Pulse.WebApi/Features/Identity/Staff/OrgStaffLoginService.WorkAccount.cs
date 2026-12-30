@@ -52,7 +52,10 @@ public sealed partial class OrgStaffLoginService
             .Where(person => person.Email != null && (person.Email == email
                 || _dbContext.StaffWorkAccounts.Any(account => account.PersonId == person.Id
                     && account.Issuer == identity.Issuer && account.Subject == identity.Subject && account.Email == person.Email)))
-            .OrderBy(person => person.CreatedAt)
+            // Whoever they are connected to first, so that the cap can never hide it.
+            .OrderByDescending(person => _dbContext.StaffWorkAccounts.Any(account => account.PersonId == person.Id
+                && account.Issuer == identity.Issuer && account.Subject == identity.Subject && account.Email == person.Email))
+            .ThenBy(person => person.CreatedAt)
             .ThenBy(person => person.Id)
             .Take(MaxCandidates)
             .ToListAsync(cancellationToken);

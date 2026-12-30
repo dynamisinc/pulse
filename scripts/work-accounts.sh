@@ -7,7 +7,7 @@
 #   bash work-accounts.sh production <production subscription id> on '...'
 #
 #   on      registers the two apps the first time. Later it only replaces the list of who is trusted, which is always the whole list
-#   renew   replaces the client secrets, which last a year
+#   renew   replaces the client secrets, which last a year, and then deletes the old ones at Microsoft
 #   check   shows whether it is on, who is trusted and when the secrets end. Changes nothing
 #   off     turns it off. The registrations stay, so that  on  can turn it on again
 #
@@ -119,7 +119,7 @@ fi
 case "$MODE" in
   on) printf '\nThese accounts will be let in, and no others:\n  %s\nUntil now:\n  %s\n' "$TRUSTED" "$(setting Pulse Providers__microsoft__Trusted)" ;;
   renew)
-    for app in "${APPS[@]}"; do [ -n "$(setting "$app" Providers__microsoft__ClientId)" ] || stop "It is not on in $app, so there is nothing to renew."; done
+    for app in "${APPS[@]}"; do [ "$(setting "$app" Enabled)" = true ] || stop "It is off in $app, and renewing would turn it on. Use  on  for that."; done
     printf '\nThis replaces the client secrets of both apps.\n' ;;
   off) printf '\nThis turns work accounts OFF in both apps. Staff sign in with their password again.\n' ;;
 esac
@@ -192,6 +192,8 @@ directory with DIRECTORY=... in front of the command. Any directory will do: cus
   fi
   object=$(jq -r .id "$WORK/answer")
   printf '%s' "$id" > "$WORK/$app.id"
+  # The answer holds the secrets so far.
+  jq -r --arg object "$object" '.passwordCredentials[]? | "\($object) \(.keyId)"' "$WORK/answer" > "$WORK/$app.old"
   # Whether the tenant owns the domain of the address. Without it, sign-in goes by the sign-in name, which is as safe.
   jq -n '{optionalClaims: {idToken: [{name: "email"}, {name: "acct"}, {name: "xms_edov"}]}}' > "$WORK/body"
   graph PATCH "applications/$object" "$WORK/body" || echo "  $name: Microsoft did not accept the optional claim xms_edov. People sign in by their sign-in name instead."
@@ -202,6 +204,7 @@ directory with DIRECTORY=... in front of the command. Any directory will do: cus
     graph POST "applications/$object/addPassword" "$WORK/body" || stop "Could not make a client secret for $name: $(graph_error)"
     jq -rj .secretText "$WORK/answer" > "$WORK/$app.secret"
     rm -f "$WORK/answer"
+    touch "$WORK/$app.renewed"
     echo "  $name: new client secret, good for a year"
   fi
   [ -s "$WORK/$app.secret" ] || stop "There is no client secret for $name."
@@ -221,6 +224,17 @@ done
 echo '  GitHub: settings saved'
 for app in "${APPS[@]}"; do apply "$app" || stop "Could not change $app. $again"; done
 for app in "${APPS[@]}"; do wait_until "$app" offered; done
+
+# Only now that both apps use the new one. Until it is deleted, an old secret keeps working at Microsoft.
+for app in "${APPS[@]}"; do
+  [ -e "$WORK/$app.renewed" ] && [ -s "$WORK/$app.old" ] || continue
+  while read -r object key; do
+    jq -n --arg key "$key" '{keyId: $key}' > "$WORK/body"
+    graph POST "applications/$object/removePassword" "$WORK/body" || stop "Both apps use new secrets, but an old one of $app$LABEL still works: $(graph_error)
+Delete it at entra.microsoft.com, App registrations, $app$LABEL, Certificates and secrets."
+  done < "$WORK/$app.old"
+  echo "  $app$LABEL: old client secrets deleted"
+done
 
 printf '\nDone. Staff can sign in to Pulse and Cadence with their work account in %s.\n' "$ENVIRONMENT"
 [ "$MODE" = renew ] || cat <<'TEXT'

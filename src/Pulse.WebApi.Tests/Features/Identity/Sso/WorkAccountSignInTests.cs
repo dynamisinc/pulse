@@ -207,11 +207,19 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
         await _kit.SeedPersonAsync(org.Id, bossEmail, orgRole: Person.OrgAdminRole);
         await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
 
-        // Alex's directory now gives them the address of an administrator who has never connected.
-        (await PersonOfAsync(FakeIdentityProvider.Member(bossEmail, _personId))).Should().Be(alex);
+        // Alex's directory now gives them the address of an administrator who has never connected. It belongs to older people
+        // in more organizations than one sign-in looks at.
+        for (var i = 0; i < 6; i++)
+        {
+            var older = await _kit.SeedPersonAsync((await _kit.SeedOrganizationAsync()).Id, bossEmail, orgRole: Person.OrgAdminRole);
+            await ChangeAsync(older, row => row.CreatedAt = DateTimeOffset.UtcNow.AddYears(-1));
+        }
+
+        (await PersonOfAsync(FakeIdentityProvider.Member(bossEmail, _personId), org.Slug)).Should().Be(alex);
 
         await using var db = _kit.Context();
-        (await db.StaffWorkAccounts.CountAsync(row => row.Subject == _personId)).Should().Be(1);
+        var boss = await db.People.SingleAsync(row => row.OrganizationId == org.Id && row.Email == bossEmail);
+        (await db.StaffWorkAccounts.AnyAsync(row => row.PersonId == boss.Id)).Should().BeFalse();
     }
 
     [RequiresDockerFact]
