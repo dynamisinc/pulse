@@ -372,6 +372,12 @@ public sealed partial class SsoFlow
                 return null;
             }
 
+            if (Options.Entra && Claim(token, "acct") is null)
+            {
+                reason = "no-acct"; // the registration does not ask for the claim
+                return null;
+            }
+
             if (Options.Entra && IsGuest(token))
             {
                 reason = "guest";
@@ -434,9 +440,9 @@ public sealed partial class SsoFlow
             }
         }
 
-        // A guest signs in somewhere else, so the tenant we trust does not vouch for them.
+        // The tenant we trust does not vouch for a guest, who may sign in somewhere else.
         private static bool IsGuest(JsonWebToken token) =>
-            Claim(token, "acct") is not (null or "" or "0")
+            Claim(token, "acct") != "0"
             || (Claim(token, "idp") is { Length: > 0 } home && !home.Contains(Claim(token, "tid")!, StringComparison.OrdinalIgnoreCase))
             || Claim(token, "preferred_username")?.Contains("#EXT#", StringComparison.OrdinalIgnoreCase) == true;
 

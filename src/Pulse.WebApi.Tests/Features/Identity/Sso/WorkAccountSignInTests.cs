@@ -67,10 +67,14 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
     [RequiresDockerFact]
     public async Task UnsafeSettings_TurnItOff_AndLeaveTheRestWorking()
     {
-        _factory = Host(new() { ["Sso:Providers:microsoft:Trusted"] = FakeIdentityProvider.Tenant + "=gmail.com" });
+        foreach (var trusted in new[] { FakeIdentityProvider.Tenant + "=gmail.com", string.Empty })
+        {
+            await using var host = Host(new() { ["Sso:Providers:microsoft:Trusted"] = trusted });
+            var client = host.CreateClient();
 
-        (await Client.GetStringAsync("/api/auth/sso/methods")).Should().Be("[]");
-        (await Client.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await client.GetStringAsync("/api/auth/sso/methods")).Should().Be("[]");
+            (await client.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
     }
 
     [RequiresDockerFact]
@@ -160,15 +164,8 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
     [RequiresDockerFact]
     public async Task ADisabledPerson_IsRefused_AndEnablingThemLetsThemConnectAnotherAccount()
     {
-        var org = await _kit.SeedOrganizationAsync();
-        var person = await _kit.SeedPersonAsync(org.Id, _email);
-        await _kit.SeedEnrollmentAsync(await _kit.SeedExerciseAsync(org.Id), person);
-        var adminEmail = $"admin.{_email}";
-        await _kit.SeedPersonAsync(org.Id, adminEmail, orgRole: Person.OrgAdminRole);
+        var (admin, person) = await AdminAndPersonAsync();
         await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
-        var admin = Client;
-        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", (await SignInAsync(FakeIdentityProvider.Member(adminEmail, "admin-" + _personId))).GetProperty("token").GetString());
 
         (await admin.PatchAsJsonAsync($"/api/org/people/{person}", new { disabled = true })).IsSuccessStatusCode.Should().BeTrue();
         await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
@@ -197,6 +194,57 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
         (await db.Sessions.Where(row => row.StaffUserId == second).ToListAsync())
             .Should().HaveCount(2).And.OnlyContain(row => row.SignInMethod == "sso" && row.EndsAt != null);
         (await db.StaffWorkAccounts.CountAsync(row => row.Subject == _personId)).Should().Be(2);
+    }
+
+    [RequiresDockerFact]
+    public async Task SomeoneAlreadyConnected_IsNeverSomebodyElseInTheSameOrganization()
+    {
+        var org = await _kit.SeedOrganizationAsync();
+        var exercise = await _kit.SeedExerciseAsync(org.Id);
+        var alex = await _kit.SeedPersonAsync(org.Id, _email);
+        await _kit.SeedEnrollmentAsync(exercise, alex, "evaluator");
+        var bossEmail = $"boss.{_email}";
+        await _kit.SeedPersonAsync(org.Id, bossEmail, orgRole: Person.OrgAdminRole);
+        await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
+
+        // Alex's directory now gives them the address of an administrator who has never connected.
+        (await PersonOfAsync(FakeIdentityProvider.Member(bossEmail, _personId))).Should().Be(alex);
+
+        await using var db = _kit.Context();
+        (await db.StaffWorkAccounts.CountAsync(row => row.Subject == _personId)).Should().Be(1);
+    }
+
+    [RequiresDockerFact]
+    public async Task ChangingTheAddressAndBack_DoesNotBringTheConnectionBack()
+    {
+        var (admin, person) = await AdminAndPersonAsync();
+        await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
+
+        foreach (var email in new[] { $"sam.{_email}", _email })
+        {
+            (await admin.PatchAsJsonAsync($"/api/org/people/{person}", new { email })).IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        (await PersonOfAsync(FakeIdentityProvider.Member(_email, "new-" + _personId))).Should().Be(person);
+        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+    }
+
+    [RequiresDockerFact]
+    public async Task TwoAccountsAtTheSameMoment_OnlyOneIsConnected()
+    {
+        var (person, _) = await StaffAsync();
+        var tickets = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            tickets.Add(await TicketAsync(FakeIdentityProvider.Member(_email, $"{i}-{_personId}")));
+        }
+
+        var answers = await Task.WhenAll(tickets.Select(ticket => RedeemAsync(ticket)));
+
+        answers.Should().ContainSingle(answer => answer.StatusCode == HttpStatusCode.OK);
+        await using var db = _kit.Context();
+        (await db.StaffWorkAccounts.CountAsync(row => row.PersonId == person)).Should().Be(1);
+        (await db.Sessions.CountAsync(row => row.StaffUserId == person)).Should().Be(1);
     }
 
     [RequiresDockerFact]
@@ -235,6 +283,7 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
             ("tid", null),
             ("tid", OtherTenant),
             ("acct", 1),
+            ("acct", null),
             ("idp", $"https://sts.windows.net/{UnknownTenant}/"),
             ("preferred_username", "alex_agency.gov#EXT#@agency.gov"),
             ("oid", null),
@@ -348,6 +397,19 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
         var person = await _kit.SeedPersonAsync(org.Id, _email);
         await _kit.SeedEnrollmentAsync(exercise, person, "evaluator");
         return (person, exercise);
+    }
+
+    private async Task<(HttpClient Admin, Guid Person)> AdminAndPersonAsync()
+    {
+        var org = await _kit.SeedOrganizationAsync();
+        var person = await _kit.SeedPersonAsync(org.Id, _email);
+        await _kit.SeedEnrollmentAsync(await _kit.SeedExerciseAsync(org.Id), person);
+        var adminEmail = $"admin.{_email}";
+        await _kit.SeedPersonAsync(org.Id, adminEmail, orgRole: Person.OrgAdminRole);
+        var admin = Client;
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", (await SignInAsync(FakeIdentityProvider.Member(adminEmail, "admin-" + _personId))).GetProperty("token").GetString());
+        return (admin, person);
     }
 
     private async Task ChangeAsync(Guid person, Action<Person> change)

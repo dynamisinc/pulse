@@ -572,7 +572,7 @@ public sealed partial class OrgStaffLoginService
         string? remoteIp,
         DateTimeOffset now,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<StaffWorkAccount>? newWorkAccounts = null,
+        IReadOnlyCollection<StaffWorkAccount>? workAccounts = null,
         string? signInMethod = null)
     {
         await PurgeSpentChoicesAsync(now, cancellationToken);
@@ -603,7 +603,9 @@ public sealed partial class OrgStaffLoginService
                         verifiedPerson.PasswordHash,
                         verifiedPerson.Email,
                         requireOrgAdmin: false,
-                        cancellationToken))
+                        cancellationToken)
+                    || (workAccounts?.SingleOrDefault(row => row.PersonId == personId) is { } account
+                        && await HasOtherWorkAccountAsync(account, cancellationToken)))
                 {
                     // Nothing staged on the strength of the replaced person lands: the success counters are reset only
                     // after every lock matched (below), so a refused sign-in resets no one's lockout.
@@ -619,7 +621,11 @@ public sealed partial class OrgStaffLoginService
                 await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
             }
 
-            await StageWorkAccountsAsync(newWorkAccounts ?? [], cancellationToken);
+            foreach (var account in workAccounts ?? [])
+            {
+                await StageWorkAccountAsync(account, cancellationToken);
+            }
+
             _dbContext.LoginChoices.Add(choice);
             foreach (var (person, _) in verified)
             {
@@ -706,7 +712,7 @@ public sealed partial class OrgStaffLoginService
         CancellationToken cancellationToken,
         Guid? choiceId = null,
         Guid? preferredExerciseId = null,
-        StaffWorkAccount? newWorkAccount = null,
+        StaffWorkAccount? workAccount = null,
         string? signInMethod = null)
     {
         var orgScope = Person.IsOrgAdmin(person.OrgRole);
@@ -715,7 +721,8 @@ public sealed partial class OrgStaffLoginService
         if (!await PersonSessionLock.TryLockForMintAsync(
                 _dbContext, person.Id, organizationId, verifiedPasswordHash, verifiedEmail, requireOrgAdmin: orgScope, cancellationToken)
             || (choiceId is { } choice && !await _dbContext.LoginChoiceCandidates.AnyAsync(
-                c => c.ChoiceId == choice && c.PersonId == person.Id && c.OrganizationId == organizationId, cancellationToken)))
+                c => c.ChoiceId == choice && c.PersonId == person.Id && c.OrganizationId == organizationId, cancellationToken))
+            || (workAccount is not null && await HasOtherWorkAccountAsync(workAccount, cancellationToken)))
         {
             // The person changed after the sign-in read it (a new password, a disable, a lost org-admin grant). S-003:
             // nothing the sign-in staged on the strength of the replaced state may land (an org choice's success audit,
@@ -729,7 +736,11 @@ public sealed partial class OrgStaffLoginService
 
         if (orgScope)
         {
-            await StageWorkAccountsAsync(newWorkAccount is null ? [] : [newWorkAccount], cancellationToken);
+            if (workAccount is not null)
+            {
+                await StageWorkAccountAsync(workAccount, cancellationToken);
+            }
+
             await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
             staffUser.LastLoginAt = now;
             AddAudit(organizationId, SignInAuditKind, SuccessOutcome, person.Id,
@@ -756,7 +767,11 @@ public sealed partial class OrgStaffLoginService
             return OrgStaffLoginResult.Rejected();
         }
 
-        await StageWorkAccountsAsync(newWorkAccount is null ? [] : [newWorkAccount], cancellationToken);
+        if (workAccount is not null)
+        {
+            await StageWorkAccountAsync(workAccount, cancellationToken);
+        }
+
         await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
         staffUser.LastLoginAt = now;
 

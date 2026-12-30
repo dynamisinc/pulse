@@ -145,7 +145,13 @@ public sealed class SsoOptionsValidator : IValidateOptions<SsoOptions>
 
             try
             {
-                foreach (var (tenant, domains) in provider.ReadTrusted())
+                var trusted = provider.ReadTrusted();
+                if (trusted.Count == 0)
+                {
+                    problems.Add($"Sso:Providers:{key}:Trusted is missing, so nobody could sign in.");
+                }
+
+                foreach (var (tenant, domains) in trusted)
                 {
                     if (tenant == PersonalAccountsTenant)
                     {
