@@ -8,7 +8,7 @@
  *    `timelineService`). The row's own fields carry the rest: `actorName` = author, `text` = body,
  *    `scenarioTime` / `wallClockTime` = when it was written.
  * A field the server names differently is one edit here (plus `timelineMock.ts`, which writes the
- * wire shape). STAFF world, no UI.
+ * wire shape, typed `TimelineNoteWire`). STAFF world, no UI.
  *
  * Author, exercise and times are the server's alone: none of them is ever sent (XC-001, COR-053).
  *
@@ -60,6 +60,21 @@ export interface TimelineNote {
   anchor?: TimelineNoteAnchor
 }
 
+/** The `note` object as the server writes it. */
+export interface TimelineNoteWire {
+  category: NoteCategory
+  anchor: {
+    kind: NoteAnchorKind
+    scenarioTime: string
+    /** `null` on a moment, and on a post the server cannot resolve. */
+    postId: string | null
+    /** No "@". */
+    postAuthorHandle: string | null
+    /** At most 140 characters. */
+    postExcerpt: string | null
+  }
+}
+
 export interface NoteDraft {
   category: NoteCategory
   body: string
@@ -82,8 +97,8 @@ function anchorFromWire(value: unknown): TimelineNoteAnchor | undefined {
   const kind = wire?.kind
   if (!wire || (kind !== 'post' && kind !== 'moment')) return undefined
   const postId = asString(wire.postId)
-  const authorHandle = asString(wire.authorHandle)
-  const excerpt = asString(wire.excerpt)
+  const authorHandle = asString(wire.postAuthorHandle)
+  const excerpt = asString(wire.postExcerpt)
   const scenarioTime = asString(wire.scenarioTime)
   return {
     kind,

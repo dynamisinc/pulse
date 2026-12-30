@@ -16,7 +16,7 @@ written for exercise practitioners. You do not need a technical background to fo
 |---|---|---|
 | **Planner / Exercise admin** | Set the exercise's name, schedule, look and markings, once an org admin has created it. Add the exercise's staff and players, and hand out sign-in links, cards and today's word. Stage the exercise when it is ready. Archive it afterwards. | [Getting started](getting-started.md), then the [Planner guide](planner-guide.md) |
 | **Controller** | Run the exercise on the day. Start and end it, fire injects from the run sheet, post as personas, review AI-drafted posts, pause or freeze the world, and take down posts. Controllers can also manage the roster, sign-in links, today's word and the view-only code on **Participants**, and see the organization's exercises. They cannot create, rename or archive an exercise. | [Getting started](getting-started.md), then the [Controller guide](controller-guide.md) |
-| **Evaluator** | Watch the exercise without changing it. Evaluators land on a read-only view of the Controller Console, marked **View only**, and can open the exercise report. Pulse has nowhere to record evaluator notes, so keep them outside Pulse. | [Getting started](getting-started.md), then the tour in the [Controller guide](controller-guide.md#console-tour) |
+| **Evaluator** | Watch the exercise without changing it, and add notes. Evaluators land on a read-only view of the Controller Console, marked **View only**, and can open the exercise report. You can add notes on the live timeline in the **Evaluator Dashboard**; only evaluators see them. | [Getting started](getting-started.md), then the tour in the [Controller guide](controller-guide.md#console-tour) |
 | **Participant (player)** | Use the exercise's social network as you would a real one: read, post, reply, like, repost and pin. Read its portal, news and weather pages where the exercise has them. | The one-page [Participant guide](participant-guide.md). Print it or email it to players. |
 
 Everyone on the staff side should also keep the [Glossary](glossary.md) and
@@ -57,9 +57,9 @@ So that you can plan around them:
   it is turned on. Exercise staff can see them.
 - **No mobile apps.** Players use Pulse in the web browser on their phone, tablet or computer. There
   is nothing to install.
-- **No evaluator workspace.** Evaluators use the read-only Controller Console and the exercise
-  report. Pulse has nowhere to record evaluator notes or observations, and there is no evaluator
-  dashboard yet.
+- **A small evaluator workspace.** Evaluators use the read-only Controller Console, the exercise
+  report and the **Evaluator Dashboard**, which shows the live timeline. They can add notes there,
+  visible to evaluators only. A note cannot be edited or deleted.
 - **No undo for exercise states.** A staged exercise cannot go back to Build, and an ended exercise
   cannot be reopened.
 - **Emergency alerts.** Pulse has a space for an emergency-alert bar on player screens. Controllers

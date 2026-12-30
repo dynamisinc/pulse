@@ -245,14 +245,17 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               hint="Response made outside Pulse"
             />
           )}
-          <Typography
-            sx={{
-              font: '600 9.5px ui-monospace,Menlo,monospace',
-              color: cobraTheme.palette.text.muted,
-            }}
-          >
-            {String(row.origin).toUpperCase()}
-          </Typography>
+          {/* Not on a note: notes are not filterable by origin. */}
+          {!isNote && (
+            <Typography
+              sx={{
+                font: '600 9.5px ui-monospace,Menlo,monospace',
+                color: cobraTheme.palette.text.muted,
+              }}
+            >
+              {String(row.origin).toUpperCase()}
+            </Typography>
+          )}
           {flags.preStart && (
             <Label
               icon={faHourglassStart}

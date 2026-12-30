@@ -26,6 +26,7 @@ const note = (overrides: Partial<TimelineRow> = {}) => row('note:1', 7, {
       kind: 'post',
       postId: 'p1',
       authorHandle: 'FulcoEM',
+      excerpt: 'The plant is fine.',
       scenarioTime: '2031-03-05T10:01:00.0000000-05:00',
     },
   },
@@ -54,6 +55,19 @@ describe('note row', () => {
     expect(screen.queryByText(/About:|STRENGTH|IMPROVEMENT|OBSERVATION/)).not.toBeInTheDocument()
   })
 
+  it('names an unknown author, and a post anchor with no handle, without blanks', () => {
+    show(note({
+      actorName: null,
+      note: {
+        category: 'strength',
+        anchor: { kind: 'post', scenarioTime: '2031-03-05T10:01:00.0000000-05:00' },
+      },
+    }))
+    expect(screen.getByText('Unknown evaluator')).toBeInTheDocument()
+    expect(screen.getByText(/^About: Unknown account · .*10:01/)).toBeInTheDocument()
+    expect(screen.queryByText('EVALUATOR')).not.toBeInTheDocument()
+  })
+
   it('renders HTML in the body as text', () => {
     const body = '<b>bold</b><img src=x onerror="alert(1)">'
     const { container } = show(note({ text: body }))
@@ -69,9 +83,41 @@ describe('note wire mapping', () => {
     return items[0]
   }
 
+  const anchorWire = {
+    kind: 'post',
+    scenarioTime: '2031-03-05T10:01:00.0000000-05:00',
+    postId: '7f0c7f0e-1111-4222-8333-944455556666',
+    postAuthorHandle: 'FulcoEM',
+    postExcerpt: 'The plant is fine.',
+  }
+
   it('maps the note object of a note row', async () => {
-    const wire = note()
-    expect(await read(wire)).toStrictEqual(wire)
+    const wire = { ...note(), note: { category: 'improvement', anchor: anchorWire } }
+    expect(await read(wire)).toStrictEqual(note({
+      note: {
+        category: 'improvement',
+        anchor: {
+          kind: 'post',
+          scenarioTime: anchorWire.scenarioTime,
+          postId: anchorWire.postId,
+          authorHandle: 'FulcoEM',
+          excerpt: 'The plant is fine.',
+        },
+      },
+    }))
+  })
+
+  it('leaves out null anchor fields', async () => {
+    const mapped = await read({
+      ...note(),
+      note: {
+        category: 'strength',
+        anchor: { ...anchorWire, postId: null, postAuthorHandle: null, postExcerpt: null },
+      },
+    })
+    expect(mapped?.note?.anchor).toStrictEqual({
+      kind: 'post', scenarioTime: anchorWire.scenarioTime,
+    })
   })
 
   it('drops an unknown category, anchor kind and non-string fields', async () => {
@@ -82,7 +128,7 @@ describe('note wire mapping', () => {
     expect(mapped?.note).toStrictEqual({})
     const odd = await read({
       ...note(),
-      note: { category: 'strength', anchor: { kind: 'moment', authorHandle: 7, excerpt: null } },
+      note: { category: 'strength', anchor: { kind: 'moment', postAuthorHandle: 7, postExcerpt: null } },
     })
     expect(odd?.note).toStrictEqual({ category: 'strength', anchor: { kind: 'moment' } })
   })

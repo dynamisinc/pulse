@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { ThemeProvider } from '@mui/material/styles'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cobraTheme } from '@/theme/cobraTheme'
@@ -165,6 +166,24 @@ describe('NoteCapture', () => {
     expect(screen.queryByTestId('timeline-row-note:n1')).not.toBeInTheDocument()
     finish({ status: 201, data: { id: noteRow.id } })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it.each([
+    [404, '', 'that post could not be found'],
+    [400, { title: 'One or more validation errors occurred.' }, 'did not accept this note'],
+  ])('shows a %i as an alert and keeps the text', async (status, data, message) => {
+    post.mockRejectedValueOnce(
+      new AxiosError('refused', 'ERR_BAD_REQUEST', undefined, null, {
+        status, data, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+      }),
+    )
+    const { user } = await renderExplorer()
+    await user.click(rowButton('b'))
+    await user.type(field(), 'Still here{Enter}')
+
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent(message)
+    expect(field()).toHaveValue('Still here')
+    expect(screen.getByTestId('note-announcer')).not.toHaveTextContent('Note saved')
   })
 
   it('does not treat a 200 that is not a note as saved', async () => {

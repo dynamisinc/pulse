@@ -26,6 +26,7 @@ import type {
   TimelineRowOrigin,
   TimelineRowWire,
 } from './timelineService'
+import type { NoteCategory, TimelineNoteWire } from './notesService'
 
 /** The zone of the mock exercise context, so rows read as the D6 clock times. */
 const MOCK_TIME_ZONE = 'America/New_York'
@@ -192,7 +193,7 @@ function buildRows(): TimelineRow[] {
 interface MockNote {
   id: string
   author: string
-  category: string
+  category: NoteCategory
   body: string
   anchorKind: 'post' | 'moment'
   anchorPostId?: string
@@ -203,7 +204,7 @@ interface MockNote {
 const MOCK_NOTE_AUTHOR = 'You (mock evaluator)'
 const SEEDED_NOTES: readonly MockNote[] = [
   {
-    id: 'note:mock-post',
+    id: '00000000-0000-4000-8000-000000000001',
     author: 'M. Ortiz',
     category: 'improvement',
     body: 'Rumor sat unanswered for several minutes.\nPIO had the facts and did not post them.',
@@ -212,7 +213,7 @@ const SEEDED_NOTES: readonly MockNote[] = [
     t: 26,
   },
   {
-    id: 'note:mock-moment',
+    id: '00000000-0000-4000-8000-000000000002',
     author: 'R. Chen',
     category: 'strength',
     body: 'EOC and PIO agreed one message before releasing it.',
@@ -233,12 +234,12 @@ function anchorPost(rows: readonly TimelineRow[], postId: string): TimelineRow |
     && row.target.type === 'post' && row.target.id === postId)
 }
 
-/** Note rows in the wire shape `notesService.noteFromWire` reads. */
+/** Note rows as the server writes them (`notesService.noteFromWire` reads the `note` object). */
 function noteRows(rows: readonly TimelineRow[]): TimelineRow[] {
   return [...SEEDED_NOTES, ...addedNotes].map(note => {
     const post = note.anchorPostId === undefined ? undefined : anchorPost(rows, note.anchorPostId)
     const row: TimelineRowWire = {
-      id: note.id,
+      id: `note:${note.id}`,
       kind: 'note',
       channel: 'system',
       scenarioTime: scenarioIso(note.t),
@@ -253,16 +254,14 @@ function noteRows(rows: readonly TimelineRow[]): TimelineRow[] {
       target: { type: 'note', id: note.id },
       note: {
         category: note.category,
-        anchor: post
-          ? {
-            kind: 'post',
-            postId: note.anchorPostId,
-            authorHandle: post.personaHandle,
-            excerpt: post.text.slice(0, 80),
-            scenarioTime: post.scenarioTime,
-          }
-          : { kind: 'moment', scenarioTime: scenarioIso(note.t) },
-      },
+        anchor: {
+          kind: note.anchorKind,
+          scenarioTime: post?.scenarioTime ?? scenarioIso(note.t),
+          postId: note.anchorPostId ?? null,
+          postAuthorHandle: post?.personaHandle ?? null,
+          postExcerpt: post?.text.slice(0, 140) ?? null,
+        },
+      } satisfies TimelineNoteWire,
     }
     return row as TimelineRow
   })
@@ -275,11 +274,12 @@ export const noteMockAdapter: AxiosAdapter = config => {
     { data, status, statusText: String(status), headers: new AxiosHeaders(), config }
   )
   if (postId !== undefined && !anchorPost(buildRows(), postId)) {
+    // As the server: an empty body.
     return Promise.reject(
-      new AxiosError('Not found', AxiosError.ERR_BAD_REQUEST, config, null, reply(404, null)),
+      new AxiosError('Not found', AxiosError.ERR_BAD_REQUEST, config, null, reply(404, '')),
     )
   }
-  const id = `note:mock-added-${addedNotes.length + 1}`
+  const id = `00000000-0000-4000-9000-${String(addedNotes.length + 1).padStart(12, '0')}`
   addedNotes = [...addedNotes, {
     id,
     author: MOCK_NOTE_AUTHOR,
@@ -290,7 +290,8 @@ export const noteMockAdapter: AxiosAdapter = config => {
     // The mock server's "now": after everything already on the timeline.
     t: Math.max(...buildRows().map(row => row.mock?.t ?? 0), ...addedNotes.map(n => n.t)) + 1,
   }]
-  return Promise.resolve(reply(201, { id }))
+  // The 201 body is the new note's timeline row.
+  return Promise.resolve(reply(201, buildRows().find(row => row.id === `note:${id}`)))
 }
 
 function asList(value: unknown): readonly string[] {
