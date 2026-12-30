@@ -20,6 +20,7 @@ public sealed class SessionTokenTelemetryInitializerTests
     [Theory]
     [InlineData("https://api.example.com/hubs/exercise?access_token=secret", "https://api.example.com/hubs/exercise?access_token=REDACTED")]
     [InlineData("https://api.example.com/hubs/exercise?id=7&Access_Token=secret&x=1", "https://api.example.com/hubs/exercise?id=7&Access_Token=REDACTED&x=1")]
+    [InlineData("https://api.example.com/hubs/exercise?access%5Ftoken=secret&x=a%20b", "https://api.example.com/hubs/exercise?access%5Ftoken=REDACTED&x=a%20b")]
     [InlineData("https://api.example.com/api/feed?limit=5", "https://api.example.com/api/feed?limit=5")]
     public void Initialize_RequestAddress_LosesOnlyTheTokenValue(string recorded, string expected)
     {
@@ -30,8 +31,10 @@ public sealed class SessionTokenTelemetryInitializerTests
         request.Url.OriginalString.Should().Be(expected);
     }
 
-    [Fact]
-    public async Task HubRequest_ThroughTheRealHost_IsRecordedWithoutItsToken()
+    [Theory]
+    [InlineData("access_token")]
+    [InlineData("access%5Ftoken")]
+    public async Task HubRequest_ThroughTheRealHost_IsRecordedWithoutItsToken(string parameter)
     {
         var channel = new RecordingChannel();
         using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -44,7 +47,7 @@ public sealed class SessionTokenTelemetryInitializerTests
         });
         using var client = host.CreateClient();
 
-        using var response = await client.GetAsync(new Uri("/hubs/exercise?access_token=hub-secret", UriKind.Relative));
+        using var response = await client.GetAsync(new Uri($"/hubs/exercise?{parameter}=hub-secret", UriKind.Relative));
 
         // The SDK records a request just after the response has gone out.
         var recorded = channel.HubRequests();
@@ -54,7 +57,7 @@ public sealed class SessionTokenTelemetryInitializerTests
             recorded = channel.HubRequests();
         }
 
-        recorded.Should().ContainSingle().Which.Url.OriginalString.Should().Contain("access_token=REDACTED");
+        recorded.Should().ContainSingle().Which.Url.OriginalString.Should().Contain("=REDACTED");
         recorded.Single().Url.OriginalString.Should().NotContain("hub-secret");
     }
 
