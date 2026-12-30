@@ -284,10 +284,10 @@ function deriveEffective(state: EngineControlState): EffectiveAutonomy {
 /** Options a composing caller can pass to `setMode`. */
 export interface SetEngineModeOptions {
   /**
-   * Invoked (live mode only) when the kill switch landed, with the position it replaced on the
-   * server. Another controller may have moved it since this console last read it.
+   * Invoked (live mode only) when the server applied the change, with the position it replaced
+   * there if the server said. Another controller may have moved it since this console last read it.
    */
-  readonly onReplaced?: (previous: EngineMode) => void
+  readonly onApplied?: (previous: EngineMode | undefined) => void
   /**
    * Invoked (live mode only) after a rejected kill-switch/restore POST has been
    * reverted, so a caller with COUPLED state can undo it too — see the module
@@ -391,7 +391,6 @@ export function useEngineControl(): UseEngineControlResult {
         ...(fromStop ? { fromStop } : {}),
       })
         .then(previous => {
-          if (previous) options?.onReplaced?.(previous)
           trackModePost(exerciseId, -1)
           // Settled successfully. Bump the settle signal (autonomy-safety
           // story 06) so `<EngineControlBar>`'s engine-settings refetch fires
@@ -399,6 +398,7 @@ export function useEngineControl(): UseEngineControlResult {
           // earlier synchronous optimistic flip.
           const settled = getSnapshot(exerciseId)
           setFor(exerciseId, { ...settled, modeSettledCount: settled.modeSettledCount + 1 })
+          options?.onApplied?.(previous)
         })
         .catch((reason: unknown) => {
           trackModePost(exerciseId, -1)

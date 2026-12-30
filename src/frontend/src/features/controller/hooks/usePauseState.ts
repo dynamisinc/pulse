@@ -424,13 +424,22 @@ const ENGINE_MODE_ORDER: readonly EngineMode[] = ['stop', 'suggest-only', 'live'
  * lowered the engine since this console last read it, and Resume must not undo that (#1103). It
  * only ever lowers the remembered position.
  */
-function lowerDisplacedEngineMode(previous: EngineMode): void {
+function lowerDisplacedEngineMode(previous: EngineMode | undefined): void {
   const remembered = storeState.displacedEngineMode
-  if (remembered === null) return
+  if (remembered === null || previous === undefined) return
   if (ENGINE_MODE_ORDER.indexOf(previous) < ENGINE_MODE_ORDER.indexOf(remembered)) {
     setDisplacedEngineMode(previous)
   }
 }
+
+/** "Pause engine" has stopped the engine here, and the server has not answered yet. */
+let pauseStopUnanswered = false
+
+/**
+ * A Resume pressed before that answer. It waits, because the answer says which position the pause
+ * replaced: restoring earlier could start an engine another controller had just stopped (#1103).
+ */
+let restoreOnAnswer: (() => void) | null = null
 
 /** The server answered, and this controller may not do it (`403`). */
 function isForbidden(reason: unknown): boolean {
@@ -458,17 +467,48 @@ function applyEngineTierMode(
       const { mode, modeKnown } = engineControlStore.getSnapshot(exerciseId)
       setDisplacedEngineMode(modeKnown || USE_MOCK_DATA ? mode : 'stop')
     }
-    setEngineMode('stop', { onRejected, onReplaced: lowerDisplacedEngineMode })
+    restoreOnAnswer = null
+    // Already stopped here: nothing is posted, so there is no (new) answer to wait for.
+    const posts = !USE_MOCK_DATA && engineControlStore.getSnapshot(exerciseId).mode !== 'stop'
+    if (posts) pauseStopUnanswered = true
+    const generation = sessionGeneration
+    const answered = (): void => {
+      if (generation !== sessionGeneration) return
+      pauseStopUnanswered = false
+      const restore = restoreOnAnswer
+      restoreOnAnswer = null
+      // Not when somebody has used the engine switch here meanwhile: that press is newer.
+      if (engineControlStore.getSnapshot(exerciseId).mode === 'stop') restore?.()
+      else if (restore) setDisplacedEngineMode(null)
+    }
+    setEngineMode('stop', {
+      onApplied: previous => {
+        if (generation === sessionGeneration) lowerDisplacedEngineMode(previous)
+        answered()
+      },
+      onRejected: reason => {
+        answered()
+        onRejected?.(reason)
+      },
+    })
+    return
+  }
+
+  if (transition.to === 'freeze') {
+    restoreOnAnswer = null
     return
   }
 
   // Any tier that is not `engine` and not `freeze` means the pause machine no
   // longer holds the engine down — hand the controller's own position back.
-  if (transition.to !== 'freeze' && storeState.displacedEngineMode !== null) {
-    const restore = storeState.displacedEngineMode
+  const restore = (): void => {
+    const mode = storeState.displacedEngineMode
+    if (mode === null) return
     setDisplacedEngineMode(null)
-    setEngineMode(restore, { onRejected })
+    setEngineMode(mode, { onRejected })
   }
+  if (pauseStopUnanswered) restoreOnAnswer = restore
+  else restore()
 }
 
 /**
@@ -629,6 +669,8 @@ export function resetPauseStateForTest(): void {
   supersedeSequence = 0
   transitionSequence = 0
   pendingTierPosts = 0
+  pauseStopUnanswered = false
+  restoreOnAnswer = null
   lastFrozen = null
   followInFlight = false
   emitStoreChange()
@@ -654,6 +696,8 @@ function resetPauseStateForSession(): void {
   resyncStarted = false
   sessionGeneration++
   pendingTierPosts = 0
+  pauseStopUnanswered = false
+  restoreOnAnswer = null
   followInFlight = false
   lastFrozen = null
   transitionSequence++
