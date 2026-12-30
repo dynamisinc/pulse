@@ -94,3 +94,8 @@ param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUN
 // Group join link (easy-login 15), approved by Tom on 2026-12-26 for the 12 Jan demo. Staff still have to create a link.
 // Changing this restarts the API: deploy it at a quiet time.
 param groupLinkEnabled = true
+
+// #679: an address for every exercise, <name>.pulse.cobrasoftware.com. Off: UAT first, then the owner's separate yes for production.
+// The stages and their steps: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
+param exerciseBaseDomain = 'pulse.cobrasoftware.com'
+param exerciseSitesStage = 'off'
