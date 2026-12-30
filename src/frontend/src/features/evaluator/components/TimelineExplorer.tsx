@@ -3,13 +3,16 @@
  * ---------------------------------------------------------------------------
  * The evaluator timeline (D6-004, EVL-001/002; evaluation-timeline story 06): filters and a live,
  * newest-first list of everything the exercise's history holds. STAFF world (COBRA), read-only
- * (COR-013).
+ * (COR-013) except for one write: an evaluator's note (evaluator-tools story 02).
  *
  *  - Real and mock builds render through this one path (`useTimelineEvents`). Mock builds pass
  *    `mockTools` to add the STORYLINE filter, bookmarks and "View in situ".
  *  - While the list is scrolled, or focus is on it or on "N new", arrivals wait behind that
  *    button (`useHeldArrivals`) and are announced politely; focus and scroll do not move. The
  *    button never unmounts while it has focus. A gap reset waits behind the same button.
+ *  - Evaluators get "Add note" on post rows (and B with focus in one) plus a toolbar button for
+ *    a moment note; one popover, not a modal. Nobody else sees those or any note row. A saved
+ *    note appears at once; focus returns to the control that opened the popover.
  *  - A control removed while focused (Retry, "Load earlier") hands focus to the list.
  *  - "All" channels means every OFFERED channel (`core/config/offeredFeatures`).
  *  - Loading, empty, nothing-matches and failed are separate states; a failed read keeps the rows
@@ -18,7 +21,7 @@
  *    and data all start over when the session's exercise changes.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -29,6 +32,7 @@ import { formatScenarioTime } from '@/core/clock'
 import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { cobraTheme } from '@/theme/cobraTheme'
+import { useCanAddNotes } from '../hooks/useCanAddNotes'
 import { useTimelineEvents } from '../hooks/useTimelineEvents'
 import type { TimelineQuery, TimelineRow } from '../services/timelineService'
 import { offeredWorldChannel } from '../offeredWorldChannels'
@@ -42,6 +46,7 @@ import {
 import { TimelineRowItem } from './timeline/TimelineRowItem'
 import { actorLabel } from './timeline/actorLabel'
 import { useHeldArrivals } from './timeline/useHeldArrivals'
+import { NoteCapture, type NoteTarget } from './timeline/NoteCapture'
 
 export const TIMELINE_SEARCH_DEBOUNCE_MS = 300
 // The typed range shares the search delay: a date-time field changes on every keystroke.
@@ -49,6 +54,7 @@ export const TIMELINE_SEARCH_DEBOUNCE_MS = 300
 /** The D6 features that exist only on mock data. */
 export interface TimelineMockTools {
   storyline: StorylineFilter
+  /** Replaced by "Add note" for an evaluator. */
   onBookmark: (anchor: string) => void
   onViewInSitu: (t: number, channel: WorldChannel) => void
 }
@@ -80,16 +86,17 @@ function rangeBounds(from: string, to: string, timeZone: string): { from?: strin
   }
 }
 
-function MockRowActions({ row, timeZone, tools }: {
+function MockRowActions({ row, timeZone, tools, bookmarks }: {
   row: TimelineRow
   timeZone: string
   tools: TimelineMockTools
+  bookmarks: boolean
 }) {
   const extras = row.mock
   if (!extras) return null
   return (
     <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
-      <Tooltip title="Bookmark (B)">
+      {bookmarks && <Tooltip title="Bookmark (B)">
         <IconButton
           size="small"
           aria-label={`Bookmark ${actorLabel(row)}`}
@@ -100,7 +107,7 @@ function MockRowActions({ row, timeZone, tools }: {
         >
           <FontAwesomeIcon icon={faFlag} size="2xs" />
         </IconButton>
-      </Tooltip>
+      </Tooltip>}
       <Button
         size="small"
         onClick={() => tools.onViewInSitu(extras.t, offeredWorldChannel(extras.replayChannel))}
@@ -146,10 +153,38 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   const [scrolled, setScrolled] = useState(false)
   const [focused, setFocused] = useState(false)
   const [newButtonFocused, setNewButtonFocused] = useState(false)
-  const holding = scrolled || focused
+  const canNote = useCanAddNotes()
+  const [capture, setCapture] = useState<{ key: number; target: NoteTarget } | null>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const noteFieldRef = useRef<HTMLTextAreaElement>(null)
+  const [savedNotice, setSavedNotice] = useState(0)
+  // A noted row stays put while its popover has focus.
+  const holding = scrolled || focused || capture?.target.anchorKind === 'post'
+
+  const openCapture = useCallback((target: NoteTarget, opener: HTMLElement) => {
+    openerRef.current = opener
+    setSavedNotice(0)
+    // Typed text is never thrown away: go back to it instead of starting another note.
+    const field = noteFieldRef.current
+    if (field && field.value !== '') {
+      field.focus()
+      return
+    }
+    setCapture(open => ({ key: (open?.key ?? 0) + 1, target }))
+  }, [])
+
+  const addPostNote = useCallback((row: TimelineRow, opener: HTMLElement) => {
+    const handle = row.personaHandle ? ` @${row.personaHandle}` : ''
+    openCapture({
+      anchorKind: 'post',
+      anchorPostId: row.target.id,
+      label: `${actorLabel(row)}${handle} · ${formatScenarioTime(row.scenarioTime, timeZone)}`,
+    }, opener)
+  }, [openCapture, timeZone])
 
   const {
-    feed, isLoading, isError, retry, loadEarlier, trim, isLoadingEarlier, isEarlierError,
+    feed, isLoading, isError, retry, loadEarlier, trim, noteSaved, isLoadingEarlier,
+    isEarlierError,
   } = useTimelineEvents(query, holding)
   const {
     visible, pending, jumped, nextBefore, release, announcement,
@@ -168,9 +203,11 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
   })
 
   const storyline = mockTools?.storyline.value
+  // The server leaves notes out for everyone else; so does this view.
+  const permitted = canNote ? visible : visible.filter(row => row.kind !== 'note')
   const rows = storyline === undefined || storyline === 'All'
-    ? visible
-    : visible.filter(row => row.mock?.storyline === storyline)
+    ? permitted
+    : permitted.filter(row => row.mock?.storyline === storyline)
 
   const isFiltered = filters.channel.length > 0 || filters.origin.length > 0
     || query.from !== undefined || query.to !== undefined || query.q !== undefined
@@ -205,6 +242,13 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
     toTop()
   }
 
+  const closeCapture = () => {
+    const opener = openerRef.current
+    if (opener?.isConnected) opener.focus()
+    else listRef.current?.focus({ preventScroll: true })
+    setCapture(null)
+  }
+
   return (
     <Stack
       sx={{ gap: 1.5 }}
@@ -230,6 +274,37 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
           },
         }}
       />
+
+      {canNote && (
+        <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+          <CobraSecondaryButton
+            size="small"
+            startIcon={<FontAwesomeIcon icon={faFlag} />}
+            onClick={e => openCapture(
+              { anchorKind: 'moment', label: 'this moment (now)' },
+              e.currentTarget,
+            )}
+          >
+            Add moment note
+          </CobraSecondaryButton>
+        </Stack>
+      )}
+      <Box role="status" data-testid="note-announcer" sx={visuallyHidden}>
+        {savedNotice > 0 && <span key={savedNotice}>Note saved</span>}
+      </Box>
+      {canNote && capture && (
+        <NoteCapture
+          key={capture.key}
+          target={capture.target}
+          fieldRef={noteFieldRef}
+          onCancel={closeCapture}
+          onSaved={id => {
+            closeCapture()
+            setSavedNotice(capture.key)
+            void noteSaved(id)
+          }}
+        />
+      )}
 
       {isError && (
         <Alert
@@ -313,8 +388,14 @@ function TimelineView({ mockTools }: TimelineExplorerProps) {
                 key={row.id}
                 row={row}
                 timeZone={timeZone}
-                actions={mockTools && (
-                  <MockRowActions row={row} timeZone={timeZone} tools={mockTools} />
+                onAddNote={canNote ? addPostNote : undefined}
+                actions={mockTools && row.kind !== 'note' && (
+                  <MockRowActions
+                    row={row}
+                    timeZone={timeZone}
+                    tools={mockTools}
+                    bookmarks={!canNote}
+                  />
                 )}
               />
             ))}

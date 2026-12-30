@@ -12,6 +12,8 @@
  *    when the list is released.
  *  - A failed poll stays reported until a poll succeeds (a "Load earlier" does not clear it).
  *    A superseded poll (Retry cancels the one in flight) is aborted and reports nothing.
+ *  - `noteSaved` (evaluator-tools 02) re-reads at once: a poll already in flight is cancelled, so
+ *    it cannot miss the new row, and the row is never held back as "new". Rows merge by id.
  *  - Exercise isolation (XC-001): `exerciseId` is in the query key (never in the request) and
  *    nothing is cached past unmount (`gcTime: 0`), so a new scope starts from nothing.
  */
@@ -40,6 +42,8 @@ export interface UseTimelineEventsResult {
   loadEarlier: () => Promise<void>
   /** Applies the row cap that polls skipped while the list was held. */
   trim: () => void
+  /** Shows a just-saved note (by row id) without waiting for the next poll. */
+  noteSaved: (id: string) => Promise<void>
   isLoadingEarlier: boolean
   isEarlierError: boolean
 }
@@ -122,6 +126,15 @@ export function useTimelineEvents(
     client.setQueryData<TimelineFeed>(queryKey, held => (held ? capFeed(held) : held))
   }
 
+  const noteSaved = useCallback(async (id: string) => {
+    const scope = { queryKey: [TIMELINE_QUERY_KEY, exerciseId] }
+    await client.cancelQueries(scope)
+    client.setQueriesData<TimelineFeed>(scope, held => (
+      held && { ...held, ownIds: new Set(held.ownIds).add(id) }
+    ))
+    await client.refetchQueries(scope)
+  }, [client, exerciseId])
+
   const { refetch } = query
   const retry = useCallback(() => {
     void refetch()
@@ -136,6 +149,7 @@ export function useTimelineEvents(
     retry,
     loadEarlier,
     trim,
+    noteSaved,
     isLoadingEarlier: earlier[scopeKey] === 'loading',
     isEarlierError: earlier[scopeKey] === 'error',
   }

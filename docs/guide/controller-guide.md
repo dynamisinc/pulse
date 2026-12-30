@@ -154,12 +154,24 @@ your name.
 
 **Evaluators** land on this same console, in a read-only form, when they sign in. They see a **View only** chip, and
 every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
-([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
-evaluators keep their notes outside Pulse.
+([section 12](#12-after-the-exercise-export-and-report)). Their one write is a note on the evaluator timeline,
+described next.
 
 **The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
-launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
-takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+launcher (planners cannot). It shows one view, the timeline of the exercise: posts and replies, takedowns,
+published, revised and retracted content, alerts and fired injects, newest first. It is read-only, except that
+evaluators can add notes.
+
+**Evaluator notes.** Only evaluators can add notes, and only evaluators see them, including each other's.
+Controllers see the timeline without them.
+
+- Use the flag (**Add note**) on a post, reply or takedown row, or press <kbd>B</kbd> while focus is in that row.
+  **Add moment note** notes the current moment.
+- Type the note (up to 500 characters), choose **STRENGTH**, **IMPROVEMENT** or **OBSERVATION** (the default)
+  with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
+  <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
+- The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
+- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes.
 
 - The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
   marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.

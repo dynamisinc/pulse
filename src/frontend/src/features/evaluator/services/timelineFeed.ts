@@ -4,6 +4,8 @@
  * Pure merge rules for the live timeline (evaluation-timeline story 06): what the client HOLDS
  * after a newest-page poll or a "Load earlier" page. STAFF world, no React.
  *
+ *  - `ownIds` are notes this reader just saved (evaluator-tools 02): never held back as "new"
+ *    and not announced as arrivals.
  *  - Rows merge by `id`; the incoming copy wins. A held id whose kind or position changed
  *    (`samePlace`) has MOVED: it counts as an arrival.
  *  - A newly arrived `takedown` / `content_retracted` row also marks the original already held.
@@ -41,6 +43,8 @@ export interface TimelineFeed {
   arrivals: { seq: number; count: number }
   /** Rows that came from "Load earlier": they are never held back as "new". */
   earlierIds: ReadonlySet<string>
+  /** Ids of rows the reader saved: shown at once, never held back as "new". */
+  ownIds: ReadonlySet<string>
   /** Server cursors by the id of the row each one follows. */
   cursors: ReadonlyMap<string, string>
 }
@@ -157,6 +161,7 @@ export function mergeNewestPage(
       generation: 0,
       arrivals: { seq: 0, count: 0 },
       earlierIds: new Set(),
+      ownIds: new Set(),
       cursors: withCursor(new Map(), page),
     }
   }
@@ -170,8 +175,9 @@ export function mergeNewestPage(
     const before = byId.get(row.id)
     return before === undefined || !samePlace(before, row)
   })
-  const arrivals = arrived.length > 0
-    ? { seq: held.arrivals.seq + 1, count: arrived.length }
+  const announced = arrived.filter(row => !held.ownIds.has(row.id)).length
+  const arrivals = announced > 0
+    ? { seq: held.arrivals.seq + 1, count: announced }
     : held.arrivals
 
   const overlaps = arrived.length < page.items.length
@@ -182,6 +188,7 @@ export function mergeNewestPage(
       generation: held.generation + 1,
       arrivals,
       earlierIds: new Set(),
+      ownIds: held.ownIds,
       cursors: withCursor(new Map(), page),
     }
   }
