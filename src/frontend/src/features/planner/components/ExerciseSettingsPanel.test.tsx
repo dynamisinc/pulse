@@ -53,6 +53,8 @@ import {
   updateExerciseSettings,
   type ExerciseSettings,
 } from '../services/exerciseSettingsService'
+import { uploadPickedMedia } from '@/core/media/uploadMedia'
+import { installFakeUploader } from '@/test/fakeMediaUploader'
 import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 
 // Every switch ON (#936): these tests cover the full UI whatever `offeredFeatures.ts` says today.
@@ -63,6 +65,11 @@ vi.mock('../services/exerciseSettingsService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/exerciseSettingsService')>()
   return { ...actual, getExerciseSettings: vi.fn(), updateExerciseSettings: vi.fn() }
 })
+
+vi.mock('@/core/media/uploadMedia', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/media/uploadMedia')>(),
+  uploadPickedMedia: vi.fn(),
+}))
 
 const mockGet = vi.mocked(getExerciseSettings)
 const mockUpdate = vi.mocked(updateExerciseSettings)
@@ -94,6 +101,8 @@ const SETTINGS: ExerciseSettings = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
+  brandLogoUrl: null,
   outletNames: { news: 'WXYZ 9 News' },
 }
 
@@ -112,6 +121,7 @@ const UNTOUCHED_BODY = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
   outletNames: { news: 'WXYZ 9 News' },
 }
 
@@ -998,5 +1008,75 @@ describe('ExerciseSettingsPanel — channels switched out of the UI (#936)', () 
       enabledChannels: ['social', 'portal'],
       outletNames: { news: 'WXYZ 9 News', press: 'City Wire' },
     })
+  })
+})
+
+describe('ExerciseSettingsPanel — the sign-in page', () => {
+  const preview = () => screen.getByRole('img', { name: /^preview of the participant sign-in page/i })
+  const pageOf = (picture: HTMLElement) => picture.firstElementChild?.getAttribute('style') ?? ''
+
+  it('uploads a logo, shows it in the preview and saves its id; saving waits for the upload', async () => {
+    const uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'theming' })
+
+    await user.upload(
+      screen.getByTestId('exercise-logo-input'), new File(['x'], 'logo.png', { type: 'image/png' }))
+    await waitFor(() => expect(uploader.pending).toHaveLength(1))
+    expect(saveButton()).toBeDisabled()
+    const asset = uploader.byName('logo.png').resolve()
+
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    expect(preview().querySelector('img')).toHaveAttribute('src', asset.url)
+    await user.click(saveButton())
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody()).toEqual({ ...UNTOUCHED_BODY, brandLogoMediaId: asset.id })
+  })
+
+  it('keeps a stored logo when something else is saved, and can remove it', async () => {
+    const user = userEvent.setup()
+    const stored = {
+      ...SETTINGS, brandLogoMediaId: 'logo-1', brandLogoUrl: 'https://media.example.test/a',
+    }
+    mockGet.mockResolvedValue(stored)
+    mockUpdate.mockResolvedValue(stored)
+    renderPanel({ section: 'theming' })
+    await screen.findByTestId('exercise-settings-form')
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().brandLogoMediaId).toBe('logo-1')
+
+    await user.click(screen.getByTestId('exercise-logo-remove'))
+    expect(preview().querySelector('img')).toBeNull()
+    await user.click(saveButton())
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(2))
+    expect(mockUpdate.mock.calls[1]?.[0]).toMatchObject({ brandLogoMediaId: null })
+  })
+
+  it('previews a color as it is typed or picked, and says when links need a darker shade', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'theming' })
+    expect(screen.queryByText(/links use a darker shade/i)).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Pick: Accent color'), { target: { value: '#ffee00' } })
+    expect(screen.getByLabelText('Accent color')).toHaveValue('#ffee00')
+    expect(pageOf(preview())).toContain('--signin-fill: #ffee00')
+    expect(screen.getByText(/links use a darker shade/i)).toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('Accent color'))
+    await user.type(screen.getByLabelText('Accent color'), '#12')
+    expect(pageOf(preview())).toContain('--signin-fill: #2b5f75')
+  })
+
+  it('explains a refused logo in plain words', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'theming' })
+    mockUpdate.mockRejectedValue(new ExerciseSettingsError('failed', {
+      status: 400, serverMessage: 'brandLogoMediaId does not name an image in this exercise.',
+    }))
+    await user.click(saveButton())
+    expect(await screen.findByTestId('exercise-settings-save-error'))
+      .toHaveTextContent(/the logo can no longer be used/i)
   })
 })

@@ -100,6 +100,7 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("GET", "/api/auth/sso/methods")]
     [InlineData("POST", "/api/auth/sso/start")]
     [InlineData("POST", "/api/auth/sso/callback")]
+    [InlineData("GET", "/api/auth/sso/callback")]
     [InlineData("POST", "/api/auth/sso/complete")]
     [InlineData("POST", "/api/auth/password/reset")]
     [InlineData("POST", "/api/auth/password/forgot")]

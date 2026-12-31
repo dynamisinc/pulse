@@ -82,6 +82,7 @@ public sealed class ExerciseDuplicateEndpointTests
         var picture = await db.MediaAssets.SingleAsync(a => a.Id == mayor.AvatarMediaId);
         picture.BlobName.Should().StartWith($"{copyId}/");
         store.Blobs.Should().ContainKey(picture.BlobName);
+        exercise.BrandLogoMediaId.Should().Be(picture.Id, "the sign-in page logo is the copy's own file too");
         (await db.MediaAssets.CountAsync()).Should().Be(2, "the picture in use and the staff library, not the participant's photo");
 
         // Opening posts and their thread; not a post of the run, and not a reply to one.
@@ -144,6 +145,7 @@ public sealed class ExerciseDuplicateEndpointTests
         var copyId = Guid.Parse(body.GetProperty("exercise").GetProperty("exerciseId").GetString()!);
         await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = copyId });
         (await db.Personas.SingleAsync(p => p.Handle == "@mayor")).AvatarMediaId.Should().BeNull();
+        (await db.Exercises.SingleAsync(e => e.Id == copyId)).BrandLogoMediaId.Should().BeNull();
     }
 
     [RequiresDockerFact]
@@ -248,6 +250,7 @@ public sealed class ExerciseDuplicateEndpointTests
         var picture = NewAsset("participant-1");
         NewAsset(world.CallerStaffUserId.ToString());
         var photo = NewAsset("participant-1");
+        exercise.BrandLogoMediaId = picture.Id;
         await db.SaveChangesAsync();
 
         Persona NewPersona(string handle, Guid? avatar = null, Guid? imitates = null)

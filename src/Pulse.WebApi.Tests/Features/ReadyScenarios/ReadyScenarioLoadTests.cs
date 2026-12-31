@@ -82,15 +82,18 @@ public sealed class ReadyScenarioLoadTests
         await using var run = await Run.StartAsync(_fixture);
         await run.LoadAsync("dark-switch");
         string removedPostAuthor;
+        Guid? logo;
         await using (var db = run.Db())
         {
             var official = await db.Personas.SingleAsync(p => p.Handle == "LarkmoorEM");
             official.Bio = "Edited by staff";
+            logo = official.AvatarMediaId;
             var post = await db.Posts.FirstAsync(p => p.IsSetupContent);
             post.DeletedAt = post.CreatedScenarioTime;
             removedPostAuthor = post.AuthorPersonaId.ToString();
             (await db.ExerciseScenarios.SingleAsync()).Situation = "Typed by staff";
-            (await db.Exercises.SingleAsync(e => e.Id == run.World.ExerciseId)).WorldName = "Staff Town";
+            var settings = await db.Exercises.SingleAsync(e => e.Id == run.World.ExerciseId);
+            (settings.WorldName, settings.BrandLogoMediaId) = ("Staff Town", logo);
             await db.SaveChangesAsync();
         }
 
@@ -101,7 +104,9 @@ public sealed class ReadyScenarioLoadTests
         await using var after = run.Db();
         (await after.Personas.SingleAsync(p => p.Handle == "LarkmoorEM")).Bio.Should().Be("Edited by staff");
         (await after.ExerciseScenarios.SingleAsync()).Situation.Should().Be("Typed by staff");
-        (await after.Exercises.SingleAsync(e => e.Id == run.World.ExerciseId)).WorldName.Should().Be("Staff Town");
+        var kept = await after.Exercises.SingleAsync(e => e.Id == run.World.ExerciseId);
+        kept.WorldName.Should().Be("Staff Town");
+        kept.BrandLogoMediaId.Should().Be(logo);
     }
 
     [RequiresDockerFact]

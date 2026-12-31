@@ -33,12 +33,12 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleInfo,
   faCircleNotch,
-  faTowerBroadcast,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { resolveExerciseContext } from '@/core/exerciseContext'
 import { takeReturnTo } from '@/core/auth/returnTo'
 import { GUEST_JOIN_PATH, LOGIN_PATH } from '@/features/app-shell/constants'
+import { SignInFrame } from '../branding/SignInFrame'
 import { completeSignIn, SIGNED_IN_PATH } from '../completeSignIn'
 import {
   clearGuestJoinDraft,
@@ -238,153 +238,146 @@ export function GuestJoinPage() {
   const title = exercise?.exerciseName
 
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <div className={styles.brandRow}>
-          <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden className={styles.brandIcon} />
-          <span className={styles.brandLabel}>Pulse</span>
-        </div>
+    <SignInFrame classes={styles}>
+      <h1 className={styles.heading}>{title ? `Join ${title}` : 'Join the session'}</h1>
 
-        <h1 className={styles.heading}>{title ? `Join ${title}` : 'Join the session'}</h1>
-
-        {final !== null ? (
-          <>
-            <div
-              ref={regionRef}
-              tabIndex={-1}
-              role={final === 'no-link' ? 'status' : 'alert'}
-              className={`${styles.region} ${final === 'no-link' ? styles.notice : styles.alert}`}
-            >
-              <FontAwesomeIcon
-                icon={final === 'no-link' ? faCircleInfo : faTriangleExclamation}
-                aria-hidden
-                className={styles.regionIcon}
-              />
-              <p className={styles.message}>{FINAL_COPY[final]}</p>
-            </div>
-            <Link to={LOGIN_PATH} className={guestStyles.quietAction}>
-              I already have a sign-in
-            </Link>
-          </>
-        ) : null}
-
-        {final === null && identity === null ? (
-          <div role="status" className={`${styles.region} ${styles.status}`}>
+      {final !== null ? (
+        <>
+          <div
+            ref={regionRef}
+            tabIndex={-1}
+            role={final === 'no-link' ? 'status' : 'alert'}
+            className={`${styles.region} ${final === 'no-link' ? styles.notice : styles.alert}`}
+          >
             <FontAwesomeIcon
-              icon={faCircleNotch}
+              icon={final === 'no-link' ? faCircleInfo : faTriangleExclamation}
               aria-hidden
-              className={`${styles.regionIcon} ${styles.spinner}`}
+              className={styles.regionIcon}
             />
-            <p className={styles.message}>One moment…</p>
+            <p className={styles.message}>{FINAL_COPY[final]}</p>
           </div>
-        ) : null}
+          <Link to={LOGIN_PATH} className={guestStyles.quietAction}>
+            I already have a sign-in
+          </Link>
+        </>
+      ) : null}
 
-        {final === null && identity?.kind === 'participant' ? (
-          <>
-            <div
-              ref={regionRef}
-              tabIndex={-1}
-              role="status"
-              className={`${styles.region} ${styles.notice}`}
-            >
+      {final === null && identity === null ? (
+        <div role="status" className={`${styles.region} ${styles.status}`}>
+          <FontAwesomeIcon
+            icon={faCircleNotch}
+            aria-hidden
+            className={`${styles.regionIcon} ${styles.spinner}`}
+          />
+          <p className={styles.message}>One moment…</p>
+        </div>
+      ) : null}
+
+      {final === null && identity?.kind === 'participant' ? (
+        <>
+          <div
+            ref={regionRef}
+            tabIndex={-1}
+            role="status"
+            className={`${styles.region} ${styles.notice}`}
+          >
+            <FontAwesomeIcon icon={faCircleInfo} aria-hidden className={styles.regionIcon} />
+            <p className={styles.message}>You have already joined on this device.</p>
+          </div>
+          <button type="button" className={styles.action} onClick={continueAsBefore}>
+            Continue as {identity.name}
+          </button>
+          <button type="button" className={guestStyles.quietAction} onClick={joinAsSomeoneElse}>
+            Join as someone else
+          </button>
+        </>
+      ) : null}
+
+      {showForm ? (
+        <form ref={formRef} className={guestStyles.form} onSubmit={submit} noValidate>
+          {identity?.kind === 'staff' ? (
+            <div className={`${styles.region} ${styles.notice}`}>
               <FontAwesomeIcon icon={faCircleInfo} aria-hidden className={styles.regionIcon} />
-              <p className={styles.message}>You have already joined on this device.</p>
+              <p className={styles.message}>
+                You are signed in as staff here. Joining signs you out of the staff pages. To
+                keep both, open the link in a private window.
+              </p>
             </div>
-            <button type="button" className={styles.action} onClick={continueAsBefore}>
-              Continue as {identity.name}
-            </button>
-            <button type="button" className={guestStyles.quietAction} onClick={joinAsSomeoneElse}>
-              Join as someone else
-            </button>
-          </>
-        ) : null}
+          ) : null}
 
-        {showForm ? (
-          <form ref={formRef} className={guestStyles.form} onSubmit={submit} noValidate>
-            {identity?.kind === 'staff' ? (
-              <div className={`${styles.region} ${styles.notice}`}>
-                <FontAwesomeIcon icon={faCircleInfo} aria-hidden className={styles.regionIcon} />
-                <p className={styles.message}>
-                  You are signed in as staff here. Joining signs you out of the staff pages. To
-                  keep both, open the link in a private window.
-                </p>
-              </div>
-            ) : null}
-
-            <div className={guestStyles.field}>
-              <label className={guestStyles.label} htmlFor="guest-name">Your name</label>
-              <input
-                ref={inputRef}
-                id="guest-name"
-                name="name"
-                type="text"
-                className={guestStyles.input}
-                value={name}
-                onChange={event => {
-                  setName(event.target.value)
-                  setNameError(null)
-                  if (draft) saveGuestJoinDraft({ ...draft, name: event.target.value })
-                }}
-                autoComplete="name"
-                autoCapitalize="words"
-                spellCheck={false}
-                enterKeyHint="go"
-                maxLength={GUEST_NAME_MAX_LENGTH}
-                readOnly={joining}
-                aria-required
-                aria-invalid={nameError !== null}
-                aria-describedby={nameError !== null ? 'guest-name-error' : 'guest-name-hint'}
-              />
-              {nameError === null ? (
-                <p id="guest-name-hint" className={guestStyles.hint}>
-                  Everyone in the session will see it.
-                </p>
-              ) : (
-                <div id="guest-name-error" role="alert" className={guestStyles.fieldError}>
-                  <FontAwesomeIcon
-                    icon={faTriangleExclamation}
-                    aria-hidden
-                    className={styles.regionIcon}
-                  />
-                  <div>
-                    <p className={styles.message}>{nameError}</p>
-                    {nameError === NAME_TAKEN ? (
-                      <p className={styles.message}>
-                        Already joined on another device? Ask your host for your own link.
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {problem !== null ? (
-              <div role="alert" className={`${styles.region} ${styles.alert}`}>
+          <div className={guestStyles.field}>
+            <label className={guestStyles.label} htmlFor="guest-name">Your name</label>
+            <input
+              ref={inputRef}
+              id="guest-name"
+              name="name"
+              type="text"
+              className={guestStyles.input}
+              value={name}
+              onChange={event => {
+                setName(event.target.value)
+                setNameError(null)
+                if (draft) saveGuestJoinDraft({ ...draft, name: event.target.value })
+              }}
+              autoComplete="name"
+              autoCapitalize="words"
+              spellCheck={false}
+              enterKeyHint="go"
+              maxLength={GUEST_NAME_MAX_LENGTH}
+              readOnly={joining}
+              aria-required
+              aria-invalid={nameError !== null}
+              aria-describedby={nameError !== null ? 'guest-name-error' : 'guest-name-hint'}
+            />
+            {nameError === null ? (
+              <p id="guest-name-hint" className={guestStyles.hint}>
+                Everyone in the session will see it.
+              </p>
+            ) : (
+              <div id="guest-name-error" role="alert" className={guestStyles.fieldError}>
                 <FontAwesomeIcon
                   icon={faTriangleExclamation}
                   aria-hidden
                   className={styles.regionIcon}
                 />
-                <p className={styles.message}>{problem}</p>
+                <div>
+                  <p className={styles.message}>{nameError}</p>
+                  {nameError === NAME_TAKEN ? (
+                    <p className={styles.message}>
+                      Already joined on another device? Ask your host for your own link.
+                    </p>
+                  ) : null}
+                </div>
               </div>
-            ) : null}
+            )}
+          </div>
 
-            <button type="submit" className={styles.action} aria-disabled={joining}>
-              {joining ? (
-                <>
-                  <FontAwesomeIcon
-                    icon={faCircleNotch}
-                    aria-hidden
-                    className={`${guestStyles.buttonIcon} ${styles.spinner}`}
-                  />
-                  Joining…
-                </>
-              ) : problem !== null ? 'Try again' : 'Join'}
-            </button>
-            <p role="status" className={guestStyles.visuallyHidden}>{joining ? 'Joining' : ''}</p>
-          </form>
-        ) : null}
-      </div>
-    </main>
+          {problem !== null ? (
+            <div role="alert" className={`${styles.region} ${styles.alert}`}>
+              <FontAwesomeIcon
+                icon={faTriangleExclamation}
+                aria-hidden
+                className={styles.regionIcon}
+              />
+              <p className={styles.message}>{problem}</p>
+            </div>
+          ) : null}
+
+          <button type="submit" className={styles.action} aria-disabled={joining}>
+            {joining ? (
+              <>
+                <FontAwesomeIcon
+                  icon={faCircleNotch}
+                  aria-hidden
+                  className={`${guestStyles.buttonIcon} ${styles.spinner}`}
+                />
+                Joining…
+              </>
+            ) : problem !== null ? 'Try again' : 'Join'}
+          </button>
+          <p role="status" className={guestStyles.visuallyHidden}>{joining ? 'Joining' : ''}</p>
+        </form>
+      ) : null}
+    </SignInFrame>
   )
 }

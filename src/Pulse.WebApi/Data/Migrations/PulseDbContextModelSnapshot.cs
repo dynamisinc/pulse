@@ -912,6 +912,9 @@ namespace Pulse.WebApi.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<Guid?>("BrandLogoMediaId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("BrandName")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

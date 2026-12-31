@@ -28,6 +28,9 @@ public sealed class ReadRouteRoleSweepTests
         "/api/auth/sso/methods",
         // Sends the browser to the sign-in page with a message. Reads nothing.
         "/api/auth/sso/callback",
+
+        // The brand name, logo and colors a planner chose for the sign-in page itself.
+        "/api/auth/participant/branding",
         "/api/build",
         "/api/exercise-context",
         "/health",

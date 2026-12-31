@@ -186,6 +186,8 @@ const SETTINGS: ExerciseSettings = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
+  brandLogoUrl: null,
   outletNames: {},
 }
 

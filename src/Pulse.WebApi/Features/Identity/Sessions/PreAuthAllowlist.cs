@@ -67,6 +67,9 @@ using Microsoft.AspNetCore.Routing;
 ///   <item><description><c>/api/auth/participant/methods</c> (identity-auth-roles/22) — which of the three participant
 ///   sign-in forms the host-resolved exercise allows, so the sign-in page can leave the others out. Three booleans, no
 ///   exercise name or id; an unknown host is a bare 404.</description></item>
+///   <item><description><c>/api/auth/participant/branding</c> — the brand name, logo and colors a planner chose for the
+///   host-resolved exercise's sign-in pages. The logo is a read URL for that one image, no other exercise media; no exercise
+///   name or id; an unknown host is a bare 404.</description></item>
 ///   <item><description><c>/api/auth/staff/cadence</c> — opens Pulse from Cadence. The one-time code in the body IS the
 ///   credential; every refusal is the same bodyless 401, behind the staff-login rate limiter.</description></item>
 ///   <item><description><c>/api/auth/sso/*</c> — signing in with a work account. The first three make no session and read
@@ -104,11 +107,13 @@ public static class PreAuthAllowlist
         "GET /api/auth/sso/methods",
         "POST /api/auth/sso/start",
         "POST /api/auth/sso/callback",
+        "GET /api/auth/sso/callback",
         "POST /api/auth/sso/complete",
         "POST /api/auth/password/reset",
         "POST /api/auth/password/forgot",
         "POST /api/auth/participant/password/forgot",
         "GET /api/auth/participant/methods",
+        "GET /api/auth/participant/branding",
         "POST /api/auth/shared",
         "POST /api/auth/join",
         "POST /api/auth/word",

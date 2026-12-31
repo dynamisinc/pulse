@@ -31,8 +31,12 @@ import { contrastRatio } from '@/test/contrast'
 
 const CSS = readSrcFile('features/login/pages/JoinPage.module.css')
 
-/** The stylesheet minus its comments. */
+/**
+ * The stylesheet minus its comments. A brandable color reads as its fallback, the standard look;
+ * `branding/signInBranding.test.tsx` covers the colors a planner picks.
+ */
 const CODE = CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/var\(--signin-[a-z-]+, (#[0-9a-f]{6})\)/gi, '$1')
 
 interface Rule {
   readonly selectors: readonly string[]

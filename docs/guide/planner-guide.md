@@ -429,6 +429,12 @@ the form with unsaved changes, the section list shows a notice.
    - **Primary color**, **Accent color**, **Surface color** and **On-surface color**: hex values such
      as `#2b5f75`. Leave any of them blank to use the standard colour.
    - The **outlet name** for each channel.
+   - Under **Sign-in page**, a **Logo**. Players see it, with your brand name and colours, on the sign-in
+     page before they sign in. The **Preview** shows the page as you edit. The logo sits on white, so use
+     one that shows up on white: PNG, JPEG, GIF or WebP. If a colour is too pale to read, Pulse uses a
+     darker shade of it for links. Anyone with the exercise's address can see this page, so do not use a
+     real organization's seal or logo unless it has given it to you for the exercise. If you set nothing,
+     the page keeps its standard look.
 4. Select **Save settings**.
 
 If a value is wrong, Pulse saves nothing. It marks every section that needs a fix with "Needs

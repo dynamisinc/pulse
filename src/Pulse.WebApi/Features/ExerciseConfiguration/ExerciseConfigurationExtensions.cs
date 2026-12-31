@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.ExerciseConfiguration;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Features.ExerciseConfiguration.Branding;
 
 /// <summary>
 /// The exercise-configuration slice's composition-root extensions (story 01b) — the single
@@ -72,6 +73,7 @@ public static class ExerciseConfigurationExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddScoped<ExerciseSettingsService>();
+        services.AddScoped<SignInBrandingService>();
         services.AddScoped<ParticipantShellConfigService>();
 
         // The constant-preserving floor — see the projection-override contract above. TryAdd, never Add.
@@ -94,6 +96,7 @@ public static class ExerciseConfigurationExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
 
         endpoints.MapExerciseSettingsEndpoints();
+        endpoints.MapSignInBrandingEndpoints();
 
         return endpoints;
     }
