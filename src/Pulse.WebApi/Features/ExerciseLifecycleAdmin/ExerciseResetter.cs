@@ -40,6 +40,7 @@ internal sealed class ExerciseResetter
         typeof(PostReaction), typeof(PostEdit), typeof(ContentItemRevision), typeof(PressReleaseEvent), typeof(ChannelAlert),
         typeof(DmConversation), typeof(DmMessage), typeof(DmReadState), typeof(EngineReviewItemEntity),
         typeof(ExerciseRuntimeState), typeof(ExerciseDayWord), typeof(CadenceSignOnCode), typeof(TelemetryEvent),
+        typeof(EvaluatorNote),
     };
 
     /// <summary>Some rows go, or go back to how they were before the run.</summary>
