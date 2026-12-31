@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff/staffRouteRegistry'
-import { HELP_GLOSSARY, PAGE_HELP } from './helpContent'
+import { CONTROL_HELP, HELP_GLOSSARY, PAGE_HELP, type HelpText } from './helpContent'
 
 const GUIDE = join(process.cwd(), '../../docs/guide')
 const read = (file: string) => readFileSync(join(GUIDE, file), 'utf8')
@@ -33,10 +33,12 @@ describe('staff page help', () => {
   })
 
   it('links only to headings the guide has', () => {
-    const broken = Object.values(PAGE_HELP).flatMap(help => help.guide ?? []).filter(reference => {
-      const [file = '', anchor = ''] = reference.split('#')
-      return !read(file).split('\n').filter(line => /^#+\s/.test(line)).map(anchorOf).includes(anchor)
-    })
+    const broken = [...Object.values(PAGE_HELP), ...Object.values<HelpText>(CONTROL_HELP)]
+      .flatMap(help => help.guide ?? [])
+      .filter(reference => {
+        const [file = '', anchor = ''] = reference.split('#')
+        return !read(file).split('\n').filter(line => /^#+\s/.test(line)).map(anchorOf).includes(anchor)
+      })
     expect(broken).toEqual([])
   })
 

@@ -234,7 +234,7 @@ and links to the screens you need. Select **Got it** to close it. A controller s
 starts.
 
 **HELP**, in the strip on the right edge of every staff screen, says what the screen is for, what your role can
-do there, and what its terms mean. It ends with a link to the matching section of this guide. On the
+do there, and what its terms mean. It ends with a link to the matching section of this guide. The same mark beside a busy control, such as **PAUSE TIERS** or **Today's word**, explains that control. On the
 **Exercise Report** it is the **i** button beside **Back to console**.
 
 ### Working on more than one exercise
