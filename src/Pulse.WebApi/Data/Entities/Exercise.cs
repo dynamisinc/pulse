@@ -331,7 +331,7 @@ public sealed class Exercise : IOrganizationOwned
     /// <see cref="ExerciseSignInMethods"/> bit set stored as an <c>int</c>. Required, defaulting to
     /// <see cref="ExerciseSignInMethods.All"/> (= 7) — today's behaviour, every method on — for every existing row and
     /// every raw insert; a CHECK keeps the value inside the three defined bits. Schema only in the A2 migration
-    /// (identity-auth-roles/21): nothing reads it yet, and the sign-in-methods story (22) adds the behaviour.
+    /// (identity-auth-roles/21); set by a planner and enforced by each participant sign-in route since story 22.
     /// Staff-world only (XC-002).
     /// </summary>
     public ExerciseSignInMethods SignInMethods { get; set; } = ExerciseSignInMethods.All;

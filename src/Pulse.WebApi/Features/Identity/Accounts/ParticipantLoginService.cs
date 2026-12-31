@@ -207,10 +207,12 @@ public sealed class ParticipantLoginService
         // mints participant-world sessions only (XC-002), the same gate the join-link and day-word paths apply. And, by the
         // same "one rule for all" (2026-10-19), an exercise whose lifecycle refuses participant reads (build, archived,
         // unknown) admits no sign-in: the identical refusal, so the response never reveals the lifecycle state.
+        // identity-auth-roles/22: an exercise that does not allow passwords is the identical refusal too.
         // identity-auth-roles/21: an EXPIRED temporary password is the identical refusal (also after Verify()).
         if (account is null || !authenticated || account.DisabledAt is not null
             || !ParticipantSessionRequests.IsParticipantWorldRole(account.Enrollment.Role)
             || !ExerciseLifecycleStates.IsParticipantSignInAllowed(exercise.Status)
+            || !exercise.SignInMethods.HasFlag(ExerciseSignInMethods.Password)
             || (account.TemporaryPasswordExpiresAt is { } expired && expired <= now))
         {
             // Fail closed: no session, and a failure event with NO session identity (target = the sanitized

@@ -134,6 +134,7 @@ public sealed class LinkCardService
     /// a body that is not exactly one of <c>{ participantIds }</c> (1 or more) or <c>{ all: true }</c> gives
     /// <see cref="LinkCardOutcome.Invalid"/>; more than <see cref="EasyLoginOptions.MaxCardsPerRequest"/> ids gives
     /// <see cref="LinkCardOutcome.TooManyIds"/>; no usable join base gives <see cref="LinkCardOutcome.JoinLinksUnavailable"/>.
+    /// An exercise that does not accept personal links gives <see cref="LinkCardOutcome.PersonalLinksOff"/>.
     /// None of those reads a link or writes anything.
     /// </summary>
     /// <param name="request">
@@ -194,6 +195,11 @@ public sealed class LinkCardService
         {
             // A scope with no exercise row behind it cannot name the sheet or carry scoped telemetry: fail closed.
             return LinkCardResult.Unauthenticated();
+        }
+
+        if (!facts.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink))
+        {
+            return LinkCardResult.PersonalLinksOff();
         }
 
         var requested = parsed.Accounts!;

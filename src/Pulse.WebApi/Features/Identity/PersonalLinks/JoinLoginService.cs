@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Identity.PersonalLinks;
 
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -143,12 +144,13 @@ public sealed class JoinLoginService
 
         // 4. Admit only an enabled participant-world account (participant / pio, as for the day word: Gate-2 S-6) in an
         //    exercise whose lifecycle accepts participant reads (EL-8; one rule for all, 2026-10-19: staged, live,
-        //    paused, completed). Every other case is the same refusal and the same identity-less event: no target,
+        //    paused, completed) and which allows personal links (identity-auth-roles/22). Every other case is the same refusal and the same identity-less event: no target,
         //    never the token.
         if (match is null
             || match.Account.DisabledAt is not null
             || !ParticipantSessionRequests.IsParticipantWorldRole(match.Enrollment.Role)
-            || !ExerciseLifecycleStates.IsParticipantSignInAllowed(facts.Status))
+            || !ExerciseLifecycleStates.IsParticipantSignInAllowed(facts.Status)
+            || !facts.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink))
         {
             _dbContext.TelemetryEvents.Add(EasyLoginTelemetry.LinkLoginFailed(scope.Value, time));
             await _dbContext.SaveChangesAsync(cancellationToken);

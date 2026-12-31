@@ -249,6 +249,7 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/staff/exercise-settings", PlannerOnly);
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
+        Probe("PUT /api/staff/sign-in-methods", PlannerOnly); // identity-auth-roles/22 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/live-ai", PlannerOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/scenario", PlannerOrController); // engine-content-seed/04 ({} is a 400: writes nothing)
         Probe("POST /api/staff/ready-scenarios/{key}/load", PlannerOnly); // exercise-build-golive/13 (unknown key is a 404: writes nothing)

@@ -115,6 +115,13 @@ function errorCopy(kind: RosterCardsErrorKind): ErrorCopy {
           'printed. Ask an administrator to set the address, then open this again.',
         canRetry: false,
       }
+    case 'linksOff':
+      return {
+        title: 'Personal links are off for this exercise',
+        body: 'A card would not sign anyone in. A planner can turn personal links on under ' +
+          'Exercise Settings, Sign-in methods.',
+        canRetry: false,
+      }
     case 'forbidden':
       return {
         title: 'You do not have access to print cards',

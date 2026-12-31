@@ -95,9 +95,14 @@ const FIX_LINKS: Readonly<Record<string, FixLink>> = {
     label: 'Fix compliance chrome',
     to: { pathname: PLAN_PATH, search: '?section=chrome' },
   },
+  'sign-in-methods': {
+    label: 'Open sign-in methods',
+    to: { pathname: PLAN_PATH, search: '?section=sign-in-methods' },
+  },
   // The roster is where people are added (with their persona handle) and where
-  // the view-only/day-word access is managed - the screen that actually fixes both.
+  // the view-only/day-word access is managed - the screen that actually fixes these.
   'participant-access': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
+  'sign-in-issued': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
   'personas-bound': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
 }
 

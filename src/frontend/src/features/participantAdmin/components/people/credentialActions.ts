@@ -76,6 +76,10 @@ export function credentialFailureMessage(
     return `${name} has an email on file. Use a reset link instead, or ask them to use`
       + ' "Forgot password?" on the sign-in page.'
   }
+  if (error.status === 409 && error.code === 'passwords-off') {
+    return 'Passwords are off for this exercise, so this would not let anyone in. A planner can turn'
+      + ' them on under Exercise Settings, Sign-in methods.'
+  }
   if (error.status === 503 && error.code === 'reset-link-unavailable') {
     return 'Reset links aren\'t available right now: this site\'s address isn\'t set up yet.'
       + ' Ask your administrator.'

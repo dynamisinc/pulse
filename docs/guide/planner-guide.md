@@ -22,7 +22,7 @@ refuses it and nothing changes.
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Restore an archived exercise | Yes | No | No | No |
-| Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Change settings, chrome, practice mode or sign-in methods | Only through a planner enrollment | Yes | No | No |
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
@@ -355,7 +355,7 @@ It changes only the exercise you are signed in to. To change another exercise, s
 
 ![Exercise configuration, with the section list on the left and the Identity & schedule section open.](img/exercise-settings.png)
 
-The section list on the left has eight sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
+The section list on the left has eleven sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
 opens on **Identity & schedule**.
 
 | Section | What it controls |
@@ -367,6 +367,8 @@ opens on **Identity & schedule**.
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
 | **Live AI** | Whether the engine can use live AI in this exercise (see [below](#live-ai)) |
+| **Ready-made scenarios** | Loads a complete, fictional exercise (see [below](#ready-made-scenarios)) |
+| **Sign-in methods** | How participants may sign in (see [Choosing the sign-in methods](#choosing-the-sign-in-methods)) |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
 | **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
@@ -931,6 +933,27 @@ their link or disable them. After EndEx they can still sign in and read, but not
 
 Give every player the [Participant guide](participant-guide.md) with their card or email.
 
+### Choosing the sign-in methods
+
+Personal links, today's word and passwords are all on for a new exercise. To allow only some of them:
+
+1. Open **Exercise Settings > Sign-in methods**.
+2. Tick or clear **Personal link**, **Today's word** and **Password**.
+3. Select **Save sign-in methods**.
+
+The participant sign-in page then leaves out the methods that are off, and Pulse refuses them as if the
+link, word or password were wrong. Anyone already signed in stays signed in.
+
+- With **Personal link** off, links and cards you already gave out stop working until you turn it on again.
+  **Print cards**, **Email links** and **Reissue link** are refused meanwhile. **Revoke link** still works.
+- With **Password** off, **Forgot password** sends no email, and Pulse refuses to make a reset link or
+  a temporary password. A reset link that is already out does not work until you turn it on again.
+- With only **Today's word** on, set a word for the day (see [Setting today's word](#setting-todays-word)).
+  **Readiness** warns you until one is set.
+- The **Participants** page says which methods are off.
+- An exercise with participants must keep at least one method on.
+- The group link and the view-only code are separate and do not change here.
+
 ### Printing sign-in cards
 
 Each card shows the exercise name, "Training exercise", the person's name and agency, a QR code, their
@@ -1171,7 +1194,7 @@ on colour.
 
 - **Blocking** items must be done before the exercise can be staged. For example: at least one
   controller is enrolled, participants can get in (an account or the view-only code), every
-  participant account has a persona, the time zone and start time are set, and the compliance
+  participant account has a persona, at least one sign-in method is on, the time zone and start time are set, and the compliance
   chrome and watermark are valid, and the participant-facing name is set. Staging is refused while any blocking
   item needs attention (see [Staging the exercise](#staging-the-exercise)).
 - **Warnings** are worth a look but never stop you. For example: the run sheet is empty, there is no
@@ -1185,7 +1208,7 @@ Each row shows one of three states:
 |---|---|
 | **Done** | This item is in place. |
 | **Needs attention** | This item is not in place yet. Where there is a screen that fixes it, the row has a link to it. |
-| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant sign-in methods arrive in a later release. |
+| **Not checked yet** | Pulse cannot check this item yet, so it does not block. |
 
 The list updates after you save settings, compliance chrome, practice mode or an account import. It
 also refreshes when you return to the browser tab. Select **Refresh** to check again at any time.

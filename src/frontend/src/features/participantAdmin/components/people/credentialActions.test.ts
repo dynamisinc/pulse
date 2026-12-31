@@ -44,6 +44,7 @@ describe('credentialFailureMessage', () => {
     [409, 'account-disabled', 'resetLink', /access is disabled/],
     [409, 'account-disabled', 'temporaryPassword', /access is disabled/],
     [409, 'account-has-email', 'temporaryPassword', /email on file/],
+    [409, 'passwords-off', 'resetLink', /Passwords are off for this exercise/],
     [503, 'reset-link-unavailable', 'resetLink', /aren't available right now/],
     [404, undefined, 'resetLink', /no longer on this roster/],
     [403, undefined, 'resetLink', /don't have access/],

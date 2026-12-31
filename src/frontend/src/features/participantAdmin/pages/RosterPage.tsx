@@ -80,6 +80,7 @@ import {
 import { useExerciseContext } from '@/core/exerciseContext'
 import { AddParticipantDialog } from '../components/people/AddParticipantDialog'
 import { RosterImportPanel } from '../components/people/RosterImportPanel'
+import { SignInMethodsNotice } from '../components/people/SignInMethodsNotice'
 import { RosterTable, type RowFocusRequest } from '../components/people/RosterTable'
 import type { RosterActionReport } from '../components/people/rosterActions'
 import {
@@ -444,6 +445,8 @@ function RosterPageBody({
         </Typography>
         <Divider sx={{ mt: 2 }} />
       </Box>
+
+      {!denied ? <SignInMethodsNotice /> : null}
 
       {/*
         The day-word panel is INDEPENDENT of the roster (its own endpoint), and a failed
