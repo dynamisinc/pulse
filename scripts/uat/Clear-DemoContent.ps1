@@ -52,11 +52,11 @@
          for (this script reads only MSEL-imported run-sheet items) and would fail if fired: delete it in the
          console. And, unlike the staff page's Delete, SQL sends no live "retracted" push: a news page that
          is already open keeps showing the article until it is refreshed.
-         Portal's STARTER STORIES (Portal set-up's Seed starter stories: news articles with ExternalSource
+         Portal's STARTER STORIES (Portal set-up's Add starter stories: news articles with ExternalSource
          'pulse-filler-v1') are archived with the news, and then FREED: Portal set-up counts an archived one as
          already seeded, so without this it would add none again. Every archived starter story of this exercise
          (this clear's, an earlier clear's, or one deleted in the console) gets its source retagged
-         'pulse-filler-v1@<its archive time, UTC>', in the same transaction; the next Seed starter stories then
+         'pulse-filler-v1@<its archive time, UTC>', in the same transaction; the next Add starter stories then
          adds a fresh set, the first ones published and the rest scheduled from the clock at that time. Only
          archived rows of this exercise and the news channel whose source is exactly 'pulse-filler-v1'. -WhatIf
          lists them; -KeepNews leaves them alone too.
@@ -654,7 +654,7 @@ try {
 
     Write-Host "Archived $archived post(s) and $($itemRows.Count) imported run-sheet item(s); vetoed $($vetoedRows.Count) stale draft(s)." -ForegroundColor Green
     if (-not $KeepNews) { Write-Host "Archived $newsArchived news article(s). Seed them again with Seed-DemoNews.ps1." -ForegroundColor Green }
-    if ($starterRetagged -gt 0) { Write-Host "Freed $starterRetagged archived Portal starter stor$(if ($starterRetagged -eq 1) { 'y' } else { 'ies' }) (source retagged): Portal set-up's Seed starter stories adds a fresh set, timed from the clock when it runs." -ForegroundColor Green }
+    if ($starterRetagged -gt 0) { Write-Host "Freed $starterRetagged archived Portal starter stor$(if ($starterRetagged -eq 1) { 'y' } else { 'ies' }) (source retagged): Portal set-up's Add starter stories adds a fresh set, timed from the clock when it runs." -ForegroundColor Green }
     Write-Host "Archived $weatherArchived weather product(s) and $weatherAlertsArchived weather alert(s)." -ForegroundColor Green
     Write-Host "Archived $dmArchived direct message(s)." -ForegroundColor Green
     if ($notesTableMissing) { Write-Host "Archived 0 evaluator notes ($NotesMissingText)." -ForegroundColor Yellow }

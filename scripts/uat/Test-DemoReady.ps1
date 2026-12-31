@@ -41,8 +41,9 @@
          of a runtime reset, so an unstarted clock is read again, 7 reads 5 seconds apart (30 seconds of waiting,
          plus the reads themselves), before the FAIL. If it stays unstarted, a controller starts it from the
          console's pause pill: Freeze world (confirm), then Pause engine (Change). A Freeze starts an unstarted
-         clock and leaving Freeze runs it; ending on Pause engine keeps check 2's tier (Resume runs it too, but
-         leaves the tier running). The server refuses a Freeze unless the exercise is live: on a STAGED exercise
+         clock and leaving Freeze runs it; ending on Pause engine keeps check 2's tier. (Resume runs the clock too,
+         but it sets the pause tier to running, which check 2 fails, and it may start the AI engine writing again:
+         the popover says what Resume does to the engine. Choose Pause engine afterwards.) The server refuses a Freeze unless the exercise is live: on a STAGED exercise
          (check 11) the clock does not run until StartEx, which starts it, so an unstarted clock there is a WARN,
          read once. A FROZEN clock is reported on every path: a WARN, or added to a FAIL. Then the window: the seed's anchor comes from the feed (a pack post's scenarioTime plus its
          minutesBeforeAnchor), and the server's scenario time must fall 0 to 720 minutes after it (Trending counts
@@ -74,8 +75,8 @@
              correction, its update (both with an Updated time) and its breaking text;
            - the pack's retracted article (found in the staff list by slug and the seed's mark) answers that
              read with a retraction notice (state retracted).
-     13. Channels (GET /api/staff/exercise-settings, #945): exactly Social, News and Weather are on. FAIL when one of
-         them is off, or when another (Portal, Press) is on. With -SkipNews, News may be on or off.
+     13. Channels (GET /api/staff/exercise-settings, #945): exactly Social, News, Weather and Portal are on. FAIL when
+         one of them is off, or when another (Press) is on. With -SkipNews, News may be on or off.
      14. Weather, for this exercise:
            - at least one weather zone (GET /api/weather/zones/staff). FAIL when there is none: a warning cannot be
              issued without one, and the message says how to add it. The reset does not add zones: which areas
@@ -91,7 +92,8 @@
          (createdByStaff), with their handles. Nothing in the data tells a customer's persona from a test one that
          staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
          as one (castable).
-     17. Starter stories (GET /api/content-items?channel=news; skipped with -SkipNews): Portal set-up's starter stories (news articles,
+     17. Starter stories (GET /api/content-items?channel=news; with -SkipNews, skipped when check 13 read News as off:
+         Portal shows them in its Top Stories, which shows only while News is on): Portal set-up's starter stories (news articles,
          ExternalSource pulse-filler-v1), with how many are published, scheduled (and the next one's scenario time),
          draft and retracted (if any). WARN when there are none (fine if they are seeded later: a reset archives them
          and frees them, so Portal set-up seeds a fresh set), when none is published or scheduled, and when any is a
@@ -127,8 +129,9 @@
     The news pack check 12 compares against. Default: docs/demo/pack/news-pack.json.
 
 .PARAMETER SkipNews
-    Skip checks 12 and 17 (the Portal starter stories are news articles), for a demo that does not use the news
-    channel; check 13 then accepts News on or off.
+    Skip check 12, for a demo that does not use the news channel; check 13 then accepts News on or off. Check 17 (the
+    Portal starter stories, which are news articles) is skipped too when check 13 reads News as off: Portal's Top
+    Stories show only while News is on. With News on, Portal shows them, so check 17 runs.
 
 .PARAMETER Json
     Also write the results as JSON for the run-of-show log: to -JsonPath, or by default to
@@ -194,6 +197,9 @@ $script:WindowMinutes = 720
 # runtime reset. Read up to 7 times, 5 s apart (30 s at most), before the FAIL.
 $script:ClockReads = 7
 $script:ClockReadDelaySeconds = 5
+# The demo's channels (check 13; Invoke-DemoReset.ps1's $DemoChannels, step 1e, sets the same). Press stays off.
+$script:DemoChannels = 'social', 'news', 'weather', 'portal'
+
 # Portal's starter stories (FillerSeedService): news articles carrying this ExternalSource.
 $script:StarterStorySource = 'pulse-filler-v1'
 
@@ -1041,19 +1047,22 @@ function Format-ContentItem {
 }
 
 function Test-DemoChannels {
-    <# Check 13 (#945): exactly Social, News and Weather. #>
+    <# Check 13 (#945): exactly Social, News, Weather and Portal. Returns the channels that are on, or $null if unread. #>
     param([string] $BaseUrl, [string] $Token, [switch] $SkipNews)
-    $expected = "expected exactly social, $(if ($SkipNews) { '(news not checked: -SkipNews) ' } else { 'news, ' })weather"
+    $expected = "expected exactly social, $(if ($SkipNews) { '(news not checked: -SkipNews) ' } else { 'news, ' })weather, portal"
     $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-settings' -Token $Token
     $channels = if ($r.Status -eq 200 -and $r.Json -is [System.Collections.IDictionary]) { @(Get-JsonList $r.Json['channels'] | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
-    if (-not $channels.Count) { Add-ReadyResult 13 'Channels' FAIL "$expected; GET /api/staff/exercise-settings answered $($r.Status) without a channel list"; return }
+    if (-not $channels.Count) { Add-ReadyResult 13 'Channels' FAIL "$expected; GET /api/staff/exercise-settings answered $($r.Status) without a channel list"; return $null }
     $on = @($channels | Where-Object { $_['enabled'] -eq $true } | ForEach-Object { Get-PrintableText $_['id'] -Max 20 })
-    $wanted = @('social', 'news', 'weather' | Where-Object { $_ -ne 'news' -or -not $SkipNews })
+    $wanted = @($script:DemoChannels | Where-Object { $_ -ne 'news' -or -not $SkipNews })
     $off = @($wanted | Where-Object { $_ -notin $on })
-    $extra = @($on | Where-Object { $_ -notin 'social', 'news', 'weather' })
-    if (-not $off.Count -and -not $extra.Count) { Add-ReadyResult 13 'Channels' PASS "$expected; got $($on -join ', ')"; return }
-    $problems = @(if ($off.Count) { "OFF: $($off -join ', ')" }; if ($extra.Count) { "ON but not in this demo: $($extra -join ', ')" })
-    Add-ReadyResult 13 'Channels' FAIL "$expected; $($problems -join '; '). Run Invoke-DemoReset.ps1, or a PLANNER sets them in Exercise Settings, Channels"
+    $extra = @($on | Where-Object { $_ -notin $script:DemoChannels })
+    if (-not $off.Count -and -not $extra.Count) { Add-ReadyResult 13 'Channels' PASS "$expected; got $($on -join ', ')" }
+    else {
+        $problems = @(if ($off.Count) { "OFF: $($off -join ', ')" }; if ($extra.Count) { "ON but not in this demo: $($extra -join ', ')" })
+        Add-ReadyResult 13 'Channels' FAIL "$expected; $($problems -join '; '). Run Invoke-DemoReset.ps1, or a PLANNER sets them in Exercise Settings, Channels"
+    }
+    return , $on
 }
 
 function Test-Weather {
@@ -1130,7 +1139,7 @@ function Test-StarterStories {
     $stories = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
     $more = if ($all.Count -ge 200) { ' (the list holds 200 news items: there may be more)' } else { '' }
     if (-not $stories.Count) {
-        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Seed starter stories again"
+        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Add starter stories again"
         return
     }
     $count = { param([string] $Status) @($stories | Where-Object { $_['status'] -eq $Status }).Count }
@@ -1138,8 +1147,8 @@ function Test-StarterStories {
     $retracted = & $count 'retracted'
     $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft$(if ($retracted) { ", $retracted retracted" })"
     $drafts = & $count 'draft'
-    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Seed starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
-    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Seed starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
+    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Add starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
+    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Add starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }
 
@@ -1285,11 +1294,12 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 10 'Wave 3/4 routes' { Test-NewRoutes -BaseUrl $baseUrl -Token $token -PinnedStatus ([int] $pinnedStatus) -Found $found }
             if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
             else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }
-            Invoke-ReadyStep 13 'Channels' { Test-DemoChannels -BaseUrl $baseUrl -Token $token -SkipNews:$SkipNews }
+            $channelsOn = Invoke-ReadyStep 13 'Channels' { Test-DemoChannels -BaseUrl $baseUrl -Token $token -SkipNews:$SkipNews }
             Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $(if ($feedRead) { , $feed } else { $null }) }
             Invoke-ReadyStep 15 'Scheduled items' { Test-ScheduledItems -BaseUrl $baseUrl -Token $token }
             Invoke-ReadyStep 16 'Customer personas' { Test-CustomerPersonas -BaseUrl $baseUrl -Token $token }
-            if ($SkipNews) { Add-ReadyResult 17 'Starter stories' SKIP 'expected the Portal starter stories; not checked (-SkipNews: they are news articles)' }
+            # With -SkipNews the starter stories still show on Portal while News is on; unread channels run the check too.
+            if ($SkipNews -and $null -ne $channelsOn -and 'news' -notin @($channelsOn)) { Add-ReadyResult 17 'Starter stories' SKIP 'expected the Portal starter stories; not checked (-SkipNews, and News is off: they are news articles, and Portal shows its Top Stories only while News is on)' }
             else { Invoke-ReadyStep 17 'Starter stories' { Test-StarterStories -BaseUrl $baseUrl -Token $token } }
             if ($AutoConfirmApplied) { Add-ReadyResult 4 'Auto-confirm' PASS 'expected on, so an official post calms the crowd; got on: Invoke-DemoReset.ps1''s step 2 saw the server apply it in this run (no route reports it, so a later pre-flight on its own shows SKIP). A restart or a deploy turns it off: then run the reset again' }
             else { Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again' }
