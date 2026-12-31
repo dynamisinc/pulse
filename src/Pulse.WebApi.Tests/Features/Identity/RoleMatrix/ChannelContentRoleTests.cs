@@ -135,7 +135,6 @@ public sealed class ChannelContentRoleTests
             outletId,
             headline,
             bodyHtml = "<p>Crews are on scene.</p>",
-            payload = new { category = "Local" },
             version = 0,
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
