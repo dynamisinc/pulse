@@ -73,6 +73,8 @@ public sealed class OrgScopeRouteSweepTests
         ["POST /api/org/exercises/{exerciseId:guid}/archive"] = "org-admin exercise archive, resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/exercises/{exerciseId:guid}/delete"] = "org-admin delete of an exercise that never ran (#581), resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/exercises/{exerciseId:guid}/duplicate"] = "org-admin copy of an exercise (#76), resolved InOrganization (a foreign id is the bare 404)",
+        ["GET /api/org/exercises/{exerciseId:guid}/reset"] = "org-admin count of what a reset removes (#580), resolved InOrganization (a foreign id is the bare 404)",
+        ["POST /api/org/exercises/{exerciseId:guid}/reset"] = "org-admin reset of an exercise's run (#580), resolved InOrganization (a foreign id is the bare 404)",
         ["POST /api/org/people/{personId:guid}/password-reset"] = "org-admin password reset (#576; copy-link while email is off, email-only with a mailer, #895), OrgAdminOnly on an org-scope session, tenant-bound by the caller's organization (a foreign id is the bare 404)",
         ["GET /api/org/live-ai"] = "the caller's OWN organization's live-AI switch (autonomy-safety/08): OrgAdminOnly, no id",
         ["PUT /api/org/live-ai"] = "the caller's OWN organization's live-AI switch (autonomy-safety/08): OrgAdminOnly, no id",

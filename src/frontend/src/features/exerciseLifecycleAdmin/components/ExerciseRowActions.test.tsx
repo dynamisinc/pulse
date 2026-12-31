@@ -31,6 +31,8 @@ import {
   unarchiveOrgExercise,
   deleteOrgExercise,
   duplicateOrgExercise,
+  previewOrgExerciseReset,
+  resetOrgExercise,
   getOrgExercises,
   renameOrgExercise,
 } from '../services/orgExercisesService'
@@ -55,6 +57,8 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
     unarchiveOrgExercise: vi.fn(),
     deleteOrgExercise: vi.fn(),
     duplicateOrgExercise: vi.fn(),
+    previewOrgExerciseReset: vi.fn(),
+    resetOrgExercise: vi.fn(),
   }
 })
 
@@ -86,6 +90,8 @@ const mockArchive = vi.mocked(archiveOrgExercise)
 const mockRestore = vi.mocked(unarchiveOrgExercise)
 const mockDuplicate = vi.mocked(duplicateOrgExercise)
 const mockDelete = vi.mocked(deleteOrgExercise)
+const mockPreview = vi.mocked(previewOrgExerciseReset)
+const mockReset = vi.mocked(resetOrgExercise)
 
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
 const COMPLETED: OrgExercise = { exerciseId: 'ex-c', name: 'Coastal Surge', status: 'completed' }
@@ -366,6 +372,98 @@ describe('the Delete dialog (#581)', () => {
     const alert = await within(dialog).findByRole('alert')
     expect(alert).toHaveTextContent('The exercise was not deleted.')
     expect(alert).toHaveTextContent(words)
+  })
+})
+
+describe('the Reset dialog (#580)', () => {
+  const REMOVED = {
+    posts: 40, messages: 1, stories: 2, files: 5, repliesToFix: 1, participantsKept: 12,
+  }
+
+  async function openReset(user: ReturnType<typeof userEvent.setup>) {
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    await user.click(screen.getByRole('button', { name: `Reset ${COMPLETED.name}` }))
+    return screen.findByTestId('reset-exercise-dialog')
+  }
+
+  beforeEach(() => {
+    mockPreview.mockResolvedValue({ exercise: COMPLETED, removed: REMOVED })
+  })
+
+  it('is offered on staged and completed rows, to an org admin and a planner of it', async () => {
+    const staged: OrgExercise = { exerciseId: 'ex-s', name: 'Staged', status: 'staged', canManage: true }
+    mockList.mockResolvedValue([ARCHIVED, COMPLETED, LIVE, BUILD, staged]
+      .map(row => ({ ...row, canManage: row !== COMPLETED })))
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.getAllByRole('button', { name: /^Reset / }).map(b => b.getAttribute('aria-label')))
+      .toEqual(['Reset Staged'])
+  })
+
+  it('is absent for a controller', async () => {
+    mockList.mockResolvedValue([{ ...COMPLETED, canManage: true }])
+    setStubSession({ role: 'controller', isLead: true })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Reset / })).not.toBeInTheDocument()
+  })
+
+  it('counts first, needs the exact name, then says what went and hands focus back', async () => {
+    const user = userEvent.setup()
+    const after: OrgExercise = { ...COMPLETED, status: 'build', hasRun: true }
+    mockReset.mockResolvedValue({ exercise: after, removed: REMOVED })
+    const dialog = await openReset(user)
+    await waitFor(() => {
+      expect(within(dialog).getByTestId('reset-exercise-preview'))
+        .toHaveTextContent('40 posts, 1 direct message, 2 stories and 5 participant uploads.')
+    })
+    expect(dialog).toHaveTextContent('To keep this run, cancel and select Duplicate instead.')
+
+    const confirm = within(dialog).getByTestId('reset-exercise-confirm')
+    await user.type(within(dialog).getByTestId('reset-exercise-input'), 'coastal surge')
+    expect(confirm).toBeDisabled()
+    await user.clear(within(dialog).getByTestId('reset-exercise-input'))
+    await user.type(within(dialog).getByTestId('reset-exercise-input'), COMPLETED.name)
+    mockList.mockResolvedValue([ARCHIVED, after, LIVE, BUILD])
+    await user.click(confirm)
+
+    expect(await within(dialog).findByTestId('reset-exercise-done')).toHaveTextContent('is back in Build')
+    expect(dialog).toHaveTextContent('1 run sheet reply answered')
+    expect(mockReset).toHaveBeenCalledWith(COMPLETED.exerciseId, COMPLETED.name)
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${COMPLETED.name}` })).toHaveFocus()
+    })
+    expect(screen.queryByRole('button', { name: `Reset ${COMPLETED.name}` })).not.toBeInTheDocument()
+  })
+
+  it('re-resolves the scope when the exercise is the active one', async () => {
+    const user = userEvent.setup()
+    active.id = COMPLETED.exerciseId
+    mockReset.mockResolvedValue({ exercise: { ...COMPLETED, status: 'build' }, removed: REMOVED })
+    const dialog = await openReset(user)
+    await user.type(within(dialog).getByTestId('reset-exercise-input'), COMPLETED.name)
+    await user.click(within(dialog).getByTestId('reset-exercise-confirm'))
+    await within(dialog).findByTestId('reset-exercise-done')
+    expect(refreshScope).toHaveBeenCalledTimes(1)
+  })
+
+  it('still works when the count fails, and a refusal stays in the dialog', async () => {
+    const user = userEvent.setup()
+    mockPreview.mockRejectedValue(new OrgExerciseError('Failed'))
+    mockReset.mockRejectedValue(
+      new OrgExerciseError('Conflict', { status: 409, reason: 'not-resettable' }),
+    )
+    const dialog = await openReset(user)
+    await waitFor(() => {
+      expect(within(dialog).getByTestId('reset-exercise-preview')).toHaveTextContent('could not be counted')
+    })
+    await user.type(within(dialog).getByTestId('reset-exercise-input'), COMPLETED.name)
+    await user.click(within(dialog).getByTestId('reset-exercise-confirm'))
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('The exercise was not reset. Only an exercise that is staged or has ended')
   })
 })
 

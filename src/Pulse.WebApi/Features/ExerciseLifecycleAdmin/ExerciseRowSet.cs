@@ -87,7 +87,19 @@ internal static class ExerciseRowSet
                 .Any(account => account.Id == token.AccountId && account.ExerciseId == exerciseId))
             .ExecuteDeleteAsync(cancellationToken);
 
-        foreach (var type in InDeleteOrder(dbContext.Model))
+        await DeleteAsync(dbContext, exerciseId, only: null, cancellationToken);
+    }
+
+    /// <summary>Deletes every row the exercise has in some of its tables. Runs in the caller's transaction.</summary>
+    /// <param name="dbContext">The context, inside a transaction.</param>
+    /// <param name="exerciseId">The tenant-checked exercise id.</param>
+    /// <param name="only">The tables; <c>null</c> for all of them.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    internal static async Task DeleteAsync(
+        PulseDbContext dbContext, Guid exerciseId, IReadOnlySet<Type>? only, CancellationToken cancellationToken)
+    {
+        foreach (var type in InDeleteOrder(dbContext.Model).Where(type => only?.Contains(type.ClrType) ?? true))
         {
             await (Task)DeleteMethod.MakeGenericMethod(type.ClrType).Invoke(null, [dbContext, exerciseId, cancellationToken])!;
         }

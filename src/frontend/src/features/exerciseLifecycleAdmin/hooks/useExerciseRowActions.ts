@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * React Query 5 mutations behind the org exercise table's row actions
  * (demo-feedback story 22, DF-35): RENAME, ARCHIVE,
- * RESTORE (#580), DELETE (#581) and DUPLICATE (#76).
+ * RESTORE and RESET (#580), DELETE (#581) and DUPLICATE (#76).
  *
  * Both INVALIDATE the org exercise list on success rather than writing the
  * returned row into the cache, for the same reason `useCreateExercise` does: the
@@ -47,9 +47,11 @@
 
 import {
   useMutation,
+  useQuery,
   useQueryClient,
   type QueryClient,
   type UseMutationResult,
+  type UseQueryResult,
 } from '@tanstack/react-query'
 import {
   useOptionalExerciseScopeRefresh,
@@ -66,11 +68,14 @@ import {
   isNotArchivedError,
   isNotCompletedError,
   isNotDeletableError,
+  isNotResettableError,
+  previewOrgExerciseReset,
   renameOrgExercise,
+  resetOrgExercise,
   unarchiveOrgExercise,
   type OrgExerciseError,
 } from '../services/orgExercisesService'
-import type { DuplicateExerciseResult, OrgExercise } from '../types'
+import type { DuplicateExerciseResult, OrgExercise, ResetExerciseResult } from '../types'
 import { ORG_EXERCISES_QUERY_KEY } from './useOrgExercises'
 
 /** What the rename mutation takes. */
@@ -79,7 +84,7 @@ export interface RenameExerciseInput {
   readonly name: string
 }
 
-/** What the delete mutation takes. */
+/** What the delete and reset mutations take. */
 export interface DeleteExerciseInput {
   readonly exerciseId: string
   /** The name the person typed; the server compares it with the one it holds. */
@@ -89,7 +94,8 @@ export interface DeleteExerciseInput {
 /** Re-reads the org list when the server says the row was stale (404 or 409). */
 async function invalidateOnStaleRow(queryClient: QueryClient, error: OrgExerciseError) {
   if (isExerciseNotFoundError(error) || isNotCompletedError(error)
-    || isNotArchivedError(error) || isNotDeletableError(error)) {
+    || isNotArchivedError(error) || isNotDeletableError(error)
+    || isNotResettableError(error)) {
     await queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY })
   }
 }
@@ -243,5 +249,52 @@ export function useDuplicateExercise(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
       ])
     },
+  })
+}
+
+/** Counts what a reset would remove. Read afresh each time the dialog opens. */
+export function useExerciseResetPreview(
+  exerciseId: string,
+  enabled: boolean,
+): UseQueryResult<ResetExerciseResult, OrgExerciseError> {
+  return useQuery<ResetExerciseResult, OrgExerciseError>({
+    queryKey: ['org', 'exercise-reset', exerciseId],
+    queryFn: () => previewOrgExerciseReset(exerciseId),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/**
+ * Takes one exercise back to Build without its run. When it is the active one, everything this
+ * console has read belongs to the run that is gone, so all of it re-reads and the scope re-resolves.
+ */
+export function useResetExercise(): UseMutationResult<
+  ResetExerciseResult,
+  OrgExerciseError,
+  DeleteExerciseInput
+> {
+  const queryClient = useQueryClient()
+  const { activeExerciseId, refreshScope } = useActiveExerciseScope()
+
+  return useMutation<ResetExerciseResult, OrgExerciseError, DeleteExerciseInput>({
+    mutationFn: ({ exerciseId, confirmName }) => resetOrgExercise(exerciseId, confirmName),
+    onSuccess: async (_reset, { exerciseId }) => {
+      if (exerciseId !== activeExerciseId) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
+        ])
+        return
+      }
+      await queryClient.invalidateQueries({
+        // The dialog is still open; its count is of the run that has just gone.
+        predicate: query => query.queryKey[1] !== 'exercise-reset',
+      })
+      await refreshScope?.().catch(() => undefined)
+    },
+    onError: error => invalidateOnStaleRow(queryClient, error),
   })
 }

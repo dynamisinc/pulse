@@ -213,6 +213,14 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('the dialog that resets an exercise', async () => {
+    const user = userEvent.setup()
+    renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')
+    await user.click(await screen.findByRole('button', { name: 'Reset Ridgeline Wildfire TTX' }))
+    expect(await screen.findByText(/412 posts/)).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
   it.each(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'])('evaluator dashboard: %s', async tab => {
     renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
     const button = await screen.findByRole('button', { name: tab })

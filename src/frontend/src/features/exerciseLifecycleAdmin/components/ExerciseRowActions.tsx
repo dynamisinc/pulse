@@ -12,6 +12,7 @@
  *    Archive button at all: it is already archived, and its status cell says so.
  *  - **Restore** only on an ARCHIVED row and only for an org admin, behind
  *    `RestoreExerciseDialog` (#580).
+ *  - **Reset** on a STAGED or COMPLETED row, behind `ResetExerciseDialog` (#580).
  *  - **Duplicate** on every row, in any state, behind `DuplicateExerciseDialog` (#76).
  *  - **Delete** only on a row in BUILD that never ran, behind `DeleteExerciseDialog` (#581), which
  *    types the exercise's name. The row goes with it, so focus moves to the table.
@@ -37,7 +38,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBoxArchive, faCopy, faPen, faRotateLeft, faTrash } from '@fortawesome/free-solid-svg-icons'
+import {
+  faBoxArchive,
+  faClockRotateLeft,
+  faCopy,
+  faPen,
+  faRotateLeft,
+  faTrash,
+} from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { usePermissions } from '@/core/auth'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
@@ -48,8 +56,14 @@ import { DeleteExerciseDialog } from './DeleteExerciseDialog'
 import { DuplicateExerciseDialog } from './DuplicateExerciseDialog'
 import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
+import { ResetExerciseDialog } from './ResetExerciseDialog'
 import { RestoreExerciseDialog } from './RestoreExerciseDialog'
-import { isArchivedStatus, isBuildStatus, isCompletedStatus } from './exerciseRowStatus'
+import {
+  isArchivedStatus,
+  isBuildStatus,
+  isCompletedStatus,
+  isResettableStatus,
+} from './exerciseRowStatus'
 import type { OrgExercise } from '../types'
 
 /** The visible reason a non-completed exercise cannot be archived (story 22 AC, verbatim). */
@@ -70,7 +84,9 @@ export interface ExerciseRowActionsProps {
 
 /** One row's actions and the dialogs they open. See the module header. */
 export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsProps) {
-  const [open, setOpen] = useState<'rename' | 'duplicate' | 'archive' | 'restore' | 'delete' | null>(null)
+  const [open, setOpen] = useState<
+    'rename' | 'duplicate' | 'archive' | 'restore' | 'reset' | 'delete' | null
+  >(null)
   // Set by a successful archive or restore; consumed once the row reads the status it waits for.
   const [focusRenameOnceArchived, setFocusRenameOnceArchived] = useState<boolean | null>(null)
   // Set when the delete or restore dialog closes: a refusal re-reads the row, which can take the button with it.
@@ -88,6 +104,8 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const canDuplicate = manages && permissions.can('duplicateExercise')
   const canArchive = manages && permissions.can('archiveExercise')
   const canRestore = manages && permissions.can('unarchiveExercise')
+  const canReset = manages && permissions.can('resetExercise')
+    && isResettableStatus(exercise.status)
   const canDelete = manages && permissions.can('deleteExercise')
     && isBuildStatus(exercise.status) && exercise.hasRun === false
   const archived = isArchivedStatus(exercise.status)
@@ -199,6 +217,19 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
         </CobraSecondaryButton>
       )}
 
+      {canReset && (
+        <CobraSecondaryButton
+          type="button"
+          size="small"
+          startIcon={<FontAwesomeIcon icon={faClockRotateLeft} aria-hidden="true" />}
+          onClick={() => setOpen('reset')}
+          aria-label={`Reset ${exercise.name}`}
+          sx={ACTION_BUTTON_SX}
+        >
+          Reset
+        </CobraSecondaryButton>
+      )}
+
       {/* Only before a first run: after one, archiving is the way to put an exercise away. */}
       {canDelete && (
         <CobraSecondaryButton
@@ -213,6 +244,16 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
         </CobraSecondaryButton>
       )}
 
+      {open === 'reset' && (
+        <ResetExerciseDialog
+          exercise={exercise}
+          onClose={wasReset => {
+            // The Reset button left with the old state.
+            if (wasReset) setFocusRenameOnceArchived(false)
+            setOpen(null)
+          }}
+        />
+      )}
       {open === 'delete' && (
         <DeleteExerciseDialog
           exercise={exercise}
