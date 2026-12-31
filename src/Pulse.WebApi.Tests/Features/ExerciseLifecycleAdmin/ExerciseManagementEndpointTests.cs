@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Tests.Data;
@@ -302,6 +303,78 @@ public sealed class ExerciseManagementEndpointTests
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         using var body = JsonDocument.Parse(await again.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("reason").GetString().Should().Be("not-archived");
+    }
+
+    /// <summary>#580: history nobody on the staff wrote, or that cannot be read, never makes an ended exercise editable.</summary>
+    [RequiresDockerTheory]
+    [InlineData("participant", """{"from":"build","to":"archived","storedStatusBefore":"build"}""", "completed")]
+    [InlineData("staff", """{"from":"build","to":"archived"}""", "build")]
+    [InlineData("staff", "not json", "completed")]
+    public async Task Unarchive_BelievesOnlyAStaffRecordItCanRead(string sessionKind, string payload, string expected)
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        var session = Guid.NewGuid();
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.Sessions.Add(new Session
+            {
+                Id = session,
+                TokenHash = $"h-{session:N}",
+                RefreshTokenHash = $"r-{session:N}",
+                Kind = sessionKind,
+                ExerciseId = world.OwnExercise.Id,
+                PrincipalId = Guid.NewGuid().ToString(),
+                Role = sessionKind == "staff" ? "planner" : "participant",
+                ActingHumanId = Guid.NewGuid().ToString(),
+                IssuedAt = DateTimeOffset.UtcNow.AddHours(-2),
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(-1),
+                RefreshExpiresAt = DateTimeOffset.UtcNow.AddHours(-1),
+            });
+            seed.TelemetryEvents.Add(new TelemetryEvent
+            {
+                EventId = Guid.NewGuid().ToString(),
+                SchemaVersion = "v0",
+                ExerciseId = world.OwnExercise.Id,
+                EventType = "exercise.lifecycle.transitioned",
+                Channel = "system",
+                Actor = new TelemetryActor { Kind = "system", SessionId = session.ToString() },
+                WallClockTime = DateTimeOffset.UtcNow.AddYears(1),
+                ScenarioTime = DateTimeOffset.UtcNow,
+                TimeZone = "UTC",
+                Payload = payload,
+                EmittedAt = DateTimeOffset.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var restored = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+
+        (await restored.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be(expected);
+    }
+
+    /// <summary>#580: of overlapping restores one happens and is recorded once; the others are told it is not archived.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_Overlapping_HappensOnce()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 6).Select(_ => client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null)));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(5);
+        await using var read = _fixture.CreateContext();
+        (await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(e => e.ExerciseId == world.OwnExercise.Id
+                && (e.EventType == "exercise.unarchived" || e.EventType == "exercise.lifecycle.transitioned")))
+            .Should().Be(2, "one of each, from the one restore that happened");
     }
 
     /// <summary>#580: only an org admin restores; a planner who may archive may not, and another customer's id is a 404.</summary>

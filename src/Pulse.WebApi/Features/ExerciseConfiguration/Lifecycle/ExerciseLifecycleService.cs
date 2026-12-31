@@ -184,7 +184,10 @@ public sealed class ExerciseLifecycleResult
 /// </remarks>
 public sealed partial class ExerciseLifecycleService
 {
-    private const string TransitionedEventType = "exercise.lifecycle.transitioned";
+    /// <summary>The audit event of one transition. Server-written only (<c>ServerOwnedTelemetryEventTypes</c>).</summary>
+    internal const string TransitionedEventType = "exercise.lifecycle.transitioned";
+
+    private const string StaffSessionKind = "staff";
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
 
@@ -404,29 +407,62 @@ public sealed partial class ExerciseLifecycleService
     /// The state the last archive left, from its own transition event. Without one that says <c>build</c> the answer is
     /// <c>completed</c>: the ordinary case, and the one where nothing can be edited or run.
     /// </summary>
+    /// <remarks>
+    /// The event type is refused at the HTTP telemetry route, but rows written before it was could have come from any
+    /// session. The server has always stamped the session on them, so only one from a staff session is believed.
+    /// </remarks>
     private async Task<string> ReadArchivedFromAsync(Guid exerciseId, CancellationToken cancellationToken)
     {
         // org-scope-exempt(TenantChecked): the exercise was loaded inside the caller's own organization just above.
-        var payloads = await _dbContext.TelemetryEvents
+        var moves = await _dbContext.TelemetryEvents
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType)
             .OrderByDescending(e => e.WallClockTime)
-            .Select(e => e.Payload)
+            .Select(e => new { e.Payload, e.Actor.SessionId })
             .ToListAsync(cancellationToken);
 
-        foreach (var payload in payloads)
+        foreach (var move in moves)
         {
-            var move = string.IsNullOrEmpty(payload) ? null : JsonSerializer.Deserialize<LifecycleTransitionPayload>(payload);
-            if (move?.To == ExerciseLifecycleStates.Archived)
+            var (from, to) = ReadMove(move.Payload);
+            if (to == ExerciseLifecycleStates.Archived
+                && Guid.TryParse(move.SessionId, out var sessionId)
+                && await _dbContext.Sessions.AnyAsync(s => s.Id == sessionId && s.Kind == StaffSessionKind, cancellationToken))
             {
-                return move.From == ExerciseLifecycleStates.Build
+                return from == ExerciseLifecycleStates.Build
                     ? ExerciseLifecycleStates.Build
                     : ExerciseLifecycleStates.Completed;
             }
         }
 
         return ExerciseLifecycleStates.Completed;
+    }
+
+    /// <summary>
+    /// The two states of a stored transition. Read leniently: older payloads carry fewer fields, and history that cannot be
+    /// read must not stop a restore.
+    /// </summary>
+    private static (string? From, string? To) ReadMove(string? payload)
+    {
+        if (string.IsNullOrEmpty(payload))
+        {
+            return default;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                ? (Text(document.RootElement, "from"), Text(document.RootElement, "to"))
+                : default;
+        }
+        catch (JsonException)
+        {
+            return default;
+        }
+
+        static string? Text(JsonElement move, string name) =>
+            move.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     }
 
     /// <summary>
@@ -557,8 +593,25 @@ public sealed partial class ExerciseLifecycleService
             EmittedAt = now,
         });
 
-        // ONE unit of work: the status change and its audit event commit together or not at all.
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // ONE unit of work: the status change and its audit event commit together or not at all. The move is claimed on
+        // the state it was judged from, so of two overlapping moves only one happens and only one is recorded.
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var claimed = await _dbContext.Exercises
+                .InOrganization(exercise.OrganizationId)
+                .Where(e => e.Id == exerciseId && e.Status == storedBefore)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, target), cancellationToken);
+            if (claimed != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
+                return ExerciseLifecycleResult.TransitionNotAllowed(
+                    "The exercise changed state while this was being saved. Refresh and try again.");
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         // #390: ONLY after a successful commit (every refusal returned above, and a failed save threw). Best effort.
         await NotifyTransitionedAsync(exercise, from);

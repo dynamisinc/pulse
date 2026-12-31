@@ -509,10 +509,17 @@ describe('Restore', () => {
     await screen.findByTestId('org-exercise-table')
 
     await user.click(screen.getByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+    mockList.mockResolvedValue([{ ...ARCHIVED, status: 'completed' }])
     await user.click(await screen.findByTestId('restore-exercise-confirm'))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('It is not archived any more.')
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
+
+    // The re-read takes the Restore button away, so closing hands focus to one that is still there.
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${ARCHIVED.name}` })).toHaveFocus()
+    })
   })
 
   it('is offered only to an org admin, and only on an archived row', async () => {

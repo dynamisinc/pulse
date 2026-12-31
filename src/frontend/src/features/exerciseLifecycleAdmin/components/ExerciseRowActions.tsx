@@ -71,7 +71,7 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const [open, setOpen] = useState<'rename' | 'archive' | 'restore' | 'delete' | null>(null)
   // Set by a successful archive or restore; consumed once the row reads the status it waits for.
   const [focusRenameOnceArchived, setFocusRenameOnceArchived] = useState<boolean | null>(null)
-  // Set when the delete dialog closes: a refusal re-reads the row, which can take the button with it.
+  // Set when the delete or restore dialog closes: a refusal re-reads the row, which can take the button with it.
   const [checkFocus, setCheckFocus] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
   const renameRef = useRef<HTMLButtonElement>(null)
@@ -213,7 +213,10 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
       {open === 'restore' && (
         <RestoreExerciseDialog
           exercise={exercise}
-          onClose={() => setOpen(null)}
+          onClose={() => {
+            setCheckFocus(true)
+            setOpen(null)
+          }}
           onRestored={() => {
             setFocusRenameOnceArchived(false)
             setOpen(null)
