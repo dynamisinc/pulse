@@ -106,7 +106,9 @@ describe('StaffWorkAccountPage', () => {
     mockPost.mockResolvedValueOnce(CHOICE).mockResolvedValueOnce(ENVELOPE)
     renderPage()
 
-    expect(await screen.findByRole('heading', { name: 'Choose an organization' })).toHaveFocus()
+    // The heading takes focus in an effect, which can run just after it appears.
+    const heading = await screen.findByRole('heading', { name: 'Choose an organization' })
+    await waitFor(() => expect(heading).toHaveFocus())
     await userEvent.click(screen.getByRole('button', { name: 'Lakeside' }))
 
     await waitFor(() => expect(completeSignIn).toHaveBeenCalledTimes(1))
