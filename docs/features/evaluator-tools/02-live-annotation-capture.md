@@ -16,7 +16,7 @@ string and are lost on reload.
 
 **This slice (approved scope).** An evaluator picks a post or a moment on the live Timeline tab,
 writes a short note, and sees it on the timeline with author and scenario time. **Adding and viewing
-only.** A mistaken note cannot be edited or deleted; it stays visible until the demo reset archives it.
+only.** A mistaken note cannot be edited or deleted; it stays visible until a demo reset archives it or an admin Reset removes it.
 The admin **Reset** (exercise-build-golive/07, #580) hard-deletes the exercise's notes, archived ones
 included, as records of the run (Tom, 31 Dec 2026). Its preview counts them for the planner or org admin,
 a number only, never the text or author. The count is kept out of the `exercise.reset` telemetry event (B7).
@@ -211,7 +211,8 @@ Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
 - `ExerciseDeleteEndpointTests.Delete_AnExerciseThatNeverRan_RemovesEverythingInIt_AndNothingOfAnother` (notes written
   in build go with the deleted exercise despite the Restrict key; another exercise's stay, #1137)
 - `ExerciseResetEndpointTests.Reset_ClearsTheRun_AndKeepsWhatWasPreparedAndThePeople` (a reset clears the exercise's
-  notes, archived ones included, as records of the run; another exercise keeps its own. Tom, 31 Dec 2026; #580)
+  notes, archived ones included, as records of the run; another exercise keeps its own. Tom, 31 Dec 2026; #580.
+  Its preview counts the live notes, and its `exercise.reset` telemetry has no note count, B7)
 - `EvaluatorNoteLeakageSqlTests.NoParticipantFeedThreadOrEndpoint_ShowsAnythingOfANote` (B7)
 - `EvaluatorNoteLeakageSqlTests.SavingANote_SendsNoSignalRMessage_WritesNoTelemetry_AndPostRemovedIsUnchanged` (B7)
 - `EvaluatorNoteLeakageSqlTests.TheTimeline_ShowsNoNoteToAController_AndRefusesAParticipant` (B7; also the planner's 403)

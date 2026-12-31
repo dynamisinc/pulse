@@ -158,7 +158,8 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
                   {preview.data !== undefined
                     ? `${removedText(preview.data.removed)}.`
                     : preview.isError
-                      ? 'everything posted during the run. It could not be counted just now.'
+                      ? 'everything posted during the run, and evaluators’ notes. It could not be '
+                        + 'counted just now.'
                       : 'Counting…'}
                 </span>
               </li>
@@ -173,7 +174,7 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
             <Typography component="div" sx={TEXT_SX}>
               <strong>To keep this run, cancel and select Duplicate instead.</strong>
               {hasEnded && ' If you only need its record, export the posts first and have a controller '
-                + 'print the exercise report.'}
+                + 'print the exercise report. Neither includes evaluators’ notes.'}
             </Typography>
             <CobraTextField
               id={inputId}

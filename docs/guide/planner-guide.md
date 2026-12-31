@@ -186,6 +186,7 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 [duplicate the exercise](#duplicating-an-exercise) instead and run the copy.
 
 1. If the exercise has run, export its posts and ask a controller to print the exercise report. A reset removes both.
+   Neither includes evaluators' notes, which the reset removes too.
 2. In the exercise's row, select **Reset**. The button is there while the exercise is **Staged** or **Completed**, for
    an organization administrator or a planner of that exercise.
 3. In **Reset the exercise?**, read what will be removed, type the exercise's name exactly as shown, and select
