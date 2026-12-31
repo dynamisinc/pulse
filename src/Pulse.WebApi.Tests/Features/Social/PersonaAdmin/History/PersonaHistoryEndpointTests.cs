@@ -14,9 +14,11 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Data;
 using Pulse.Core.Features.Generation.Models;
 using Pulse.Core.Features.Generation.Services;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Ops.OrgAdminSeed;
 using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Features.Social.Engagement;
@@ -700,7 +702,10 @@ public sealed class PersonaHistoryEndpointTests
     private async Task<List<TelemetryEvent>> ReadTelemetryAsync(Guid exerciseId)
     {
         await using var read = _fixture.CreateContext();
-        return await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking().Where(e => e.ExerciseId == exerciseId).ToListAsync();
+        // The first host start of a test run seeds a development org admin, with an event in each existing exercise.
+        return await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => e.ExerciseId == exerciseId && e.EventType != OrgAdminSeedService.SeededEventType)
+            .ToListAsync();
     }
 
     private async Task<Guid> SeedPostAsync(Guid exerciseId, Guid personaId, DateTimeOffset scenarioTime, bool setup, bool deleted = false)

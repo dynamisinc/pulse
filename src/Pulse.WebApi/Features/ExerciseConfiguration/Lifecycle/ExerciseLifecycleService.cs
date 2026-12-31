@@ -802,7 +802,7 @@ public sealed partial class ExerciseLifecycleService
             {
                 _clock.SetElapsed(exerciseId, TimeSpan.FromSeconds(seconds));
             }
-            else if (!_clock.IsFrozen(exerciseId))
+            else if (_clock is IExerciseClock clock && !clock.IsFrozen(exerciseId))
             {
                 _clock.SetElapsed(exerciseId, elapsed - (DateTimeOffset.UtcNow - transition.WallClockTime));
             }
