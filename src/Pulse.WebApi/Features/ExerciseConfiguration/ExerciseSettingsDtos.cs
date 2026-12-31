@@ -114,6 +114,14 @@ public sealed class ExerciseSettingsDto
     [JsonPropertyName("brandOnSurface")]
     public string? BrandOnSurface { get; init; }
 
+    /// <summary>The id of the sign-in page logo, or <c>null</c> for none. Send it back to keep the logo.</summary>
+    [JsonPropertyName("brandLogoMediaId")]
+    public string? BrandLogoMediaId { get; init; }
+
+    /// <summary>A read URL for the logo; <c>null</c> when there is none or storage cannot be reached.</summary>
+    [JsonPropertyName("brandLogoUrl")]
+    public string? BrandLogoUrl { get; init; }
+
     /// <summary>
     /// The per-outlet display names keyed by outlet/channel id (COR-030 theming). Always present; empty when
     /// not configured. Stored as an opaque JSON object the channel epics (E3–E6) read — no participant
@@ -127,8 +135,9 @@ public sealed class ExerciseSettingsDto
     /// channel catalog and deserializing the stored outlet-name blob.
     /// </summary>
     /// <param name="exercise">The exercise row the server resolved for the caller.</param>
+    /// <param name="brandLogoUrl">The signed read URL of the logo, when there is one.</param>
     /// <returns>The settings response body.</returns>
-    public static ExerciseSettingsDto FromExercise(Exercise exercise)
+    public static ExerciseSettingsDto FromExercise(Exercise exercise, string? brandLogoUrl = null)
     {
         ArgumentNullException.ThrowIfNull(exercise);
 
@@ -157,6 +166,8 @@ public sealed class ExerciseSettingsDto
             BrandAccent = exercise.BrandAccent,
             BrandSurface = exercise.BrandSurface,
             BrandOnSurface = exercise.BrandOnSurface,
+            BrandLogoMediaId = exercise.BrandLogoMediaId?.ToString(),
+            BrandLogoUrl = brandLogoUrl,
             OutletNames = OutletNameMap.Deserialize(exercise.OutletNamesJson),
         };
     }
@@ -247,6 +258,13 @@ public sealed class UpdateExerciseSettingsRequest
     /// <summary>The brand on-surface color as a CSS hex string. Optional; malformed is a 400.</summary>
     [JsonPropertyName("brandOnSurface")]
     public string? BrandOnSurface { get; init; }
+
+    /// <summary>
+    /// The sign-in page logo: the id of an image uploaded to this exercise. Optional; <c>null</c> removes it. Anything else
+    /// is a 400.
+    /// </summary>
+    [JsonPropertyName("brandLogoMediaId")]
+    public string? BrandLogoMediaId { get; init; }
 
     /// <summary>
     /// Per-outlet display names keyed by outlet/channel id. Optional; <c>null</c>/absent clears them. Keys

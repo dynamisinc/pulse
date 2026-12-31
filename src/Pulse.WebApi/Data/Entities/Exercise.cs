@@ -208,6 +208,14 @@ public sealed class Exercise : IOrganizationOwned
     public string? BrandOnSurface { get; set; }
 
     /// <summary>
+    /// The logo participants see on this exercise's sign-in pages: an image <see cref="MediaAsset"/> of this exercise, or
+    /// <c>null</c> for none. No foreign key: the asset already refers to its exercise, and a key back would be a cycle.
+    /// The settings write checks it, and every read finds the asset through the exercise-scoped filter, so an id that
+    /// names nothing usable shows no logo.
+    /// </summary>
+    public Guid? BrandLogoMediaId { get; set; }
+
+    /// <summary>
     /// The per-outlet display names (COR-030 theming: "portal branding, outlet names") as an opaque JSON
     /// object keyed by outlet/channel id — stored, never parsed by this story. Nullable; the per-surface skin
     /// implementation belongs to the channel epics (E3–E6), which read this column rather than adding one.

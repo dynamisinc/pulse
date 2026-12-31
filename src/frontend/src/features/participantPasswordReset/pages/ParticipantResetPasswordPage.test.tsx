@@ -6,6 +6,7 @@
  */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,9 +33,11 @@ function renderPage(options: { hash?: string | null; state?: unknown } = {}) {
   const { hash = '#token=abc123', state } = options
   window.history.replaceState(null, '', `/reset${hash ?? ''}`)
   return render(
-    <MemoryRouter initialEntries={[{ pathname: '/reset', state }]}>
-      <ParticipantResetPasswordPage />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[{ pathname: '/reset', state }]}>
+        <ParticipantResetPasswordPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 

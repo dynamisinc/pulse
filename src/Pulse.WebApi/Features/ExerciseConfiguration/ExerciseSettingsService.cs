@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseConfiguration.Branding;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Social;
 
@@ -328,6 +329,33 @@ public static partial class ExerciseSettingsFieldRules
         return true;
     }
 
+    /// <summary>The 400 reason for a logo that is not an image of this exercise. It never says whether the id exists elsewhere.</summary>
+    public const string LogoNotUsableMessage = "brandLogoMediaId does not name an image in this exercise.";
+
+    /// <summary>Parses the OPTIONAL logo id; an absent/blank value clears the setting. Whether it is usable is checked later.</summary>
+    /// <param name="raw">The raw id from the request body.</param>
+    /// <param name="mediaId">The id, or <c>null</c> to clear it.</param>
+    /// <param name="error">A human-readable reason on failure.</param>
+    /// <returns><c>true</c> when the id is well formed or absent.</returns>
+    public static bool TryNormalizeLogo(string? raw, out Guid? mediaId, [NotNullWhen(false)] out string? error)
+    {
+        mediaId = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(raw, out var parsed) || parsed == Guid.Empty)
+        {
+            error = LogoNotUsableMessage;
+            return false;
+        }
+
+        mediaId = parsed;
+        return true;
+    }
+
     private static bool TryNormalizeRequiredText(
         string? raw,
         string field,
@@ -534,23 +562,28 @@ public sealed class ExerciseSettingsService
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
+    private readonly SignInBrandingService _branding;
 
     /// <summary>Creates the service over persistence, the resolved scope, and the staff-session seam.</summary>
     /// <param name="dbContext">The persistence context settings are read and written through.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope — the ONLY source of "which exercise".</param>
     /// <param name="currentStaffSession">Identifies the acting staff human for the XC-004 event.</param>
+    /// <param name="branding">Checks and signs the sign-in page logo.</param>
     public ExerciseSettingsService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
-        ICurrentStaffSessionAccessor currentStaffSession)
+        ICurrentStaffSessionAccessor currentStaffSession,
+        SignInBrandingService branding)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(currentStaffSession);
+        ArgumentNullException.ThrowIfNull(branding);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _currentStaffSession = currentStaffSession;
+        _branding = branding;
     }
 
     /// <summary>Reads the resolved exercise's COR-030 settings. Fails closed on an unresolved scope.</summary>
@@ -571,7 +604,7 @@ public sealed class ExerciseSettingsService
 
         return exercise is null
             ? ExerciseSettingsResult.NotFound()
-            : ExerciseSettingsResult.Ok(ExerciseSettingsDto.FromExercise(exercise));
+            : await OkAsync(exercise, cancellationToken);
     }
 
     /// <summary>
@@ -605,6 +638,14 @@ public sealed class ExerciseSettingsService
         if (exercise is null)
         {
             return ExerciseSettingsResult.NotFound();
+        }
+
+        // Only a new logo is checked: one whose file has since been lost must not block saving everything else.
+        if (validated.BrandLogoMediaId is { } logo
+            && logo != exercise.BrandLogoMediaId
+            && !await _branding.IsUsableLogoAsync(logo, cancellationToken))
+        {
+            return ExerciseSettingsResult.Invalid(ExerciseSettingsFieldRules.LogoNotUsableMessage);
         }
 
         Apply(validated, exercise);
@@ -649,8 +690,12 @@ public sealed class ExerciseSettingsService
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        return ExerciseSettingsResult.Ok(ExerciseSettingsDto.FromExercise(exercise));
+        return await OkAsync(exercise, cancellationToken);
     }
+
+    private async Task<ExerciseSettingsResult> OkAsync(Exercise exercise, CancellationToken cancellationToken) =>
+        ExerciseSettingsResult.Ok(ExerciseSettingsDto.FromExercise(
+            exercise, await _branding.SignLogoAsync(exercise.BrandLogoMediaId, cancellationToken)));
 
     /// <summary>The fail-closed scope check: an unset scope collapses to <see cref="Guid.Empty"/> and is refused.</summary>
     private bool TryResolveScope(out Guid exerciseId)
@@ -684,6 +729,7 @@ public sealed class ExerciseSettingsService
             !ExerciseSettingsFieldRules.TryNormalizeColor(request.BrandAccent, "brandAccent", out var brandAccent, out error) ||
             !ExerciseSettingsFieldRules.TryNormalizeColor(request.BrandSurface, "brandSurface", out var brandSurface, out error) ||
             !ExerciseSettingsFieldRules.TryNormalizeColor(request.BrandOnSurface, "brandOnSurface", out var brandOnSurface, out error) ||
+            !ExerciseSettingsFieldRules.TryNormalizeLogo(request.BrandLogoMediaId, out var brandLogoMediaId, out error) ||
             !ExerciseSettingsFieldRules.TryNormalizeOutletNames(request.OutletNames, out var outletNames, out error))
         {
             return false;
@@ -723,6 +769,7 @@ public sealed class ExerciseSettingsService
             BrandAccent = brandAccent,
             BrandSurface = brandSurface,
             BrandOnSurface = brandOnSurface,
+            BrandLogoMediaId = brandLogoMediaId,
             OutletNamesJson = OutletNameMap.Serialize(outletNames),
         };
 
@@ -746,6 +793,7 @@ public sealed class ExerciseSettingsService
         exercise.BrandAccent = validated.BrandAccent;
         exercise.BrandSurface = validated.BrandSurface;
         exercise.BrandOnSurface = validated.BrandOnSurface;
+        exercise.BrandLogoMediaId = validated.BrandLogoMediaId;
         exercise.OutletNamesJson = validated.OutletNamesJson;
     }
 
@@ -777,6 +825,8 @@ public sealed class ExerciseSettingsService
         public string? BrandSurface { get; init; }
 
         public string? BrandOnSurface { get; init; }
+
+        public Guid? BrandLogoMediaId { get; init; }
 
         public string? OutletNamesJson { get; init; }
     }

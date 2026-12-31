@@ -34,10 +34,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleCheck,
-  faTowerBroadcast,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { LOGIN_PATH } from '@/features/app-shell/constants'
+import { SignInFrame } from '@/features/login/branding/SignInFrame'
 import styles from '@/features/login/pages/ParticipantSignInPage.module.css'
 import {
   PARTICIPANT_INVALID_TOKEN_CODE,
@@ -258,15 +258,9 @@ export function ParticipantResetPasswordPage() {
   }
 
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <div className={styles.brandRow}>
-          <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden className={styles.brandIcon} />
-          <span className={styles.brandLabel}>Pulse</span>
-        </div>
-        {content}
-      </div>
-    </main>
+    <SignInFrame classes={styles}>
+      {content}
+    </SignInFrame>
   )
 }
 

@@ -5,9 +5,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration;
+using Pulse.WebApi.Features.ExerciseConfiguration.Branding;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
@@ -258,15 +260,19 @@ public sealed class ExerciseSettingsServiceTests
             .Should().Be(0);
     }
 
-    private static ExerciseSettingsService CreateService(PulseDbContext context, Guid? currentExerciseId) =>
-        new(
+    private static ExerciseSettingsService CreateService(PulseDbContext context, Guid? currentExerciseId)
+    {
+        var scope = new ExerciseContext { CurrentExerciseId = currentExerciseId };
+        return new(
             context,
-            new ExerciseContext { CurrentExerciseId = currentExerciseId },
+            scope,
             new StubCurrentStaffSessionAccessor(new CurrentStaffSession
             {
                 SessionId = Guid.NewGuid(),
                 StaffUserId = Guid.NewGuid(),
-            }));
+            }),
+            new SignInBrandingService(context, scope, NullLogger<SignInBrandingService>.Instance));
+    }
 
     private async Task SeedAsync(Guid exerciseId, Action<Exercise>? configure = null)
     {

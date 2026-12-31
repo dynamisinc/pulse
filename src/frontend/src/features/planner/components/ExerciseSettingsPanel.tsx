@@ -163,9 +163,12 @@ import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/them
 import CobraStyles from '@/theme/CobraStyles'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
+import { ImageField } from '@/features/controller/portalSetup/ImageField'
+import { ColorField } from './ColorField'
 import { FieldGrid } from './FieldGrid'
 import { MissingOutletNote } from './MissingOutletNote'
 import { PanelSaveBar } from './PanelSaveBar'
+import { SignInPreview } from './SignInPreview'
 import {
   CLEAN_EXERCISE_SETTINGS_STATUS,
   EXERCISE_SETTINGS_SECTION_META,
@@ -214,6 +217,8 @@ interface ExerciseSettingsFormValues {
   readonly brandAccent: string
   readonly brandSurface: string
   readonly brandOnSurface: string
+  /** The logo's media id, with the read URL its thumbnail and the preview use (never sent). */
+  readonly brandLogo: { readonly mediaId: string | null; readonly url: string | null }
   /** Keyed by outlet id; a blank value means "not configured". */
   readonly outletNames: Readonly<Record<string, string>>
 }
@@ -243,6 +248,7 @@ const FIELD_SECTIONS: Readonly<
   brandAccent: 'theming',
   brandSurface: 'theming',
   brandOnSurface: 'theming',
+  brandLogo: 'theming',
   outletNames: 'theming',
 }
 
@@ -353,6 +359,7 @@ function toFormValues(settings: ExerciseSettings): ExerciseSettingsFormValues {
     brandAccent: toText(settings.brandAccent),
     brandSurface: toText(settings.brandSurface),
     brandOnSurface: toText(settings.brandOnSurface),
+    brandLogo: { mediaId: settings.brandLogoMediaId, url: settings.brandLogoUrl },
     outletNames,
   }
 }
@@ -400,6 +407,7 @@ function toUpdate(
     brandAccent: fromText(values.brandAccent),
     brandSurface: fromText(values.brandSurface),
     brandOnSurface: fromText(values.brandOnSurface),
+    brandLogoMediaId: values.brandLogo.mediaId,
     outletNames,
   }
 }
@@ -537,6 +545,10 @@ function validate(values: ExerciseSettingsFormValues, settings: ExerciseSettings
 function friendlyErrorMessage(error: ExerciseSettingsError, verb: 'loaded' | 'saved'): string {
   switch (error.status) {
     case 400:
+      if (error.serverMessage?.includes('brandLogoMediaId')) {
+        return 'These settings were not saved because the logo can no longer be used. '
+          + 'Upload it again, or remove it.'
+      }
       return error.serverMessage
         ? `These settings were not saved: ${error.serverMessage}`
         : 'These settings were rejected and nothing was saved. Check the fields and try again.'
@@ -644,6 +656,7 @@ function ExerciseSettingsForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (uploadingLogo) return
     const found = validate(values, settings)
     setErrors(found)
     const failing = sectionsWithErrors(found)
@@ -667,6 +680,8 @@ function ExerciseSettingsForm({
     save.reset()
   }
 
+  // A save during an upload would send the old logo.
+  const [uploadingLogo, setUploadingLogo] = useState(false)
   const disabled = save.isPending
   const hasClientErrors = Object.keys(errors).length > 0
   const extraOutletKeys = Object.keys(values.outletNames).filter(
@@ -876,41 +891,69 @@ function ExerciseSettingsForm({
               slotProps={{ htmlInput: { maxLength: MAX_BRAND_NAME_LENGTH } }}
               sx={{ gridColumn: '1 / -1' }}
             />
-            <CobraTextField
+            <ColorField
               {...textFieldProps(
                 'brandPrimary',
                 'Main brand color. Hex, for example #2b5f75. Blank uses the standard color.',
               )}
               label="Primary color"
               value={values.brandPrimary}
-              onChange={event => setField('brandPrimary', event.target.value)}
+              onValueChange={value => setField('brandPrimary', value)}
             />
-            <CobraTextField
+            <ColorField
               {...textFieldProps(
                 'brandAccent',
                 'Buttons and links. Hex, for example #c05621. Blank uses the standard color.',
               )}
               label="Accent color"
               value={values.brandAccent}
-              onChange={event => setField('brandAccent', event.target.value)}
+              onValueChange={value => setField('brandAccent', value)}
             />
-            <CobraTextField
+            <ColorField
               {...textFieldProps(
                 'brandSurface',
                 'Page background. Hex, for example #f7f7f5. Blank uses the standard color.',
               )}
               label="Surface color"
               value={values.brandSurface}
-              onChange={event => setField('brandSurface', event.target.value)}
+              onValueChange={value => setField('brandSurface', value)}
             />
-            <CobraTextField
+            <ColorField
               {...textFieldProps(
                 'brandOnSurface',
                 'Text on that background. Hex, for example #1c1c1c. Blank uses the standard color.',
               )}
               label="On-surface color"
               value={values.brandOnSurface}
-              onChange={event => setField('brandOnSurface', event.target.value)}
+              onValueChange={value => setField('brandOnSurface', value)}
+            />
+          </FieldGrid>
+
+          <SectionHeading text="Sign-in page" />
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
+            Participants see the logo, brand name and colors above before they sign in. The card
+            stays white, so choose a logo that shows up on white. Leave everything blank to keep
+            the standard page.
+          </Typography>
+          <FieldGrid minColumnWidth={300}>
+            <ImageField
+              label="Logo"
+              testId="exercise-logo"
+              mediaId={values.brandLogo.mediaId}
+              url={values.brandLogo.url}
+              alt="Current logo"
+              onChange={(mediaId, url) => setField('brandLogo', { mediaId, url })}
+              onBusyChange={setUploadingLogo}
+            />
+            <SignInPreview
+              exerciseName={values.participantName.trim()}
+              branding={{
+                name: fromText(values.brandName),
+                logoUrl: values.brandLogo.url,
+                primary: fromText(values.brandPrimary),
+                accent: fromText(values.brandAccent),
+                surface: fromText(values.brandSurface),
+              }}
             />
           </FieldGrid>
 
@@ -974,7 +1017,7 @@ function ExerciseSettingsForm({
         >
           <CobraPrimaryButton
             type="submit"
-            disabled={disabled}
+            disabled={disabled || uploadingLogo}
             startIcon={
               save.isPending
                 ? <CircularProgress size={16} color="inherit" aria-hidden="true" />
@@ -986,7 +1029,7 @@ function ExerciseSettingsForm({
           <CobraSecondaryButton
             type="button"
             onClick={handleRevert}
-            disabled={disabled}
+            disabled={disabled || uploadingLogo}
             startIcon={<FontAwesomeIcon icon={faRotateLeft} />}
           >
             Revert changes

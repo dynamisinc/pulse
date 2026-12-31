@@ -41,8 +41,8 @@
 }
 
 .input:focus-visible {
-  border-color: #2b5f75;
-  outline: 2px solid #2b5f75;
+  border-color: var(--signin-ink, #2b5f75);
+  outline: 2px solid var(--signin-ink, #2b5f75);
   outline-offset: 1px;
 }
 
@@ -84,7 +84,7 @@
   border: none;
   border-radius: 8px;
   background: none;
-  color: #2b5f75;
+  color: var(--signin-ink, #2b5f75);
   font: inherit;
   font-size: 16px;
   font-weight: 600;
