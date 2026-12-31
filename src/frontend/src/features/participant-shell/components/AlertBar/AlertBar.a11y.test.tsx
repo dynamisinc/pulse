@@ -60,7 +60,7 @@ afterEach(() => {
 
 describe('AlertBar: prefers-reduced-motion stops ticker rotation', () => {
   const two = [
-    makeAlert({ id: 'a1', severity: 'info', message: 'First alert message.' }),
+    makeAlert({ id: 'a1', severity: 'advisory', message: 'First alert message.' }),
     makeAlert({ id: 'a2', severity: 'advisory', message: 'Second alert message.' }),
   ]
   beforeEach(() => vi.useFakeTimers())
@@ -170,7 +170,7 @@ describe('AlertBar: held (inert, not rotating) while a pause overlay is up', () 
     vi.useFakeTimers()
     stubMatchMedia(false)
     mockUseAlerts.mockReturnValue([
-      makeAlert({ id: 'a1', severity: 'info', message: 'First alert message.' }),
+      makeAlert({ id: 'a1', severity: 'advisory', message: 'First alert message.' }),
       makeAlert({ id: 'a2', severity: 'advisory', message: 'Second alert message.' }),
     ])
     render(<AlertBar />)

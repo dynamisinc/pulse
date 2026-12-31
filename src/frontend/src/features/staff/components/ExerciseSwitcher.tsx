@@ -79,6 +79,8 @@ import CobraStyles from '@/theme/CobraStyles'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useStaffAssignments } from '../hooks/useStaffAssignments'
 import { useSetActiveExercise } from '../hooks/useSetActiveExercise'
+import { ExerciseStatusBadge } from '@/features/exerciseLifecycleAdmin/components/ExerciseStatusBadge'
+import { exerciseStatusLabel } from '@/features/exerciseLifecycleAdmin/components/exerciseStatusLabel'
 import { friendlyErrorMessage, sameExercise } from './switcherShared'
 import type { Enrollment } from '../types'
 
@@ -143,6 +145,7 @@ function AssignmentRow({ assignment, isActive, disabled, onSelect }: AssignmentR
           </Typography>
           <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>{roleLabel}</Typography>
         </Stack>
+        {assignment.status !== undefined && <ExerciseStatusBadge status={assignment.status} />}
       </Stack>
     )
   }
@@ -155,7 +158,10 @@ function AssignmentRow({ assignment, isActive, disabled, onSelect }: AssignmentR
         onClick={onSelect}
         disabled={disabled}
         data-testid={`exercise-switcher-switch-button-${assignment.exerciseId}`}
-        aria-label={`Switch to ${assignment.exerciseName} (${roleLabel})`}
+        aria-label={`Switch to ${assignment.exerciseName} (${
+          [roleLabel, ...(assignment.status !== undefined ? [exerciseStatusLabel(assignment.status)] : [])]
+            .join(', ')
+        })`}
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -183,6 +189,7 @@ function AssignmentRow({ assignment, isActive, disabled, onSelect }: AssignmentR
           </Typography>
           <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>{roleLabel}</Typography>
         </Stack>
+        {assignment.status !== undefined && <ExerciseStatusBadge status={assignment.status} />}
       </Box>
     </Box>
   )

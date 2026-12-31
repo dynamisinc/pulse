@@ -378,7 +378,7 @@ public sealed class ExerciseSettingsEndpointsTests
         await using var host = await StartHostAsync(exerciseId);
         var response = await host.Client.PutAsJsonAsync(new Uri(Route, UriKind.Relative), new
         {
-            name = "Trim",
+            name = $"Trim {exerciseId}",
             timeZone = "UTC",
             participantName = raw,
         });

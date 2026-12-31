@@ -21,7 +21,7 @@
  */
 
 import { useId, useState, type FormEvent } from 'react'
-import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
+import { Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faPen } from '@fortawesome/free-solid-svg-icons'
 import {
@@ -32,6 +32,7 @@ import {
 import { useRenameExercise } from '../hooks/useExerciseRowActions'
 import { isExerciseNotFoundError } from '../services/orgExercisesService'
 import type { OrgExercise } from '../types'
+import { ExerciseStatusBadge } from './ExerciseStatusBadge'
 
 /** MUI does not style `aria-disabled`: dim the pending control and drop the pointer. */
 const PENDING_SX = {
@@ -90,6 +91,18 @@ export function RenameExerciseDialog({ exercise, onClose }: RenameExerciseDialog
           Rename exercise
         </DialogTitle>
         <DialogContent>
+          <Stack
+            direction="row"
+            data-testid="rename-exercise-which"
+            sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, fontSize: 13 }}
+          >
+            <ExerciseStatusBadge status={exercise.status} />
+            {exercise.hostname !== undefined && (
+              <Typography component="span" sx={{ fontSize: 13, overflowWrap: 'anywhere' }}>
+                {exercise.hostname}
+              </Typography>
+            )}
+          </Stack>
           <CobraTextField
             label="Exercise name"
             value={name}
@@ -109,7 +122,7 @@ export function RenameExerciseDialog({ exercise, onClose }: RenameExerciseDialog
                 'data-testid': 'rename-exercise-input',
               },
             }}
-            sx={{ mt: 1 }}
+            sx={{ mt: 2 }}
           />
           {errorText !== undefined && (
             <Typography

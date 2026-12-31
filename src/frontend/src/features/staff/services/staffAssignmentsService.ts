@@ -62,6 +62,8 @@ interface StaffAssignmentBody {
   readonly exerciseId: string
   readonly exerciseName: string
   readonly role: string
+  /** Absent from an older backend (#1119). */
+  readonly status?: string
   /** Absent on the pre-A1 wire shape (frontend deploys before the backend). */
   readonly personId?: string
   /** Absent on the pre-A1 wire shape; defaults to `false`. */
@@ -106,9 +108,9 @@ export class StaffAssignmentError extends Error {
  * CONFIG, not product copy. Deleted once the mock/live flip point is removed.
  */
 const MOCK_ASSIGNMENTS: readonly StaffAssignmentBody[] = [
-  { exerciseId: 'ex-mock-0001', exerciseName: 'Coastal Surge (Mock Exercise)', role: 'controller', personId: 'person-mock-staff', isLead: true },
-  { exerciseId: 'ex-mock-0002', exerciseName: 'Ridgeline Wildfire TTX', role: 'evaluator', personId: 'person-mock-staff', isLead: false },
-  { exerciseId: 'ex-mock-0003', exerciseName: 'Harbor Freeze Tabletop', role: 'planner', personId: 'person-mock-staff', isLead: false },
+  { exerciseId: 'ex-mock-0001', exerciseName: 'Coastal Surge (Mock Exercise)', role: 'controller', status: 'live', personId: 'person-mock-staff', isLead: true },
+  { exerciseId: 'ex-mock-0002', exerciseName: 'Ridgeline Wildfire TTX', role: 'evaluator', status: 'staged', personId: 'person-mock-staff', isLead: false },
+  { exerciseId: 'ex-mock-0003', exerciseName: 'Harbor Freeze Tabletop', role: 'planner', status: 'build', personId: 'person-mock-staff', isLead: false },
 ]
 
 /**
@@ -179,7 +181,8 @@ function isAssignmentBody(value: unknown): value is StaffAssignmentBody {
     // Additive widening (docs/OPERATE.md "Frontend-before-backend"): the pre-A1 body has no
     // personId/isLead, so ABSENT is accepted; a PRESENT-but-wrong value still rejects.
     (body.personId === undefined || (typeof body.personId === 'string' && body.personId.length > 0)) &&
-    (body.isLead === undefined || typeof body.isLead === 'boolean')
+    (body.isLead === undefined || typeof body.isLead === 'boolean') &&
+    (body.status === undefined || typeof body.status === 'string')
   )
 }
 
@@ -208,6 +211,7 @@ function toAssignment(body: StaffAssignmentBody): Enrollment {
     exerciseId: body.exerciseId,
     exerciseName: body.exerciseName,
     role,
+    ...(body.status !== undefined ? { status: body.status } : {}),
     // `Enrollment.personId` is a frozen non-null string, so an absent (pre-A1) personId falls back
     // to '' ("no person known yet"). Nothing reads it for authorization; the server remains the
     // authority, and '' can never match a real person id.

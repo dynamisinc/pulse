@@ -147,6 +147,9 @@ When you are done, choose **Back to organization** from the same badge. See
 2. In the exercise's row, select **Rename**.
 3. Enter the new **Exercise name** and select **Rename**.
 
+Two exercises in your organization cannot have the same name, unless one is archived. The exercise switcher
+shows each exercise's state beside your role.
+
 ### Archiving an exercise
 
 Archiving closes out an exercise that has ended. Players can no longer sign in to it. It stays in the

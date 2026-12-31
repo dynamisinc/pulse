@@ -61,6 +61,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useResolvedScope } from '@/core/exerciseContext'
 import { useOptionalSession } from '@/core/auth/session'
+import { exerciseStatusLabel } from '@/features/exerciseLifecycleAdmin/components/exerciseStatusLabel'
 import { useOrgScopeStatus } from '@/features/staff/hooks/useOrgScopeStatus'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { selectInternalName } from '@/features/staff/hooks/useActiveExerciseInternalName'
@@ -319,7 +320,10 @@ function SwitchableBadge({
             >
               <ListItemText
                 primary={assignment.exerciseName}
-                secondary={roleLabel}
+                secondary={[
+                  roleLabel,
+                  ...(assignment.status !== undefined ? [exerciseStatusLabel(assignment.status)] : []),
+                ].join(' · ')}
                 slotProps={{
                   primary: { sx: { fontSize: 13, fontWeight: isActive ? 700 : 600 } },
                   secondary: { sx: { fontSize: 11 } },

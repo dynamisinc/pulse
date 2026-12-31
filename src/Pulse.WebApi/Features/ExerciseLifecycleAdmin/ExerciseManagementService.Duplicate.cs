@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -47,10 +48,17 @@ public sealed partial class ExerciseManagementService
             return ExerciseManagementResult.NotFound();
         }
 
-        var wanted = string.IsNullOrWhiteSpace(request?.Name) ? DefaultCopyName(source.Name) : request.Name;
+        var wanted = string.IsNullOrWhiteSpace(request?.Name)
+            ? await FreeCopyNameAsync(caller.OrganizationId, source.Name, cancellationToken)
+            : request.Name;
         if (!ExerciseSettingsFieldRules.TryNormalizeName(wanted, out var name, out var error))
         {
             return ExerciseManagementResult.Invalid(error);
+        }
+
+        if (await _dbContext.IsExerciseNameTakenAsync(caller.OrganizationId, name, exceptExerciseId: null, cancellationToken))
+        {
+            return ExerciseManagementResult.Invalid(ExerciseNames.TakenMessage(name));
         }
 
         var creation = _creation ?? throw new InvalidOperationException("Copying needs the exercise creation service.");
@@ -119,10 +127,25 @@ public sealed partial class ExerciseManagementService
         return ExerciseManagementResult.Duplicated(ToDto(target), summary);
     }
 
-    private static string DefaultCopyName(string name)
+    /// <summary>"Copy of X", then "Copy of X (2)" and so on while the name is taken.</summary>
+    private async Task<string> FreeCopyNameAsync(Guid organizationId, string name, CancellationToken cancellationToken)
+    {
+        var candidate = CopyName(name, string.Empty);
+        for (var number = 2;
+            await _dbContext.IsExerciseNameTakenAsync(organizationId, candidate, exceptExerciseId: null, cancellationToken);
+            number++)
+        {
+            candidate = CopyName(name, string.Create(CultureInfo.InvariantCulture, $" ({number})"));
+        }
+
+        return candidate;
+    }
+
+    private static string CopyName(string name, string ending)
     {
         var copy = CopyPrefix + name;
-        return copy.Length <= ExerciseCreationService.MaxNameLength ? copy : copy[..ExerciseCreationService.MaxNameLength].TrimEnd();
+        var room = ExerciseCreationService.MaxNameLength - ending.Length;
+        return (copy.Length <= room ? copy : copy[..room].TrimEnd()) + ending;
     }
 
     /// <summary>Whoever makes the copy can open it: a planner already in the copied team, or an org admin added here.</summary>

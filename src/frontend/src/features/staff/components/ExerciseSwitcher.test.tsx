@@ -50,7 +50,8 @@ import type { Enrollment } from '../types'
 // provider, and by `@/core/exerciseContext/exerciseContextRefresh.test.tsx`.
 const mockRefreshExerciseScope = vi.fn()
 
-vi.mock('@/core/exerciseContext', () => ({
+vi.mock('@/core/exerciseContext', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/exerciseContext')>(),
   useExerciseContext: vi.fn(),
   useExerciseScopeRefresh: () => mockRefreshExerciseScope,
 }))
@@ -138,6 +139,16 @@ describe('ExerciseSwitcher — lists assignments from the mock seam (AC: make-re
     expect(within(list).getByText('Charlie Exercise')).toBeInTheDocument()
     expect(within(list).getByText('EVALUATOR')).toBeInTheDocument()
     expect(within(list).getByText('PLANNER')).toBeInTheDocument()
+  })
+
+  it('shows each exercise\'s state, so two of the same name can be told apart (#1119)', async () => {
+    mockGetAssignments.mockResolvedValue(
+      ASSIGNMENTS.map((assignment, index) => ({ ...assignment, status: index === 0 ? 'live' : 'staged' })))
+    renderSwitcher()
+
+    const list = await screen.findByTestId('exercise-switcher-list')
+    expect(within(list).getByText('Live')).toBeInTheDocument()
+    expect(within(list).getAllByRole('button', { name: /, Staged\)$/ })).toHaveLength(ASSIGNMENTS.length - 1)
   })
 
   it('shows a loading state while assignments are in flight', () => {

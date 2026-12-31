@@ -150,6 +150,11 @@ public sealed partial class ExerciseManagementService
             return ExerciseManagementResult.Invalid(error);
         }
 
+        if (await _dbContext.IsExerciseNameTakenAsync(caller.OrganizationId, name, exercise.Id, cancellationToken))
+        {
+            return ExerciseManagementResult.Invalid(ExerciseNames.TakenMessage(name));
+        }
+
         var previousLength = exercise.Name.Length;
         exercise.Name = name;
 

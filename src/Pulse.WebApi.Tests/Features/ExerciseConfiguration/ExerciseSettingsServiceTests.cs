@@ -274,6 +274,34 @@ public sealed class ExerciseSettingsServiceTests
             new SignInBrandingService(context, scope, NullLogger<SignInBrandingService>.Instance));
     }
 
+    [RequiresDockerFact]
+    public async Task UpdateAsync_ANameInUse_IsRefused_ButAnUnchangedDuplicateStillSaves()
+    {
+        var taken = $"Taken {Guid.NewGuid()}";
+        var exerciseId = Guid.NewGuid();
+        await SeedAsync(Guid.NewGuid(), e => e.Name = taken);
+        await SeedAsync(exerciseId, e => e.Name = $"Mine {exerciseId}");
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var refused = await CreateService(context, exerciseId)
+                .UpdateAsync(new UpdateExerciseSettingsRequest { Name = taken.ToUpperInvariant(), TimeZone = "UTC" });
+            refused.Outcome.Should().Be(ExerciseSettingsOutcome.Invalid);
+        }
+
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exerciseId).ExecuteUpdateAsync(set => set.SetProperty(e => e.Name, taken));
+        }
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var saved = await CreateService(context, exerciseId)
+                .UpdateAsync(new UpdateExerciseSettingsRequest { Name = taken, TimeZone = "America/Chicago" });
+            saved.Outcome.Should().Be(ExerciseSettingsOutcome.Ok, "a duplicate from before the rule can still be edited");
+        }
+    }
+
     private async Task SeedAsync(Guid exerciseId, Action<Exercise>? configure = null)
     {
         var exercise = ExerciseConfigurationTestData.UnconfiguredExercise(exerciseId);

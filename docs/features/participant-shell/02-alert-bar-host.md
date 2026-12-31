@@ -22,7 +22,8 @@ never the alert bar. In pilot mode the content arrives via platform notification
       **emergency escapes the ticker and forces the full band** (`#b3261e` solid, white text) and
       **never collapses**; info/advisory band treatments collapse-on-scroll to one line and re-expand
       on tap (D7-002). — `AlertBar.test.tsx`
-- [x] **Multi-alert:** the ticker auto-rotates active alerts (~3.5s, severity tab swaps per message);
+- [x] **Multi-alert:** the ticker shows only the highest active severity, rotates alerts of
+      that severity (~3.5s), shows a new one at once, and says "1 of N" with a link to `/alerts` (#1110);
       band/compact show highest severity + a "+N more" chip that expands the stack. — `AlertBar.test.tsx`
 - [x] The alert bar **persists across every channel** (PRT-010) and is **never user-dismissable**;
       alerts are in-fiction only (real-world messages are the break-fiction overlay, story 05). —

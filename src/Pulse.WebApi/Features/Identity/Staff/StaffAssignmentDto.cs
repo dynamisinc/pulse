@@ -23,6 +23,10 @@ public sealed class StaffAssignmentDto
     [JsonPropertyName("exerciseName")]
     public required string ExerciseName { get; init; }
 
+    /// <summary>Its lifecycle state, so the switcher can tell a rehearsal from the live run (#1119).</summary>
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+
     /// <summary>The staff role on that exercise — the <c>ExerciseRole</c> string vocabulary (verbatim).</summary>
     [JsonPropertyName("role")]
     public required string Role { get; init; }

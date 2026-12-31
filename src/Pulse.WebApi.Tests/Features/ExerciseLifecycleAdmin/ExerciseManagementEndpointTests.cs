@@ -128,6 +128,38 @@ public sealed class ExerciseManagementEndpointTests
             .Should().Be(2, "only the two accepted renames emitted; a refused one emits nothing");
     }
 
+    /// <summary>#1119: one name, one exercise, whatever the capitals; an archived exercise does not hold its name.</summary>
+    [RequiresDockerFact]
+    public async Task ANameInUse_IsRefused_ForCreateAndRename_ButNotAnArchivedOrAnotherCustomersOne()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        async Task<HttpResponseMessage> CreateAsync(string name) =>
+            await client.PostAsJsonAsync(ExerciseLifecycleAdminEndpoints.ExercisesRoute, new { name });
+
+        var created = await (await CreateAsync("Harbor Freeze")).Content.ReadFromJsonAsync<CreateExerciseWire>();
+        var harbor = Guid.Parse(created!.Exercise.ExerciseId);
+
+        var again = await CreateAsync("  HARBOR freeze ");
+        again.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await again.Content.ReadFromJsonAsync<string>()).Should().Contain("already called \"HARBOR freeze\"");
+
+        (await client.PatchAsJsonAsync(ByIdUri(world.OwnExercise.Id), new { name = "harbor freeze" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PatchAsJsonAsync(ByIdUri(harbor), new { name = "Harbor FREEZE" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK, "it may change its own capitals");
+        (await CreateAsync(world.OtherExercise.Name)).StatusCode
+            .Should().Be(HttpStatusCode.Created, "another customer's names are not known here");
+
+        await using (var db = _fixture.CreateContext())
+        {
+            await db.Exercises.Where(e => e.Id == harbor).ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "archived"));
+        }
+
+        (await CreateAsync("Harbor Freeze")).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
     /// <summary>AC rename: outside the caller's organization is a 404, and the other customer's row is untouched.</summary>
     [RequiresDockerFact]
     public async Task Rename_AnotherCustomersExercise_Is404_AndChangesNothing()

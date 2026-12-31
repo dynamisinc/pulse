@@ -127,6 +127,23 @@ public sealed class ExerciseDuplicateEndpointTests
     }
 
     [RequiresDockerFact]
+    public async Task Duplicate_NumbersItsOwnName_AndRefusesAGivenNameInUse()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var store = new InMemoryMediaStore();
+        var source = await SeedAsync(_fixture, world, store);
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        await using var host = WithStore(factory, store);
+        using var client = OrgAdminTestWorld.CreateClient(host, world.Token);
+        (await DuplicateAsync(client, source.Id, name: null)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var second = await (await DuplicateAsync(client, source.Id, name: null)).Content.ReadFromJsonAsync<JsonElement>();
+        second.GetProperty("exercise").GetProperty("name").GetString().Should().Be($"Copy of {source.Name} (2)");
+
+        (await DuplicateAsync(client, source.Id, name: source.Name)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [RequiresDockerFact]
     public async Task Duplicate_WithAFileStorageLost_StillCopies_AndSaysSo()
     {
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);

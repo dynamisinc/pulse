@@ -47,6 +47,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { isExerciseStatus, type ExerciseStatus } from '@/core/exerciseContext'
+import { EXERCISE_STATUS_LABEL } from './exerciseStatusLabel'
 
 interface StatusPresentation {
   /** The REQUIRED text half — the state is never conveyed by colour alone. */
@@ -90,16 +91,16 @@ const WAITING: Pick<StatusPresentation, 'color' | 'background' | 'borderColor'> 
  * new vocabulary is coined here.
  */
 const STATUS_PRESENTATION: Record<ExerciseStatus, StatusPresentation> = {
-  build: { label: 'Build', icon: faPenRuler, ...QUIET },
-  staged: { label: 'Staged', icon: faHourglassHalf, ...WAITING },
-  live: { label: 'Live', icon: faCirclePlay, ...RUNNING },
-  paused: { label: 'Paused', icon: faCirclePause, ...WAITING },
-  completed: { label: 'Completed', icon: faCircleCheck, ...QUIET },
-  archived: { label: 'Archived', icon: faBoxArchive, ...QUIET },
+  build: { label: EXERCISE_STATUS_LABEL.build, icon: faPenRuler, ...QUIET },
+  staged: { label: EXERCISE_STATUS_LABEL.staged, icon: faHourglassHalf, ...WAITING },
+  live: { label: EXERCISE_STATUS_LABEL.live, icon: faCirclePlay, ...RUNNING },
+  paused: { label: EXERCISE_STATUS_LABEL.paused, icon: faCirclePause, ...WAITING },
+  completed: { label: EXERCISE_STATUS_LABEL.completed, icon: faCircleCheck, ...QUIET },
+  archived: { label: EXERCISE_STATUS_LABEL.archived, icon: faBoxArchive, ...QUIET },
   // Legacy aliases, valid through the transition.
-  scheduled: { label: 'Staged', icon: faHourglassHalf, ...WAITING },
-  active: { label: 'Live', icon: faCirclePlay, ...RUNNING },
-  complete: { label: 'Completed', icon: faCircleCheck, ...QUIET },
+  scheduled: { label: EXERCISE_STATUS_LABEL.scheduled, icon: faHourglassHalf, ...WAITING },
+  active: { label: EXERCISE_STATUS_LABEL.active, icon: faCirclePlay, ...RUNNING },
+  complete: { label: EXERCISE_STATUS_LABEL.complete, icon: faCircleCheck, ...QUIET },
 }
 
 /**

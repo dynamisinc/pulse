@@ -265,29 +265,20 @@ describe('one bar, one world state (story 13)', () => {
 
 const bar = () => screen.getByTestId('pulse-alert-bar')
 
-/** How many alerts the bar is showing: the band counts them, the ticker rotates them. */
-async function barAlertCount(): Promise<number> {
+/** How many active alerts the bar says there are: the band's "+N more", the ticker's "1 of N". */
+function barAlertCount(): number {
   const treatment = bar().getAttribute('data-alert-treatment')
   if (treatment === 'none') return 0
   if (treatment === 'band') {
     const more = screen.queryByTestId('pulse-alert-bar-more-chip')?.textContent ?? ''
     return 1 + Number(/\d+/.exec(more)?.[0] ?? 0)
   }
-  const seen = new Set<string>()
-  for (let turn = 0; turn < 4; turn += 1) {
-    seen.add(screen.getByTestId('pulse-alert-bar-message').textContent ?? '')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3500)
-    })
-  }
-  return seen.size
+  const position = screen.queryByTestId('pulse-alert-bar-position')?.textContent ?? ''
+  return Number(/\d+ of (\d+)/.exec(position)?.[1] ?? 1)
 }
 
 describe('the portal agrees with the bar (stories 13 + 14)', () => {
-  afterEach(() => vi.useRealTimers())
-
   it('the entry count and the emergency state match the bar after every push', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
     const notice = wireAlert({ id: 'notice', severity: 'info', message: 'Road closed' })
     const second = wireAlert({ id: 'second', severity: 'emergency', message: 'Evacuate Zone 1' })
     mount()
@@ -300,7 +291,7 @@ describe('the portal agrees with the bar (stories 13 + 14)', () => {
       push(alerts)
       const label = alerts.length === 0 ? 'Alerts' : `Alerts (${alerts.length})`
       await waitFor(() => expect(entry().textContent).toBe(label))
-      expect(await barAlertCount()).toBe(alerts.length)
+      expect(barAlertCount()).toBe(alerts.length)
       expect(state() === 'emergency').toBe(bar().getAttribute('data-alert-treatment') === 'band')
     }
   })

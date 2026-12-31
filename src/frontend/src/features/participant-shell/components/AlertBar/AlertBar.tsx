@@ -32,11 +32,11 @@
  *    alert is `emergency`. A dark `#14181c` bar (one line on desktop widths;
  *    wraps on a phone — see "Mobile wrapping" below); a severity chip
  *    (icon + LABEL) using this alert's palette, a monospace message, the
- *    scenario timestamp, and the Details link. With more than one alert, it
- *    auto-rotates every {@link ROTATE_INTERVAL_MS} through ALL of them in
- *    severity-then-recency order (`useAlerts()` sorts; weather FU-5) — the
- *    chip swaps color/label/icon to match whichever alert is currently
- *    showing. Rotation PAUSES while the pointer is over the bar or focus is
+ *    scenario timestamp, and the Details link. Only the alerts of the HIGHEST
+ *    active severity are shown (#1110): several of them auto-rotate every
+ *    {@link ROTATE_INTERVAL_MS}, newest first, and lower ones wait until those
+ *    clear. A newly raised one is shown at once. When more than one alert is
+ *    active a link to the alerts history says so ("1 of 2"). Rotation PAUSES while the pointer is over the bar or focus is
  *    inside it (WCAG 2.2.2: a reader can finish the message and reach its
  *    link), and holds entirely under reduced motion or an overlay.
  *  - **`emergencyBand`** — forced the instant ANY active alert is
@@ -80,9 +80,10 @@
  * `aria-live="assertive"` when it announces an emergency — SHELL-CONTRACT.md
  * names the ROLE as `status`, which this preserves). It is always mounted
  * (empty in `none`), so the none → first-alert transition is announced.
- * It announces each alert ONCE, when it ARRIVES (its id, severity or message
- * was not in the previous set; channels-foundation story 11): ticker rotation,
- * an alert clearing, and a push that changes nothing announce nothing. Before
+ * It announces each alert ONCE, when it starts to be one the bar shows (it arrived,
+ * was revised, or the more severe ones above it cleared; #1110): ticker rotation
+ * and a push that changes nothing announce nothing. A less severe alert that
+ * arrives is only counted, after the alert the bar is showing. Before
  * story 11 the whole host was the live region, so every 3.5 s rotation was
  * re-read. Severity is carried by the chip's ICON *and* LABEL TEXT together
  * with color — never color alone — and the announcement names it in words.
@@ -128,7 +129,7 @@
  * React + inline style, FontAwesome icons only.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useScenarioTime } from '@/core/clock'
 import { SHELL_ALERT_HEIGHT_VAR, SHELL_CHROME_TOP_VAR, SHELL_Z } from '../../mountContract'
@@ -139,8 +140,11 @@ import { useExitFullscreenOnNewAlert } from './useExitFullscreenOnNewAlert'
 import { AlertDetailsLink } from './AlertDetailsLink'
 import { SeverityChip } from './SeverityChip'
 import { SEVERITY_META, chipBaseStyle } from './severityMeta'
-import type { Alert } from './alertTypes'
+import type { Alert, AlertSeverity } from './alertTypes'
 import { touchTargetCss } from '../touchTarget'
+
+/** Most severe first. */
+const SEVERITIES_BY_RANK: readonly AlertSeverity[] = ['emergency', 'advisory', 'info']
 
 /** Ticker auto-rotation interval (SHELL-CONTRACT.md §2: "~3.5s"). */
 const ROTATE_INTERVAL_MS = 3500
@@ -328,23 +332,12 @@ const stackListStyle: CSSProperties = {
 }
 
 /**
- * Picks the alert to render for the current treatment: the first `emergency`
- * alert when one is present (emergency treatment), otherwise the alert at
- * `tickerIndex` (ticker treatment). Falls back to the first alert if the
- * index is momentarily out of range (`noUncheckedIndexedAccess` — never a
- * non-null assertion, WAVE0-REVIEW precedent 23) and, failing that, `null` —
- * which callers only reach when `alerts` is non-empty, so this is a type
- * guard against indexing, not an expected runtime path.
+ * The alerts the bar may show: those of the highest active severity (#1110). `useAlerts()`
+ * sorts most severe first, but the tests and a caller may not, so this looks for itself.
  */
-function pickActiveAlert(
-  alerts: readonly Alert[],
-  hasEmergency: boolean,
-  tickerIndex: number,
-): Alert | null {
-  const preferred = hasEmergency
-    ? alerts.find(alert => alert.severity === 'emergency')
-    : alerts[tickerIndex]
-  return preferred ?? alerts[0] ?? null
+function leadingAlerts(alerts: readonly Alert[]): readonly Alert[] {
+  const top = SEVERITIES_BY_RANK.find(severity => alerts.some(alert => alert.severity === severity))
+  return alerts.filter(alert => alert.severity === top)
 }
 
 /** What makes an alert "new" for the live region: a new id, or a revised severity/message. */
@@ -365,45 +358,46 @@ interface Announcement {
 const SILENT: Announcement = { text: '', level: 'polite' }
 
 /**
- * Announces each alert once, on arrival (see the module header). Returns the
- * live region's text and urgency: assertive only when an arrival is an emergency.
+ * Announces each alert once, when it becomes one the bar shows (see the module header).
+ * Returns the live region's text and urgency: assertive only for a new emergency.
  */
-function useArrivalAnnouncement(alerts: readonly Alert[]): Announcement {
+function useShownAnnouncement(
+  alerts: readonly Alert[],
+  leading: readonly Alert[],
+  shown: Alert | null,
+): Announcement {
   const [announcement, setAnnouncement] = useState<Announcement>(SILENT)
-  // The announce keys of the previous set. Replaced (not accumulated) each time, so an
+  // The announce keys of the previous sets. Replaced (not accumulated) each time, so an
   // alert that clears and later returns is new again.
   const seenRef = useRef<ReadonlySet<string>>(new Set())
+  const seenLeadingRef = useRef<ReadonlySet<string>>(new Set())
   // Alternates a trailing no-break space, so an arrival worded exactly like the
   // previous announcement still changes the region's text and is read.
   const alternateRef = useRef(false)
-  // The announce keys of what the region currently says.
-  const announcedRef = useRef<readonly string[]>([])
 
-  // `useAlerts()` keeps the same array while the set is unchanged (structural sharing),
-  // and a fresh-but-equal array finds no arrival below, so neither announces.
+  // A re-render with a fresh-but-equal array, or a rotation, finds nothing new below.
   useEffect(() => {
-    const keys = alerts.map(announceKey)
     const seen = seenRef.current
-    const current = new Set(keys)
+    const seenLeading = seenLeadingRef.current
+    const current = new Set(alerts.map(announceKey))
     seenRef.current = current
-    const arrived = alerts.filter((_, index) => !seen.has(keys[index] ?? ''))
-    if (arrived.length === 0) {
-      // Never leave a cleared alert (say an emergency) readable in the region: as soon
-      // as ANY alert it announced is no longer active, it falls silent. Removing text is
-      // not announced, and the active set is always readable in the bar itself.
-      if (!announcedRef.current.every(key => current.has(key))) {
-        announcedRef.current = []
-        setAnnouncement(SILENT)
-      }
+    seenLeadingRef.current = new Set(leading.map(announceKey))
+    const arrived = leading.filter(alert => !seenLeading.has(announceKey(alert)))
+    const onlyCounted = arrived.length === 0 && [...current].some(key => !seen.has(key))
+    if (arrived.length === 0 && !onlyCounted) {
+      // Never leave a cleared alert (say an emergency) readable in the region. Removing
+      // text is not announced, and the active set is always readable in the bar itself.
+      if ([...seen].some(key => !current.has(key))) setAnnouncement(SILENT)
       return
     }
-    announcedRef.current = arrived.map(announceKey)
+    const named = arrived.length > 0 ? arrived : shown ? [shown] : []
+    const count = alerts.length > named.length ? ` ${alerts.length} alerts are active.` : ''
     alternateRef.current = !alternateRef.current
     setAnnouncement({
-      text: `${arrived.map(announceText).join(' ')}${alternateRef.current ? '' : '\u00a0'}`,
+      text: `${named.map(announceText).join(' ')}${count}${alternateRef.current ? '' : '\u00a0'}`,
       level: arrived.some(alert => alert.severity === 'emergency') ? 'assertive' : 'polite',
     })
-  }, [alerts])
+  }, [alerts, leading, shown])
 
   return announcement
 }
@@ -465,8 +459,21 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
     alerts.length === 0 ? 'none' : hasEmergency ? 'emergencyBand' : 'ticker'
 
   // Ticker auto-rotation (multi-alert AC) — only runs for the ticker
-  // treatment, and only when there is more than one alert to rotate through.
+  // treatment, and only among the alerts of the highest severity.
+  const leading = useMemo(() => leadingAlerts(alerts), [alerts])
+  const leadingKeys = leading.map(announceKey)
+  const [tickerKeys, setTickerKeys] = useState<readonly string[]>([])
   const [tickerIndex, setTickerIndex] = useState(0)
+  const leadingKey = leadingKeys.join('\u0001')
+  if (leadingKey !== tickerKeys.join('\u0001')) {
+    // The set changed: show the newcomer at once, or else stay on the alert being shown.
+    const newcomer = leadingKeys.findIndex(key => !tickerKeys.includes(key))
+    const shownKey = tickerKeys[tickerIndex]
+    setTickerKeys(leadingKeys)
+    setTickerIndex(
+      newcomer >= 0 ? newcomer : Math.max(0, shownKey ? leadingKeys.indexOf(shownKey) : 0),
+    )
+  }
   const reduceMotion = usePrefersReducedMotion()
   const { overlayActive } = useAlertPauseBridge()
   // Rotation pauses while the pointer is over the bar or focus is inside it
@@ -478,16 +485,14 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
     // prefers-reduced-motion (NFR-001): the ticker holds on its current alert;
     // every alert stays reachable through "Details →" (/alerts).
     if (
-      treatment !== 'ticker' || alerts.length <= 1 || reduceMotion || overlayActive || rotationPaused
+      treatment !== 'ticker' || leading.length <= 1 || reduceMotion || overlayActive || rotationPaused
     ) return
     const id = setInterval(() => {
-      setTickerIndex(current => (current + 1) % alerts.length)
+      setTickerIndex(current => (current + 1) % leading.length)
     }, ROTATE_INTERVAL_MS)
     return () => clearInterval(id)
-  }, [treatment, alerts.length, reduceMotion, overlayActive, rotationPaused])
-  // A shrinking alert list can leave a stale index — wrap it back in range
-  // rather than indexing out of bounds.
-  const safeTickerIndex = alerts.length === 0 ? 0 : tickerIndex % alerts.length
+    // `leadingKey`: a changed set restarts the interval, so a newcomer gets its full turn.
+  }, [treatment, leading.length, leadingKey, reduceMotion, overlayActive, rotationPaused])
 
   // Collapse-on-scroll (ticker only; the emergency band never collapses —
   // see module header). `manuallyExpanded` is the "tap re-expands" override;
@@ -517,9 +522,10 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
   // (empty) before any content arrives. In `none` the host carries
   // `noneHostStyle` (zero-height, no padding, out of flow), so AC1's "no
   // reserved space" still holds — the region is present but invisible.
-  const announcement = useArrivalAnnouncement(alerts)
-  const activeAlert =
-    treatment === 'none' ? null : pickActiveAlert(alerts, hasEmergency, safeTickerIndex)
+  // The band does not rotate: it shows the newest emergency.
+  const activeAlert = leading[treatment === 'ticker' ? tickerIndex : 0] ?? leading[0] ?? null
+  const announcement = useShownAnnouncement(alerts, leading, activeAlert)
+  const position = `${activeAlert ? leading.indexOf(activeAlert) + 1 : 0} of ${alerts.length}`
   // Mirror the shown alert for the pause dialog (aria-modal hides this bar from AT).
   const activeSummary = activeAlert
     ? `${SEVERITY_META[activeAlert.severity].label}: ${activeAlert.message}`
@@ -623,6 +629,15 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
                     <span style={timestampStyle}>{format(alert.scenarioTime)}</span>
                   </div>
                 ))}
+                {!expandStack && (
+                  <AlertDetailsLink
+                    testId="pulse-alert-bar-all"
+                    className={TOUCH_TARGET_CLASS}
+                    style={{ ...detailsLinkStyle, color: '#ffffff' }}
+                  >
+                    All alerts →
+                  </AlertDetailsLink>
+                )}
               </div>
             )}
           </>
@@ -632,7 +647,7 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
             <button
               type="button"
               onClick={() => setManuallyExpanded(true)}
-              aria-label={`${SEVERITY_META[activeAlert.severity].label} alert: ${activeAlert.message}. Tap for details.`}
+              aria-label={`${SEVERITY_META[activeAlert.severity].label} alert${alerts.length > 1 ? ` ${position}` : ''}: ${activeAlert.message}. Tap for details.`}
               data-testid="pulse-alert-bar-expand"
               style={tapToExpandStyle}
             >
@@ -640,6 +655,7 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
               <span data-testid="pulse-alert-bar-message" style={collapsedMessageStyle}>
                 {activeAlert.message}
               </span>
+              {alerts.length > 1 && <span style={timestampStyle}>{position}</span>}
             </button>
           ) : (
             <div style={rowStyle}>
@@ -657,6 +673,15 @@ export function AlertBar({ expandStack = false }: AlertBarProps = {}) {
               >
                 Details →
               </AlertDetailsLink>
+              {alerts.length > 1 && (
+                <AlertDetailsLink
+                  testId="pulse-alert-bar-position"
+                  className={TOUCH_TARGET_CLASS}
+                  style={{ ...detailsLinkStyle, marginLeft: 0 }}
+                >
+                  {position}{' '}<span style={visuallyHiddenStyle}>active alerts, see all</span>
+                </AlertDetailsLink>
+              )}
             </div>
           )
         )}
