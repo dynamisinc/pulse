@@ -101,7 +101,7 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 - [x] Portal's starter stories are news articles, and its Top Stories show only while News is on. With `-SkipNews`,
       check 17 runs when check 13 read News as on (Portal shows them then), and is a SKIP when News is off. When the
       channels could not be read, it runs.
-- [x] A reset that passes ends with a NEXT line: step 3 archived the starter stories, so a planner seeds them again in
+- [x] A reset that passes ends with a NEXT line: step 3 archived the starter stories, so a controller or planner adds them again (Add starter stories) in
       Portal set-up before go-live, then runs the pre-flight again (check 17 warns until then). With `-SkipNews` the
       line says the news was kept, any scheduled starter story is a draft now, and how to get a fresh set.
 - [x] Check 9's help: Resume runs the clock, but sets the pause tier to running (check 2 fails) and, since #1128, may

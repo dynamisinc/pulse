@@ -845,7 +845,7 @@ Describe 'Test-DemoReady.ps1' {
                 $run.Code | Should -Be 0
                 $result = Get-Result $run 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got none\. Fine if they are seeded later: after a reset, run Portal set-up''s Seed starter stories again'
+                $result.detail | Should -Match 'got none\. Fine if they are seeded later: after a reset, run Portal set-up''s Add starter stories again'
             }
 
             It 'seeded: a PASS counting published and scheduled, with the next one''s scenario time' {
@@ -926,7 +926,7 @@ Describe 'Test-DemoReady.ps1' {
                 $route.Body += @((& $script:Filler 'f1' 'retracted' $null), (& $script:Filler 'f2' 'retracted' $null))
                 $result = Get-Result (Invoke-Ready) 17 'Starter stories'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none\. Seed starter stories skips a story that is still here .*: run the reset without -SkipNews'
+                $result.detail | Should -Match 'got 2: 0 published, 0 scheduled, 0 draft, 2 retracted\. None is published or scheduled, so Portal shows none\. Add starter stories skips a story that is still here .*: run the reset without -SkipNews'
             }
 
             It 'all drafts (a -SkipNews reset unscheduled them): the same WARN, pointing at the reset, not at a seed that would add nothing' {

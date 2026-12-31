@@ -60,7 +60,7 @@ It is safe to run twice in a row.
    personas, 17 Portal's starter stories, and its Auto-confirm line passes on step 2's word; see below).
 
 When every step passes, the closing **NEXT** line says what Portal's starter stories need: step 3 archived them,
-so a planner seeds them again in Portal set-up before go-live (see
+so a controller or planner adds them again in Portal set-up (**Add starter stories**) before go-live (see
 [the set-up](#the-exercises-set-up-945)).
 
 `-SkipNews` leaves news out: step 1e leaves the News channel as it is (and still turns Portal on), step 3 gets
@@ -82,12 +82,12 @@ Portal's Top Stories are news articles and show only while News is on).
   changes nothing: it waits for the API and its database as step 1 does, signs in as the controller, reads the list
   once and signs out, so it needs the same staff secret as the reset. The demo seeds schedule nothing, so check 15
   fails on any scheduled item except a Portal starter story, which is scheduled on purpose.
-- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Seed starter
+- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Add starter
   stories**, `POST /api/portal/filler/seed`) adds news articles marked `pulse-filler-v1`: the first few published, the
   rest scheduled an hour apart from the clock at that time. A reset takes them away with the rest of the rehearsal:
   step 1 puts the scheduled ones back to draft and step 3 archives every news article. The seed counts an archived
   starter story as already seeded, so step 3 also **frees** every archived one of the exercise (its source becomes
-  `pulse-filler-v1@<archive time>`); the next **Seed starter stories** then adds a fresh set, timed from the clock
+  `pulse-filler-v1@<archive time>`); the next **Add starter stories** then adds a fresh set, timed from the clock
   then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
   created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
   them (published, scheduled and the next one's scenario time, draft, retracted if any), with a WARN when there are

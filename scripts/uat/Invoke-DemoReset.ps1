@@ -66,8 +66,9 @@
     was scheduled is a draft now (step 1), and a draft never publishes. Check 17 then reports them.
 
     PORTAL'S STARTER STORIES. Step 3 archives them with the rest of the news, so after a reset Portal's Top Stories
-    hold only step 5's articles. The closing lines say so: before go-live, a planner runs Portal set-up's Seed
-    starter stories again, then runs Test-DemoReady.ps1 again (check 17 warns until then).
+    hold only step 5's articles. The closing lines say so: before go-live, a controller or planner chooses Add
+    starter stories in Portal set-up, then runs Test-DemoReady.ps1 again with the same -ApiHost (check 17 warns
+    until then).
 
     ONE EXERCISE. Everything acts on the exercise bound to -ApiHost: each script resolves it from that host, and a
     staff session reaches no other. For a second demo exercise, pass its own -ApiHost. Add -ExerciseId to be sure:
@@ -861,10 +862,10 @@ function Write-StarterStoriesNext {
     <# After a reset that passed: what Portal's starter stories need before go-live (Test-DemoReady.ps1 check 17). #>
     param([switch] $SkipNews)
     if ($SkipNews) {
-        Write-Host 'NEXT: Portal is on. -SkipNews left the news as it was, Portal''s starter stories included, except that step 1 put any scheduled one back to draft, and a draft never publishes. Portal shows them only while News is on; check 17 above reports them then. For a fresh set, run the reset without -SkipNews, then a PLANNER chooses Seed starter stories in Portal set-up.' -ForegroundColor Yellow
+        Write-Host 'NEXT: Portal is on. -SkipNews left the news as it was, Portal''s starter stories included, except that step 1 put any scheduled one back to draft, and a draft never publishes. Portal shows them only while News is on; check 17 above reports them then. For a fresh set, run the reset without -SkipNews, then a controller or planner chooses Add starter stories in Portal set-up.' -ForegroundColor Yellow
         return
     }
-    Write-Host 'NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news, so its Top Stories show only the demo''s news articles. Before go-live, a PLANNER opens Portal set-up and chooses Seed starter stories (the first few publish, the rest are scheduled an hour apart from the clock then). Then run Test-DemoReady.ps1 again: check 17 warns until they are seeded.' -ForegroundColor Yellow
+    Write-Host 'NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news, so its Top Stories show only the demo''s news articles. Before go-live, a controller or planner opens Portal set-up and chooses Add starter stories (the first few publish, the rest are scheduled an hour apart from the clock then). Then run Test-DemoReady.ps1 again, with this run''s -ApiHost (and -AllowLiveProvider if you used it): check 17 warns until they are added.' -ForegroundColor Yellow
 }
 
 function Get-DemoResetPlan {

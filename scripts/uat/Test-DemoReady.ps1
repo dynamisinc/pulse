@@ -1139,7 +1139,7 @@ function Test-StarterStories {
     $stories = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
     $more = if ($all.Count -ge 200) { ' (the list holds 200 news items: there may be more)' } else { '' }
     if (-not $stories.Count) {
-        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Seed starter stories again"
+        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Add starter stories again"
         return
     }
     $count = { param([string] $Status) @($stories | Where-Object { $_['status'] -eq $Status }).Count }
@@ -1147,8 +1147,8 @@ function Test-StarterStories {
     $retracted = & $count 'retracted'
     $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft$(if ($retracted) { ", $retracted retracted" })"
     $drafts = & $count 'draft'
-    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Seed starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
-    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Seed starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
+    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Add starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
+    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Add starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }
 

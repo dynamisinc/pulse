@@ -716,7 +716,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run = Invoke-Reset
             $run.Code | Should -Be 0
             $run.Text | Should -Match '(?s)DEMO RESET DONE.*NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news'
-            $run.Text | Should -Match 'a PLANNER opens Portal set-up and chooses Seed starter stories.*Then run Test-DemoReady\.ps1 again: check 17 warns until they are seeded'
+            $run.Text | Should -Match 'a controller or planner opens Portal set-up and chooses Add starter stories.*Then run Test-DemoReady\.ps1 again, with this run''s -ApiHost.*check 17 warns until they are added'
             $run.LogText | Should -Match 'NEXT: Portal is on'
         }
 
