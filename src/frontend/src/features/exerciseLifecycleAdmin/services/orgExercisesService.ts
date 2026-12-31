@@ -5,7 +5,7 @@
  * 01 + 02 — COR-074 / COR-075). Consumes the backend contract built in
  * `Pulse.WebApi/Features/ExerciseLifecycleAdmin/`:
  *
- *   POST /api/org/exercises   { name, hostname? }
+ *   POST /api/org/exercises   { name, hostname?, participantName? }
  *     201 -> { exercise: OrgExerciseDto, assignedRole }
  *     400 -> invalid (e.g. a missing/blank name)
  *     401 -> no authenticated staff session / no resolvable tenant
@@ -792,9 +792,11 @@ export async function createOrgExercise(
   input: CreateExerciseInput,
 ): Promise<CreateExerciseResult> {
   const hostname = input.hostname?.trim() ?? ''
+  const participantName = input.participantName?.trim() ?? ''
   const requestBody = {
     name: input.name.trim(),
     ...(hostname.length > 0 ? { hostname } : {}),
+    ...(participantName.length > 0 ? { participantName } : {}),
   }
 
   let data: unknown

@@ -7,6 +7,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -138,6 +139,12 @@ public sealed class ExerciseCreationService
             return CreateExerciseResult.Invalid(nameError);
         }
 
+        if (!ExerciseSettingsFieldRules.TryNormalizeParticipantName(
+                request.ParticipantName, out var participantName, out var participantNameError))
+        {
+            return CreateExerciseResult.Invalid(participantNameError);
+        }
+
         string hostname;
         if (string.IsNullOrWhiteSpace(request.Hostname))
         {
@@ -173,6 +180,7 @@ public sealed class ExerciseCreationService
             OrganizationId = caller.OrganizationId,
 
             Name = name,
+            ParticipantName = participantName,
             Hostname = hostname,
 
             // COR-032: a newly created exercise is in staff-only content development. Never any other state.

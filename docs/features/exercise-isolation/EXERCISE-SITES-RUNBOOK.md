@@ -49,7 +49,7 @@ For production, write `production <subscription id>` in place of `uat`.
 | 6 | Set `exerciseSitesStage = 'serve'`, then run **Deploy Infrastructure** | `https://certificate-check.<domain>` opens with a valid certificate and says "Session unavailable" |
 | 7 | `bash setup.sh uat finish` | |
 | 8 | Run the SQL check below. It must return no rows | |
-| 9 | Set `exerciseSitesStage = 'live'`, then run **Deploy Infrastructure** | `bash setup.sh uat check` is all OK |
+| 9 | Set `exerciseSitesStage = 'live'`, then run **Deploy Infrastructure** | `bash setup.sh uat check` is all OK (a `--` line means your account may not list the vault's certificates, which is fine) |
 | 10 | Create an exercise, open its address, and use one of its join links | It opens that exercise |
 
 **Conditions for step 1**
