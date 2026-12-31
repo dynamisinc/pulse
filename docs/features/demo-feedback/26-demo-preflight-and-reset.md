@@ -81,7 +81,8 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 ### Amendment: the exercise's set-up (#945)
 
 - [x] Channels are exactly Social, News and Weather after a reset (planner login, only when one is wrong; every other
-      setting sent back unchanged and checked). Check 13 fails when one is off, or Portal or Press is on.
+      setting sent back unchanged and checked). Check 13 fails when one is off, or Portal or Press is on. Since
+      superseded: Portal is on too (next amendment).
 - [x] Step 2 seeds with auto-confirm by default, and fails when the server does not apply it. The pre-flight reports it
       as a SKIP: no route exposes it.
 - [x] Personas made in the staff console (`createdByStaff`) and their bound accounts are compared before and after the
@@ -92,6 +93,19 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
       and scheduled scenario time.
 - [x] Check 14 fails when there is no weather zone, and says how to add one. The reset adds none.
 - [x] `-ExerciseId` must match the exercise bound to `-ApiHost`, or nothing is written.
+
+### Amendment: Portal stays on (Tom, 2026-12-31)
+
+- [x] Step 1e sets exactly Social, News, Weather and Portal; Press stays off. Check 13 expects the same: Portal off is
+      a FAIL, as for the other demo channels, and Press on is still a FAIL. With `-SkipNews`, News may be on or off.
+- [x] Portal's starter stories are news articles, and its Top Stories show only while News is on. With `-SkipNews`,
+      check 17 runs when check 13 read News as on (Portal shows them then), and is a SKIP when News is off. When the
+      channels could not be read, it runs.
+- [x] A reset that passes ends with a NEXT line: step 3 archived the starter stories, so a planner seeds them again in
+      Portal set-up before go-live, then runs the pre-flight again (check 17 warns until then). With `-SkipNews` the
+      line says the news was kept, any scheduled starter story is a draft now, and how to get a fresh set.
+- [x] Check 9's help: Resume runs the clock, but sets the pause tier to running (check 2 fails) and, since #1128, may
+      start the AI engine writing again (the popover says which). The remedy stays Freeze world, then Pause engine.
 
 ## Out of Scope
 
@@ -108,7 +122,7 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests at first, 182 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 190 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
@@ -120,7 +134,7 @@ started on a staged exercise (WARN, one read), the route failing (404, 500, 401,
 script's exit code (1 on FAIL, 0 on WARN only); `-Json` contents and nothing written without it; no secret, token or
 SAS link in any stream (with `-Verbose -Debug`), the JSON file or `$Error`.
 
-`Invoke-DemoReset.Tests.ps1` (50 tests): order (reset route, Reset-DemoState, Clear, Seed `-RunSheet exceptMsel`,
+`Invoke-DemoReset.Tests.ps1` (50 tests at first, 111 now): order (reset route, Reset-DemoState, Clear, Seed `-RunSheet exceptMsel`,
 Test-DemoReady) and each step's arguments; sign-out before step 2; stop on first failure at steps 2-5 (exit and
 throw), and at step 1 on 403/500, naming the step and the steps not run; fallback on 404: marker then `-Restart` then
 polling (no fixed wait), no marker when already off running, two consecutive `running` reads, `-Restart` exit not 3,
@@ -128,6 +142,13 @@ timeout, refused marker; `-WhatIf` sends no request, uses each script's preview 
 going past a failed preview; transcript file name and contents; no secret or token in any argument, transcript or
 stream (live, fallback, `-WhatIf`); `.gitignore` lists `scripts/uat/logs/`; `Reset-DemoState -Restart` help (DF-28);
 the real `Invoke-DemoScript` seam returns a child's exit code.
+
+Portal on (2026-12-31): step 1e turns Portal on from the old demo set (Social, News, Weather) and sends
+`enabledChannels` social, news, weather, portal; `-SkipNews` still turns Portal on and Press off; the closing NEXT line
+(with and without `-SkipNews`; none on a stopped run or under `-WhatIf`). In `Test-DemoReady.Tests.ps1`: check 13 Portal
+off is a FAIL (also with `-SkipNews`), its PASS names the four, and its list matches the reset's `$DemoChannels`
+(parsed); check 17 with `-SkipNews` runs when News is on (PASS, and the draft WARN), is a SKIP when News is off or no
+channel is on, and runs when the channels cannot be read (403, 500).
 
 Gate-1 folds: M-1 a failure after step 1 sets pause tier `engine` (best effort) and prints the tier in red, or "pause
 the engine from the console"; none after a step 1 failure or under `-WhatIf`. M-2 step 1 polls `/health` then

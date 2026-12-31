@@ -140,7 +140,7 @@ BeforeAll {
         $fake.Routes['GET /api/staff/exercise-settings'] = @{ Status = 200; Body = [ordered]@{ name = 'Kestrel Demo'; channels = @(
                     [ordered]@{ id = 'social'; label = 'Social'; enabled = $true }
                     [ordered]@{ id = 'news'; label = 'News'; enabled = $true }
-                    [ordered]@{ id = 'portal'; label = 'Portal'; enabled = $false }
+                    [ordered]@{ id = 'portal'; label = 'Portal'; enabled = $true }
                     [ordered]@{ id = 'press'; label = 'Press'; enabled = $false }
                     [ordered]@{ id = 'weather'; label = 'Weather'; enabled = $true }
                 )
@@ -612,8 +612,9 @@ Describe 'Test-DemoReady.ps1' {
             $run.Code | Should -Be 1
         }
 
-        It '-SkipNews: one SKIP line for news (and one for the starter stories), no news request, and the run is still READY' {
+        It '-SkipNews with News off: one SKIP line for news (and one for the starter stories), no news request, and the run is still READY' {
             foreach ($key in @($global:ReadyFake.Routes.Keys | Where-Object { $_ -like '*news*' })) { $global:ReadyFake.Routes.Remove($key) }
+            ($global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels | Where-Object { $_.id -eq 'news' }).enabled = $false
             $run = Invoke-Ready -Extra @{ SkipNews = $true }
             $news = @($run.Results | Where-Object number -eq '12')
             $news.Count | Should -Be 1
@@ -642,7 +643,7 @@ Describe 'Test-DemoReady.ps1' {
             @{ Case = 'Social off'; Id = 'social'; On = $false; Expected = 'OFF: social' }
             @{ Case = 'News off'; Id = 'news'; On = $false; Expected = 'OFF: news' }
             @{ Case = 'Weather off'; Id = 'weather'; On = $false; Expected = 'OFF: weather' }
-            @{ Case = 'Portal on'; Id = 'portal'; On = $true; Expected = 'ON but not in this demo: portal' }
+            @{ Case = 'Portal off'; Id = 'portal'; On = $false; Expected = 'OFF: portal' }
             @{ Case = 'Press on'; Id = 'press'; On = $true; Expected = 'ON but not in this demo: press' }
         ) {
             ($global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels | Where-Object { $_.id -eq $Id }).enabled = $On
@@ -653,12 +654,26 @@ Describe 'Test-DemoReady.ps1' {
             $result.detail | Should -Match "$Expected\. Run Invoke-DemoReset\.ps1"
         }
 
-        It '13: -SkipNews accepts News <State>, and still fails on Press' -ForEach @(@{ State = 'off'; On = $false }, @{ State = 'on'; On = $true }) {
+        It '13: -SkipNews accepts News <State>, and still fails on Press, and on Portal off' -ForEach @(@{ State = 'off'; On = $false }, @{ State = 'on'; On = $true }) {
             $channels = $global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels
             ($channels | Where-Object { $_.id -eq 'news' }).enabled = $On
-            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').status | Should -Be 'PASS'
+            $result = Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match '^expected exactly social, \(news not checked: -SkipNews\) weather, portal; got '
             ($channels | Where-Object { $_.id -eq 'press' }).enabled = $true
-            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').status | Should -Be 'FAIL'
+            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').detail | Should -Match 'ON but not in this demo: press\.'
+            ($channels | Where-Object { $_.id -eq 'press' }).enabled = $false
+            ($channels | Where-Object { $_.id -eq 'portal' }).enabled = $false
+            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').detail | Should -Match 'OFF: portal\.'
+        }
+
+        It '13: the demo''s channels are a PASS that names them, and agree with Invoke-DemoReset.ps1''s step 1e' {
+            $result = Get-Result (Invoke-Ready) 13 'Channels'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -BeExactly 'expected exactly social, news, weather, portal; got social, news, portal, weather'
+            $reset = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Invoke-DemoReset.ps1'), [ref] $null, [ref] $null)
+            $assignment = $reset.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$DemoChannels' }, $true)
+            @($assignment.Right.Extent.Text -split ',' | ForEach-Object { $_.Trim(" '") }) | Should -Be $script:DemoChannels
         }
 
         It '14: no weather zone is a FAIL that says who adds one and where' {
@@ -864,10 +879,45 @@ Describe 'Test-DemoReady.ps1' {
                 $result.detail | Should -Match 'got 2: 1 published, 1 scheduled \(the next at scenario time 2027-01-12 20:00 UTC\), 0 draft$'
             }
 
-            It '-SkipNews: a SKIP, and no news request' {
-                $result = Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 17 'Starter stories'
+            It '-SkipNews with News off: a SKIP that says Portal shows none, and no news request' {
+                ($global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels | Where-Object { $_.id -eq 'news' }).enabled = $false
+                $run = Invoke-Ready -Extra @{ SkipNews = $true }
+                $result = Get-Result $run 17 'Starter stories'
                 $result.status | Should -Be 'SKIP'
-                $result.detail | Should -Match 'not checked \(-SkipNews: they are news articles\)'
+                $result.detail | Should -Match 'not checked \(-SkipNews, and News is off: they are news articles, and Portal shows its Top Stories only while News is on\)'
+                @($global:ReadyFake.Calls | Where-Object { $_.Query -like '*channel=news*' }) | Should -BeNullOrEmpty
+            }
+
+            It '-SkipNews with News on: Portal shows them, so check 17 runs (check 12 is still a SKIP)' {
+                $run = Invoke-Ready -Extra @{ SkipNews = $true }
+                (Get-Result $run 12 'News channel').status | Should -Be 'SKIP'
+                $result = Get-Result $run 17 'Starter stories'
+                $result.status | Should -Be 'PASS'
+                $result.detail | Should -Match 'got 2: 1 published, 1 scheduled'
+                @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/*' }) | Should -BeNullOrEmpty -Because 'check 12 is skipped'
+            }
+
+            It '-SkipNews with News on and a draft starter story (left by a -SkipNews reset): the WARN' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+                $route.Body = @($route.Body | Where-Object { $_['externalSource'] -ne 'pulse-filler-v1' })
+                $route.Body += @((& $script:Filler 'f1' 'published' $null), (& $script:Filler 'f2' 'draft' $null))
+                $result = Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 17 'Starter stories'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match '1 draft\. A draft starter story never publishes by itself'
+            }
+
+            It '-SkipNews when check 13 cannot read the channels (<Status>): check 17 runs rather than guess' -ForEach @(@{ Status = 403 }, @{ Status = 500 }) {
+                $global:ReadyFake.Routes['GET /api/staff/exercise-settings'] = @{ Status = $Status; Body = $null }
+                $run = Invoke-Ready -Extra @{ SkipNews = $true }
+                (Get-Result $run 13 'Channels').status | Should -Be 'FAIL'
+                (Get-Result $run 17 'Starter stories').status | Should -Be 'PASS'
+            }
+
+            It '-SkipNews with no channel on: News is off, so a SKIP' {
+                foreach ($channel in $global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels) { $channel.enabled = $false }
+                $run = Invoke-Ready -Extra @{ SkipNews = $true }
+                (Get-Result $run 13 'Channels').status | Should -Be 'FAIL'
+                (Get-Result $run 17 'Starter stories').status | Should -Be 'SKIP'
             }
 
             It 'none published or scheduled (all retracted, say) is a WARN, not a PASS, and the retracted ones are counted' {
