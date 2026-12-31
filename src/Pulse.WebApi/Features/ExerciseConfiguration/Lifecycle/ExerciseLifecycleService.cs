@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -578,14 +579,6 @@ public sealed partial class ExerciseLifecycleService
         var storedBefore = exercise.Status;
         exercise.Status = target;
 
-        // #580: BEFORE the commit, so no runner can see a live exercise whose clock still holds the minutes that passed
-        // after EndEx and fire everything scheduled in them. Idempotent: a failed save only leaves an ended exercise's
-        // clock back at its end.
-        if (IsReopen(from, target))
-        {
-            await ResumeClockWhereItEndedAsync(exerciseId, cancellationToken);
-        }
-
         // One server clock read shared by the entity write and its telemetry (never client input).
         var now = DateTimeOffset.UtcNow;
         var staff = await _currentStaffSession.GetCurrentStaffSessionAsync(cancellationToken);
@@ -685,7 +678,31 @@ public sealed partial class ExerciseLifecycleService
             }
 
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+
+            // #580: AFTER the claim, so only the reopen that wins moves the clock, and BEFORE the commit, so no runner can
+            // see a live exercise whose clock still holds the minutes that passed after EndEx and fire everything
+            // scheduled in them.
+            var reopening = IsReopen(from, target);
+            var elapsedBefore = reopening ? _clock?.Elapsed(exerciseId) : null;
+            var movedAt = Stopwatch.GetTimestamp();
+            try
+            {
+                if (reopening)
+                {
+                    await ResumeClockWhereItEndedAsync(exerciseId, cancellationToken);
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch when (elapsedBefore is not null)
+            {
+                // Still ended: the clock goes back too, or the next try would take the same time off again.
+                var ticked = _clock is IExerciseClock clock && !clock.IsFrozen(exerciseId)
+                    ? Stopwatch.GetElapsedTime(movedAt)
+                    : TimeSpan.Zero;
+                _clock!.SetElapsed(exerciseId, elapsedBefore.Value + ticked);
+                throw;
+            }
         }
 
         // #390: ONLY after a successful commit (every refusal returned above, and a failed save threw). Best effort.

@@ -113,6 +113,7 @@ import { DiscardChangesDialog } from './DiscardChangesDialog'
 import { ImageChooser } from './ImageChooser'
 import { PersonaCastToggle } from './PersonaCastToggle'
 import { PersonaHistoryButton } from './PersonaHistoryButton'
+import { withCurrentHolder } from '../withCurrentHolder'
 import { VerifiedConfirmDialog } from './VerifiedConfirmDialog'
 import {
   BACKSTORY_MAX,
@@ -667,7 +668,7 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
               )}
 
               <Box data-testid="persona-edit-history">
-                <PersonaHistoryButton persona={persona} />
+                <PersonaHistoryButton persona={withCurrentHolder(persona, directory)} />
                 <Typography variant="body2" sx={{ color: MUTED_TEXT, fontSize: 12, mt: 0.25 }}>
                   Backdated posts that give this persona a past before the exercise. Opens its
                   own window; not part of Save.

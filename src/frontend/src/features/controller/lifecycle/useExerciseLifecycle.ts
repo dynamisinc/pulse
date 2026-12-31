@@ -289,10 +289,11 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     if (scopeMismatch) void refreshScope().catch(() => undefined)
   }, [scopeMismatch, dataUpdatedAt, refreshScope])
 
-  const reopenedElsewhere = !USE_MOCK_DATA && status === 'completed' && lifecycle?.state === 'live'
+  const movedElsewhere = !USE_MOCK_DATA
+    && status === 'completed' && lifecycle !== undefined && lifecycle.state !== 'completed'
   useEffect(() => {
-    if (reopenedElsewhere) void refreshScope().catch(() => undefined)
-  }, [reopenedElsewhere, dataUpdatedAt, refreshScope])
+    if (movedElsewhere) void refreshScope().catch(() => undefined)
+  }, [movedElsewhere, dataUpdatedAt, refreshScope])
 
   const loadPhase: LifecycleLoadPhase = scopeMismatch || (lifecycle === undefined && query.isError)
     ? 'error'

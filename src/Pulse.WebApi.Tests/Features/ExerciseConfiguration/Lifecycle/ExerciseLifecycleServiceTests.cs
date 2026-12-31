@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using System;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -537,26 +538,7 @@ public sealed class ExerciseLifecycleServiceTests
     public async Task Reopen_AfterAnOlderEnd_TakesOffTheTimeSince()
     {
         var exerciseId = await SeedAsync("completed");
-        var ended = DateTimeOffset.UtcNow.AddMinutes(-90);
-        await using (var context = _fixture.CreateContext())
-        {
-            context.TelemetryEvents.Add(new TelemetryEvent
-            {
-                EventId = $"{Guid.NewGuid()}",
-                SchemaVersion = "v0",
-                ExerciseId = exerciseId,
-                EventType = TransitionedEventType,
-                Channel = "system",
-                Actor = new TelemetryActor { Kind = "system" },
-                WallClockTime = ended,
-                ScenarioTime = ended,
-                TimeZone = "UTC",
-                Payload = """{"from":"live","to":"completed","storedStatusBefore":"live"}""",
-                EmittedAt = ended,
-            });
-            await context.SaveChangesAsync();
-        }
-
+        await SeedOlderEndAsync(exerciseId, DateTimeOffset.UtcNow.AddMinutes(-90));
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var clock = new ExerciseClockService(time);
         clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
@@ -564,6 +546,29 @@ public sealed class ExerciseLifecycleServiceTests
 
         (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
 
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(30);
+    }
+
+    /// <summary>#580: of two reopens at once only the winner moves the clock, so the time since is not taken off twice.</summary>
+    [RequiresDockerFact]
+    public async Task Reopen_ThatLosesToAnother_LeavesTheClockAlone()
+    {
+        var exerciseId = await SeedAsync("completed");
+        await SeedOlderEndAsync(exerciseId, DateTimeOffset.UtcNow.AddMinutes(-90));
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ExerciseClockService(time);
+        clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
+        time.Advance(TimeSpan.FromMinutes(120.5));
+
+        // The session is read after the exercise was loaded as completed and before the move is claimed.
+        var staff = new InterruptingStaffSessionAccessor(() => TransitionAsync(exerciseId, "live", clock: clock));
+        var exerciseContext = new ExerciseContext { CurrentExerciseId = exerciseId };
+        await using var context = _fixture.CreateContext(exerciseContext);
+        var loser = await NewService(context, exerciseContext, staff, clock: clock)
+            .TransitionAsync(new ExerciseLifecycleTransitionRequest { To = "live" });
+
+        loser.Outcome.Should().Be(ExerciseLifecycleOutcome.TransitionNotAllowed);
+        (await CountTransitionEventsAsync(exerciseId)).Should().Be(2, "the end and the one reopen that won");
         clock.CurrentScenarioMinute(exerciseId).Should().Be(30);
     }
 
@@ -580,6 +585,26 @@ public sealed class ExerciseLifecycleServiceTests
         (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
 
         clock.CurrentScenarioMinute(exerciseId).Should().Be(12);
+    }
+
+    private async Task SeedOlderEndAsync(Guid exerciseId, DateTimeOffset ended)
+    {
+        await using var context = _fixture.CreateContext();
+        context.TelemetryEvents.Add(new TelemetryEvent
+        {
+            EventId = $"{Guid.NewGuid()}",
+            SchemaVersion = "v0",
+            ExerciseId = exerciseId,
+            EventType = TransitionedEventType,
+            Channel = "system",
+            Actor = new TelemetryActor { Kind = "system" },
+            WallClockTime = ended,
+            ScenarioTime = ended,
+            TimeZone = "UTC",
+            Payload = """{"from":"live","to":"completed","storedStatusBefore":"live"}""",
+            EmittedAt = ended,
+        });
+        await context.SaveChangesAsync();
     }
 
     private static ExerciseEndLock LockOf(Guid exerciseId) =>
@@ -656,5 +681,14 @@ public sealed class ExerciseLifecycleServiceTests
             .IgnoreQueryFilters()
             .AsNoTracking()
             .CountAsync(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType);
+    }
+
+    private sealed class InterruptingStaffSessionAccessor(Func<Task> interruption) : ICurrentStaffSessionAccessor
+    {
+        public async Task<CurrentStaffSession?> GetCurrentStaffSessionAsync(CancellationToken cancellationToken = default)
+        {
+            await interruption();
+            return null;
+        }
     }
 }
