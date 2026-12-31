@@ -1314,7 +1314,7 @@ Work through this list the day before the exercise and again on the morning.
 - [ ] **Practice / sandbox** matches the event: on for a rehearsal, off for the real exercise.
 - [ ] Organization personas exist, and the lookalike accounts you planned are in place.
 - [ ] **Channel content**: the outlets, weather zones, and the news and weather players should find are in
-  place. You cannot change them after staging.
+  place. You cannot change them once the exercise is staged, unless you unstage it.
 - [ ] The run sheet is loaded (from the MSEL or authored in the console), with no failed import rows.
 
 **Players**
