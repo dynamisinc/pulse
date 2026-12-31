@@ -17,13 +17,14 @@
  *
  * NEVER COLOR-ONLY (NFR-001, WCAG 2.1 AA). Each row carries a FontAwesome icon
  * (decorative, `aria-hidden`) AND the status in WORDS - "Done", "Needs
- * attention", "Not checked yet" - as real text. Color only decorates, using the
+ * attention", "Nothing to check yet" - as real text. Color only decorates, using the
  * COBRA-native text tokens (`notifications.successText` / `warningText` /
  * `errorText`); COBRA defines no `palette.warning`.
  *
- * `notChecked` IS NOT `ok` AND NOT `open`. It is the server saying "I cannot
- * evaluate this yet", so it gets its own icon and words, and it is never counted
- * as blocking (only `open` items are).
+ * `notChecked` IS NOT `ok` AND NOT `open`. It is the server saying "there is
+ * nothing to check yet" (no participants, so none without a persona), so it gets
+ * its own icon and words, and it is never counted as blocking (only `open` items
+ * are). "Done" there would read as finished work (#1121).
  *
  * THE SUMMARY IS THE LIVE REGION. One `role="status"` (polite) block holds the
  * summary line; a refresh that changes the outcome changes its text and is
@@ -32,7 +33,9 @@
  *
  * FIX LINKS. Only ids with a REAL existing destination are mapped; none are
  * invented. Section links use the page's `?section=` addressing on `/staff/plan`;
- * the roster lives at `/staff/participant-admin`. (The paths are literals here
+ * the roster lives at `/staff/participant-admin`, the run sheet and posting on
+ * `/staff/console`, which planners may open. `focus` names the element that gets
+ * keyboard focus on arrival (`app-shell/useFocusParam`). (The paths are literals here
  * rather than imported from `staffRouteRegistry`, which imports this feature.)
  *
  * SCENARIO TIME (COR-053): not applicable - staff world, no timestamps shown.
@@ -67,43 +70,49 @@ import type {
 
 interface FixLink {
   readonly label: string
-  readonly to: { readonly pathname: string; readonly search?: string }
+  readonly to: { readonly pathname: string; readonly search: string }
 }
 
 const PLAN_PATH = '/staff/plan'
 const PARTICIPANT_ADMIN_PATH = '/staff/participant-admin'
+const CONSOLE_PATH = '/staff/console'
 
-const STAFF_LINK: FixLink = {
-  label: 'Open staff',
-  to: { pathname: PLAN_PATH, search: '?section=staff' },
+/** A section of Exercise Settings, with focus on one of its controls. */
+function planLink(label: string, section: string, focus: string): FixLink {
+  return { label, to: { pathname: PLAN_PATH, search: `?section=${section}&focus=${focus}` } }
 }
 
+/** Another page, with focus on one of its controls. */
+function pageLink(label: string, pathname: string, focus: string): FixLink {
+  return { label, to: { pathname, search: `?focus=${focus}` } }
+}
+
+const ADD_STAFF_LINK = planLink('Open staff', 'staff', 'staff-add-person')
+const MAKE_LEAD_LINK = planLink('Open staff', 'staff', 'staff-make-lead')
+
 const FIX_LINKS: Readonly<Record<string, FixLink>> = {
-  'controller-enrolled': STAFF_LINK,
-  'evaluator-enrolled': STAFF_LINK,
-  'lead-controller': STAFF_LINK,
-  'schedule-set': {
-    label: 'Set the schedule',
-    to: { pathname: PLAN_PATH, search: '?section=identity' },
-  },
+  'controller-enrolled': ADD_STAFF_LINK,
+  'evaluator-enrolled': ADD_STAFF_LINK,
+  'lead-controller': MAKE_LEAD_LINK,
+  'schedule-set': planLink('Set the schedule', 'identity', 'exercise-settings-scheduledStartAt'),
   // Story 09: the participant-facing name lives in the Identity & schedule section.
-  'participant-name': {
-    label: 'Set the participant-facing name',
-    to: { pathname: PLAN_PATH, search: '?section=identity' },
-  },
-  'chrome-valid': {
-    label: 'Fix compliance chrome',
-    to: { pathname: PLAN_PATH, search: '?section=chrome' },
-  },
-  'sign-in-methods': {
-    label: 'Open sign-in methods',
-    to: { pathname: PLAN_PATH, search: '?section=sign-in-methods' },
-  },
+  'participant-name': planLink(
+    'Set the participant-facing name', 'identity', 'exercise-settings-participantName',
+  ),
+  'chrome-valid': planLink('Fix compliance chrome', 'chrome', 'compliance-chrome-enabled'),
+  'sign-in-methods': planLink(
+    'Open sign-in methods', 'sign-in-methods', 'sign-in-method-personalLink',
+  ),
   // The roster is where people are added (with their persona handle) and where
   // the view-only/day-word access is managed - the screen that actually fixes these.
-  'participant-access': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
-  'sign-in-issued': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
-  'personas-bound': { label: 'Open participants', to: { pathname: PARTICIPANT_ADMIN_PATH } },
+  'participant-access': pageLink('Open participants', PARTICIPANT_ADMIN_PATH, 'roster-add'),
+  'sign-in-issued': pageLink('Open participants', PARTICIPANT_ADMIN_PATH, 'roster'),
+  'personas-bound': pageLink('Open participants', PARTICIPANT_ADMIN_PATH, 'roster'),
+  'persona-avatars': planLink('Open personas', 'personas', 'personas-filter'),
+  'run-sheet-items': pageLink('Open the run sheet', CONSOLE_PATH, 'run-sheet'),
+  'run-sheet-repair': pageLink('Open the run sheet', CONSOLE_PATH, 'run-sheet'),
+  // Posting starts from the console's PERSONAS tool: pick who posts, then write.
+  'opening-feed': pageLink('Post from the console', CONSOLE_PATH, 'staff-tool-personas'),
 }
 
 // ---------------------------------------------------------------------------
@@ -125,7 +134,7 @@ const STATUS_PRESENTATION: Readonly<Record<ReadinessStatus, StatusPresentation>>
   },
   notChecked: {
     icon: faCircleQuestion,
-    words: 'Not checked yet',
+    words: 'Nothing to check yet',
     color: 'text.secondary',
   },
 }
@@ -144,8 +153,23 @@ function friendlyErrorMessage(error: ReadinessError): string {
   }
 }
 
+/** Where an exercise that is past the build stands; "Ready to stage" would be out of date there. */
+const STATE_SUMMARY: Readonly<Record<string, string>> = {
+  staged: 'Staged. A controller can start it.',
+  live: 'This exercise is running',
+  paused: 'This exercise is running, and paused',
+  completed: 'This exercise has ended',
+  archived: 'This exercise is archived',
+}
+
 /** The summary sentence. Counts `open` items itself: `notChecked` never blocks. */
-function summaryText(ready: boolean, openBlocking: number): string {
+function summaryText(state: string, ready: boolean, openBlocking: number): string {
+  const summary = STATE_SUMMARY[state]
+  if (summary !== undefined) {
+    if (openBlocking === 0) return summary
+    return `${summary.replace(/\.$/, '')}. ${openBlocking} `
+      + `${openBlocking === 1 ? 'item needs' : 'items need'} attention`
+  }
   if (openBlocking > 0) {
     return `${openBlocking} blocking ${openBlocking === 1 ? 'item' : 'items'} open`
   }
@@ -161,8 +185,12 @@ function ReadinessRow({ item }: { item: ReadinessItem }) {
   const presentation = STATUS_PRESENTATION[item.status]
   const { can } = usePermissions()
   const link = item.status === 'ok' ? undefined : FIX_LINKS[item.id]
-  // The Staff section is hidden from anyone who can't assign staff, so don't send them there.
-  const fix = link === STAFF_LINK && !can('assignStaff') ? undefined : link
+  // Staff is hidden from anyone who can't assign staff, and only a planner picks the lead, so
+  // don't send others there.
+  const fix = (link === ADD_STAFF_LINK && !can('assignStaff'))
+    || (link === MAKE_LEAD_LINK && !(can('assignStaff') && can('setLeadController')))
+    ? undefined
+    : link
 
   return (
     <Box
@@ -205,7 +233,7 @@ function ReadinessRow({ item }: { item: ReadinessItem }) {
         <CobraLinkButton
           // A real anchor (so it can be opened in a new tab); a plain click is
           // routed in-app instead of reloading the page.
-          href={`${fix.to.pathname}${fix.to.search ?? ''}`}
+          href={`${fix.to.pathname}${fix.to.search}`}
           onClick={event => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
             event.preventDefault()
@@ -298,8 +326,7 @@ export function ReadinessPanel() {
 
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
         Your go-live checklist. Blocking items must be done before this exercise can be staged.
-        Warnings are worth a look but never stop you. Items marked &ldquo;Not checked
-        yet&rdquo; cannot be evaluated until a later release and do not block.
+        Warnings are worth a look but never stop you.
       </Typography>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
         A week ahead, ask everyone to open{' '}
@@ -335,7 +362,7 @@ export function ReadinessPanel() {
                 />
               </Box>
               <Typography variant="body1" sx={{ fontWeight: 700 }}>
-                {summaryText(data.ready, openBlocking)}
+                {summaryText(data.lifecycleState, data.ready, openBlocking)}
               </Typography>
             </Stack>
           ) : null}

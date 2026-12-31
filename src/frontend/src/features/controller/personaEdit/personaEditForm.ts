@@ -77,13 +77,15 @@ export const PERSONA_EDIT_FIELD_ORDER: readonly PersonaEditField[] = [
   'verified',
   'avatarMediaId',
   'bannerMediaId',
+  'personaType',
+  'audienceBand',
   'imitatesPersonaId',
 ]
 
 /** The persona members the form reads. */
 export type EditablePersonaView = Pick<
   StaffPersona,
-  'displayName' | 'bio' | 'location' | 'verified' | 'imitatesPersonaId'
+  'displayName' | 'bio' | 'location' | 'verified' | 'imitatesPersonaId' | 'personaType' | 'audienceBand'
 >
   & Partial<Pick<StaffPersona, 'voiceNotes' | 'backstory'>> & Partial<Pick<StaffPersona, 'handle' | 'createdByStaff'>>
 
@@ -98,6 +100,8 @@ export function draftFromPersona(persona: EditablePersonaView): PersonaEditDraft
     imitatesPersonaId: persona.imitatesPersonaId ?? null,
     voiceNotes: persona.voiceNotes ?? '',
     backstory: persona.backstory ?? '',
+    personaType: persona.personaType,
+    audienceBand: persona.audienceBand,
     avatar: { mode: 'keep' },
     banner: { mode: 'keep' },
   }
@@ -171,11 +175,14 @@ const LOCATION_RULE: TextRule = {
   allowLayoutWhitespace: false,
 }
 
+/** What {@link validateDraft} reads: type and audience size are closed selects, never invalid. */
+type ProfileTextDraft = Omit<PersonaEditDraft, 'personaType' | 'audienceBand'>
+
 /**
  * Field-level problems in `draft`. Empty object = the draft is valid. Counted on
  * the trimmed text in UTF-16 units, like the server; the text is never cut.
  */
-export function validateDraft(draft: PersonaEditDraft, handleEditable = false): DraftProblems {
+export function validateDraft(draft: ProfileTextDraft, handleEditable = false): DraftProblems {
   const handle = handleEditable ? handleProblem(draft.handle) : undefined
   const displayName = textProblem(draft.displayName, DISPLAY_NAME_RULE)
   const bio = textProblem(draft.bio, BIO_RULE)
@@ -198,7 +205,7 @@ export function countedLength(text: string): number {
 }
 
 /** True when {@link validateDraft} found nothing wrong. */
-export function isDraftValid(draft: PersonaEditDraft): boolean {
+export function isDraftValid(draft: ProfileTextDraft): boolean {
   return Object.keys(validateDraft(draft)).length === 0
 }
 
@@ -267,6 +274,8 @@ export function buildPersonaPatch(
       : {}),
     ...(voiceNotes !== undefined ? { voiceNotes } : {}),
     ...(backstory !== undefined ? { backstory } : {}),
+    ...(draft.personaType !== persona.personaType ? { personaType: draft.personaType } : {}),
+    ...(draft.audienceBand !== persona.audienceBand ? { audienceBand: draft.audienceBand } : {}),
   }
 }
 

@@ -58,6 +58,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { preloadWhenIdle } from '@/core/lazy/preloadWhenIdle'
 import { RouteFocusScope } from './RouteFocusScope'
+import { useFocusParam } from './useFocusParam'
 import { StaffNavigationProvider } from './staffNavigationContext'
 import { StaffNotAllowedPage } from './StaffNotAllowedPage'
 import {
@@ -84,6 +85,7 @@ export interface StaffRouteTreeProps {
 }
 
 export function StaffRouteTree({ routes, role, defaultPath }: StaffRouteTreeProps) {
+  useFocusParam()
   const allowed = staffRoutesForRole(routes, role)
   // Registered surfaces this role may NOT open: their paths get the not-allowed
   // page (DF-20) instead of falling through to the silent default redirect.

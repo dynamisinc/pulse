@@ -44,7 +44,7 @@ describe('edit mock texts equal the server\'s', () => {
   it('pins the handle-related and unknown-field messages', () => {
     expect(PERSONA_ADMIN_MESSAGES.unknownField('x')).toBe(
       "Unknown field 'x'. Editable fields: displayName, bio, location, verified, "
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory, personaType, audienceBand.',
     )
     expect(PERSONA_ADMIN_MESSAGES.handleInvalid).toBe(PERSONA_CREATE_MESSAGES.handleFormat)
     expect(PERSONA_ADMIN_MESSAGES.handleLocked)

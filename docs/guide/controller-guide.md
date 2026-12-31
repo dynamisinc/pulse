@@ -75,7 +75,8 @@ To check what participants are seeing without leaving the console:
    posts, profiles, pages and materials, but you cannot post, like or follow, and nothing you do is recorded
    as participant activity.
 3. Choose **Social** or **Portal** at the top. The console opens on Social; Portal setup and Top Stories open
-   on Portal. The choice appears only where Portal is available.
+   on Portal. The choice appears only where Portal is available. The menu above the channel is the participants'
+   own: it lists every channel that is on for the exercise, such as **News**, and you can switch channels with it.
 4. Select **Exit preview** to return to where you were.
 
 What to expect:
@@ -88,7 +89,7 @@ What to expect:
 - **Some links do not open**, for example the alerts history and links to other websites. The bar names what
   it did not open.
 - **Portal turned off.** You can still preview it; the bar reads **Portal is off for this exercise:
-  participants cannot open it**.
+  participants cannot open it**, and names the channels they can open.
 
 ## 2. Signing in and the console tour
 
@@ -1160,6 +1161,9 @@ inject, Engine, White noise), who really posted it, the **Inject #**, the shown 
 was pinned for everyone, and its status (**Live** or **Taken down**). The header row is frozen and filtered, so you
 can sort and filter straight away (for example, players' posts only).
 
+To export only part of the exercise, open the **Exercise report**, set **From** and **To**, and select **Export posts
+in this window** there.
+
 ### Exercise report (Save as PDF)
 
 ![The printable exercise report: header, At a glance metrics, the activity chart, inject response times and the post record](img/export-report.png)
@@ -1169,6 +1173,14 @@ can sort and filter straight away (for example, players' posts only).
    counted in the numbers and the chart.)
 3. Select **Print / Save as PDF** and choose **Save as PDF** in your browser's print dialog.
 4. Select **Back to console** when you are done.
+
+#### A very large exercise
+
+One report, or one export, covers up to 50,000 posts, background noise included. Above that Pulse refuses it and says
+how many posts there are. Stay on the report page and choose a shorter window: select **Latest scenario day**, or set
+**From** and **To**. Then print the report, or select **Export posts in this window**. Repeat for each part of the
+exercise you need. The report also reads the 30 minutes after **To**, to find responses to the last injects, so those
+posts count towards the limit too.
 
 The report covers the exercise from its start to its end. Posts made before the start (opening posts, persona
 history) are set-up: they are left out, and the report says how many there were. They are still in the post export.

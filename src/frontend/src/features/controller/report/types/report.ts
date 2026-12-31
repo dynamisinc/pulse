@@ -138,6 +138,12 @@ export interface ReportSummary {
   bySource: { participant: number; controller?: number; scripted: number; engine: number; noise: number }
 }
 
+/** One scenario day as a window, "yyyy-MM-dd HH:mm" in the exercise zone. */
+export interface ReportDay {
+  readonly from: string
+  readonly to: string
+}
+
 export interface ExerciseReport {
   exercise: {
     name: string
@@ -149,7 +155,7 @@ export interface ExerciseReport {
     /** "yyyy-MM-dd HH:mm" in the exercise zone. */
     preparedAt: string
     /** Story 31: the latest post scenario day, 00:00 to 23:59 ("yyyy-MM-dd HH:mm"), or null. */
-    latestDay: { from: string; to: string } | null
+    latestDay: ReportDay | null
     /** Story 31: printed times fall on more than one exercise-zone date (drives date display). */
     spansMultipleDays: boolean
     /**

@@ -52,7 +52,7 @@ const READINESS_ENDPOINT = '/staff/readiness'
 // Client contract types
 // ---------------------------------------------------------------------------
 
-/** Per-item status. `notChecked` means "cannot be evaluated yet", not "fine". */
+/** Per-item status. `notChecked` means "nothing to check yet", not "fine". */
 export type ReadinessStatus = 'ok' | 'open' | 'notChecked'
 
 /** One checklist row. */

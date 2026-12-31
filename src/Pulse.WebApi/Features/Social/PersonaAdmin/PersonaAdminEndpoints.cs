@@ -82,6 +82,9 @@ public static class PersonaAdminEndpoints
     /// <summary>The persona "Include in AI cast" route (persona-management 07, #971).</summary>
     public const string CastableRoute = "/api/staff/personas/{personaId:guid}/castable";
 
+    /// <summary>The "has this persona been used" read (#1122).</summary>
+    public const string UsedRoute = "/api/staff/personas/{personaId:guid}/used";
+
     /// <summary>The persona save-to-library route (#53).</summary>
     public const string SaveToLibraryRoute = "/api/staff/personas/{personaId:guid}/save-to-library";
 
@@ -157,6 +160,7 @@ public static class PersonaAdminEndpoints
             .DenyReadOnlySessions();
 
         writable.MapPatch(PersonaRoute, PatchPersonaAsync);
+        personaEditors.MapGet(UsedRoute, GetPersonaUsedAsync);
         writable.MapPost(PersonasRoute, CreatePersonaAsync);
 
         // persona-management 01 (#53): archive / restore (persona gates) and save-to-library (persona gates, then the
@@ -323,6 +327,18 @@ public static class PersonaAdminEndpoints
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
     }
+
+    /// <summary>
+    /// <c>GET /api/staff/personas/{personaId}/used</c> (#1122): whether the persona has been used, so the edit dialog can
+    /// show its type and audience size read-only. An unknown id and another exercise's id both answer 404 (COR-001).
+    /// </summary>
+    private static async Task<IResult> GetPersonaUsedAsync(
+        Guid personaId,
+        [FromServices] PersonaProfileEditService service,
+        CancellationToken cancellationToken) =>
+        await service.IsUsedAsync(personaId, cancellationToken) is { } used
+            ? Results.Ok(new { used })
+            : Results.NotFound();
 
     /// <summary>
     /// Archives a persona (#53; soft, idempotent). 200 with the staff read-back; 404 for an unknown or another exercise's

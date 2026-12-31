@@ -98,8 +98,19 @@ public static class PostExportEndpoints
         HttpContext httpContext,
         PostExportGate gate,
         PostExportService service,
+        string? from,
+        string? to,
         CancellationToken cancellationToken)
     {
+        // Before the gate: a request that cannot be built never holds up one that can.
+        if (!ExerciseReportFilter.TryParse(sources: null, includeNoise: null, from, to, out var filter, out var error))
+        {
+            return Results.Problem(
+                detail: error,
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid export window");
+        }
+
         var lease = gate.TryEnter();
         if (lease is null)
         {
@@ -112,7 +123,7 @@ public static class PostExportEndpoints
         var leaseHandedToResponse = false;
         try
         {
-            var result = await service.ExportAsync(cancellationToken);
+            var result = await service.ExportAsync(filter, cancellationToken);
 
             switch (result.Outcome)
             {

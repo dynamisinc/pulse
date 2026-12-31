@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.CadenceLink;
+using Pulse.WebApi.Features.Exports;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Social;
@@ -199,6 +200,75 @@ public sealed class ExerciseReportScopeEndpointTests
                 "with no window the report equals one whose window encloses every post, except postRecord.from/to ({0})",
                 sources);
         }
+    }
+
+    // ---- The limit counts what the window covers (#845) ------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task InAnExerciseOverTheLimit_AShortWindowIsBuilt_AndSaysTheSameAsItWouldWithoutALimit()
+    {
+        var exerciseId = await _seed.ExerciseAsync();
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, "controller")]);
+        var utility = await _report.PersonaAsync(exerciseId, "utility", "Utility", verified: true);
+        var fake = await _report.PersonaAsync(exerciseId, "utility_help", "Utility Help");
+        var other = await _report.PersonaAsync(exerciseId, "utility_h", "Utility H", verified: true);
+        var resident = await _report.PersonaAsync(exerciseId, "resident", "Resident");
+        var before = await _report.InjectAsync(exerciseId, "Before", firedMinute: 5);
+        var inside = await _report.InjectAsync(exerciseId, "Inside", firedMinute: 35);
+
+        // Before the window: an inject that posts again inside it, a post answered inside it, a set-up post, and the
+        // account the lookalike really imitates.
+        await _seed.PostAsync(exerciseId, utility, 5, p => { p.Origin = "inject"; p.InjectId = before.ToString(); });
+        var answered = await _seed.PostAsync(exerciseId, utility, 6, p => p.Origin = "engine");
+        await _seed.PostAsync(exerciseId, utility, 7, p => { p.Origin = "engine"; p.IsSetupContent = true; });
+        await _seed.PostAsync(exerciseId, other, 8, p => p.Origin = "engine");
+
+        // Covered by 13:30 .. 13:40: five posts in it, and one response 20 minutes past its end.
+        await _seed.PostAsync(exerciseId, utility, 31, p => { p.Origin = "inject"; p.InjectId = before.ToString(); });
+        await _seed.PostAsync(exerciseId, resident, 32, p => { p.Origin = "participant"; p.ParentPostId = answered; });
+        await _seed.PostAsync(exerciseId, fake, 33, p => p.Origin = "engine");
+        await _seed.PostAsync(exerciseId, resident, 34, p => p.Origin = "noise");
+        var insidePost = await _seed.PostAsync(exerciseId, utility, 40, p => { p.Origin = "inject"; p.InjectId = inside.ToString(); });
+        await _seed.PostAsync(exerciseId, resident, 60, p => { p.Origin = "participant"; p.ParentPostId = insidePost; });
+
+        // After its reach, a day later.
+        await _seed.PostAsync(exerciseId, resident, 1500, p => p.Origin = "participant");
+
+        const string window = "?from=2033-09-04%2013:30&to=2033-09-04%2013:40";
+        await using var limited = await ExerciseReportTestHost.StartAsync(
+            _seed.ConnectionString, exerciseId, utcNow: Now, limits: new ExerciseReportLimits { MaxExercisePosts = 6 });
+        using var json = await GetJsonAsync(limited, token, window);
+        var root = json.RootElement;
+
+        root.GetProperty("summary").GetProperty("posts").GetInt32().Should().Be(5);
+        var response = root.GetProperty("injectResponses").EnumerateArray().Should().ContainSingle("the other was delivered before").Subject;
+        response.GetProperty("title").GetString().Should().Be("Inside");
+        response.GetProperty("firstResponseAt").GetString().Should().Be("2033-09-04 14:00", "20 minutes past the end still counts");
+        root.GetProperty("posts").EnumerateArray().Single(p => p.GetProperty("parentPostId").ValueKind == JsonValueKind.String)
+            .GetProperty("replyToHandle").GetString().Should().Be("@utility", "the post it answers is outside the window");
+        root.GetProperty("lookalikes").GetArrayLength().Should().Be(0, "its real account, outside the window, is the longer match");
+        root.GetProperty("omittedSetupCount").GetInt32().Should().Be(1);
+        root.GetProperty("exercise").GetProperty("latestDay").GetProperty("from").GetString().Should().Be("2033-09-05 00:00");
+
+        // Without a window every post counts, and the refusal says what to do and which day to offer.
+        using (var refused = await limited.GetReportAsync(token))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+            using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+            problem.RootElement.GetProperty("detail").GetString()
+                .Should().Be("This exercise has 11 posts. A report can cover up to 6. Choose a shorter time window.");
+            problem.RootElement.GetProperty("latestDay").GetProperty("from").GetString().Should().Be("2033-09-05 00:00");
+            problem.RootElement.GetProperty("latestDay").GetProperty("to").GetString().Should().Be("2033-09-05 23:59");
+        }
+
+        // Reaching back to 13:06 covers nine.
+        using (var stillOver = await limited.GetReportAsync(token, "?from=2033-09-04%2013:06&to=2033-09-04%2013:40"))
+        {
+            stillOver.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+            (await stillOver.Content.ReadAsStringAsync()).Should().Contain("This time window has 9 posts. A report can cover up to 6.");
+        }
+
+        (await _seed.TelemetryAsync(exerciseId)).Should().ContainSingle("only the built report is recorded");
     }
 
     // ---- Injects around the window (DF-45 / DF-42) ---------------------------------------------------------------

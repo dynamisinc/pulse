@@ -39,6 +39,24 @@ import {
 import type { OrgExercise } from '../types'
 import { sortArchivedLast } from './exerciseRowStatus'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { getStaffAssignments } from '@/features/staff/services/staffAssignmentsService'
+import {
+  changeStaffRole,
+  getStaffRoster,
+  grantStaffRole,
+  StaffAssignmentError,
+} from '@/features/planner/services/staffAssignmentService'
+
+vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/staff/services/staffAssignmentsService')>()),
+  getStaffAssignments: vi.fn(),
+}))
+vi.mock('@/features/planner/services/staffAssignmentService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/planner/services/staffAssignmentService')>()),
+  changeStaffRole: vi.fn(),
+  getStaffRoster: vi.fn(),
+  grantStaffRole: vi.fn(),
+}))
 
 // Story 17: role-gated controls read the session; stand in the session this suite signs in as.
 vi.mock('@/core/auth/session', async importOriginal => ({
@@ -129,6 +147,7 @@ beforeEach(() => {
   setStubSession({ role: 'orgAdmin', isLead: false })
   vi.resetAllMocks()
   mockList.mockResolvedValue(PORTFOLIO)
+  vi.mocked(getStaffAssignments).mockResolvedValue([])
   refreshScope.mockResolvedValue({})
   active.id = LIVE.exerciseId
 })
@@ -867,5 +886,84 @@ describe('the Archive confirm', () => {
     await waitFor(() => {
       expect(mockList).toHaveBeenCalledTimes(2)
     })
+  })
+})
+
+describe('add me as planner (#1130)', () => {
+  const mockAssignments = vi.mocked(getStaffAssignments)
+  const mockGrant = vi.mocked(grantStaffRole)
+  const mockRoster = vi.mocked(getStaffRoster)
+  const mockChange = vi.mocked(changeStaffRole)
+  const NAME = 'Add me as planner to Zulu Build'
+  const inBuild = (role: 'planner' | 'controller', isLead = false) => ({
+    exerciseId: 'ex-b', exerciseName: 'Zulu Build', role, personId: 'person-stub', isLead,
+  })
+
+  async function openJoin() {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: NAME }))
+    return screen.getByRole('dialog', { name: 'Add yourself as a planner?' })
+  }
+
+  it('an org admin adds themselves, then can open the exercise', async () => {
+    mockAssignments.mockResolvedValueOnce([])
+    mockAssignments.mockResolvedValue([inBuild('planner')])
+    const dialog = await openJoin()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add me as planner' }))
+
+    expect(await screen.findByRole('button', { name: 'Open console for Zulu Build' })).toBeVisible()
+    expect(mockGrant).toHaveBeenCalledWith('ex-b', 'person-stub', 'planner')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: NAME })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Rename Zulu Build' })).toHaveFocus())
+  })
+
+  it('is not offered on an archived row, or on one they already plan', async () => {
+    mockAssignments.mockResolvedValue([inBuild('planner')])
+    renderPage()
+    await screen.findByRole('button', { name: 'Add me as planner to Harbor Live' })
+
+    expect(screen.queryByRole('button', { name: NAME })).not.toBeInTheDocument()
+    expect(within(actionsOf('ex-a')).queryByRole('button', { name: /Add me/ }))
+      .not.toBeInTheDocument()
+  })
+
+  it.each(['planner', 'controller'] as const)('a %s is never offered it', async role => {
+    setStubSession({ role, isLead: false })
+    mockAssignments.mockResolvedValue([inBuild('controller')])
+    renderPage()
+    await screen.findByRole('button', { name: 'Open console for Zulu Build' })
+
+    expect(screen.queryByRole('button', { name: /Add me as planner/ })).not.toBeInTheDocument()
+  })
+
+  it('changes the role of an admin who already works there, and says what they give up', async () => {
+    mockAssignments.mockResolvedValue([inBuild('controller', true)])
+    mockGrant.mockRejectedValue(new StaffAssignmentError('no', 409, 'conflicting-enrollment'))
+    mockRoster.mockResolvedValue({
+      exerciseId: 'ex-b',
+      enrollments: [{
+        id: 'en-1', personId: 'person-stub', displayName: 'Ann', email: null,
+        role: 'controller', isLead: true, invited: false,
+      }],
+      candidates: [],
+    })
+    const dialog = await openJoin()
+    expect(dialog).toHaveTextContent('This replaces your controller role in it.')
+    expect(dialog).toHaveTextContent('has no lead controller until a planner chooses one')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add me as planner' }))
+
+    await waitFor(() => expect(mockChange).toHaveBeenCalledWith('en-1', 'planner'))
+  })
+
+  it('says why when it is refused, and keeps the dialog open', async () => {
+    mockGrant.mockRejectedValue(new StaffAssignmentError('no', 409, 'conflicting-enrollment'))
+    mockRoster.mockResolvedValue({ exerciseId: 'ex-b', enrollments: [], candidates: [] })
+    const dialog = await openJoin()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add me as planner' }))
+
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('You were not added. You are a participant in this exercise')
   })
 })

@@ -22,7 +22,7 @@ public static class ReadinessItemStatuses
     /// <summary>The item is not satisfied. On a blocking item this makes the exercise not ready.</summary>
     public const string Open = "open";
 
-    /// <summary>The item cannot be evaluated yet (its backing feature has not landed). Never blocks.</summary>
+    /// <summary>There is nothing to check yet (e.g. no participants to have a persona). Never blocks.</summary>
     public const string NotChecked = "notChecked";
 }
 
@@ -37,7 +37,7 @@ public sealed record ReadinessItem(string Id, string Label, string Status, strin
 /// <param name="ExerciseId">The SERVER-resolved exercise (COR-001), never a client value.</param>
 /// <param name="LifecycleState">The canonical COR-032 state (the raw stored value when it does not parse).</param>
 /// <param name="Blocking">The eight blocking items, in their fixed order.</param>
-/// <param name="Warnings">The seven warnings, in their fixed order.</param>
+/// <param name="Warnings">The warnings, in their fixed order: six, plus the noise pool when the exercise has one.</param>
 public sealed record ExerciseReadinessReport(
     Guid ExerciseId,
     string LifecycleState,
@@ -100,7 +100,7 @@ public sealed class ExerciseReadinessResult
 
 /// <summary>
 /// The go-live readiness checklist (exercise-build-golive/03, COR-042, ADMIN-IDENTITY-MODEL §5.3): eight blocking
-/// items and seven warnings, evaluated live against the resolved exercise. Read-only, so it emits no telemetry.
+/// items and up to seven warnings, evaluated live against the resolved exercise. Read-only, so it emits no telemetry.
 /// Scoped, matching the request-scoped <see cref="PulseDbContext"/> unit of work.
 /// </summary>
 /// <remarks>
@@ -129,6 +129,8 @@ public sealed class ExerciseReadinessService
     /// inject vocabulary is story 07's change, so until it lands no item carries it and the check is always ok.
     /// </summary>
     private const string NeedsRepairStatus = "needs-repair";
+
+    private const string NoParticipants = "There are no participants yet.";
 
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
@@ -277,9 +279,13 @@ public sealed class ExerciseReadinessService
             .AsNoTracking()
             .AnyAsync(n => n.ExerciseId == exerciseId, cancellationToken);
 
-        var personasWithoutAvatar = await _dbContext.Personas
+        // An archived persona is out of the cast, so a missing picture on it is nothing to fix.
+        var personas = await _dbContext.Personas
             .AsNoTracking()
-            .CountAsync(p => p.ExerciseId == exerciseId && p.AvatarMediaId == null, cancellationToken);
+            .Where(p => p.ExerciseId == exerciseId && p.ArchivedAt == null)
+            .GroupBy(_ => 1)
+            .Select(g => new { Total = g.Count(), WithoutAvatar = g.Count(p => p.AvatarMediaId == null) })
+            .FirstOrDefaultAsync(cancellationToken);
 
         var controllers = staff?.Controllers ?? 0;
         var evaluators = staff?.Evaluators ?? 0;
@@ -288,6 +294,8 @@ public sealed class ExerciseReadinessService
         var unbound = accounts?.Unbound ?? 0;
         var injectCount = injects?.Total ?? 0;
         var needsRepair = injects?.NeedsRepair ?? 0;
+        var personaCount = personas?.Total ?? 0;
+        var personasWithoutAvatar = personas?.WithoutAvatar ?? 0;
 
         var state = ExerciseLifecycleStates.TryParse(exercise.Status, out var canonical) ? canonical : exercise.Status;
 
@@ -304,40 +312,48 @@ public sealed class ExerciseReadinessService
                 "Participant access",
                 accountCount > 0 || viewOnlyCodeOn,
                 "There are no participant accounts and the view-only code is off."),
-            Check(
+            CheckWhen(
+                accountCount > 0,
                 "personas-bound",
                 "Participants bound to personas",
                 unbound == 0,
-                Counted(unbound, "participant account has no persona.", "participant accounts have no persona.")),
-            Check(
+                Counted(unbound, "participant account has no persona.", "participant accounts have no persona."),
+                NoParticipants),
+            CheckWhen(
+                accountCount > 0 || exercise.SignInMethods != ExerciseSignInMethods.None,
                 "sign-in-methods",
                 "Participant sign-in methods",
-                accountCount == 0 || exercise.SignInMethods != ExerciseSignInMethods.None,
-                "Every participant sign-in method is off, so participants cannot sign in. Turn one on under Sign-in methods."),
+                exercise.SignInMethods != ExerciseSignInMethods.None,
+                "Every participant sign-in method is off, so participants cannot sign in. Turn one on under Sign-in methods.",
+                NoParticipants),
             ScheduleItem(exercise.ScheduledStartAt, exercise.TimeZone, HasStarted(state)),
             Check(
                 "chrome-valid",
                 "Compliance chrome and watermark",
                 ComplianceChromeGuard.TryValidate(exercise.ComplianceChromeEnabled, exercise.WatermarkEnabled, out _),
                 "Compliance chrome and the EXERCISE watermark are both off. Turn one of them on."),
-            Check(
+            CheckWhen(
+                injectCount > 0,
                 "run-sheet-repair",
                 "Run sheet repairs",
                 needsRepair == 0,
-                Counted(needsRepair, "run sheet item needs repair.", "run sheet items need repair.")),
+                Counted(needsRepair, "run sheet item needs repair.", "run sheet items need repair."),
+                "The run sheet has no items yet."),
         };
 
         var warnings = new List<ReadinessItem>
         {
             Check("run-sheet-items", "Run sheet items", injectCount > 0, "The run sheet has no items."),
             Check("opening-feed", "Opening feed", hasFeed, "No top-level post is visible at the scenario start time."),
-            Check("noise-pool", "Noise pool", hasNoise, "The noise pool is empty."),
-            Check(
+            CheckWhen(
+                personaCount > 0,
                 "persona-avatars",
                 "Persona avatars",
                 personasWithoutAvatar == 0,
-                Counted(personasWithoutAvatar, "persona has no avatar.", "personas have no avatar.")),
-            Check(
+                Counted(personasWithoutAvatar, "persona has no avatar.", "personas have no avatar."),
+                "There are no personas yet."),
+            CheckWhen(
+                accountCount > 0,
                 "sign-in-issued",
                 "Participant sign-in issued",
                 withoutSignIn == 0 && !wordMissing,
@@ -348,7 +364,8 @@ public sealed class ExerciseReadinessService
                     : Counted(
                         withoutSignIn,
                         "participant account has no sign-in link or password yet.",
-                        "participant accounts have no sign-in link or password yet.")),
+                        "participant accounts have no sign-in link or password yet."),
+                NoParticipants),
             Check("evaluator-enrolled", "Evaluator enrolled", evaluators > 0, "No evaluator is enrolled."),
             Check(
                 "lead-controller",
@@ -356,6 +373,13 @@ public sealed class ExerciseReadinessService
                 leads > 0,
                 "No lead controller is set. Only a lead can let AI drafts post without review. Set one under Staff."),
         };
+
+        // No screen fills the noise pool (only the API does), so an empty one is not listed: it would ask staff for
+        // something they cannot do (#1121).
+        if (hasNoise)
+        {
+            warnings.Insert(2, Check("noise-pool", "Noise pool", satisfied: true, string.Empty));
+        }
 
         return ExerciseReadinessResult.Ok(new ExerciseReadinessReport(exerciseId, state, blocking, warnings));
     }
@@ -388,6 +412,16 @@ public sealed class ExerciseReadinessService
         satisfied
             ? new ReadinessItem(id, label, ReadinessItemStatuses.Ok, null)
             : new ReadinessItem(id, label, ReadinessItemStatuses.Open, openDetail);
+
+    /// <summary>
+    /// <see cref="Check"/>, but only once there is <paramref name="something"/> to check. "Done" beside zero
+    /// participants would read as work finished (#1121).
+    /// </summary>
+    private static ReadinessItem CheckWhen(
+        bool something, string id, string label, bool satisfied, string openDetail, string nothingDetail) =>
+        something
+            ? Check(id, label, satisfied, openDetail)
+            : new ReadinessItem(id, label, ReadinessItemStatuses.NotChecked, nothingDetail);
 
     private static string Counted(int count, string singular, string plural) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural)}");

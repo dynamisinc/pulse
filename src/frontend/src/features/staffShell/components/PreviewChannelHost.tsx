@@ -17,6 +17,7 @@
  *         > BrandThemeProvider the exercise's brand tokens
  *           > PreviewRouter    React Router in memory (see `../previewRouter.tsx`)
  *             > AlertBar       the shell's one alert bar, above every channel (PRT-010)
+ *             > ChannelNav     the shell's channel menu: the channels participants can open (#1116)
  *             > PreviewChannels the channel that owns the in-memory path
  *   PreviewTelemetryRelease    releases the mute, AFTER everything above has unmounted
  *
@@ -62,8 +63,8 @@
  *
  * ## Two worlds (D0 §2, SHELL-CONTRACT §4)
  * World: PARTICIPANT. No COBRA (`@/theme/*`), no staff tokens and no MUI
- * (`previewStubTwoWorlds.test.ts` scans the source). The compliance chrome,
- * channel nav and pause / EndEx overlays of the participant shell are not mounted.
+ * (`previewStubTwoWorlds.test.ts` scans the source). The compliance chrome and
+ * pause / EndEx overlays of the participant shell are not mounted.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -78,6 +79,7 @@ import {
   useEnabledChannels,
 } from '@/features/channels/routing'
 import { AlertBar } from '@/features/participant-shell/components/AlertBar/AlertBar'
+import { ChannelNav } from '@/features/participant-shell/components/ChannelNav'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import {
   SHELL_ALERT_HEIGHT_VAR,
@@ -135,6 +137,12 @@ const ALERT_SLOT_STYLE = {
   height: `var(${SHELL_ALERT_HEIGHT_VAR}, 0px)`,
   // The containing block for the bar's `position: fixed`.
   transform: 'translateZ(0)',
+} as const
+
+/** The shell's top bar, which the participant app draws behind its channel menu. */
+const NAV_SLOT_STYLE = {
+  background: '#fafafa',
+  boxShadow: 'inset 0 -1px 0 #e3e3e3',
 } as const
 
 const acceptsPath = (pathname: string) => channelOfPath(pathname) !== null
@@ -278,6 +286,7 @@ export function PreviewChannelHost({
                 <div data-testid="preview-alert-slot" style={ALERT_SLOT_STYLE}>
                   <AlertBar />
                 </div>
+                <div data-testid="preview-channel-nav" style={NAV_SLOT_STYLE}><ChannelNav /></div>
                 <PreviewChannels home={channel} onChannel={onChannel} />
               </PreviewRouter>
             </BrandThemeProvider>

@@ -108,6 +108,7 @@ function ToolstripToolButton({ tool, active, onToggle }: ToolstripToolButtonProp
       >
         <IconButton
           data-testid={`toolstrip-tool-${tool.id}`}
+          id={`staff-tool-${tool.id}`}
           aria-label={accessibleLabel}
           aria-pressed={active}
           onClick={() => onToggle(tool.id)}

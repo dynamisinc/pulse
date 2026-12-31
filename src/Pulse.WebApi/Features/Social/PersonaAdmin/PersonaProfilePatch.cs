@@ -83,6 +83,12 @@ public sealed class PersonaProfilePatch
     /// <summary>The persona's backstory (#53; at most 4000 characters), or a present <c>null</c> to clear it.</summary>
     public PatchField<string?> Backstory { get; init; }
 
+    /// <summary>The persona type (#1122). The service refuses a change once the persona has been used.</summary>
+    public PatchField<string> PersonaType { get; init; }
+
+    /// <summary>The audience band (#1122), under the same rule as <see cref="PersonaType"/>.</summary>
+    public PatchField<string> AudienceBand { get; init; }
+
     /// <summary>
     /// The wire names of the fields this patch sets, in a fixed order. Used for the operational log line only
     /// (names, never values).
@@ -91,7 +97,7 @@ public sealed class PersonaProfilePatch
     {
         get
         {
-            var names = new List<string>(10);
+            var names = new List<string>(12);
             AddIfPresent(names, DisplayName.IsPresent, PersonaProfilePatchParser.DisplayNameField);
             AddIfPresent(names, Bio.IsPresent, PersonaProfilePatchParser.BioField);
             AddIfPresent(names, Location.IsPresent, PersonaProfilePatchParser.LocationField);
@@ -102,6 +108,8 @@ public sealed class PersonaProfilePatch
             AddIfPresent(names, Handle.IsPresent, PersonaProfilePatchParser.HandleField);
             AddIfPresent(names, VoiceNotes.IsPresent, PersonaProfilePatchParser.VoiceNotesField);
             AddIfPresent(names, Backstory.IsPresent, PersonaProfilePatchParser.BackstoryField);
+            AddIfPresent(names, PersonaType.IsPresent, PersonaCreateRequestParser.PersonaTypeField);
+            AddIfPresent(names, AudienceBand.IsPresent, PersonaCreateRequestParser.AudienceBandField);
             return names;
         }
     }
@@ -110,9 +118,9 @@ public sealed class PersonaProfilePatch
     /// Applies every present field to <paramref name="persona"/>. Absent fields are left exactly as they are
     /// (RFC 7396). The caller must already have verified that any media id names an in-scope image and that any
     /// <see cref="ImitatesPersonaId"/> names an in-scope verified persona, and that a present <see cref="Handle"/> may
-    /// be applied (staff-created, unused, free). A handle change re-derives
-    /// <see cref="Persona.AudienceMagnitude"/> from the persona's band and the new handle (SOC-054), exactly as the
-    /// create path derives it.
+    /// be applied (staff-created, unused, free). A handle or audience-band change re-derives
+    /// <see cref="Persona.AudienceMagnitude"/> from the band and the handle (SOC-054), and a type change re-derives
+    /// <see cref="Persona.Kind"/>, exactly as the create path derives them.
     /// </summary>
     /// <param name="persona">The tracked, in-scope persona to update.</param>
     public void ApplyTo(Persona persona)
@@ -164,10 +172,27 @@ public sealed class PersonaProfilePatch
             persona.Backstory = Backstory.Value;
         }
 
-        if (Handle.IsPresent && !string.Equals(persona.Handle, Handle.Value, StringComparison.Ordinal))
+        if (PersonaType.IsPresent && PersonaTypeDefaults.TryGet(PersonaType.Value, out var defaults))
+        {
+            persona.PersonaType = PersonaType.Value;
+            persona.Kind = defaults.Kind;
+        }
+
+        var handleChanged = Handle.IsPresent && !string.Equals(persona.Handle, Handle.Value, StringComparison.Ordinal);
+        var bandChanged = AudienceBand.IsPresent && !string.Equals(persona.AudienceBand, AudienceBand.Value, StringComparison.Ordinal);
+        if (handleChanged)
         {
             persona.Handle = Handle.Value;
-            persona.AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(persona.AudienceBand, Handle.Value);
+        }
+
+        if (bandChanged)
+        {
+            persona.AudienceBand = AudienceBand.Value;
+        }
+
+        if (handleChanged || bandChanged)
+        {
+            persona.AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(persona.AudienceBand, persona.Handle);
         }
     }
 

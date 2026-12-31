@@ -144,8 +144,8 @@ describe('mock persona edit — merge-patch semantics (RFC 7396)', () => {
 })
 
 describe('mock persona edit — the server\'s exact 400 texts', () => {
-  it('immutable fields are loud: kind / personaType / exerciseId', async () => {
-    for (const field of ['kind', 'personaType', 'exerciseId']) {
+  it('immutable fields are loud: kind / exerciseId', async () => {
+    for (const field of ['kind', 'exerciseId']) {
       expect(await refusal(WATER, { [field]: 'x' })).toBe(`${field} cannot be changed.`)
     }
   })
@@ -161,7 +161,7 @@ describe('mock persona edit — the server\'s exact 400 texts', () => {
   it('an unknown field (and the whole-persona echo) is a 400 naming the editable fields', async () => {
     const expected = (field: string) =>
       `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, `
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.'
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory, personaType, audienceBand.'
     expect(await refusal(WATER, { nickname: 'x' })).toBe(expected('nickname'))
     expect(await refusal(WATER, { id: WATER })).toBe(expected('id'))
     expect(await refusal(WATER, { avatarUrl: '/x.svg' })).toBe(expected('avatarUrl'))

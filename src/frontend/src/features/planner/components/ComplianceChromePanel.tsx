@@ -396,6 +396,7 @@ function ComplianceChromeForm({ settings }: ComplianceChromeFormProps) {
               <Checkbox
                 checked={values.chromeEnabled}
                 onChange={event => setField('chromeEnabled', event.target.checked)}
+                id="compliance-chrome-enabled"
                 slotProps={{ input: { 'aria-describedby': 'compliance-chrome-markings-help' } }}
               />
             }

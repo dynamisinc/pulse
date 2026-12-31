@@ -136,6 +136,19 @@ The **Organization** badge at the left of the staff header lists your exercises 
 When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
+### Joining an exercise you are not on
+
+An organization administrator can step into any exercise the organization owns, for example when its only
+planner is away or has left.
+
+1. In the exercise's row, select **Add me as planner**. The button is there for an organization
+   administrator who is not already a planner of that exercise, unless it is archived.
+2. In **Add yourself as a planner?**, select **Add me as planner**. If you already had another role in the
+   exercise, planner replaces it, and the dialog says so.
+3. Select **Open console** in the same row. You can then add other staff under **Exercise Settings > Staff**.
+
+Pulse records it like any other staff assignment.
+
 ### Renaming an exercise
 
 > **Rolling out:** renaming and archiving from the table arrive in the current update. If your table
@@ -608,7 +621,8 @@ Create the agencies, outlets and people that your MSEL names, so that its handle
 4. Optional: tick **Verified** and add an avatar: **Avatar library** (ready-made portraits and organization marks,
    with your persona's type shown first), **Choose from library** (the exercise's media) or **Upload image**. A
    library avatar is copied into the exercise's media, so it behaves like any uploaded image.
-5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**.
+5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**. A persona needs voice
+   notes before you can save it to the library.
 6. Select **Create persona**.
 
 To save typing, start from a template instead: use **Start from a template** at the top of the dialog, search
@@ -619,6 +633,10 @@ editing the template later never changes a persona that already exists.
 The persona appears in the list and in the console's persona search straight away. It starts **Not in AI
 cast**, so only controllers post as it until you switch it on (see
 [To include a persona in the AI cast](#to-include-a-persona-in-the-ai-cast)).
+
+Picked the wrong **Persona type** or **Audience size**? Select **Edit** on the persona and change it. You can do
+this until the persona is first used, for example in a post, a run sheet item or a participant's account. After
+that both are shown read-only.
 
 **Tips for a believable persona:**
 
@@ -1264,7 +1282,7 @@ You can add starter stories until the exercise is staged. After that, a controll
 
 Open **Readiness** (the first section in the list on the left) to see how close the exercise is to
 being ready to stage. The top line reads **Ready to stage** or, for example, **2 blocking items
-open**. Below it are two lists. Each row has an icon and a status in words, so you never have to rely
+open**. Once the exercise is staged, running or over, the line says that instead. Below it are two lists. Each row has an icon and a status in words, so you never have to rely
 on colour.
 
 - **Blocking** items must be done before the exercise can be staged. For example: at least one
@@ -1273,7 +1291,7 @@ on colour.
   chrome and watermark are valid, and the participant-facing name is set. Staging is refused while any blocking
   item needs attention (see [Staging the exercise](#staging-the-exercise)).
 - **Warnings** are worth a look but never stop you. For example: the run sheet is empty, there is no
-  opening feed, the noise pool is empty, some personas have no avatar, no evaluator is enrolled, or
+  opening feed, some personas in the cast have no avatar, no evaluator is enrolled, or
   no lead controller is set. Without a lead controller, swamped mode and autonomy raises are
   unavailable.
 
@@ -1282,8 +1300,8 @@ Each row shows one of three states:
 | Status | Meaning |
 |---|---|
 | **Done** | This item is in place. |
-| **Needs attention** | This item is not in place yet. Where there is a screen that fixes it, the row has a link to it. |
-| **Not checked yet** | Pulse cannot check this item yet, so it does not block. |
+| **Needs attention** | This item is not in place yet. The link in the row opens the screen that fixes it, with the right field ready to fill in. |
+| **Nothing to check yet** | There is nothing for this item to look at yet, for example no participants who could be missing a persona. It does not block. |
 
 The list updates after you save settings, compliance chrome, practice mode or an account import. It
 also refreshes when you return to the browser tab. Select **Refresh** to check again at any time.
@@ -1384,7 +1402,9 @@ Work through this list the day before the exercise and again on the morning.
    Then select **Print / Save as PDF**. Controllers, evaluators and planners can
    all open the report.
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
-   of every post for your after-action review. Planners can do this too.
+   of every post for your after-action review. Planners can do this too. A report or an export covers up
+   to 50,000 posts. For a larger exercise, open the report and choose a time window, for example one day at
+   a time. See [A very large exercise](controller-guide.md#a-very-large-exercise).
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
 5. **To run it again,** duplicate it, which keeps this run, or reset it, which removes it. See

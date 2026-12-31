@@ -297,6 +297,55 @@ describe('ExerciseReportPage', () => {
     expect(screen.getByRole('button', { name: 'Print / Save as PDF' })).toBeDisabled()
   })
 
+  it('keeps the time window usable when the whole exercise is refused (#845)', async () => {
+    const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
+    const detail = 'This exercise has 61,470 posts. A report can cover up to 50,000. Choose a shorter time window.'
+    const latestDay = { from: '2026-10-15 00:00', to: '2026-10-15 23:59' }
+    const get = vi.spyOn(api, 'get').mockImplementation((_url, options) => {
+      const filters = filtersFromParams(options?.params)
+      return filters.from === null
+        ? Promise.reject(new AxiosError('413', 'ERR_BAD_REQUEST', config, null, {
+          data: { detail, latestDay }, status: 413, statusText: '', headers: new AxiosHeaders(), config,
+        }))
+        : Promise.resolve(ok(mockReportFor(filters)))
+    })
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Latest scenario day' }))
+
+    expect(await screen.findByTestId('report-sheet')).toBeInTheDocument()
+    expect(get).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+      params: expect.objectContaining(latestDay) as unknown,
+    }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    // An earlier start is still accepted: the window's own report does not become the limit.
+    pick(timeInput('From'), '2026-10-13 09:00')
+    enter(timeInput('From'))
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        params: expect.objectContaining({ from: '2026-10-13 09:00' }) as unknown,
+      }),
+    ))
+  })
+
+  it('exports only the posts in the chosen window (#845)', async () => {
+    const get = stubApi()
+    renderPage()
+    await screen.findByTestId('report-sheet')
+    expect(screen.getByRole('button', { name: 'Export posts' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Latest scenario day' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Export posts in this window' }))
+
+    await waitFor(() => expect(get).toHaveBeenCalledWith(
+      '/staff/exports/posts.xlsx',
+      expect.objectContaining({ params: MOCK_REPORT.exercise.latestDay }),
+    ))
+  })
+
   it('rounds decimal response minutes to whole minutes in the table and the median stat', async () => {
     stubApi(() => ({
       ...MOCK_REPORT,

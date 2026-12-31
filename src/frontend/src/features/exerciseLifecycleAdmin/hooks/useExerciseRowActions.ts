@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * React Query 5 mutations behind the org exercise table's row actions
  * (demo-feedback story 22, DF-35): RENAME, ARCHIVE,
- * RESTORE and RESET (#580), DELETE (#581) and DUPLICATE (#76).
+ * RESTORE and RESET (#580), DELETE (#581), DUPLICATE (#76) and ADD ME AS PLANNER (#1130).
  *
  * Both INVALIDATE the org exercise list on success rather than writing the
  * returned row into the cache, for the same reason `useCreateExercise` does: the
@@ -59,6 +59,12 @@ import {
   type ExerciseScopeRefresh,
 } from '@/core/exerciseContext'
 import { EXERCISE_SETTINGS_QUERY_KEY } from '@/features/planner/hooks/useExerciseSettings'
+import {
+  changeStaffRole,
+  getStaffRoster,
+  grantStaffRole,
+  StaffAssignmentError,
+} from '@/features/planner/services/staffAssignmentService'
 import { STAFF_ASSIGNMENTS_QUERY_KEY } from '@/features/staff/hooks/useStaffAssignments'
 import {
   archiveOrgExercise,
@@ -299,5 +305,44 @@ export function useResetExercise(): UseMutationResult<
     onError: error => (isOutcomeUnknownError(error)
       ? queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY })
       : invalidateOnStaleRow(queryClient, error)),
+  })
+}
+
+/** What {@link useJoinAsPlanner} takes. */
+export interface JoinAsPlannerInput {
+  readonly exerciseId: string
+  /** The signed-in org admin's own person. */
+  readonly personId: string
+}
+
+/**
+ * Makes a person a planner of an exercise. Somebody who already works in it in another role holds
+ * one enrollment there, so that one's role changes instead of a second being added.
+ */
+async function joinAsPlanner({ exerciseId, personId }: JoinAsPlannerInput): Promise<void> {
+  try {
+    await grantStaffRole(exerciseId, personId, 'planner')
+  } catch (error) {
+    if (!(error instanceof StaffAssignmentError) || error.code !== 'conflicting-enrollment') {
+      throw error
+    }
+    const own = (await getStaffRoster(exerciseId)).enrollments.find(e => e.personId === personId)
+    if (own === undefined) throw error // Theirs is a participant's enrollment: nothing to change here.
+    if (own.role !== 'planner') await changeStaffRole(own.id, 'planner')
+  }
+}
+
+/** Adds the signed-in org admin to an exercise as a planner, then re-reads what they can open. */
+export function useJoinAsPlanner(): UseMutationResult<void, Error, JoinAsPlannerInput> {
+  const queryClient = useQueryClient()
+
+  return useMutation<void, Error, JoinAsPlannerInput>({
+    mutationFn: joinAsPlanner,
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
+      ])
+    },
   })
 }

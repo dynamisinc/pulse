@@ -18,9 +18,10 @@ using System.Text.Json;
 /// patch that changes nothing.
 /// </para>
 /// <para>
-/// <b>Loud, never silent.</b> A body naming <c>kind</c>, <c>personaType</c> or <c>exerciseId</c> (matched
+/// <b>Loud, never silent.</b> A body naming <c>kind</c> or <c>exerciseId</c> (matched
 /// case-insensitively), any other field outside the editable ones (matched exactly, camelCase), or any field
-/// twice, is refused with a 400. <c>handle</c> is editable since persona-management 03, but only for a staff-created,
+/// twice, is refused with a 400. <c>personaType</c> and <c>audienceBand</c> are editable until the persona is first used
+/// (#1122), by the same 409. <c>handle</c> is editable since persona-management 03, but only for a staff-created,
 /// unused persona; the service answers 409 otherwise. Field names are checked before any value, so
 /// such a body is refused for its field name whatever else it contains. The exercise is never read from the
 /// body (COR-001): <c>exerciseId</c> is simply one of the refused names.
@@ -150,11 +151,12 @@ public static class PersonaProfilePatchParser
         PersonaAdminMessages.LocationForbiddenCharacter,
         AllowLineBreaks: false);
 
-    /// <summary>The ten fields a patch may name, in their canonical order (#53 added <c>voiceNotes</c> and <c>backstory</c>).</summary>
+    /// <summary>The twelve fields a patch may name, in their canonical order (#53 added <c>voiceNotes</c> and <c>backstory</c>).</summary>
     public static IReadOnlyList<string> EditableFields { get; } =
     [
         DisplayNameField, BioField, LocationField, VerifiedField, AvatarMediaIdField, BannerMediaIdField,
         ImitatesPersonaIdField, HandleField, VoiceNotesField, BackstoryField,
+        PersonaCreateRequestParser.PersonaTypeField, PersonaCreateRequestParser.AudienceBandField,
     ];
 
     /// <summary>
@@ -162,7 +164,7 @@ public static class PersonaProfilePatchParser
     /// case-insensitively. <c>handle</c> left this list in persona-management 03: it is parsed, and the service
     /// refuses it (409) unless the persona is staff-created and still unused.
     /// </summary>
-    public static IReadOnlyList<string> ImmutableFields { get; } = ["kind", "personaType", "exerciseId"];
+    public static IReadOnlyList<string> ImmutableFields { get; } = ["kind", "exerciseId"];
 
     /// <summary>
     /// Validates <paramref name="body"/> as a persona profile merge-patch.
@@ -202,6 +204,8 @@ public static class PersonaProfilePatchParser
         var handle = default(PatchField<string>);
         var voiceNotes = default(PatchField<string?>);
         var backstory = default(PatchField<string?>);
+        var personaType = default(PatchField<string>);
+        var audienceBand = default(PatchField<string>);
 
         foreach (var property in body.EnumerateObject())
         {
@@ -217,6 +221,12 @@ public static class PersonaProfilePatchParser
                 HandleField => ParsePatchHandle(property.Value, out handle),
                 VoiceNotesField => ParseVoiceNotes(property.Value, out voiceNotes),
                 BackstoryField => ParseBackstory(property.Value, out backstory),
+                PersonaCreateRequestParser.PersonaTypeField => ParseUnionValue(
+                    PersonaCreateRequestParser.ParsePersonaType(property.Value, out var type), type,
+                    PersonaAdminMessages.PersonaTypeInvalid, out personaType),
+                PersonaCreateRequestParser.AudienceBandField => ParseUnionValue(
+                    PersonaCreateRequestParser.ParseAudienceBand(property.Value, out var band), band,
+                    PersonaAdminMessages.AudienceBandInvalid, out audienceBand),
 
                 // Unreachable: pass 1 admitted only the editable names.
                 _ => PersonaAdminMessages.UnknownField(property.Name),
@@ -240,8 +250,21 @@ public static class PersonaProfilePatchParser
             Handle = handle,
             VoiceNotes = voiceNotes,
             Backstory = backstory,
+            PersonaType = personaType,
+            AudienceBand = audienceBand,
         };
         return true;
+    }
+
+    /// <summary>
+    /// Wraps a value the create parser read from a closed union. The create parser lets a <c>null</c> audience band
+    /// mean "the type's default"; a patch has no such default, so a missing value is refused with
+    /// <paramref name="invalidMessage"/>.
+    /// </summary>
+    private static string? ParseUnionValue(string? error, string? value, string invalidMessage, out PatchField<string> field)
+    {
+        field = value is null ? default : new PatchField<string>(true, value);
+        return error ?? (value is null ? invalidMessage : null);
     }
 
     /// <summary>
@@ -858,6 +881,10 @@ public static class PersonaAdminMessages
     /// staff-created (persona-management 03, decision 4).
     /// </summary>
     public const string HandleLocked = "This handle can no longer change: the persona has already been used.";
+
+    /// <summary>The 409 for a <c>personaType</c> or <c>audienceBand</c> change on a persona that has been used (#1122).</summary>
+    public const string TypeLocked =
+        "The persona type and audience size can no longer change: the persona has already been used.";
 
     /// <summary>The 409 when another persona in the exercise already holds the handle (case-insensitively).</summary>
     /// <param name="handle">The normalized handle (no leading <c>@</c>; only <c>A–Z a–z 0–9 _</c>).</param>

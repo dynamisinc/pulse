@@ -181,6 +181,37 @@ public sealed class ExerciseReportFilter
         return (From is not { } start || minute >= start) && (To is not { } end || minute <= end);
     }
 
+    /// <summary>
+    /// The window as instants, so SQL can do the narrowing: <c>From</c> inclusive, <c>Before</c> exclusive (the end of
+    /// the <see cref="To"/> minute); <c>null</c> where the window is open. Around a clock change it is up to an hour
+    /// wider than <see cref="InWindow"/>, never narrower, so a caller still tests what it read.
+    /// </summary>
+    /// <param name="zone">The exercise zone.</param>
+    /// <returns>The bounds.</returns>
+    public (DateTimeOffset? From, DateTimeOffset? Before) InstantBounds(TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        return (
+            From is { } start ? Instant(start, Offsets(start, zone).Max()) : null,
+            To is { } end ? Instant(end, Offsets(end, zone).Min()).AddClamped(TimeSpan.FromMinutes(1)) : null);
+    }
+
+    /// <summary>The offsets a wall time can stand for: two where the clocks go back over it or skip it.</summary>
+    private static TimeSpan[] Offsets(DateTime local, TimeZoneInfo zone)
+    {
+        if (zone.IsAmbiguousTime(local))
+        {
+            return zone.GetAmbiguousTimeOffsets(local);
+        }
+
+        return zone.IsInvalidTime(local)
+            ? [zone.GetUtcOffset(local.AddDays(-1)), zone.GetUtcOffset(local.AddDays(1))]
+            : [zone.GetUtcOffset(local)];
+    }
+
+    private static DateTimeOffset Instant(DateTime local, TimeSpan offset) =>
+        new(Math.Clamp(local.Ticks - offset.Ticks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), TimeSpan.Zero);
+
     private static bool TryParseTime(string? value, string name, out DateTime? time, out string? error)
     {
         time = null;
@@ -201,19 +232,33 @@ public sealed class ExerciseReportFilter
     }
 }
 
+/// <summary>Instant arithmetic that stops at the end of time instead of throwing (scenario times are client-supplied).</summary>
+internal static class ClampedInstant
+{
+    /// <summary>Adds <paramref name="span"/> (not negative), stopping at <see cref="DateTimeOffset.MaxValue"/>.</summary>
+    /// <param name="instant">The instant.</param>
+    /// <param name="span">What to add.</param>
+    /// <returns>The later instant.</returns>
+    public static DateTimeOffset AddClamped(this DateTimeOffset instant, TimeSpan span) =>
+        instant <= DateTimeOffset.MaxValue - span ? instant + span : DateTimeOffset.MaxValue;
+}
+
 /// <summary>
-/// The report's size limits. Not registered by default (the service uses <see cref="Default"/>); a test host registers
+/// The size limits of the report and the post export. Not registered by default (the service uses <see cref="Default"/>); a test host registers
 /// lower values so the limits are exercised without inserting thousands of rows.
 /// </summary>
 public sealed class ExerciseReportLimits
 {
-    /// <summary>The production limits: 5,000 listed posts, 50,000 posts in the exercise.</summary>
+    /// <summary>The production limits: 5,000 listed posts, 50,000 posts read.</summary>
     public static ExerciseReportLimits Default { get; } = new();
 
     /// <summary>The most posts the record lists; above it the record is withheld.</summary>
     public int MaxListedPosts { get; init; } = ExerciseReportService.MaxListedPosts;
 
-    /// <summary>The most posts in the exercise the report reads; above it the request is refused with 413.</summary>
+    /// <summary>
+    /// The most posts one request reads: those in its time window, or in the whole exercise without one. Above it the
+    /// request is refused with 413.
+    /// </summary>
     public int MaxExercisePosts { get; init; } = ExerciseReportService.MaxExercisePosts;
 
     /// <summary>Post ids per batched engagement or media read (at least 1).</summary>

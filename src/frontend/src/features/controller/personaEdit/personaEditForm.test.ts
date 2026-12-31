@@ -140,6 +140,8 @@ describe('draftFromPersona / buildPersonaPatch — the merge-patch diff', () => 
       imitatesPersonaId: null,
       voiceNotes: '',
       backstory: '',
+      personaType: p.personaType,
+      audienceBand: p.audienceBand,
       avatar: { mode: 'set', mediaId: 'm-a' },
       banner: { mode: 'set', mediaId: 'm-b' },
     })

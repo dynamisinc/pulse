@@ -44,8 +44,10 @@ public sealed class PostExportTestHost : IAsyncDisposable
     /// <summary>Starts a host whose resolved scope is <paramref name="currentExerciseId"/> (<c>null</c> = unresolved).</summary>
     /// <param name="connectionString">The migrated test database.</param>
     /// <param name="currentExerciseId">The server-resolved scope.</param>
+    /// <param name="limits">The size limits; the production ones by default.</param>
     /// <returns>The started host.</returns>
-    public static async Task<PostExportTestHost> StartAsync(string connectionString, Guid? currentExerciseId)
+    public static async Task<PostExportTestHost> StartAsync(
+        string connectionString, Guid? currentExerciseId, ExerciseReportLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
 
@@ -63,6 +65,10 @@ public sealed class PostExportTestHost : IAsyncDisposable
         builder.Services.AddScoped<ICurrentStaffSessionAccessor, CurrentStaffSessionAccessor>();
 
         builder.Services.AddPostExport();
+        if (limits is not null)
+        {
+            builder.Services.AddSingleton(limits);
+        }
 
         builder.Services.RemoveAll<IExerciseContext>();
         builder.Services.AddScoped<IExerciseContext>(_ => new ExerciseContext { CurrentExerciseId = currentExerciseId });
@@ -99,11 +105,12 @@ public sealed class PostExportTestHost : IAsyncDisposable
 
     /// <summary>Calls the export route presenting <paramref name="bearerToken"/> (or none).</summary>
     /// <param name="bearerToken">The raw session token, or <c>null</c> for an anonymous call.</param>
+    /// <param name="query">The query string, with its <c>?</c>.</param>
     /// <returns>The response.</returns>
-    public async Task<HttpResponseMessage> GetExportAsync(string? bearerToken)
+    public async Task<HttpResponseMessage> GetExportAsync(string? bearerToken, string query = "")
     {
         using var client = _app.GetTestClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, PostExportEndpoints.ExportRoute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, PostExportEndpoints.ExportRoute + query);
         if (bearerToken is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);

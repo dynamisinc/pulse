@@ -106,7 +106,7 @@ public sealed class ReadinessRoleTests
             "controller-enrolled", "participant-name", "participant-access", "personas-bound", "sign-in-methods",
             "schedule-set", "chrome-valid", "run-sheet-repair");
         root.GetProperty("warnings").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().Equal(
-            "run-sheet-items", "opening-feed", "noise-pool", "persona-avatars", "sign-in-issued", "evaluator-enrolled",
+            "run-sheet-items", "opening-feed", "persona-avatars", "sign-in-issued", "evaluator-enrolled",
             "lead-controller");
 
         var controller = blocking[0];
