@@ -8,7 +8,7 @@
  *
  * KEYBOARD. Every row is focusable; Up / Down move between rows, Enter opens the focused row.
  * ACCESS. Each zone is a labelled region; one polite live region announces new publishes,
- * coalesced. READ-ONLY roles get no mutating control (`useCanControl()`; the server enforces).
+ * coalesced. READ-ONLY roles get no mutating control (`useCanWriteChannelContent()`; the server enforces).
  */
 
 import { useId, useState, type KeyboardEvent } from 'react'
@@ -20,7 +20,7 @@ import { formatScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { isScheduledPublishOffered } from '@/core/config/offeredFeatures'
 import { offeredNewDraftKinds } from '@/features/controller/content/newDraftLink'
-import { useCanControl } from '@/features/controller/access'
+import { useCanWriteChannelContent } from '@/features/controller/access'
 import { ContentButton } from '@/features/controller/content/ContentButton'
 import { CONTENT_AUTHORING_ROUTE } from '@/features/controller/content/routeMeta'
 import { useStaffZones } from '../hooks/useStaffZones'
@@ -49,7 +49,7 @@ function moveBetweenRows(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 export function WeatherTimelinePanel({ stream }: WeatherTimelinePanelProps) {
-  const canControl = useCanControl()
+  const canControl = useCanWriteChannelContent()
   const navigate = useNavigate()
   const { timeZone } = useExerciseContext()
   const timeline = useWeatherTimeline(stream)

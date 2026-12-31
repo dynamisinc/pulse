@@ -10,8 +10,10 @@ import { outletsOf, renderEditorView } from './contentTestKit'
 import { registerContentKindEditor, resetContentKindEditorsForTests, type ContentKindEditorProps } from './kindEditors'
 import { AUTOSAVE_DELAY_MS } from './useDraftEditor'
 
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => true,
+  useCanWriteChannelContent: () => true,
   useCanEditContent: () => true,
   useCanStaffPost: () => true,
   useCanStaffPin: () => true,

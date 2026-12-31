@@ -66,7 +66,8 @@ export const BOARD_FILTERS: Pick<ContentListFilters, 'channel' | 'outletId' | 's
 export const STALE_BOARD_MESSAGE =
   'Nothing was changed. A story was retracted or the order was changed by someone else. '
   + 'The board has been refreshed.'
-export const FORBIDDEN_MESSAGE = 'Nothing was changed. Only a controller can change Top Stories.'
+export const FORBIDDEN_MESSAGE =
+  'Nothing was changed. Only controllers can change Top Stories once the exercise is staged.'
 export const FAILED_MESSAGE = 'The change could not be saved. The board has been refreshed.'
 export const TRUNCATED_MESSAGE =
   `Nothing was changed. The board reads only the ${CONTENT_LIST_LIMIT} most recently created `

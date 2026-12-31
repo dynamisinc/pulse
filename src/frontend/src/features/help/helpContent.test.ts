@@ -21,8 +21,8 @@ describe('staff page help', () => {
     expect(Object.keys(PAGE_HELP).filter(id => !ids.includes(id) && !optional.includes(id))).toEqual([])
   })
 
-  it('says what each role can do on the pages only controllers change', () => {
-    const missing = ['channel-content', 'weather-zones', 'press-approval'].flatMap(id =>
+  it('says what each role can do on the pages not every role can change', () => {
+    const missing = ['channel-content', 'weather-zones', 'weather-timeline', 'press-approval'].flatMap(id =>
       (['planner', 'evaluator'] as const).filter(role => !PAGE_HELP[id]?.roleTips?.[role]).map(role => `${id}: ${role}`))
     expect(missing).toEqual([])
   })

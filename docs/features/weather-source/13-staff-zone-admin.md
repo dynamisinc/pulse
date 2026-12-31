@@ -22,7 +22,7 @@ Controllers define the exercise's named locations (city/county zones) before aut
 3. **No reorder or set-default routes.** Both are a PUT with `sortOrder` / `isDefault`. A move rewrites only the zones whose order changes (two for a swap), one after another. If one fails midway the panel says so ("Some zones may have moved: the order can show by name until your next move") and reloads the list; there is no rollback.
 4. **Deleting the last zone** is allowed; the dialog says the participant weather site will show "not found" and the editors are blocked until a zone is added.
 5. **User guide:** no weather guide page exists yet, so the zone-setup section is not written (AC left open).
-6. **Planners** can open the page read-only but cannot change zones: the server's write routes are controller-only.
+6. **Planners** can open the page read-only but cannot change zones: the server's write routes are controller-only. *(Superseded 2026-12-31: planners may change zones while the exercise is in build, ADMIN-IDENTITY-MODEL §8.2.)*
 7. **Mock drift.** The mock zone store is keyed by exercise and reset with the session, reserves deleted slugs, bumps the version of a zone that loses the default, and refuses a delete with a product in force. The site and summary mocks stay fixture-driven (a created mock zone has no site fixture).
 
 **Follow-ups.** Pushing a zone change to open participant pages (they refresh on their own read) predates this story and is not done here.

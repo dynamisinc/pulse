@@ -15,8 +15,8 @@ using Pulse.WebApi.Features.Portal.Contracts;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Gate.</b> Exactly the portal config write's (story 03): the shipped <see cref="EngineCockpitStaffAuthorizationFilter"/>
-/// (staff assigned to the exercise) and <see cref="ExerciseRoleFilter.PlannerOrController"/> (an evaluator is <c>403</c>).
+/// <b>Gate.</b> The channel content rule, because the stories are published news: the shipped <see cref="EngineCockpitStaffAuthorizationFilter"/>
+/// (staff assigned to the exercise) and <see cref="ChannelContentRoleFilter"/> (an evaluator is <c>403</c>).
 /// Not channel-gated: with the News channel off the pack is still seeded, so it is ready when staff turn News on.
 /// </para>
 /// <para>
@@ -42,7 +42,7 @@ public static class FillerSeedEndpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>()
             .MapGroup(string.Empty)
-            .RequireExerciseRole(ExerciseRoleFilter.PlannerOrController)
+            .RequireChannelContentWriter()
             .MapPost(Route, SeedAsync);
 
         return endpoints;

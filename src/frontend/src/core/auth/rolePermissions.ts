@@ -42,6 +42,9 @@
  *     reorder/import, persona edit)         planner, controller
  *   staffPost / staffFollow / staffPin      planner + controller while the exercise is in
  *                                           `build`; controller only in any other state
+ *   channelContent (outlets, news/press/weather items, weather zones and timeline, Top Stories,
+ *     starter stories)                      the same rule: planner + controller in `build`,
+ *                                           controller only from `staged` onward
  *   uploadStaffMedia                        planner, controller    (not evaluator)
  *   conductControl (fire/hold/skip, takedown,
  *     noise, review queue, steering)        controller
@@ -83,6 +86,7 @@ export type StaffAction =
   | 'staffPost'
   | 'staffFollow'
   | 'staffPin'
+  | 'channelContent'
   | 'uploadStaffMedia'
   | 'conductControl'
   | 'raiseAutonomy'
@@ -94,7 +98,7 @@ export interface PermissionSubject {
   readonly role: SessionRole | undefined
   /** The session's server-computed lead-controller flag. */
   readonly isLead?: boolean
-  /** The exercise's lifecycle status (only the staff-posting rule reads it). */
+  /** The exercise's lifecycle status (only the build-versus-conduct rules read it). */
   readonly exerciseStatus?: ExerciseStatus
 }
 
@@ -130,8 +134,13 @@ const ROLE_RULES: Readonly<Partial<Record<StaffAction, readonly SessionRole[]>>>
   lowerAutonomy: ['controller'],
 }
 
-/** Staff posting, follows and pins: setup in `build` (planner + controller), conduct otherwise. */
-const BUILD_AUTHORING: readonly StaffAction[] = ['staffPost', 'staffFollow', 'staffPin']
+/**
+ * Staff posting, follows, pins and channel content: setup in `build` (planner + controller),
+ * conduct otherwise.
+ */
+const BUILD_AUTHORING: readonly StaffAction[] = [
+  'staffPost', 'staffFollow', 'staffPin', 'channelContent',
+]
 
 /** The text shown beside a control that is disabled because only the lead may raise. */
 export const LEAD_ONLY_RAISE_REASON = 'Only the lead controller can raise this'
@@ -158,7 +167,7 @@ export function can(action: StaffAction, subject: PermissionSubject): boolean {
 
 /** The permission checker bound to the signed-in session. */
 export interface Permissions {
-  /** `can(action)`; staff posting also needs `exerciseStatus` (pass it, or it fails closed). */
+  /** `can(action)`; staff posting and channel content also need `exerciseStatus` (pass it, or it fails closed). */
   readonly can: (action: StaffAction, exerciseStatus?: ExerciseStatus) => boolean
   readonly role: SessionRole | undefined
   readonly isLead: boolean

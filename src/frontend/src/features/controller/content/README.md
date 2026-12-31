@@ -97,7 +97,7 @@ inject carrying a `contentItemId`.
 
 ## Rules worth knowing
 
-- Read-only roles (`useCanControl()` false) get the list and preview and no mutating control.
+- Read-only roles (`useCanWriteChannelContent()` false) get the list and preview and no mutating control.
 - Scenario time with a wall-clock pair in the staff UI; participants see scenario time only.
 - The preview is participant world: `previewTwoWorlds.test.ts` scans it for COBRA / MUI imports.
 - Tests: `ContentAuthoringShell.test.tsx` and `ContentEditorView.test.tsx` (a test-only editor proves the

@@ -5,7 +5,7 @@
  *   - `useCanControl` (conduct: fire, hold, skip, takedown, noise, steering): controller only;
  *   - `useCanEditContent` (inject create / update / delete / reorder / import, persona edit):
  *     planner AND controller, never an evaluator;
- *   - `useCanStaffPost` / `useCanStaffPin`: planner + controller while the exercise is in
+ *   - `useCanStaffPost` / `useCanStaffPin` / `useCanWriteChannelContent`: planner + controller while the exercise is in
  *     `build`; controller only in any other state (a planner outside build loses them).
  */
 import { renderHook } from '@testing-library/react'
@@ -17,6 +17,7 @@ import {
   useCanControl,
   useCanEditContent,
   useCanStaffPin,
+  useCanWriteChannelContent,
   useCanStaffPost,
 } from './useCanControl'
 
@@ -60,7 +61,7 @@ describe('useCanControl / useCanEditContent', () => {
   })
 })
 
-describe('useCanStaffPost / useCanStaffPin', () => {
+describe('useCanStaffPost / useCanStaffPin / useCanWriteChannelContent', () => {
   const STATUSES: readonly ExerciseStatus[] = ['build', 'staged', 'live', 'paused', 'completed']
   for (const status of STATUSES) {
     for (const role of ROLES) {
@@ -70,6 +71,7 @@ describe('useCanStaffPost / useCanStaffPin', () => {
         setStubSession({ role, isLead: false })
         expect(renderHook(() => useCanStaffPost()).result.current).toBe(expected)
         expect(renderHook(() => useCanStaffPin()).result.current).toBe(expected)
+        expect(renderHook(() => useCanWriteChannelContent()).result.current).toBe(expected)
       })
     }
   }

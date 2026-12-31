@@ -60,3 +60,18 @@ export function useCanStaffPin(): boolean {
   const status = useOptionalExerciseContext()?.status
   return usePermissions().can('staffPin', status)
 }
+
+/**
+ * Writing channel content (outlets, news / press / weather items, weather zones and timeline, Top
+ * Stories, starter stories): planner or controller while the exercise is in `build`, controller
+ * only from `staged` onward. Mirrors the server's `ChannelContentRoleFilter`.
+ */
+export function useCanWriteChannelContent(): boolean {
+  // Non-throwing: outside an exercise scope the status is unknown, so a planner fails closed.
+  const status = useOptionalExerciseContext()?.status
+  return usePermissions().can('channelContent', status)
+}
+
+/** Who may write channel content, for anyone looking at it view-only. */
+export const CHANNEL_CONTENT_WRITERS =
+  'Planners can change this until the exercise is staged. Controllers can change it at any time.'

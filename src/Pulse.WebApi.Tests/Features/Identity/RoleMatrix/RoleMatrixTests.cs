@@ -356,7 +356,9 @@ public sealed class RoleMatrixTests
         Probe("POST /api/alerts", ControllerOnly); // channels-foundation 10: raise an in-fiction alert
         Probe("POST /api/alerts/{id:guid}/clear", ControllerOnly);
 
-        // channels-foundation 03 (#699): outlet registry writes are controller-only (story AC "Staff write").
+        // Channel content (outlets, zones, content items, starter stories): controller only in live; a planner may also write in
+        // build (ChannelContentRoleTests).
+        // channels-foundation 03 (#699): outlet registry writes.
         Probe("POST /api/outlets", ControllerOnly);
         Probe("PUT /api/outlets/{id:guid}", ControllerOnly);
         Probe("DELETE /api/outlets/{id:guid}", ControllerOnly);
@@ -369,18 +371,18 @@ public sealed class RoleMatrixTests
         Probe("DELETE /api/portal/resources/{id:guid}", PlannerOrController);
         Probe("POST /api/portal/resources/reorder", PlannerOrController);
 
-        // weather-source 02 (#753): weather zone writes are controller-only (story AC "Staff CRUD").
+        // weather-source 02 (#753): weather zone writes.
         Probe("POST /api/weather/zones", ControllerOnly);
         Probe("PUT /api/weather/zones/{id:guid}", ControllerOnly);
         Probe("DELETE /api/weather/zones/{id:guid}", ControllerOnly);
 
-        // weather-source 05 (#756): the issue-update helper drafts a follow-up; controller-only (story AC "Isolation and auth").
+        // weather-source 05 (#756): the issue-update helper drafts a follow-up.
         Probe("POST /api/weather/products/{id:guid}/issue-update", ControllerOnly);
 
-        // weather-source 15 (#766): the scripted-storm sample seed drafts and schedules through the funnel; controller-only.
+        // weather-source 15 (#766): the scripted-storm sample seed drafts and schedules through the funnel.
         Probe("POST /api/weather/seed-sample-timeline", ControllerOnly);
 
-        // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
+        // channels-foundation 07 (#703): the staff content API's writes.
         Probe("POST /api/content-items", ControllerOnly);
         Probe("PUT /api/content-items/{id:guid}", ControllerOnly);
         Probe("DELETE /api/content-items/{id:guid}", ControllerOnly);
@@ -401,8 +403,8 @@ public sealed class RoleMatrixTests
             PlannerOrController,
             "{\"layoutKey\":\"anchor\",\"modules\":[{\"id\":\"weather\",\"enabled\":true}],\"version\":999}");
 
-        // exercise-portal 21 (#784): seeding the evergreen starter pack is the portal config write's gate (planner + controller).
-        Probe("POST /api/portal/filler/seed", PlannerOrController);
+        // exercise-portal 21 (#784): seeding the evergreen starter pack publishes news, so it follows the channel content rule.
+        Probe("POST /api/portal/filler/seed", ControllerOnly);
 
         Probe("DELETE /api/staff/posts/{postId:guid}", ControllerOnly);
         Probe("PUT /api/staff/noise", ControllerOnly);

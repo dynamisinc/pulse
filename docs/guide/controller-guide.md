@@ -240,10 +240,9 @@ about 10 hours of scenario time, the later stories never appear.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
   To fix it, open **Channel content** from the menu at the top left, select **New article**, and then
-  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
-  add the outlet, so a planner needs to ask you.
+  select **Add the standard news outlet**. Then add the starter stories again.
 
-Controllers and planners can add starter stories. Evaluators cannot.
+You can add starter stories at any time. Planners can until the exercise is staged. Evaluators cannot.
 
 ### Starting the exercise (StartEx)
 
@@ -1193,7 +1192,8 @@ Evaluators see the same page to read only. Planners do not see it.
 
 ## Weather authoring
 
-Weather is written by controllers only: there is no participant weather composer. Open **Channel content**,
+Weather is written by staff only: planners while the exercise is being built, and controllers at any time. There is
+no participant weather composer. Open **Channel content**,
 choose **New weather product** (a watch, warning or advisory) or **New forecast**, write it, and publish, schedule
 or add it to the inject queue the same way as any other content. The editor shows a **Preview as participant**
 beside the form, so you see the Weather Desk page as participants will read it while you type.
