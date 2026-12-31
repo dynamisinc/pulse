@@ -208,6 +208,8 @@ Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
   the source keeps its moment and post notes, #1140)
 - `ExerciseDeleteEndpointTests.Delete_AnExerciseThatNeverRan_RemovesEverythingInIt_AndNothingOfAnother` (notes written
   in build go with the deleted exercise despite the Restrict key; another exercise's stay, #1137)
+- `ExerciseResetEndpointTests.Reset_ClearsTheRun_AndKeepsWhatWasPreparedAndThePeople` (a reset clears the exercise's
+  notes, archived ones included, as records of the run; another exercise keeps its own. Tom, 31 Dec 2026; #580)
 - `EvaluatorNoteLeakageSqlTests.NoParticipantFeedThreadOrEndpoint_ShowsAnythingOfANote` (B7)
 - `EvaluatorNoteLeakageSqlTests.SavingANote_SendsNoSignalRMessage_WritesNoTelemetry_AndPostRemovedIsUnchanged` (B7)
 - `EvaluatorNoteLeakageSqlTests.TheTimeline_ShowsNoNoteToAController_AndRefusesAParticipant` (B7; also the planner's 403)
