@@ -55,7 +55,7 @@ Source: [`docs/design/ADMIN-IDENTITY-MODEL.md`](../../design/ADMIN-IDENTITY-MODE
 - [x] **A setup post is copied only if its whole parent chain is setup.** A setup post whose parent chain includes a conduct post (dry-run post in `staged`, unstage, staff reply in `build`) is treated as conduct and not copied; its descendants are not copied either. Test: that sequence yields no copy of the reply.
 - [x] ~~**Persona avatar/banner pointing at participant-uploaded media is cleared to the default** on the copy (that asset is not copied).~~ *(superseded by the Copilot review 5 fold: referenced assets are copied)*
 - [ ] **Run-sheet reply items** (first half built; the second differs, see As built)**:** a reply whose target is a setup post is remapped to the copied post; one whose target is a conduct post arrives `needs-repair` (§5.4a) and blocks staging until fixed.
-- [x] **Never copied:** conduct posts, participant accounts, links, day words, sessions, telemetry, participant-uploaded media.
+- [x] **Never copied:** conduct posts, participant accounts, links, day words, sessions, telemetry, participant-uploaded media, evaluator notes.
 - [ ] Optional "copy participant roster" re-creates directory-linked accounts with persona bindings and no links; one-offs are not copied.
 - [x] User guide (C5 docs-as-done): `docs/guide/planner-guide.md` is updated in the same PR, or the PR states "no guide impact".
 - [x] Foreign-exercise and foreign-org source ids return the bare 404.
