@@ -26,6 +26,7 @@ const ROLES: readonly SessionRole[] = [
 const ROLE_ONLY: ReadonlyArray<readonly [StaffAction, readonly SessionRole[]]> = [
   ['createExercise', ['orgAdmin']],
   ['manageOrgLiveAi', ['orgAdmin']],
+  ['joinAsPlanner', ['orgAdmin']],
   ['renameExercise', ['orgAdmin', 'planner']],
   ['archiveExercise', ['orgAdmin', 'planner']],
   ['unarchiveExercise', ['orgAdmin']],

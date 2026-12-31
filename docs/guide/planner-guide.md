@@ -136,6 +136,19 @@ The **Organization** badge at the left of the staff header lists your exercises 
 When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
+### Joining an exercise you are not on
+
+An organization administrator can step into any exercise the organization owns, for example when its only
+planner is away or has left.
+
+1. In the exercise's row, select **Add me as planner**. The button is there for an organization
+   administrator who is not already a planner of that exercise, unless it is archived.
+2. In **Add yourself as a planner?**, select **Add me as planner**. If you already had another role in the
+   exercise, planner replaces it, and the dialog says so.
+3. Select **Open console** in the same row. You can then add other staff under **Exercise Settings > Staff**.
+
+Pulse records it like any other staff assignment.
+
 ### Renaming an exercise
 
 > **Rolling out:** renaming and archiving from the table arrive in the current update. If your table

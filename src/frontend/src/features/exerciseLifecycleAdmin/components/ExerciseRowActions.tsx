@@ -3,6 +3,8 @@
  * ---------------------------------------------------------------------------
  * The ACTIONS cell of one org exercise row (demo-feedback story 22, DF-35).
  *
+ *  - **Add me as planner** for an org admin on a row they do not plan, unless it is archived,
+ *    behind `JoinAsPlannerDialog` (#1130). "Open console" is there once they do.
  *  - **Rename** on every row: opens `RenameExerciseDialog`.
  *  - **Archive** only does something on a COMPLETED exercise, or one in Build that has run, behind
  *    `ArchiveExerciseDialog`. On any other live state the button is shown
@@ -45,15 +47,17 @@ import {
   faPen,
   faRotateLeft,
   faTrash,
+  faUserPlus,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
-import { usePermissions } from '@/core/auth'
+import { useOptionalSession, usePermissions } from '@/core/auth'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import { sameExercise } from '@/features/staff/components/switcherShared'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { ArchiveExerciseDialog } from './ArchiveExerciseDialog'
 import { DeleteExerciseDialog } from './DeleteExerciseDialog'
 import { DuplicateExerciseDialog } from './DuplicateExerciseDialog'
+import { JoinAsPlannerDialog } from './JoinAsPlannerDialog'
 import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
 import { ResetExerciseDialog } from './ResetExerciseDialog'
@@ -85,7 +89,7 @@ export interface ExerciseRowActionsProps {
 /** One row's actions and the dialogs they open. See the module header. */
 export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsProps) {
   const [open, setOpen] = useState<
-    'rename' | 'duplicate' | 'archive' | 'restore' | 'reset' | 'delete' | null
+    'join' | 'rename' | 'duplicate' | 'archive' | 'restore' | 'reset' | 'delete' | null
   >(null)
   // Set by a successful archive or restore; consumed once the row reads the status it waits for.
   const [focusRenameOnceArchived, setFocusRenameOnceArchived] = useState<boolean | null>(null)
@@ -115,8 +119,13 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   // Offered for an exercise the caller holds a role in, unless this console is already in it.
   const activeId = useOptionalExerciseContext()?.exerciseId
   const isActive = activeId !== undefined && sameExercise(activeId, exercise.exerciseId)
-  const isAssigned = useStaffAssignments().data
-    ?.some(assignment => sameExercise(assignment.exerciseId, exercise.exerciseId)) ?? false
+  const assignments = useStaffAssignments().data
+  const assignment = assignments?.find(a => sameExercise(a.exerciseId, exercise.exerciseId))
+  const isAssigned = assignment !== undefined
+  const personId = useOptionalSession()?.personId ?? null
+  // Only once the assignments have loaded: until then nobody can say they do not plan it.
+  const canJoin = permissions.can('joinAsPlanner') && assignments !== undefined
+    && assignment?.role !== 'planner' && personId !== null && !archived
 
   // See "Focus after a successful archive" in the module header. Runs after the
   // commit that both unmounts the dialog (MUI's own focus restore runs first) and
@@ -148,6 +157,19 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
     >
       {isAssigned && !isActive && !archived && (
         <OpenConsoleButton exerciseId={exercise.exerciseId} exerciseName={exercise.name} />
+      )}
+
+      {canJoin && (
+        <CobraSecondaryButton
+          type="button"
+          size="small"
+          startIcon={<FontAwesomeIcon icon={faUserPlus} aria-hidden="true" />}
+          onClick={() => setOpen('join')}
+          aria-label={`Add me as planner to ${exercise.name}`}
+          sx={ACTION_BUTTON_SX}
+        >
+          Add me as planner
+        </CobraSecondaryButton>
       )}
 
       {canRename && (
@@ -244,6 +266,18 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
         </CobraSecondaryButton>
       )}
 
+      {open === 'join' && personId !== null && (
+        <JoinAsPlannerDialog
+          exercise={exercise}
+          personId={personId}
+          current={assignment}
+          onClose={() => {
+            // The button that opened it goes once they plan the exercise.
+            setCheckFocus(true)
+            setOpen(null)
+          }}
+        />
+      )}
       {open === 'reset' && (
         <ResetExerciseDialog
           exercise={exercise}

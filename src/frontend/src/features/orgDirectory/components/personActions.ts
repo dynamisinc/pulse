@@ -34,7 +34,8 @@ export function actionTitle(kind: PersonActionKind): string {
 export function actionBody(kind: PersonActionKind): string {
   switch (kind) {
     case 'grantAdmin':
-      return 'can manage every exercise and every person in the organization. Their account gets staff access if it has none.'
+      return 'can invite and manage everyone in the organization, create exercises, and add themselves as a planner to any '
+        + 'exercise that is not archived. Their account gets staff access if it has none.'
     case 'revokeAdmin':
       return 'loses organization admin and is signed out of any organization session. Their exercise assignments are kept.'
     case 'disable':
