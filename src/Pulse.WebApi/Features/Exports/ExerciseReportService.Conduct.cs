@@ -48,8 +48,13 @@ public sealed partial class ExerciseReportService
 
                 ended = null;
             }
-            else if (move?.To == ExerciseLifecycleStates.Completed)
+            else if (move is
+                {
+                    From: ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused,
+                    To: ExerciseLifecycleStates.Completed,
+                })
             {
+                // Not a restore from the archive, which also makes it completed, long after the end.
                 ended = change.WallClockTime;
             }
         }
