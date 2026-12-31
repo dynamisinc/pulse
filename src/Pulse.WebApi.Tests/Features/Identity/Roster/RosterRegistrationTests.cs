@@ -47,7 +47,7 @@ public sealed class RosterRegistrationTests
     }
 
     [Fact]
-    public async Task MapRosterEndpoints_MapsTheThreeFrozenRoutes_OnceEach()
+    public async Task MapRosterEndpoints_MapsItsFourRoutes_OnceEach()
     {
         using var host = await RosterHttpHost.StartAsync(services =>
         {
@@ -62,8 +62,13 @@ public sealed class RosterRegistrationTests
             .ToList();
 
         routes.Should().BeEquivalentTo(
-            ["GET /api/staff/roster", "POST /api/staff/roster", "POST /api/staff/roster/import"],
-            "story 02 owns exactly these three routes");
+            [
+                "GET /api/staff/roster",
+                "POST /api/staff/roster",
+                "POST /api/staff/roster/import",
+                "PUT /api/staff/roster/{id:guid}/persona",
+            ],
+            "story 02 owns the first three routes and #1099 the fourth");
 
         long? LimitOf(string method, string route) => host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()

@@ -82,6 +82,7 @@
  */
 
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
+import { SEEDED_PERSONAS } from '@/features/personas'
 import type {
   RosterActionKind,
   RosterActionResultDto,
@@ -89,6 +90,7 @@ import type {
   RosterImportResultDto,
   RosterImportRowDto,
   RosterListDto,
+  RosterPersonaChangeDto,
   RosterPersonaDto,
   RosterRowWrite,
 } from '../types'
@@ -1402,6 +1404,55 @@ function runAction(config: InternalAxiosRequestConfig, id: string, kind: RosterA
   return respond(config, body)
 }
 
+const PERSONA_PATH = /^\/staff\/roster\/([^/]+)\/persona$/
+
+/**
+ * `RosterService.ChangePersonaAsync` (#1099). Besides this file's own org personas it accepts the
+ * persona mock's, because the dialog offers that list.
+ */
+function changePersona(config: InternalAxiosRequestConfig, id: string) {
+  const current = state.entries.find(entry => entry.id === id)
+  if (current === undefined) return reject(config, 404, 'No such participant on this roster.')
+
+  const parsed = parseJsonBody(config.data)
+  const body = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
+  const handle = typeof body.personaHandle === 'string' ? handleKey(body.personaHandle) : ''
+  if ((body.ownCitizen === true) !== (handle === '')) {
+    return reject(config, 400, 'Choose one: an organization persona (personaHandle) or the'
+      + ' participant\'s own citizen persona (ownCitizen).')
+  }
+
+  let persona: RosterPersonaDto | undefined
+  if (handle === '') {
+    persona = current.persona?.autoCreated === true
+      ? current.persona
+      : autoPersona(deriveAutoPersonaHandle(current.name, makeContext().handles), current.name)
+  } else {
+    const seeded = SEEDED_PERSONAS.find(p => p.kind === 'org' && handleKey(p.handle) === handle)
+    persona = findOrgPersona(handle) ?? (seeded && {
+      id: seeded.id,
+      handle: seeded.handle,
+      displayName: seeded.displayName,
+      kind: 'org',
+      autoCreated: false,
+    })
+  }
+  if (persona === undefined) return reject(config, 400, UNKNOWN_PERSONA_MESSAGE)
+
+  const next: RosterEntryDto = {
+    ...current,
+    persona,
+    exerciseRole: persona.kind === 'org' ? 'pio' : 'participant',
+  }
+  state.entries = state.entries.map(entry => (entry.id === id ? next : entry))
+  const answer: RosterPersonaChangeDto = {
+    participantId: id,
+    persona,
+    sessionsMoved: current.liveSessions,
+  }
+  return respond(config, answer)
+}
+
 /** Mock `{ error }` rejection for the #576 credential actions (the real routes' stable codes). */
 function rejectWithCode(config: InternalAxiosRequestConfig, status: number, error: string) {
   return Promise.reject(
@@ -1452,6 +1503,9 @@ export const rosterMockAdapter: AxiosAdapter = config => {
   if (method === 'get' && url === ROSTER_PATH) return respond(config, listBody())
   if (method === 'post' && url === ROSTER_PATH) return addParticipant(config)
   if (method === 'post' && url === `${ROSTER_PATH}/import`) return importRoster(config)
+
+  const personaOf = method === 'put' ? PERSONA_PATH.exec(url)?.[1] : undefined
+  if (personaOf !== undefined) return changePersona(config, decodeURIComponent(personaOf))
 
   const credential = method === 'post' ? CREDENTIAL_PATH.exec(url) : null
   if (credential?.[1] !== undefined) {

@@ -199,6 +199,9 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/staff/login");
         PreAuth("POST /api/auth/staff/login/choose"); // identity-auth-roles/15: org sign-in org choice (choice token)
         PreAuth("POST /api/auth/staff/cadence"); // opened from Cadence (one-time code)
+        PreAuth("POST /api/auth/sso/start"); // work accounts
+        PreAuth("POST /api/auth/sso/callback"); // work accounts
+        PreAuth("POST /api/auth/sso/complete"); // work accounts
         PreAuth("POST /api/auth/password/reset");     // identity-auth-roles/21: set a password from a single-use link
         PreAuth("POST /api/auth/password/forgot");    // identity-auth-roles/21 (#576): staff forgot password (always 202)
         PreAuth("POST /api/auth/participant/password/forgot"); // identity-auth-roles/21 (#576): participant forgot (always 202)
@@ -232,6 +235,10 @@ public sealed class RoleMatrixTests
         Probe("POST /api/org/exercises", OrgAdminOnly);
         Probe("PATCH /api/org/exercises/{exerciseId:guid}", OrgAdminOrPlanner);
         Probe("POST /api/org/exercises/{exerciseId:guid}/archive", OrgAdminOrPlanner);
+        Probe("POST /api/org/exercises/{exerciseId:guid}/unarchive", OrgAdminOnly); // #580 (a live exercise is a 409: writes nothing)
+        Probe("POST /api/org/exercises/{exerciseId:guid}/delete", OrgAdminOrPlanner); // #581 ({} is a 400: writes nothing)
+        Probe( // #76 (a name that is too long is a 400: writes nothing)
+            "POST /api/org/exercises/{exerciseId:guid}/duplicate", OrgAdminOrPlanner, body: $$"""{"name":"{{new string('x', 201)}}"}""");
         Probe("POST /api/org/people/{personId:guid}/password-reset", OrgAdminOnly); // identity-auth-roles/21 (§3.3 admin reset)
         Probe("PATCH /api/org/people/{personId:guid}", OrgAdminOnly); // identity-auth-roles/19 (org directory: grant / disable)
         Probe("DELETE /api/org/people/{personId:guid}", OrgAdminOnly); // identity-auth-roles/30 (#885 delete; a fresh id is the bare 404)
@@ -242,6 +249,7 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/staff/exercise-settings", PlannerOnly);
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
+        Probe("PUT /api/staff/sign-in-methods", PlannerOnly); // identity-auth-roles/22 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/live-ai", PlannerOnly); // autonomy-safety/08 ({} is a 400: writes nothing)
         Probe("PUT /api/staff/scenario", PlannerOrController); // engine-content-seed/04 ({} is a 400: writes nothing)
         Probe("POST /api/staff/ready-scenarios/{key}/load", PlannerOnly); // exercise-build-golive/13 (unknown key is a 404: writes nothing)
@@ -266,6 +274,7 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/roster/{id:guid}/link/revoke", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/disable", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/enable", PlannerOrController);
+        Probe("PUT /api/staff/roster/{id:guid}/persona", PlannerOrController); // #1099 (fresh id: writes nothing)
         Probe("POST /api/staff/roster/{id:guid}/password-reset", PlannerOrController);     // identity-auth-roles/21 decision 7 (fresh id: bare 404 / 503)
         Probe("POST /api/staff/roster/{id:guid}/temporary-password", PlannerOrController); // identity-auth-roles/21 decision 8 (fresh id: bare 404)
         Probe("PUT /api/staff/day-word", PlannerOrController);
@@ -410,6 +419,7 @@ public sealed class RoleMatrixTests
         Probe("POST /api/engine/generation-provider/cut-to-fake", ControllerOnly, $"{{{Acting}}}");
         Probe("POST /api/engine/autonomy/swamped-mode", LeadOnly, $"{{\"enabled\":true,{Acting}}}");
         Probe("POST /api/engine/autonomy/restore", LeadOnly, $"{{{Acting}}}");
+        Probe("POST /api/engine/autonomy/restore-to-suggest", LeadOnly, $"{{{Acting}}}");
         Probe("POST /api/engine/settings/autonomy-default", LeadOnly, $"{{\"level\":\"delayed-auto\",{Acting}}}");
         Probe("POST /api/engine/settings/tier-policy", LeadOnly, $"{{\"mode\":\"auto\",{Acting}}}", tierBefore: TierPolicyMode.Ambient);
         Probe("POST /api/engine/generation-provider/restore", LeadOnly, $"{{{Acting}}}");

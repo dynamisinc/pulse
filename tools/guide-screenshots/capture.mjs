@@ -436,7 +436,12 @@ async function captureShot(browser, baseUrl, shot) {
     timezoneId: 'America/New_York',
     locale: 'en-US',
   })
-  const storage = { [ROLE_STORAGE_KEY]: shot.role, ...(shot.storage ?? {}) }
+  // The first-visit welcome card would push every landing page down.
+  const storage = {
+    [ROLE_STORAGE_KEY]: shot.role,
+    [`pulse:dismissed:welcome:${shot.role}`]: '1',
+    ...(shot.storage ?? {}),
+  }
   await context.addInitScript(entries => {
     try { for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v) } catch { /* ignore */ }
   }, storage)

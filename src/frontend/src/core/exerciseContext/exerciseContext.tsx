@@ -319,7 +319,8 @@ function ExerciseScopeUnavailable() {
       <p style={{ margin: '0 0 0.5rem', fontWeight: 700 }}>Session unavailable</p>
       <p style={{ margin: '0 0 1rem' }}>
         We could not confirm which exercise this session belongs to, so nothing is being
-        shown. Reload to try again; if it keeps happening, sign in again.
+        shown. Check that the web address is spelled correctly, then reload. If it keeps
+        happening, sign in again.
       </p>
       <button
         type="button"

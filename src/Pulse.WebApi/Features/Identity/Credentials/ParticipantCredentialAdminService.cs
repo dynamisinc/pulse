@@ -46,6 +46,12 @@ public sealed partial class ParticipantCredentialAdminService
     /// <summary>The 409 error code for a temporary password asked for an account that HAS an email (send a reset link).</summary>
     public const string AccountHasEmailError = "account-has-email";
 
+    /// <summary>
+    /// The 409 error code while the exercise does not accept passwords (story 22): neither a reset link nor a temporary
+    /// password would get anyone in, and a temporary password would sign the person out.
+    /// </summary>
+    public const string PasswordsOffError = "passwords-off";
+
     /// <summary>How long a temporary password works (decision 8).</summary>
     public static readonly TimeSpan TemporaryPasswordLifetime = TimeSpan.FromHours(72);
 
@@ -145,6 +151,11 @@ public sealed partial class ParticipantCredentialAdminService
             return ParticipantCredentialAdminResult.Conflict(AccountDisabledError);
         }
 
+        if (!staff.PasswordsAllowed)
+        {
+            return ParticipantCredentialAdminResult.Conflict(PasswordsOffError);
+        }
+
         var email = string.IsNullOrWhiteSpace(account.Email) ? null : account.Email;
         var emailAttempted = email is not null && _mailer.IsConfigured;
 
@@ -214,6 +225,11 @@ public sealed partial class ParticipantCredentialAdminService
         if (account.DisabledAt is not null)
         {
             return ParticipantCredentialAdminResult.Conflict(AccountDisabledError);
+        }
+
+        if (!staff.PasswordsAllowed)
+        {
+            return ParticipantCredentialAdminResult.Conflict(PasswordsOffError);
         }
 
         if (!string.IsNullOrWhiteSpace(account.Email))
@@ -343,7 +359,8 @@ public sealed partial class ParticipantCredentialAdminService
             facts.OrganizationId,
             new EasyLoginStaffActor(current.StaffUserId, session.Role),
             now,
-            EasyLoginEventTime.For(exerciseId, facts, _exerciseClock, now));
+            EasyLoginEventTime.For(exerciseId, facts, _exerciseClock, now),
+            facts.SignInMethods.HasFlag(ExerciseSignInMethods.Password));
     }
 
     private async Task CutConnectionsAsync(List<Guid> revoked, CancellationToken cancellationToken)
@@ -383,7 +400,8 @@ public sealed partial class ParticipantCredentialAdminService
         Guid OrganizationId,
         EasyLoginStaffActor Actor,
         DateTimeOffset Now,
-        EasyLoginEventTime Time);
+        EasyLoginEventTime Time,
+        bool PasswordsAllowed);
 }
 
 /// <summary>The outcome kind of a <see cref="ParticipantCredentialAdminService"/> action.</summary>
@@ -401,7 +419,7 @@ public enum ParticipantCredentialAdminOutcome
     /// <summary>Unknown account, or another exercise's — the bare 404.</summary>
     NotFound,
 
-    /// <summary><c>account-disabled</c> or <c>account-has-email</c> — 409.</summary>
+    /// <summary><c>account-disabled</c>, <c>account-has-email</c> or <c>passwords-off</c> — 409.</summary>
     Conflict,
 
     /// <summary>No frontend base URL is configured, so no link can be built — 503.</summary>

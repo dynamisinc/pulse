@@ -19,7 +19,7 @@ using Pulse.WebApi.Data.Entities;
 /// copying (<see cref="MaxLengthReadStream"/>), the file is created exclusively (never overwrites), and any failure
 /// deletes the partial file.
 /// </remarks>
-public sealed partial class LocalFileMediaStore : IMediaStore, IMediaBlobReader
+public sealed partial class LocalFileMediaStore : IMediaStore, IMediaBlobReader, IExerciseMediaEraser
 {
     /// <summary>The copy buffer — the most of an upload this store holds in memory at once.</summary>
     public const int CopyBufferBytes = 64 * 1024;
@@ -101,6 +101,23 @@ public sealed partial class LocalFileMediaStore : IMediaStore, IMediaBlobReader
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    /// <inheritdoc />
+    public Task EraseExerciseAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(exerciseId, Guid.Empty);
+
+        try
+        {
+            Directory.Delete(Path.Combine(_root, exerciseId.ToString("D")), recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Nothing was uploaded. Any other failure is the caller's to retry.
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />

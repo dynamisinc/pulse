@@ -468,6 +468,24 @@ describe('ExerciseSettingsPanel — the FULL-REPLACE round trip', () => {
     expect(body.outletNames).toEqual({ news: 'WXYZ 9 News' })
   })
 
+  it('saves an untouched schedule that spans the hour repeated when the clocks go back', async () => {
+    // 01:50 EDT to 01:10 EST: 20 minutes long, though the end reads earlier than the start.
+    mockGet.mockResolvedValue({
+      ...SETTINGS,
+      scheduledStartAt: '2026-11-01T05:50:00.0000000+00:00',
+      scheduledEndAt: '2026-11-01T06:10:00.0000000+00:00',
+    })
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    await user.clear(screen.getByLabelText('World name'))
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().scheduledStartAt).toBe('2026-11-01T05:50:00.000Z')
+    expect(submittedBody().scheduledEndAt).toBe('2026-11-01T06:10:00.000Z')
+  })
+
   it('preserves an outlet-name key that falls outside the channel catalog', async () => {
     mockGet.mockResolvedValue({
       ...SETTINGS,
@@ -795,6 +813,46 @@ describe('ExerciseSettingsPanel — accessibility (NFR-001)', () => {
 
     expect(describedByText(end)).toMatch(/must not come before the start/i)
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExerciseSettingsPanel — schedule in the exercise time zone', () => {
+  it('shows the stored start in the exercise time zone, and names the zone', async () => {
+    await renderLoadedPanel({ section: 'identity' })
+
+    const start = screen.getByLabelText(/scheduled start/i)
+    // 13:00 UTC on 1 March is 08:00 in New York.
+    expect(start).toHaveValue('2026-03-01T08:00')
+    expect(describedByText(start)).toMatch(/America\/New_York/)
+    expect(describedByText(start)).toMatch(/required before the exercise can be staged/i)
+  })
+
+  it('saves what was typed as the time in that zone', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    fireEvent.change(screen.getByLabelText(/scheduled start/i), { target: { value: '2027-01-12T09:00' } })
+    fireEvent.change(screen.getByLabelText(/scheduled end/i), { target: { value: '2027-07-12T09:00' } })
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    // Standard time in January, daylight time in July.
+    expect(submittedBody()).toMatchObject({
+      scheduledStartAt: '2027-01-12T14:00:00.000Z',
+      scheduledEndAt: '2027-07-12T13:00:00.000Z',
+    })
+  })
+
+  it('keeps the clock time when the zone changes', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    fireEvent.change(screen.getByLabelText(/^time zone/i), { target: { value: 'America/Los_Angeles' } })
+    expect(screen.getByLabelText(/scheduled start/i)).toHaveValue('2026-03-01T08:00')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().scheduledStartAt).toBe('2026-03-01T16:00:00.000Z')
   })
 })
 

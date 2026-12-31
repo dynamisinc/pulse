@@ -78,6 +78,16 @@ internal sealed class FakeBlobService : HttpMessageHandler
             return Created();
         }
 
+        if (request.Method == HttpMethod.Get && query.Contains("comp=list", StringComparison.Ordinal))
+        {
+            return ListResponse(path, Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query)["prefix"].ToString());
+        }
+
+        if (request.Method == HttpMethod.Delete && FailDeletes)
+        {
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }
+
         if (request.Method == HttpMethod.Delete)
         {
             if (_committed.TryRemove(path, out _))
@@ -91,6 +101,25 @@ internal sealed class FakeBlobService : HttpMessageHandler
         }
 
         return new HttpResponseMessage(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>When set, every delete answers 503 (a storage outage).</summary>
+    public bool FailDeletes { get; set; }
+
+    /// <summary>List Blobs: every committed blob of the container under the prefix, on one page.</summary>
+    private HttpResponseMessage ListResponse(string containerPath, string prefix)
+    {
+        var blobs = _committed.Keys
+            .Select(path => path[(containerPath.Length + 1)..])
+            .Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(name => $"<Blob><Name>{name}</Name><Properties><Content-Length>1</Content-Length></Properties></Blob>");
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                $"<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs>{string.Concat(blobs)}</Blobs><NextMarker /></EnumerationResults>",
+                System.Text.Encoding.UTF8,
+                "application/xml"),
+        };
     }
 
     private static string? Header(HttpRequestMessage request, string name) =>

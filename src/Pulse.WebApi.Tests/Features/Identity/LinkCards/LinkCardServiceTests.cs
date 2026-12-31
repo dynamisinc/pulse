@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
 using System.Threading;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -265,6 +266,26 @@ public sealed class LinkCardServiceTests
         }
 
         (await _world.CardEventsAsync(exercise)).Should().BeEmpty("a refused body generates no sheet");
+    }
+
+    [RequiresDockerFact]
+    public async Task PersonalLinksOff_IsRefused_BecauseNoCardWouldWork()
+    {
+        var exercise = await _world.SeedExerciseAsync();
+        var staff = await _world.SeedStaffAsync((exercise, "controller"));
+        await _world.SeedParticipantAsync(exercise, "Ann Active");
+        await using (var context = _world.Fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exercise)
+                .ExecuteUpdateAsync(set => set.SetProperty(
+                    e => e.SignInMethods, ExerciseSignInMethods.DayWord | ExerciseSignInMethods.Password));
+        }
+
+        var result = await _world.GenerateWithBodyAsync(exercise, staff, new RosterCardsRequestBody { All = true });
+
+        result.Outcome.Should().Be(LinkCardOutcome.PersonalLinksOff);
+        result.Sheet.Should().BeNull();
+        (await _world.CardEventsAsync(exercise)).Should().BeEmpty();
     }
 
     [RequiresDockerFact]

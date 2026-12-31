@@ -245,6 +245,12 @@ public sealed partial class EnrollmentService
                 return stalePerson;
             }
 
+            // Then the exercise's, in the order a delete of the exercise takes them (#581).
+            if (!await ExerciseRowLock.LockAsync(_dbContext, exercise.Id, exercise.OrganizationId, cancellationToken))
+            {
+                return EnrollmentResult.NotFound();
+            }
+
             if (await LockCallerPlannerAsync(caller, exercise.Id, cancellationToken) is { } staleCaller)
             {
                 return staleCaller;
@@ -391,6 +397,12 @@ public sealed partial class EnrollmentService
             return stalePerson;
         }
 
+        // The exercise may have been deleted since the read above (#581).
+        if (!await ExerciseRowLock.LockAsync(_dbContext, exercise.Id, exercise.OrganizationId, cancellationToken))
+        {
+            return EnrollmentResult.NotFound();
+        }
+
         if (await LockCallerPlannerAsync(caller, exercise.Id, cancellationToken) is { } staleCaller)
         {
             return staleCaller;
@@ -516,6 +528,12 @@ public sealed partial class EnrollmentService
                 return stalePerson;
             }
 
+            // Then the exercise's, in the order a delete of the exercise takes them (#581).
+            if (!await ExerciseRowLock.LockAsync(_dbContext, exercise.Id, exercise.OrganizationId, cancellationToken))
+            {
+                return EnrollmentResult.NotFound();
+            }
+
             // Story 20: lock the exercise's planner set (and the target), re-read the target, and refuse the last planner —
             // all inside the transaction the write commits in.
             if (await LockAndGuardLastPlannerAsync(caller, enrollment, newRole: staffRole, cancellationToken) is { } refused)
@@ -589,6 +607,12 @@ public sealed partial class EnrollmentService
             if (await LockCallerAndTargetPeopleAsync(caller, enrollment.PersonId, exercise.OrganizationId, cancellationToken) is { } stalePerson)
             {
                 return stalePerson;
+            }
+
+            // Then the exercise's, in the order a delete of the exercise takes them (#581).
+            if (!await ExerciseRowLock.LockAsync(_dbContext, exercise.Id, exercise.OrganizationId, cancellationToken))
+            {
+                return EnrollmentResult.NotFound();
             }
 
             // Story 20: the last-planner guard, counted under a lock in THIS transaction (see LockAndGuardLastPlannerAsync).

@@ -314,6 +314,50 @@ public class PersonaEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task StaffRead_MarksThePersonasParticipantsPlay_AndOnlyThose()
+    {
+        // #1102: only a participant or PIO enrollment of THIS exercise counts.
+        var exerciseId = Guid.NewGuid();
+        var otherExerciseId = Guid.NewGuid();
+        var cast = NewPersona(Guid.NewGuid(), exerciseId, kind: "human", verified: false);
+        var citizen = NewPersona(Guid.NewGuid(), exerciseId, kind: "human", verified: false);
+        var agency = NewPersona(Guid.NewGuid(), exerciseId, kind: "org", verified: false);
+        var staffToken = $"staff-{Guid.NewGuid():N}";
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.Personas.AddRange(cast, citizen, agency);
+            seed.Enrollments.AddRange(
+                Enrolled(exerciseId, citizen.Id, EnrollmentRoles.Participant),
+                Enrolled(exerciseId, agency.Id, EnrollmentRoles.Pio),
+                Enrolled(otherExerciseId, cast.Id, EnrollmentRoles.Participant));
+            seed.Sessions.Add(NewStaffSession(staffToken, exerciseId));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var factory = CreateFactory(exerciseId);
+        using var participantClient = factory.CreateClient();
+        (await participantClient.GetStringAsync(PersonasUri)).Should().NotContain(
+            "heldByParticipant", "a participant never learns which accounts are people (XC-002)");
+
+        using var staffClient = factory.CreateClient();
+        staffClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffToken);
+        using var doc = JsonDocument.Parse(await staffClient.GetStringAsync(PersonasUri));
+        doc.RootElement.EnumerateArray()
+            .Where(item => item.GetProperty("heldByParticipant").GetBoolean())
+            .Select(item => item.GetProperty("id").GetGuid())
+            .Should().BeEquivalentTo([citizen.Id, agency.Id]);
+    }
+
+    private static Enrollment Enrolled(Guid exerciseId, Guid personaId, string role) => new()
+    {
+        Id = Guid.NewGuid(),
+        ExerciseId = exerciseId,
+        PersonaId = personaId,
+        Role = role,
+        CreatedAt = DateTimeOffset.UtcNow,
+    };
+
+    [RequiresDockerFact]
     public async Task ExpiredStaffSession_FallsBackToTheParticipantShape_FailClosed()
     {
         // The branch must fail CLOSED to the narrow shape: anything short of a live staff session is treated

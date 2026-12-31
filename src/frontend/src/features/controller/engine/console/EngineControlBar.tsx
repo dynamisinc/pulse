@@ -96,6 +96,7 @@ import {
 } from '../../components/confirm'
 import { LeadOnlyNote } from '../components/LeadOnlyNote'
 import { SwampedModeToggle } from '../components/SwampedModeToggle'
+import { serverModeOf } from '../hooks/useEngineModeSync'
 import { useDemandMeter } from '../hooks/useDemandMeter'
 import { useEngineControl, type EngineMode } from '../hooks/useEngineControl'
 import { useEngineSettings, type EngineSettingsAutonomy } from '../hooks/useEngineSettings'
@@ -104,6 +105,7 @@ import { useReviewQueue } from '../hooks/useReviewQueue'
 import { consoleChrome as chrome } from '../../consoleChrome'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
+import { usePauseState } from '../../hooks/usePauseState'
 import { LEAD_ONLY_RAISE_REASON, usePermissions } from '@/core/auth'
 
 /** The kill switch's cycle order + display copy (D5 §2 "Live / Suggest-only / STOP ENGINE"). */
@@ -113,6 +115,24 @@ const MODE_COPY: Readonly<Record<EngineMode, { label: string; tone: string }>> =
   live: { label: 'ENGINE · LIVE', tone: chrome.green },
   'suggest-only': { label: 'ENGINE · SUGGEST-ONLY', tone: chrome.amber },
   stop: { label: 'ENGINE · STOPPED', tone: chrome.redText },
+}
+
+/** What the switch reads while the pause is what stops the engine: the pause pill's own word. */
+const PAUSED_LABEL = 'ENGINE · PAUSED'
+
+/**
+ * One name for one state (#1103). A pause that holds the engine reads "PAUSED" here as it does on
+ * the pause pill and the header; an engine that is running in name only, because a pause tier
+ * halts it, says so after its position. STOPPED is left for a person's own stop, also when a pause
+ * came after it: Resume does not start that engine again.
+ */
+function labelUnderPause(
+  mode: EngineMode,
+  autonomy: EngineSettingsAutonomy | null,
+  pause: { readonly showsPaused: boolean; readonly halted: boolean },
+): string {
+  if (mode === 'stop') return pause.showsPaused ? PAUSED_LABEL : MODE_COPY.stop.label
+  return pause.halted ? `${MODE_COPY[mode].label} (PAUSED)` : labelFor(mode, autonomy)
 }
 
 function nextMode(mode: EngineMode): EngineMode {
@@ -151,20 +171,6 @@ function labelFor(mode: EngineMode, autonomy: EngineSettingsAutonomy | null): st
   // an operator who needs the detail opens the panel, which is already
   // reachable one click away and always shows the honest long-form text.
   return base
-}
-
-/**
- * The engine mode as the SERVER reports it (story 11 H-1), for the read-only readout that stands
- * in for the kill switch on a non-controller's console. Built from the settings snapshot, never
- * from the local kill-switch store (which seeds 'live' and only knows THIS console's presses):
- * stopped, else a clamp with no degraded reason (the kill switch's Suggest-only), else live.
- * `null` before the first read: a guess would be worse than silence.
- */
-function serverModeOf(autonomy: EngineSettingsAutonomy | null): EngineMode | null {
-  if (!autonomy) return null
-  if (autonomy.generationStopped) return 'stop'
-  if (autonomy.safetyClampActive && autonomy.degradedReason === null) return 'suggest-only'
-  return 'live'
 }
 
 /**
@@ -244,10 +250,21 @@ export function EngineControlBar() {
 
   const autonomy = engineSettings.settings?.autonomy ?? null
   const modeCopy = MODE_COPY[engineControl.mode]
-  const modeLabel = labelFor(engineControl.mode, autonomy)
+  const { holdsEngine, stoppedBeforePause, engineAfterResume } = usePauseState()
+  const pause = {
+    showsPaused: holdsEngine && !stoppedBeforePause,
+    halted: engineAfterResume !== null,
+  }
+  const modeLabel = labelUnderPause(engineControl.mode, autonomy, pause)
   const nextModeLabel = labelFor(nextMode(engineControl.mode), autonomy)
   const nextIsRaise = nextMode(engineControl.mode) === 'live'
-  const killSwitchLeadBlocked = nextIsRaise && !isLead
+  // While the pause holds the engine there is nothing lower to switch to, and starting it here
+  // would contradict the pause: Resume is the way back.
+  const heldByPause = holdsEngine && engineControl.mode === 'stop'
+  const heldByPauseTitle = stoppedBeforePause
+    ? 'The exercise is paused. Resume with the pause control first; the engine stays stopped.'
+    : 'The engine is paused. Resume with the pause control.'
+  const killSwitchLeadBlocked = nextIsRaise && !isLead && !heldByPause
   const demandFraction = useMemo(
     () => Math.min(1, demand.demand / Math.max(1, demand.budget)),
     [demand.demand, demand.budget],
@@ -258,7 +275,7 @@ export function EngineControlBar() {
   const readoutLabel =
     serverMode === null
       ? 'ENGINE · READING…'
-      : `${labelFor(serverMode, autonomy)}${autonomy?.degradedReason ? ' (DEGRADED)' : ''}`
+      : `${labelUnderPause(serverMode, autonomy, pause)}${autonomy?.degradedReason ? ' (DEGRADED)' : ''}`
 
   // The kill switch mutates the SAME server-side autonomy state
   // `engineSettings` describes, entirely outside that hook, so this label
@@ -327,8 +344,11 @@ export function EngineControlBar() {
         type="button"
         data-testid="engine-kill-switch"
         data-mode={engineControl.mode}
-        aria-label={`${modeLabel} — activate to switch to ${nextModeLabel}`}
-        disabled={killSwitchLeadBlocked}
+        aria-label={heldByPause
+          ? `${modeLabel} — resume with the pause control`
+          : `${modeLabel} — activate to switch to ${nextModeLabel}`}
+        title={heldByPause ? heldByPauseTitle : undefined}
+        disabled={killSwitchLeadBlocked || heldByPause}
         aria-describedby={killSwitchLeadBlocked ? 'engine-lead-only-reason' : undefined}
         aria-haspopup={coarse && engineControl.mode === 'stop' ? 'dialog' : undefined}
         onClick={() => {
@@ -342,6 +362,7 @@ export function EngineControlBar() {
         sx={{
           ...(coarse ? touchTargetSx : {}),
           opacity: killSwitchLeadBlocked ? 0.5 : 1,
+          '&:disabled': { cursor: 'default' },
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.75,

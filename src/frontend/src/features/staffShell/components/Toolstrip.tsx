@@ -38,7 +38,7 @@
  * (never a participant surface, XC-002).
  */
 
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material'
+import { Box, IconButton, Stack, Tooltip } from '@mui/material'
 import { alpha, keyframes } from '@mui/material/styles'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -47,6 +47,8 @@ import {
   staffShellTokens,
 } from '../staffShellTokens'
 import { useToolstrip, type SurfaceTool } from '../toolRegistry'
+import { PageHelpButton } from '@/features/help/PageHelpButton'
+import { ToolstripCaption } from './ToolstripCaption'
 
 /** Escalating-badge pulse (D5-017 consult-on-demand signal) — see module header. */
 const escalatingPulse = keyframes`
@@ -164,20 +166,7 @@ function ToolstripToolButton({ tool, active, onToggle }: ToolstripToolButtonProp
           )}
         </IconButton>
       </Tooltip>
-      <Typography
-        aria-hidden="true"
-        sx={{
-          fontSize: 8,
-          fontWeight: 700,
-          letterSpacing: '.08em',
-          color: staffShellTokens.accent.secondaryText,
-          textAlign: 'center',
-          lineHeight: 1.1,
-          [STAFF_COARSE_POINTER_MEDIA]: { fontSize: 9, letterSpacing: '0.04em', mt: '2px' },
-        }}
-      >
-        {tool.label}
-      </Typography>
+      <ToolstripCaption>{tool.label}</ToolstripCaption>
     </Stack>
   )
 }
@@ -221,6 +210,8 @@ export function Toolstrip() {
         activeToolId={activeToolId}
         onToggle={toggleTool}
       />
+
+      <PageHelpButton inToolstrip />
     </Stack>
   )
 }

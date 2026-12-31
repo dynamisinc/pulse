@@ -199,7 +199,7 @@ exactly like the existing `engine.swamped-mode.turned-off` flip. Names: `StaffCh
 | `POST /api/engine/autonomy/swamped-mode` (`enabled: true`) | `engine.swamped-mode.turned-on` | `org.engine.swamped-mode-on` | `reason: "controller"`, `wasOn`, `isOn`, `scenarioMinute?` |
 | `POST /api/engine/autonomy/swamped-mode` (`enabled: false`) | `engine.swamped-mode.turned-off` (**reused**) | `org.engine.swamped-mode-off` (**reused**) | `reason: "controller"`, `wasOn`, `isOn`, `scenarioMinute?` |
 | `POST /api/engine/autonomy/kill-switch` | `engine.kill-switch.engaged` | `org.engine.kill-switch-engaged` | `mode` (`drop-to-suggest` \| `full-stop`), `fromPosture`, `toPosture`, `scenarioMinute?` |
-| `POST /api/engine/autonomy/restore` | `engine.autonomy.restored` | `org.engine.autonomy-restored` | `fromPosture`, `toPosture`, `scenarioMinute?` |
+| `POST /api/engine/autonomy/restore`, or `/restore-to-suggest` (ends a full stop, keeps the clamp) | `engine.autonomy.restored` | `org.engine.autonomy-restored` | `fromPosture`, `toPosture`, `scenarioMinute?` |
 
 - **One `engine.swamped-mode.turned-off` shape for every path:** `{reason, wasOn, isOn, scenarioMinute?}` with
   `reason` = `controller` (the route), `lead-released` or `lead-transferred` (`EnrollmentService`; both record only when the flip really turned swamped mode off), `no-lead-recheck` (`ExerciseCallerRole`)

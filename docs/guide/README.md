@@ -62,8 +62,9 @@ So that you can plan around them:
   visible to evaluators only. A note cannot be edited or deleted.
 - **No undo for exercise states.** A staged exercise cannot go back to Build, and an ended exercise
   cannot be reopened.
-- **Emergency alerts.** Pulse has a space for an emergency-alert bar on player screens. Controllers
-  cannot publish alerts to it yet.
+- **Emergency alerts need an item behind them.** Controllers put an alert on the players' alert bar by
+  publishing a news article or a weather product with **Raise alert**. There is no button yet that raises
+  an alert on its own.
 
 ## Getting help
 

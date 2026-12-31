@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Identity.EasyLogin;
 
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 
 /// <summary>
 /// A shared, single read of one exercise's row by a SERVER-RESOLVED id. It began as the ONE read of the <c>Exercises</c>
@@ -65,6 +66,7 @@ public sealed class ExerciseFactsReader
                 exercise.CurrentScenarioTime,
                 exercise.ParticipantName,
                 exercise.FirstLiveAt,
+                exercise.SignInMethods,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -74,6 +76,7 @@ public sealed class ExerciseFactsReader
                 row.Name, row.TimeZone, row.Status, row.OrganizationId, row.CurrentScenarioTime, row.ParticipantName)
             {
                 FirstLiveAt = row.FirstLiveAt,
+                SignInMethods = row.SignInMethods,
             };
     }
 }
@@ -108,4 +111,7 @@ public sealed record ExerciseFacts(
     /// second read of the exercise row per poll); facts built elsewhere leave it <c>null</c>.
     /// </summary>
     public DateTimeOffset? FirstLiveAt { get; init; }
+
+    /// <summary>The participant sign-in methods the exercise allows (identity-auth-roles/22).</summary>
+    public ExerciseSignInMethods SignInMethods { get; init; } = ExerciseSignInMethods.All;
 }

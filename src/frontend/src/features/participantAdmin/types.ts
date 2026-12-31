@@ -157,6 +157,23 @@ export interface RosterActionResultDto {
   sessionsEnded: number
 }
 
+/** `PUT /api/staff/roster/{id}/persona` body (#1099): exactly one of the two targets. */
+export type RosterPersonaChangeWrite =
+  /** An ORG persona in this exercise. */
+  | { personaHandle: string }
+  /** Back to the participant's own citizen persona (made if they never had one). */
+  | { ownCitizen: true }
+
+/** `PUT /api/staff/roster/{id}/persona` answer. */
+export interface RosterPersonaChangeDto {
+  participantId: string
+  persona: RosterPersonaDto
+  /** Open sessions that now carry the persona. None of them ended. */
+  sessionsMoved: number
+  /** For example "@{handle} was taken out of the AI cast …" (#971). */
+  warnings?: string[]
+}
+
 /** The four per-participant mutations the roster offers (`/{id}/link/reissue` …). */
 export type RosterActionKind = 'reissue' | 'revoke' | 'disable' | 'enable'
 

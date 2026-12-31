@@ -33,6 +33,9 @@ vi.mock('@/features/readyScenarios', () => ({
 vi.mock('../components/PracticeModePanel', () => ({
   PracticeModePanel: () => <div data-testid="stub-practice-panel" />,
 }))
+vi.mock('../components/SignInMethodsPanel', () => ({
+  SignInMethodsPanel: () => <div data-testid="stub-sign-in-methods-panel" />,
+}))
 vi.mock('../components/StaffPanel', () => ({
   StaffPanel: () => <div data-testid="stub-staff-panel" />,
 }))

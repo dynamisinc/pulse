@@ -9,9 +9,11 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Xunit;
 
 /// <summary>
@@ -262,15 +264,141 @@ public sealed class ExerciseManagementEndpointTests
         rows!.Single(row => row.ExerciseId == world.OwnExercise.Id.ToString()).Status.Should().Be("archived");
     }
 
+    /// <summary>#580: a restore goes back to where the archive left from, and is recorded.</summary>
+    [RequiresDockerTheory]
+    [InlineData("completed")]
+    [InlineData("build")]
+    public async Task Unarchive_ReturnsTheExerciseToTheStateItWasArchivedFrom(string before)
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, before, firstLiveAt: DateTimeOffset.UtcNow.AddDays(-2));
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        (await client.PostAsync(ArchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
+
+        var response = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be(before);
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == world.OwnExercise.Id)).Status.Should().Be(before);
+        (await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(e => e.ExerciseId == world.OwnExercise.Id && e.EventType == "exercise.unarchived"))
+            .Should().Be(1);
+    }
+
+    /// <summary>#580: an exercise archived before its transition was recorded comes back ended, never editable or running.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_WithNoRecordOfTheArchive_ReturnsToCompleted_AndASecondOneIs409()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var restored = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+        (await restored.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be("completed");
+
+        var again = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await again.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("reason").GetString().Should().Be("not-archived");
+    }
+
+    /// <summary>#580: telemetry can carry a claim the server never made, so it never decides where a restore goes.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_IgnoresTelemetry_AndAnOlderArchive()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "build", firstLiveAt: DateTimeOffset.UtcNow.AddDays(-2));
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        (await client.PostAsync(ArchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
+        (await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
+
+        // Archived with no organization record of it. The telemetry says otherwise.
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.TelemetryEvents.Add(new TelemetryEvent
+            {
+                EventId = Guid.NewGuid().ToString(),
+                SchemaVersion = "v0",
+                ExerciseId = world.OwnExercise.Id,
+                EventType = "exercise.lifecycle.transitioned",
+                Channel = "system",
+                Actor = new TelemetryActor { Kind = "system" },
+                WallClockTime = DateTimeOffset.UtcNow.AddYears(1),
+                ScenarioTime = DateTimeOffset.UtcNow,
+                TimeZone = "UTC",
+                Payload = """{"from":"build","to":"archived","storedStatusBefore":"build"}""",
+                EmittedAt = DateTimeOffset.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var restored = await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null);
+
+        (await restored.Content.ReadFromJsonAsync<OrgExerciseWire>())!.Status.Should().Be("completed");
+    }
+
+    /// <summary>#580: of overlapping restores one happens and is recorded once; the others are told it is not archived.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_Overlapping_HappensOnce()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(world.OwnExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 6).Select(_ => client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null)));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(5);
+        await using var read = _fixture.CreateContext();
+        (await read.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(e => e.ExerciseId == world.OwnExercise.Id
+                && (e.EventType == "exercise.unarchived" || e.EventType == "exercise.lifecycle.transitioned")))
+            .Should().Be(2, "one of each, from the one restore that happened");
+        (await read.OrgAuditEvents.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(e => e.ExerciseId == world.OwnExercise.Id && e.Kind == "exercise.unarchived"))
+            .Should().Be(1, "and one organization audit record");
+    }
+
+    /// <summary>#580: only an org admin restores; a planner who may archive may not, and another customer's id is a 404.</summary>
+    [RequiresDockerFact]
+    public async Task Unarchive_IsOrgAdminOnly_AndNeverReachesAnotherCustomer()
+    {
+        var planner = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.Planner);
+        await SetStatusAsync(planner.OwnExercise.Id, "archived");
+        var admin = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        await SetStatusAsync(admin.OtherExercise.Id, "archived");
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var plannerClient = OrgAdminTestWorld.CreateClient(factory, planner.Token);
+        using var adminClient = OrgAdminTestWorld.CreateClient(factory, admin.Token);
+
+        (await plannerClient.PostAsync(UnarchiveUri(planner.OwnExercise.Id), content: null)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await adminClient.PostAsync(UnarchiveUri(admin.OtherExercise.Id), content: null)).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == admin.OtherExercise.Id)).Status.Should().Be("archived");
+    }
+
+    private static Uri UnarchiveUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}/unarchive", UriKind.Relative);
+
     private static Uri ByIdUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}", UriKind.Relative);
 
     private static Uri ArchiveUri(Guid exerciseId) => new($"/api/org/exercises/{exerciseId}/archive", UriKind.Relative);
 
-    private async Task SetStatusAsync(Guid exerciseId, string status)
+    private async Task SetStatusAsync(Guid exerciseId, string status, DateTimeOffset? firstLiveAt = null)
     {
         await using var write = _fixture.CreateContext();
         var exercise = await write.Exercises.SingleAsync(e => e.Id == exerciseId);
         exercise.Status = status;
+        exercise.FirstLiveAt = firstLiveAt ?? exercise.FirstLiveAt;
         await write.SaveChangesAsync();
     }
 }

@@ -363,7 +363,8 @@ public sealed partial class OrgStaffLoginService
         // #884: the choice identified the person by email two minutes ago at most. It is not compared here (the person may
         // have been re-read with a new one); instead an email change deletes the person's candidates under the person-row
         // lock, and the mint re-checks this candidate under that same lock (choiceId).
-        return await MintAsync(person, staffUser, organization.Id, person.PasswordHash, verifiedEmail: null, now, cancellationToken, choiceId: choice.Id);
+        return await MintAsync(person, staffUser, organization.Id, person.PasswordHash, verifiedEmail: null, now, cancellationToken, choiceId: choice.Id,
+            signInMethod: choice.SignInMethod);
     }
 
     /// <summary>
@@ -563,6 +564,17 @@ public sealed partial class OrgStaffLoginService
 
         // More than one organization verified: offer the choice. The other (non-verified) candidates' counters are
         // left alone; the verified ones proved the password (their counters are reset below, under the lock).
+        return await OfferChoiceAsync(verified, remoteIp, now, cancellationToken);
+    }
+
+    private async Task<OrgStaffLoginResult> OfferChoiceAsync(
+        IReadOnlyList<(Person Person, StaffUser StaffUser)> verified,
+        string? remoteIp,
+        DateTimeOffset now,
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<StaffWorkAccount>? workAccounts = null,
+        string? signInMethod = null)
+    {
         await PurgeSpentChoicesAsync(now, cancellationToken);
 
         var rawToken = SessionTokens.Generate();
@@ -572,6 +584,7 @@ public sealed partial class OrgStaffLoginService
             TokenHash = SessionTokens.Hash(rawToken),
             ExpiresAt = now + ChoiceLifetime,
             CreatedFromIpHash = HashChoiceIp(remoteIp),
+            SignInMethod = signInMethod,
         };
         // #884 review W-1: the candidates are written under each verified person's row lock, conditioned on what this
         // sign-in verified (password hash AND email, not disabled), exactly as a mint is. A credential change (an email
@@ -590,7 +603,9 @@ public sealed partial class OrgStaffLoginService
                         verifiedPerson.PasswordHash,
                         verifiedPerson.Email,
                         requireOrgAdmin: false,
-                        cancellationToken))
+                        cancellationToken)
+                    || (workAccounts?.SingleOrDefault(row => row.PersonId == personId) is { } account
+                        && await HasOtherWorkAccountAsync(account, cancellationToken)))
                 {
                     // Nothing staged on the strength of the replaced person lands: the success counters are reset only
                     // after every lock matched (below), so a refused sign-in resets no one's lockout.
@@ -604,6 +619,11 @@ public sealed partial class OrgStaffLoginService
             foreach (var (person, _) in verified)
             {
                 await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
+            }
+
+            foreach (var account in workAccounts ?? [])
+            {
+                await StageWorkAccountAsync(account, cancellationToken);
             }
 
             _dbContext.LoginChoices.Add(choice);
@@ -691,7 +711,9 @@ public sealed partial class OrgStaffLoginService
         DateTimeOffset now,
         CancellationToken cancellationToken,
         Guid? choiceId = null,
-        Guid? preferredExerciseId = null)
+        Guid? preferredExerciseId = null,
+        StaffWorkAccount? workAccount = null,
+        string? signInMethod = null)
     {
         var orgScope = Person.IsOrgAdmin(person.OrgRole);
 
@@ -699,7 +721,8 @@ public sealed partial class OrgStaffLoginService
         if (!await PersonSessionLock.TryLockForMintAsync(
                 _dbContext, person.Id, organizationId, verifiedPasswordHash, verifiedEmail, requireOrgAdmin: orgScope, cancellationToken)
             || (choiceId is { } choice && !await _dbContext.LoginChoiceCandidates.AnyAsync(
-                c => c.ChoiceId == choice && c.PersonId == person.Id && c.OrganizationId == organizationId, cancellationToken)))
+                c => c.ChoiceId == choice && c.PersonId == person.Id && c.OrganizationId == organizationId, cancellationToken))
+            || (workAccount is not null && await HasOtherWorkAccountAsync(workAccount, cancellationToken)))
         {
             // The person changed after the sign-in read it (a new password, a disable, a lost org-admin grant). S-003:
             // nothing the sign-in staged on the strength of the replaced state may land (an org choice's success audit,
@@ -713,13 +736,19 @@ public sealed partial class OrgStaffLoginService
 
         if (orgScope)
         {
+            if (workAccount is not null)
+            {
+                await StageWorkAccountAsync(workAccount, cancellationToken);
+            }
+
             await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
             staffUser.LastLoginAt = now;
-            AddAudit(organizationId, SignInAuditKind, SuccessOutcome, person.Id, "{\"scope\":\"org\"}", now);
+            AddAudit(organizationId, SignInAuditKind, SuccessOutcome, person.Id,
+                signInMethod == Session.WorkAccountSignInMethod ? "{\"scope\":\"org\",\"method\":\"sso\"}" : "{\"scope\":\"org\"}", now);
             await _dbContext.SaveChangesAsync(cancellationToken);
 
             var orgSession = await _sessionIssuer.IssueAsync(
-                StaffSessionRequest(staffUser.Id, exerciseId: null, Person.OrgAdminRole),
+                StaffSessionRequest(staffUser.Id, exerciseId: null, Person.OrgAdminRole, signInMethod, now),
                 cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             await _sessionIssuer.CutDeferredConnectionsAsync(orgSession, cancellationToken);
@@ -738,6 +767,11 @@ public sealed partial class OrgStaffLoginService
             return OrgStaffLoginResult.Rejected();
         }
 
+        if (workAccount is not null)
+        {
+            await StageWorkAccountAsync(workAccount, cancellationToken);
+        }
+
         await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
         staffUser.LastLoginAt = now;
 
@@ -746,7 +780,7 @@ public sealed partial class OrgStaffLoginService
             enrollment.ExerciseId,
             role: enrollment.Role,
             actingHumanId: staffUser.Id.ToString(),
-            outcome: SuccessTelemetryPayload,
+            outcome: signInMethod == Session.WorkAccountSignInMethod ? WorkAccountTelemetryPayload : SuccessTelemetryPayload,
             now: now,
             scenarioTime: enrollment.CurrentScenarioTime ?? now,
             timeZone: enrollment.TimeZone,
@@ -754,7 +788,7 @@ public sealed partial class OrgStaffLoginService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var issued = await _sessionIssuer.IssueAsync(
-            StaffSessionRequest(staffUser.Id, enrollment.ExerciseId, enrollment.Role),
+            StaffSessionRequest(staffUser.Id, enrollment.ExerciseId, enrollment.Role, signInMethod, now),
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -763,7 +797,8 @@ public sealed partial class OrgStaffLoginService
         return OrgStaffLoginResult.Authenticated(issued, enrollment.IsLead);
     }
 
-    private static SessionIssueRequest StaffSessionRequest(Guid staffUserId, Guid? exerciseId, string role) => new()
+    private static SessionIssueRequest StaffSessionRequest(
+        Guid staffUserId, Guid? exerciseId, string role, string? signInMethod, DateTimeOffset now) => new()
     {
         ExerciseId = exerciseId,
         Kind = StaffSessionKind,
@@ -775,6 +810,8 @@ public sealed partial class OrgStaffLoginService
         StaffUserId = staffUserId,
         PersonaId = null,
         PersonId = staffUserId,
+        SignInMethod = signInMethod,
+        EndsAt = signInMethod == Session.WorkAccountSignInMethod ? now + MaxWorkAccountSessionLength : null,
     };
 
     /// <summary>

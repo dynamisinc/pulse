@@ -161,6 +161,7 @@ public static class LinkEmailEndpoints
                 Results.Problem(detail: result.Message, statusCode: StatusCodes.Status400BadRequest),
             LinkEmailOutcome.NotConfigured or LinkEmailOutcome.JoinLinksUnavailable =>
                 Results.Problem(detail: result.Message, statusCode: StatusCodes.Status503ServiceUnavailable),
+            LinkEmailOutcome.PersonalLinksOff => Results.Problem(detail: result.Message, statusCode: StatusCodes.Status409Conflict),
             LinkEmailOutcome.Unauthenticated => Results.Unauthorized(),
             LinkEmailOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
 

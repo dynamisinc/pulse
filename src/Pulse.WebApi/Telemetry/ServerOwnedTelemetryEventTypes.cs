@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.DirectMessages;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Social.Moderation;
 
@@ -86,6 +87,9 @@ public static partial class ServerOwnedTelemetryEventTypes
 
         // Social moderation: the takedown record the evaluator timeline names the human from (evaluation-timeline 07).
         PostTakedownService.TakenDownEventType,
+
+        // The exercise's own state history (COR-032): only ExerciseLifecycleService emits it.
+        ExerciseLifecycleService.TransitionedEventType,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

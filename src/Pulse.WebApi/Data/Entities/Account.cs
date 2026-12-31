@@ -134,6 +134,13 @@ public sealed class Account : IExerciseScoped
     public bool PersonaAutoCreated { get; set; }
 
     /// <summary>
+    /// The citizen persona the roster made for this participant (EL-4), or <c>null</c> when it never made one. Kept when
+    /// staff move the participant to an organization persona (#1099), so they can be moved back to the same account instead
+    /// of getting a second one. A logical reference with no foreign key, like <see cref="Enrollment.PersonaId"/>.
+    /// </summary>
+    public Guid? CitizenPersonaId { get; set; }
+
+    /// <summary>
     /// identity-auth-roles/21 (#576, decision 8): when the current <see cref="CredentialHash"/> is a one-time TEMPORARY
     /// password a planner or controller minted for a participant with no email, the instant it stops working (72 h after
     /// it was set); <c>null</c> for an ordinary password or none. A sign-in with an unexpired temporary password mints NO

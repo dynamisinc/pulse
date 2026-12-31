@@ -21,7 +21,8 @@ refuses it and nothing changes.
 | Create an exercise | Yes | No | No | No |
 | Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
-| Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
+| Restore an archived exercise | Yes | No | No | No |
+| Change settings, chrome, practice mode or sign-in methods | Only through a planner enrollment | Yes | No | No |
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
@@ -100,7 +101,7 @@ administrator creates new ones. You only ever see your own organization's exerci
 ![Exercise Management, with the create form above a table of the organization's exercises.](img/exercise-management.png)
 
 The table shows each exercise's **Exercise** name, **Status** (its [exercise
-state](getting-started.md#exercise-states)), **Hostname** and **Created** date.
+state](getting-started.md#exercise-states)), **Web address** and **Created** date.
 
 ### Creating an exercise
 
@@ -116,14 +117,20 @@ would refuse the request. Ask your organization administrator to create the exer
 2. In **Exercise name**, enter the name your team will use, for example "Harbor Freeze Tabletop".
    This is an internal name: **players never see it**. What players see is the *participant-facing
    name*, which you set later in **Exercise Settings > Identity & schedule**.
-3. Leave **Hostname (optional)** blank unless Dynamis support has given you a specific web address
-   for this exercise. When it is blank, Pulse allocates a hostname for you. A hostname must be
-   unique across the whole platform. If yours is taken, Pulse says so under the field and keeps
-   everything you typed.
-4. Select **Create exercise**.
+3. Leave **Web address (optional)** blank to use an address made from the name, such as
+   `flood-2027.pulse.example.com`. Pulse shows it under the field. To choose your own, type one name
+   with letters, digits and hyphens. Each address is unique across the whole platform. If yours is
+   taken, Pulse says so under the field and keeps everything you typed.
+4. Select **Create exercise**. Pulse shows the exercise's web address, with a **Copy** button. Players
+   open that address, and their join links use it. It works straight away. The address cannot be
+   changed later.
+
+> **Rolling out:** automatic web addresses are being switched on site by site. Until yours has them,
+> the table shows a name instead of a link, and Dynamis support sets up the address.
 
 The new exercise starts in **Build**, and Pulse assigns it to you straight away (as its planner). To
-work on it, select the **Organization** badge at the left of the staff header and choose the exercise.
+work on it, select **Open console** in the message that appears, or in the exercise's row in the table.
+The **Organization** badge at the left of the staff header lists your exercises too.
 When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
@@ -133,15 +140,15 @@ When you are done, choose **Back to organization** from the same badge. See
 > has no **Actions** column, use **Exercise Settings > Identity & schedule > Exercise name** to rename
 > the exercise you are signed in to.
 
-1. Open **Exercise Management**. (A controller does not see **Rename** or **Archive**; an organization
+1. Open **Exercise Management**. (A controller does not see **Rename**, **Archive** or **Delete**; an organization
    administrator and a planner do.)
 2. In the exercise's row, select **Rename**.
 3. Enter the new **Exercise name** and select **Rename**.
 
 ### Archiving an exercise
 
-Archiving closes out an exercise that has ended. Archived is final: an archived exercise cannot be
-reopened. It stays in the list, labelled **Archived**, below the others.
+Archiving closes out an exercise that has ended. Players can no longer sign in to it. It stays in the
+list, labelled **Archived**, below the others, and an organization administrator can restore it.
 
 1. Make sure the exercise is **Completed**, which means a controller has selected **End exercise**.
    For any other state, the **Archive** button is unavailable and the row reads "End the exercise
@@ -149,7 +156,58 @@ reopened. It stays in the list, labelled **Archived**, below the others.
 2. In the exercise's row, select **Archive**.
 3. In **Archive the exercise?**, select **Archive**.
 
-> **Not yet available:** duplicating an exercise, and deleting an exercise.
+**To restore an archived exercise,** an organization administrator selects **Restore** in its row, then **Restore**
+again. The exercise goes back to the state it was archived from, usually **Completed**, where players can sign in and
+read it again. Restoring never starts an exercise.
+
+### Deleting an exercise
+
+Delete an exercise you created by mistake, before it is ever staged or run. Deleting removes the exercise with its
+accounts, personas, run sheet, posts and media, and frees its hostname. **It cannot be undone.**
+
+1. In the exercise's row, select **Delete**. The button is there only while the exercise is in **Build**, for an
+   organization administrator or a planner of that exercise.
+2. In **Delete the exercise?**, type the exercise's name exactly as shown.
+3. Select **Delete**. The row leaves the table.
+
+Pulse refuses in two cases, and says so in the dialog:
+
+- **The exercise has been live before.** Its record is kept for the after-action review. Archive it instead.
+- **You are signed in to that exercise.** Switch to another exercise first, or ask an organization administrator to
+  delete it.
+
+**Delete or archive?** Delete is for an exercise that never ran. Archive is for one that did: it stays in the list,
+and its report and exports are kept.
+
+### Duplicating an exercise
+
+Duplicate an exercise to run it again. Pulse makes a new exercise in **Build** with its own hostname. The original keeps
+its run and is not changed, so you can duplicate an exercise in any state.
+
+1. In the exercise's row, select **Duplicate**. An organization administrator or a planner of that exercise can.
+2. Enter a name for the new exercise and select **Duplicate**. A large media library can take a minute.
+3. Read the summary. It says what was copied and what needs another look.
+
+| Copied | Not copied |
+|--------|------------|
+| Settings, branding, exercise markings and sign-in methods | Participants, their own personas, links, daily words and passwords |
+| The staff team, including the lead controller | The group link, the view-only code and the Cadence connection |
+| Personas with their pictures, white-noise posts and the AI scenario | Posts, replies, reactions and direct messages from the run |
+| Posts and follows staff made while the exercise was in **Build** | Posts staff wrote after the exercise was staged |
+| The run sheet, with every item waiting to be fired again | The record of what was fired and when |
+| News, press and weather that staff prepared before the start, and outlets, zones and the portal | Stories written during the run, corrections and active alerts |
+
+In the new exercise, check these before you stage it:
+
+- **The start time.** It is the original's. Change it under **Exercise Settings > Identity & schedule**, and check the
+  times of scheduled stories.
+- **Participants.** Import or add them again.
+- **Prepared stories.** One published before the start stays published. One published during the run is a draft again,
+  or scheduled again if it was on a timer.
+- **Run sheet replies.** An item that answered a post from the run becomes a new post, with a note on the item.
+
+Posts that staff wrote by hand in **Build** before this update are not marked as opening posts, so they are not copied.
+A persona's backdated history is.
 
 ## People directory
 
@@ -297,7 +355,7 @@ It changes only the exercise you are signed in to. To change another exercise, s
 
 ![Exercise configuration, with the section list on the left and the Identity & schedule section open.](img/exercise-settings.png)
 
-The section list on the left has eight sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
+The section list on the left has eleven sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
 opens on **Identity & schedule**.
 
 | Section | What it controls |
@@ -309,6 +367,8 @@ opens on **Identity & schedule**.
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
 | **Live AI** | Whether the engine can use live AI in this exercise (see [below](#live-ai)) |
+| **Ready-made scenarios** | Loads a complete, fictional exercise (see [below](#ready-made-scenarios)) |
+| **Sign-in methods** | How participants may sign in (see [Choosing the sign-in methods](#choosing-the-sign-in-methods)) |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
 | **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
@@ -330,9 +390,10 @@ the form with unsaved changes, the section list shows a notice.
    - **Locale**: how dates and numbers are written for players, for example `en-US`.
    - **Time zone**: one zone for the whole exercise, written like `America/New_York`. Every date and
      time players read uses this zone. Names such as "Eastern Standard Time" are not accepted.
-   - **Scheduled start (UTC)** and **Scheduled end (UTC)**: the planned StartEx and EndEx. Leave them
-     blank if the dates are not fixed. These are planning dates only. They do not start or end the
-     exercise.
+   - **Scheduled start** and **Scheduled end**: the planned StartEx and EndEx, in the exercise's own
+     **Time zone**, which the text under each field names. Set the time zone first: changing it later
+     keeps the clock time you typed. A start is **required before you can stage**. These are planning
+     dates only. They do not start or end the exercise.
 2. Select **Channels**. Under **Enabled channels**, tick the channels players can use. At least one
    must be on. *Social, Portal, News and Weather are available. The Press Room is not available yet.*
 3. Select **Theming & outlets** and set:
@@ -575,8 +636,8 @@ older version that does not report it.)
   too, which start **off**.
 - **Off:** the AI stops posting as the persona. Engine posts already **drafted or queued** for it are kept (you
   can still skip them); only new engine posts stop.
-- **A participant's account cannot be in the AI cast.** Pulse refuses to switch it on: "This persona is a
-  participant's account, so the AI cannot also post as it." Binding a participant to a persona that is in the
+- **A participant's account cannot be in the AI cast.** Its row reads "A participant's account. The AI cannot post as
+  it." in place of the switch, and Pulse refuses the change on the server too. Binding a participant to a persona that is in the
   cast takes it **out** of the cast and warns you: "@{handle} was taken out of the AI cast because a participant
   now posts as it."
 - **Archived personas** cannot be switched on; the switch is unavailable until you **Restore** the persona.
@@ -776,6 +837,15 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
   organization persona first, under **Exercise Settings > Personas** (see [Personas](#personas)), then
   assign the player to it.
 
+**To change someone's persona later,** select **Change persona** on their row, choose an organization or
+the player's own citizen persona, and select **Change persona** again. It works before and during the
+exercise.
+
+- Posts already made stay under the earlier persona. The next post carries the new one.
+- The player stays signed in. Ask them to reload the page, so their own screen shows the new persona.
+- Several players can share an organization persona.
+- If the AI was posting as that organization, it stops.
+
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
 
@@ -831,7 +901,7 @@ Pulse confirms with "Added *name*. Their sign-in name is *sign-in name*."
 **Uploading again is safe.** Pulse matches each row to people already on the roster, first by sign-in
 name, then by email, then by name plus agency. A match updates that person and never creates a
 duplicate. A blank cell never erases what is already stored. To correct someone's details or change
-their organization persona, fix their row and import the file again. Open **How the file is read**
+the organization personas of many people, fix their rows and import the file again. Open **How the file is read**
 on the import panel for the full matching rules.
 
 ### Importing participant accounts (older method)
@@ -862,6 +932,27 @@ tab or lock their phone. Their sign-in ends at midnight in the exercise time zon
 their link or disable them. After EndEx they can still sign in and read, but nothing new can be posted.
 
 Give every player the [Participant guide](participant-guide.md) with their card or email.
+
+### Choosing the sign-in methods
+
+Personal links, today's word and passwords are all on for a new exercise. To allow only some of them:
+
+1. Open **Exercise Settings > Sign-in methods**.
+2. Tick or clear **Personal link**, **Today's word** and **Password**.
+3. Select **Save sign-in methods**.
+
+The participant sign-in page then leaves out the methods that are off, and Pulse refuses them as if the
+link, word or password were wrong. Anyone already signed in stays signed in.
+
+- With **Personal link** off, links and cards you already gave out stop working until you turn it on again.
+  **Print cards**, **Email links** and **Reissue link** are refused meanwhile. **Revoke link** still works.
+- With **Password** off, **Forgot password** sends no email, and Pulse refuses to make a reset link or
+  a temporary password. A reset link that is already out does not work until you turn it on again.
+- With only **Today's word** on, set a word for the day (see [Setting today's word](#setting-todays-word)).
+  **Readiness** warns you until one is set.
+- The **Participants** page says which methods are off.
+- An exercise with participants must keep at least one method on.
+- The group link and the view-only code are separate and do not change here.
 
 ### Printing sign-in cards
 
@@ -973,8 +1064,9 @@ If **Password reset link** says "Reset links aren't available right now", this s
 contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
 link** instead.
 
-> **If you see "Personal links are not configured on this server"**, people can still be added and
-> can sign in with today's word, but there are no links to copy or print. Contact Dynamis support.
+> **If you see "There are no personal links for this exercise yet"**, the exercise has no web address
+> that players can open. You can still add people, but there are no links to copy or print. Contact
+> Dynamis support.
 
 ---
 
@@ -1102,7 +1194,7 @@ on colour.
 
 - **Blocking** items must be done before the exercise can be staged. For example: at least one
   controller is enrolled, participants can get in (an account or the view-only code), every
-  participant account has a persona, the time zone and start time are set, and the compliance
+  participant account has a persona, at least one sign-in method is on, the time zone and start time are set, and the compliance
   chrome and watermark are valid, and the participant-facing name is set. Staging is refused while any blocking
   item needs attention (see [Staging the exercise](#staging-the-exercise)).
 - **Warnings** are worth a look but never stop you. For example: the run sheet is empty, there is no
@@ -1116,7 +1208,7 @@ Each row shows one of three states:
 |---|---|
 | **Done** | This item is in place. |
 | **Needs attention** | This item is not in place yet. Where there is a screen that fixes it, the row has a link to it. |
-| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant sign-in methods arrive in a later release. |
+| **Not checked yet** | Pulse cannot check this item yet, so it does not block. |
 
 The list updates after you save settings, compliance chrome, practice mode or an account import. It
 also refreshes when you return to the browser tab. Select **Refresh** to check again at any time.
@@ -1208,13 +1300,13 @@ Work through this list the day before the exercise and again on the morning.
    opens in the same tab and shows the scenario window, an at-a-glance summary, activity charts, how
    players responded to injects, any lookalike-account activity, and the full post record. All times
    in it are scenario time. Tick **Include background noise** if you want white-noise posts included.
-   Then select **Print / Save as PDF**. Controllers and evaluators can open the report; a planner
-   cannot, so ask a controller or evaluator to print it. (A planner still sees the **Exercise report**
-   button in the console, but it opens a **Not allowed** page.)
+   Then select **Print / Save as PDF**. Controllers, evaluators and planners can
+   all open the report.
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
    of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
+5. **To run it again,** duplicate it. See [Duplicating an exercise](#duplicating-an-exercise).
 
 The post export and the report do not yet leave out practice exercises. If this was a rehearsal, label
 and file its downloads separately. See [Practice mode](#practice-mode).

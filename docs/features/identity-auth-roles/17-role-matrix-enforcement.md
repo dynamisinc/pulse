@@ -35,7 +35,7 @@ route and per lifecycle transition and proves it with a route x role matrix test
 
 ### Orchestrator review fold (2026-10-16, ADMIN-IDENTITY-MODEL §8.2)
 - [ ] The lead gate is a filter that reads `Enrollment.IsLead` **live** on each request (a sibling of `EngineCockpitControllerRoleFilter`), keyed on the session's `PersonId` and never on a body `actingHumanId`.
-- [ ] The routes it covers: `POST /api/engine/autonomy/swamped-mode`, `/api/engine/autonomy/restore`, `/api/engine/settings/autonomy-default`, `/api/engine/settings/tier-policy` and `/api/engine/generation-provider/restore`, under **raise-only** semantics (Option A). Raising (swamped on, autonomy up, `autonomy/restore`, `generation-provider/restore`) requires the lead. Lowering (swamped off, autonomy down, the kill switch, `cut-to-fake`) is open to **any controller**. The test covers both directions for lead, non-lead controller, planner and evaluator.
+- [ ] The routes it covers: `POST /api/engine/autonomy/swamped-mode`, `/api/engine/autonomy/restore`, `/api/engine/autonomy/restore-to-suggest`, `/api/engine/settings/autonomy-default`, `/api/engine/settings/tier-policy` and `/api/engine/generation-provider/restore`, under **raise-only** semantics (Option A). Raising (swamped on, autonomy up, `autonomy/restore`, `generation-provider/restore`) requires the lead. Lowering (swamped off, autonomy down, the kill switch, `cut-to-fake`) is open to **any controller**. The test covers both directions for lead, non-lead controller, planner and evaluator.
 - [ ] The matrix includes a "set lead controller" row: planner ✅; every other role 403.
 
 ### Copilot review 5 fold (2026-10-16)

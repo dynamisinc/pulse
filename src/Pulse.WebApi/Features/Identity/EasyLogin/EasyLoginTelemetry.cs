@@ -64,6 +64,9 @@ public static partial class EasyLoginTelemetry
     /// <summary>Event type: a participant was re-enabled.</summary>
     public const string ParticipantEnabledEventType = "participant.enabled";
 
+    /// <summary>Staff moved a participant to another persona (#1099). Ids only, never a handle or a name.</summary>
+    public const string ParticipantPersonaChangedEventType = "participant.persona_changed";
+
     /// <summary>Event type: a (non-dry-run) roster import ran.</summary>
     public const string RosterImportedEventType = "roster.imported";
 
@@ -284,6 +287,28 @@ public static partial class EasyLoginTelemetry
     /// <returns>The event to add to the same unit of work.</returns>
     public static TelemetryEvent ParticipantEnabled(Guid exerciseId, EasyLoginStaffActor staff, Guid accountId, int sessionsEnded, EasyLoginEventTime time) =>
         AccountEvent(ParticipantEnabledEventType, exerciseId, staff, accountId, sessionsEnded, time);
+
+    /// <summary>A participant posts as another persona from now on. The account is the target; the payload is two ids.</summary>
+    /// <param name="exerciseId">The resolved exercise.</param>
+    /// <param name="staff">The acting staff user and role.</param>
+    /// <param name="accountId">The account id (the target).</param>
+    /// <param name="personaId">The persona now held.</param>
+    /// <param name="previousPersonaId">The persona held before, if any.</param>
+    /// <param name="time">The one clock read shared with the mutation.</param>
+    /// <returns>The event to add to the same unit of work.</returns>
+    public static TelemetryEvent ParticipantPersonaChanged(
+        Guid exerciseId, EasyLoginStaffActor staff, Guid accountId, Guid personaId, Guid? previousPersonaId, EasyLoginEventTime time)
+    {
+        RequireId(personaId, nameof(personaId));
+
+        return Build(
+            exerciseId,
+            ParticipantPersonaChangedEventType,
+            StaffActor(staff),
+            Target(AccountEntityType, accountId, nameof(accountId)),
+            Serialize(new PersonaChangedPayload(personaId.ToString(), previousPersonaId?.ToString())),
+            time);
+    }
 
     /// <summary>A non-dry-run roster import: the four row counts, nothing else. No target.</summary>
     /// <param name="exerciseId">The resolved exercise.</param>
@@ -545,6 +570,10 @@ public static partial class EasyLoginTelemetry
 
     private sealed record SessionsEndedPayload(
         [property: JsonPropertyName("sessionsEnded")] int SessionsEnded);
+
+    private sealed record PersonaChangedPayload(
+        [property: JsonPropertyName("personaId")] string PersonaId,
+        [property: JsonPropertyName("previousPersonaId")] string? PreviousPersonaId);
 
     private sealed record RosterImportedPayload(
         [property: JsonPropertyName("created")] int Created,

@@ -104,7 +104,8 @@ public sealed class ExerciseListService
                             .Active()
                             .Any(e => e.ExerciseId == exercise.Id
                                 && e.PersonId == personId
-                                && e.Role == EnrollmentRoles.Planner))))
+                                && e.Role == EnrollmentRoles.Planner)),
+                exercise.FirstLiveAt != null))
             .ToListAsync(cancellationToken);
 
         return rows
@@ -116,6 +117,7 @@ public sealed class ExerciseListService
                 Hostname = row.Hostname,
                 CreatedAt = row.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
                 CanManage = row.CanManage,
+                HasRun = row.HasRun,
             })
             .ToList();
     }
@@ -131,5 +133,5 @@ public sealed class ExerciseListService
 
     /// <summary>The materialized projection shape — a record so the EF projection stays translatable and typed.</summary>
     private sealed record ExerciseRow(
-        Guid Id, string Name, string Status, string? Hostname, DateTimeOffset? CreatedAt, bool CanManage);
+        Guid Id, string Name, string Status, string? Hostname, DateTimeOffset? CreatedAt, bool CanManage, bool HasRun);
 }

@@ -150,6 +150,11 @@ param cadenceLinkEnabled = true
 param cadenceSignOnEnabled = !empty(readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', ''))
 param cadenceSignOnPublicKey = readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', '')
 
+// Signing in with a work account. Off until the GitHub environment has these three secrets. See docs/OPERATE.md.
+param ssoMicrosoftClientId = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_ID', '')
+param ssoMicrosoftClientSecret = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_SECRET', '')
+param ssoMicrosoftTrusted = readEnvironmentVariable('SSO_MICROSOFT_TRUSTED', '')
+
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
 // so this deploys without the Entra admin. Optionally set sqlEntraAdminObjectId to also configure an
@@ -187,3 +192,9 @@ param alertOwnerEmail = readEnvironmentVariable('PULSE_ALERT_OWNER_EMAIL', '')
 // Group join link (easy-login 15), approved by Tom on 2026-12-26 for the 12 Jan demo. Staff still have to create a link.
 // Changing this restarts the API: deploy it at a quiet time.
 param groupLinkEnabled = true
+
+// #679: an address for every exercise, <name>.pulse-uat.cobrasoftware.com. Off until the hosting choice is made. The stages, in
+// order, are off, prepare, serve and live; each has steps to do first: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
+// Any stage but off also needs appOwnsCors = true.
+param exerciseBaseDomain = 'pulse-uat.cobrasoftware.com'
+param exerciseSitesStage = 'off'

@@ -106,11 +106,13 @@ import {
   Stack,
   Typography,
 } from '@mui/material'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import { CobraLinkButton, CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import {
   PAUSE_TIER_LABELS,
   usePauseState,
   type OverlayRegister,
+  type PauseState,
   type PauseTier,
 } from '../../hooks/usePauseState'
 import {
@@ -128,6 +130,7 @@ import { darkLinkButtonSx, darkSecondaryButtonSx } from '../../darkButtons'
 import { darkChromeFocusScope } from '@/theme/focusRing'
 import { STAFF_TOOLSTRIP_WIDTH_PX } from '@/features/staffShell/staffShellTokens'
 import { useCanControl } from '../../access'
+import { usePermissions } from '@/core/auth'
 
 /** The tiers a controller can SELECT to pause (excludes the `running` baseline). */
 type PauseChoice = Exclude<PauseTier, 'running'>
@@ -221,6 +224,35 @@ const radioSx = {
   color: chrome.inkMuted, py: 0.4, '&.Mui-checked:not(.Mui-disabled)': { color: chrome.blue },
 } as const
 
+/**
+ * What ending the pause does to the AI engine, in words, before the controller presses Resume
+ * (#1103): AI must never start again unannounced. `null` when the pause does not touch it.
+ */
+function engineAfterResumeNote(
+  after: PauseState['engineAfterResume'],
+  holdsEngine: boolean,
+  isLead: boolean,
+): string | null {
+  // Leaving Pause engine lifts a stop, which only the lead may do; a Freeze alone never set one.
+  if ((after === 'live' || after === 'suggest-only') && holdsEngine && !isLead) {
+    return 'The AI engine stays stopped when you resume. Only the lead controller can start it again.'
+  }
+  switch (after) {
+    case null:
+      return null
+    case 'unknown':
+      return 'Pulse has not read the AI engine\u2019s state yet. '
+        + 'Check the engine switch after you resume.'
+    case 'stop':
+      return 'The AI engine is stopped and stays stopped when you resume. '
+        + 'The lead controller can start it with the engine switch.'
+    case 'suggest-only':
+      return 'When you resume, the AI engine starts again in Suggest-only: every draft waits for review.'
+    case 'live':
+      return 'When you resume, the AI engine starts writing again.'
+  }
+}
+
 export interface PausePillProps {
   /** The exercise has ended: nothing is left to pause, so the pill says so instead of a tier. */
   readonly ended?: boolean
@@ -238,7 +270,11 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
     setOverlayRegister,
     refusal,
     dismissRefusal,
+    engineAfterResume,
+    holdsEngine,
   } = usePauseState()
+  const isLead = usePermissions().can('raiseAutonomy')
+  const engineNote = engineAfterResumeNote(engineAfterResume, holdsEngine, isLead)
 
   // The selected participant pause page, restated on the Freeze confirm step so the
   // guarded action names exactly what participants will see.
@@ -527,8 +563,8 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
                 </Typography>
               </Stack>
               <Typography sx={{ fontSize: 11.5, color: chrome.inkMuted, lineHeight: 1.4 }}>
-                Everything stops and the scenario clock halts. Participants will see the pause
-                page — this is a deliberate, visible safety stop.
+                Injects, white noise, new AI drafts and the scenario clock stop, and participants
+                see the pause page. Posts by staff and drafts you approve still publish.
               </Typography>
               {/* Story 08: name the page participants will actually get, so the
                   guarded step states the participant-visible consequence. */}
@@ -565,11 +601,14 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
             </Stack>
           ) : (
             <Stack sx={{ gap: 1 }}>
-              <Typography
-                sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', color: chrome.inkFaint }}
-              >
-                PAUSE TIERS
-              </Typography>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+                <Typography
+                  sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', color: chrome.inkFaint }}
+                >
+                  PAUSE TIERS
+                </Typography>
+                <ControlHelpButton control="pause-tiers" color={chrome.inkMuted} />
+              </Stack>
 
               <RadioGroup
                 aria-label="Pause tier"
@@ -676,6 +715,22 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
                 </RadioGroup>
               </Box>
 
+              {engineNote && (
+                <Typography
+                  id="pause-engine-after-resume"
+                  data-testid="pause-engine-after-resume"
+                  sx={{
+                    borderTop: `1px solid ${chrome.line}`,
+                    pt: 1,
+                    fontSize: 11.5,
+                    lineHeight: 1.4,
+                    color: chrome.ink,
+                  }}
+                >
+                  {engineNote}
+                </Typography>
+              )}
+
               <Stack
                 direction="row"
                 sx={{ gap: coarse ? 1.5 : 1, justifyContent: 'flex-end', alignItems: 'center' }}
@@ -699,6 +754,7 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
                     {/* While paused, Resume is what the controller came for: the filled one. */}
                     <CobraPrimaryButton
                       data-testid="pause-resume"
+                      aria-describedby={engineNote ? 'pause-engine-after-resume' : undefined}
                       onClick={handleResume}
                       sx={touchSx}
                       startIcon={<FontAwesomeIcon icon={faPlay} />}

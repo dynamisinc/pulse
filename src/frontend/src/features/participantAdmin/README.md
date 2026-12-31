@@ -18,7 +18,7 @@ ParticipantAdminRoute.tsx   StaffShellFrame + RosterPage; forwards the slot prop
 index.ts                    public barrel: ParticipantAdminSurface
 pages/RosterPage.tsx        the composition point + the three frozen slot props
 components/people/          RosterTable, RosterRowActions, RosterImportPanel, AddParticipantDialog,
-                            ConfirmActionDialog, RosterBadges, and the pure rules they render
+                            ConfirmActionDialog, ChangePersonaAction, RosterBadges, and the pure rules they render
                             (rosterDisplay, rosterActions, rosterValidation, rosterImport)
 shared/copyToClipboard.ts   the one clipboard helper (gesture-safe write + execCommand fallback), used by the
                             roster's Copy link and the day-word panel's Copy
@@ -60,6 +60,9 @@ interface RosterPageProps {
   the add dialog cannot be closed mid-request and the file picker is disabled while an import is pending.
 - **Every sign-in-ending action is confirmed**, including "Issue link" for someone with no link (the on-screen
   session count can be stale).
+- **Change persona (#1099) ends no session.** The server moves the open ones, so the next post carries the new
+  persona. The rules are the import's: an organization persona that is not archived, shared if staff want, out of the
+  AI cast.
 - **Status is never colour alone**: every mark is an icon plus a word.
 - **Times** are real wall-clock instants in the exercise time zone with the zone named. The scenario-time-only rule
   (COR-053) binds the participant world, not this screen.

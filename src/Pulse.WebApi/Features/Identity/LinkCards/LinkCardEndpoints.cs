@@ -123,6 +123,10 @@ public static class LinkCardEndpoints
             LinkCardOutcome.Invalid or LinkCardOutcome.TooManyIds =>
                 Results.Problem(detail: result.Message, statusCode: StatusCodes.Status400BadRequest),
             LinkCardOutcome.JoinLinksUnavailable => Results.Problem(detail: result.Message, statusCode: StatusCodes.Status409Conflict),
+            LinkCardOutcome.PersonalLinksOff => Results.Problem(
+                detail: result.Message,
+                statusCode: StatusCodes.Status409Conflict,
+                extensions: new Dictionary<string, object?> { ["error"] = LinkCardResult.PersonalLinksOffError }),
             LinkCardOutcome.Unauthenticated => Results.Unauthorized(),
             LinkCardOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
 

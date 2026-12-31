@@ -17,6 +17,11 @@ export function isCompletedStatus(status: string): boolean {
   return status === 'completed' || status === 'complete'
 }
 
+/** True while an exercise is still being built: the only state it can be deleted from (#581). */
+export function isBuildStatus(status: string): boolean {
+  return status === 'build'
+}
+
 /** True for an archived exercise. */
 export function isArchivedStatus(status: string): boolean {
   return status === 'archived'

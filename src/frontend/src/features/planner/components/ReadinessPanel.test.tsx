@@ -175,10 +175,11 @@ describe('ReadinessPanel', () => {
     const access = within(row('participant-access')).getByRole('link')
     expect(access).toHaveAttribute('href', '/staff/participant-admin')
 
-    // mapped but done -> no link; unmapped (warning) -> no link; notChecked unmapped -> none
+    // mapped but done -> no link; unmapped (warning) -> no link; mapped and not checked -> link
     expect(within(row('chrome-valid')).queryByRole('link')).toBeNull()
     expect(within(row('lead-controller')).queryByRole('link')).toBeNull()
-    expect(within(row('sign-in-methods')).queryByRole('link')).toBeNull()
+    expect(within(row('sign-in-methods')).getByRole('link'))
+      .toHaveAttribute('href', '/staff/plan?section=sign-in-methods')
   })
 
   it('links the open participant-name item to the Identity section (story 09)', async () => {

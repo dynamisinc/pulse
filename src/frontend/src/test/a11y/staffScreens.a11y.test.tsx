@@ -7,12 +7,15 @@
  */
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ThemeProvider } from '@mui/material/styles'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionProvider, type SessionRole } from '@/core/auth'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
+import { staffAlertsMock } from '@/features/controller/alerts'
+import { makeStaffAlert } from '@/features/controller/alerts/staffAlerts.testUtils'
 import { ControllerConsoleRoute } from '@/features/controller/ControllerConsoleRoute'
 import { StaffDirectMessagesRoute } from '@/features/controller/directMessages'
 import { resetSessionRole, setSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
@@ -20,9 +23,16 @@ import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseR
 import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
 import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
+import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPage'
+import { ExerciseManagementPage } from '@/features/exerciseLifecycleAdmin/pages/ExerciseManagementPage'
+import { StaffNavigationProvider } from '@/features/app-shell'
+import { PageHelpButton } from '@/features/help/PageHelpButton'
+import { StaffWelcomeCard } from '@/features/help/StaffWelcomeCard'
+import { STAFF_ROUTE_REGISTRY } from '@/features/staff/staffRouteRegistry'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
+import { cobraTheme } from '@/theme/cobraTheme'
 import { seriousAxeViolations } from '../axe'
 
 // Whole-console renders plus axe are slow on a loaded box.
@@ -51,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetSessionRole()
+  staffAlertsMock.set([])
   postStore.resetForTests()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -77,10 +88,60 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('back from a work account, with something wrong', async () => {
+    renderStaff(<StaffWorkAccountPage />)
+    expect(await screen.findByRole('main')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
   it('controller console: live world, run sheet and review queue', async () => {
     renderStaff(<ControllerConsoleRoute />)
     await screen.findByTestId('controller-console')
     expect(await screen.findByTestId('run-sheet-panel')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('controller console with an active alert, and the dialog that clears it', async () => {
+    staffAlertsMock.set([makeStaffAlert(), makeStaffAlert({ id: 'alert-2', severity: 'emergency' })])
+    renderStaff(<ControllerConsoleRoute />)
+    const [clear] = await screen.findAllByRole('button', { name: /^Clear alert/ })
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+    await userEvent.setup({ delay: null }).click(clear as HTMLElement)
+    expect(await screen.findByRole('dialog', { name: 'Clear this alert?' })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it.each([false, true])('the help panel of a page (in the toolstrip: %s)', async inToolstrip => {
+    renderStaff(
+      <ThemeProvider theme={cobraTheme}>
+        <StaffNavigationProvider
+          registry={STAFF_ROUTE_REGISTRY.map(entry => ({ ...entry, path: '/staff' })).slice(0, 1)}
+          role="planner"
+        >
+          <main><PageHelpButton inToolstrip={inToolstrip} /></main>
+        </StaffNavigationProvider>
+      </ThemeProvider>,
+      'planner',
+    )
+    await userEvent.setup({ delay: null }).click(await screen.findByRole('button', { name: /^Help: / }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('the welcome card of a first visit', async () => {
+    renderStaff(
+      <ThemeProvider theme={cobraTheme}>
+        <StaffNavigationProvider
+          registry={STAFF_ROUTE_REGISTRY.map(entry => ({ ...entry, path: '/staff' })).slice(0, 1)}
+          role="planner"
+        >
+          <StaffWelcomeCard />
+        </StaffNavigationProvider>
+      </ThemeProvider>,
+      'planner',
+    )
+    expect(await screen.findByTestId('staff-welcome-card')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
@@ -118,6 +179,37 @@ describe('staff screens: no serious or critical axe violation', () => {
     renderStaff(<PlannerWorkspaceRoute />, 'planner')
     // The form, not the page heading, which is there while the settings load too.
     expect(await screen.findByRole('textbox', { name: /^exercise name/i })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('exercise settings: the sign-in methods, with a problem showing', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderStaff(<PlannerWorkspaceRoute />, 'planner')
+    await user.click(await screen.findByTestId('exercise-config-nav-sign-in-methods'))
+    for (const name of ['Personal link', 'Today\u2019s word', 'Password']) {
+      await user.click(await screen.findByRole('checkbox', { name }))
+    }
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('exercise management, and the dialog that deletes an exercise', async () => {
+    const user = userEvent.setup()
+    renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')
+    await user.click(await screen.findByRole('button', { name: /^Delete / }))
+    expect(await screen.findByTestId('delete-exercise-dialog')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('the dialog that restores an archived exercise', async () => {
+    const user = userEvent.setup()
+    renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')
+    const archive = (await screen.findAllByRole('button', { name: /^Archive / }))
+      .find(button => !button.hasAttribute('disabled'))
+    await user.click(archive as HTMLElement)
+    await user.click(await screen.findByTestId('archive-exercise-confirm'))
+    await user.click(await screen.findByRole('button', { name: /^Restore / }))
+    expect(await screen.findByTestId('restore-exercise-dialog')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

@@ -253,6 +253,40 @@ public sealed class RosterListDto
     public required RosterCapabilitiesDto Capabilities { get; init; }
 }
 
+/// <summary><c>PUT /api/staff/roster/{id}/persona</c> body (#1099). Exactly one of the two targets.</summary>
+public sealed class RosterPersonaChangeBody
+{
+    /// <summary>The handle of an organization persona in this exercise; a leading '@' is tolerated.</summary>
+    [JsonPropertyName("personaHandle")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PersonaHandle { get; init; }
+
+    /// <summary><c>true</c> puts the participant back on their own citizen persona, making one if they never had it.</summary>
+    [JsonPropertyName("ownCitizen")]
+    public bool OwnCitizen { get; init; }
+}
+
+/// <summary><c>PUT /api/staff/roster/{id}/persona</c> response (#1099).</summary>
+public sealed class RosterPersonaChangeDto
+{
+    /// <summary>The account id.</summary>
+    [JsonPropertyName("participantId")]
+    public required string ParticipantId { get; init; }
+
+    /// <summary>The persona the participant now posts as.</summary>
+    [JsonPropertyName("persona")]
+    public required RosterPersonaDto Persona { get; init; }
+
+    /// <summary>How many of their open sessions now carry it. None of them ended.</summary>
+    [JsonPropertyName("sessionsMoved")]
+    public required int SessionsMoved { get; init; }
+
+    /// <summary>What else the change did, for example that the persona left the AI cast (#971). Omitted when nothing.</summary>
+    [JsonPropertyName("warnings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Warnings { get; init; }
+}
+
 /// <summary>
 /// The <c>POST /api/staff/roster</c> body (<c>RosterRowWrite</c>), and the shape of one CSV row. Every member is
 /// nullable so a missing field is a 400. No <c>exerciseId</c>.

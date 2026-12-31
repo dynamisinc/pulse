@@ -123,6 +123,13 @@ public sealed class ParticipantAccessService
         var account = target.Account!;
         var now = staff.Now;
 
+        // Reissue signs the person out in exchange for a new link. While the exercise does not accept links that would
+        // leave them with nothing, so it is refused; Revoke and Disable, whose purpose is to end access, still work.
+        if (!staff.LinksAllowed)
+        {
+            return ParticipantAccessResult.PersonalLinksOff();
+        }
+
         var link = await _linkService.ReissueAsync(account, staff.StaffUserId, now, cancellationToken);
         var sessionsEnded = await EndSessionsAsync(staff.ExerciseId, account.Id, now, cancellationToken);
 
@@ -317,7 +324,8 @@ public sealed class ParticipantAccessService
             exerciseId,
             new EasyLoginStaffActor(current.StaffUserId, session.Role),
             now,
-            EasyLoginEventTime.For(exerciseId, facts, _exerciseClock, now));
+            EasyLoginEventTime.For(exerciseId, facts, _exerciseClock, now),
+            facts.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink));
     }
 
     /// <summary>
@@ -358,7 +366,8 @@ public sealed class ParticipantAccessService
         Guid ExerciseId,
         EasyLoginStaffActor Actor,
         DateTimeOffset Now,
-        EasyLoginEventTime Time);
+        EasyLoginEventTime Time,
+        bool LinksAllowed);
 
     /// <summary>Either the resolved caller, account and link, or the fail-closed outcome to return.</summary>
     private sealed record ResolvedTarget(
@@ -379,6 +388,9 @@ public enum ParticipantAccessOutcome
 
     /// <summary>No staff caller on the resolved exercise: <c>401</c>, fail closed.</summary>
     Unauthenticated,
+
+    /// <summary>A new link was asked for while the exercise does not accept personal links (story 22): <c>409</c>.</summary>
+    PersonalLinksOff,
 }
 
 /// <summary>The result of a staff access action: the outcome and, on success, the frozen result body.</summary>
@@ -412,4 +424,8 @@ public sealed class ParticipantAccessResult
     /// <summary>No staff caller on the resolved exercise.</summary>
     /// <returns>An unauthenticated result.</returns>
     public static ParticipantAccessResult Unauthenticated() => new(ParticipantAccessOutcome.Unauthenticated, null);
+
+    /// <summary>The exercise does not accept personal links, so no new one is issued.</summary>
+    /// <returns>A conflict result.</returns>
+    public static ParticipantAccessResult PersonalLinksOff() => new(ParticipantAccessOutcome.PersonalLinksOff, null);
 }

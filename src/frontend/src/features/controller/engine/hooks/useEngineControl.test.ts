@@ -368,7 +368,9 @@ describe('useEngineControl — live mode (UAT engine-pause fix; USE_MOCK_DATA=fa
 
   it('modeSettledCount bumps AFTER the optimistic flip, once the live POST resolves — not in the same synchronous call as the flip', async () => {
     let resolveLive: () => void = () => {}
-    mockedLiveSetMode.mockReturnValue(new Promise(resolve => { resolveLive = resolve }))
+    mockedLiveSetMode.mockReturnValue(new Promise(resolve => {
+      resolveLive = () => resolve(undefined)
+    }))
     const { result } = renderHook(() => useEngineControl())
 
     act(() => result.current.setMode('stop'))

@@ -3,10 +3,11 @@
  * ---------------------------------------------------------------------------
  * Channels-foundation story 23 (PP-3, #789): the Content-Security-Policy the SPA host
  * sends, from `public/staticwebapp.config.json` `globalHeaders` (Azure Static Web Apps
- * adds them to every response, `navigationFallback` documents included).
+ * adds them to every response, `navigationFallback` documents included), and the other
+ * security headers beside it.
  *
- * Two headers: an ENFORCED `Content-Security-Policy` (`font-src 'self'` plus two
- * directives nothing in the app can trip) and a REPORT-ONLY full baseline that soaks on
+ * Two headers: an ENFORCED `Content-Security-Policy` (own scripts and fonts only, no
+ * plugins, no framing by another site) and a REPORT-ONLY full baseline that soaks on
  * UAT before it is promoted. Both are pinned in full, so any later loosening fails here.
  * The mode, the relaxations and their reasons are in the story's "Implementation notes".
  */
@@ -25,7 +26,14 @@ const HEADERS = CONFIG.globalHeaders ?? {}
 const ENFORCED = 'Content-Security-Policy'
 const REPORT_ONLY = 'Content-Security-Policy-Report-Only'
 
-const EXPECTED_ENFORCED = "font-src 'self'; object-src 'none'; base-uri 'self'"
+const EXPECTED_ENFORCED = [
+  "script-src 'self'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ')
 
 const EXPECTED_REPORT_ONLY = [
   "default-src 'self'",
@@ -59,7 +67,7 @@ const POLICIES = [
 ] as const
 
 describe('staticwebapp.config.json — the CSP headers are pinned in full (story 23 AC2)', () => {
-  it('enforces exactly the font baseline', () => {
+  it('enforces exactly the script, font and framing baseline', () => {
     expect(HEADERS[ENFORCED]).toBe(EXPECTED_ENFORCED)
   })
 
@@ -106,13 +114,8 @@ describe.each(POLICIES)('the %s header', (name, policy) => {
     expect(policy).not.toContain("'unsafe-eval'")
   })
 
-  it("restricts script to 'self' (report-only) or leaves it to the baseline (enforced)", () => {
-    // The enforced header deliberately names no script-src/default-src yet: it governs
-    // fonts only until the report-only baseline is promoted.
-    const expected = name === ENFORCED ? undefined : ["'self'"]
-
-    expect(directives.get('script-src')).toEqual(expected)
-    expect(directives.get('default-src')).toEqual(expected)
+  it("allows scripts from 'self' only", () => {
+    expect(directives.get('script-src')).toEqual(["'self'"])
   })
 
   it("uses 'unsafe-inline' only in style-src (emotion) (AC2)", () => {
@@ -121,6 +124,24 @@ describe.each(POLICIES)('the %s header', (name, policy) => {
       .map(([directive, sources]) => `${directive} ${sources.filter(s => s.startsWith("'unsafe-")).join(' ')}`)
 
     expect(unsafe).toEqual(name === ENFORCED ? [] : ["style-src 'unsafe-inline'"])
+  })
+})
+
+describe('staticwebapp.config.json — the other security headers', () => {
+  it('stops other sites framing the app, also in browsers that ignore frame-ancestors', () => {
+    expect(HEADERS['X-Frame-Options']).toBe('DENY')
+  })
+
+  it('stops type guessing, keeps addresses from other sites and requires https', () => {
+    expect(HEADERS['X-Content-Type-Options']).toBe('nosniff')
+    expect(HEADERS['Referrer-Policy']).toBe('strict-origin-when-cross-origin')
+    expect(HEADERS['Strict-Transport-Security']).toMatch(/^max-age=\d{8,}$/)
+  })
+
+  it('keeps the stricter referrer rule on the join pages, whose address holds a sign-in token', () => {
+    const join = (CONFIG.routes ?? []).filter(rule => /^\/join/.test(rule.route))
+
+    expect(join.map(rule => rule.headers?.['Referrer-Policy'])).toEqual(['no-referrer', 'no-referrer'])
   })
 })
 

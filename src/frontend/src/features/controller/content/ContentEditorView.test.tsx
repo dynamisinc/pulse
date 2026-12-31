@@ -451,7 +451,8 @@ describe('the editor contract', () => {
     click('action-publish')
     expect((await screen.findByTestId('action-errors')).textContent).toMatch(/at least 60 characters/)
     // The reason sits far above the action bar on a real draft, so it is brought into view.
-    expect(scrolled).toHaveBeenCalled()
+    // The scroll runs in an effect, which can come after the message is already in the page.
+    await waitFor(() => expect(scrolled).toHaveBeenCalled())
     expect(screen.queryByTestId('publish-dialog')).toBeNull()
     click('action-schedule')
     await waitFor(() => expect(screen.getByTestId('action-errors').textContent).toMatch(/60 characters/))

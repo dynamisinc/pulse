@@ -1,0 +1,64 @@
+name: Exercise Site Certificate
+
+# Renews the one certificate behind every exercise address, *.<domain> (#679). It runs every day and does nothing until fewer
+# than 30 days are left; it fails when visitors are given a certificate with under 14 days left. GitHub mails a failed run to
+# whoever last changed the schedule below.
+#
+# Off until the repository variable EXERCISE_SITE_ENVIRONMENTS names the environments, for example ["uat"];
+# scripts/exercise-sites/setup.sh sets it. Runbook: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md
+#
+# GitHub turns a public repository's schedules off after 60 days without a commit. The runbook says how to notice.
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Get a new certificate even if the current one is still good (Let's Encrypt allows 5 a week)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write # the Azure sign-in
+
+concurrency:
+  group: exercise-site-certificate
+  cancel-in-progress: false
+
+jobs:
+  renew:
+    name: Renew (${{ matrix.environment }})
+    if: vars.EXERCISE_SITE_ENVIRONMENTS != '' && vars.EXERCISE_SITE_ENVIRONMENTS != '[]' # an empty matrix is an error
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(vars.EXERCISE_SITE_ENVIRONMENTS || '[]') }}
+    # Its own environment: `production` waits for a person, and a renewal must not. The account behind it can only change the
+    # challenge record and the stored certificate, and only a run on main can use it.
+    environment:
+      name: exercise-sites-${{ matrix.environment }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install certbot (pinned, checked against known hashes)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/certbot"
+          "$RUNNER_TEMP/certbot/bin/pip" install --quiet --require-hashes -r scripts/exercise-sites/certbot.txt
+          echo "$RUNNER_TEMP/certbot/bin" >> "$GITHUB_PATH"
+
+      - name: Azure Login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Renew if needed, then check what visitors get
+        env:
+          SERVING: ${{ vars.EXERCISE_SITES_SERVING }}
+        run: bash scripts/exercise-sites/renew-certificate.sh ${{ matrix.environment }} ${{ inputs.force && 'force' || '' }}

@@ -41,6 +41,9 @@ function stub(): PauseState {
     setOverlayRegister: vi.fn(),
     refusal: null,
     dismissRefusal: vi.fn(),
+    engineAfterResume: null,
+    holdsEngine: false,
+    stoppedBeforePause: false,
   }
 }
 

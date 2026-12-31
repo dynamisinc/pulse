@@ -22,7 +22,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { CreateExerciseForm } from './CreateExerciseForm'
-import { OrgExerciseError, createOrgExercise } from '../services/orgExercisesService'
+import { OrgExerciseError, createOrgExercise, getExerciseBaseDomain } from '../services/orgExercisesService'
 import type { CreateExerciseResult } from '../types'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
 
@@ -34,10 +34,11 @@ vi.mock('@/core/auth/session', async importOriginal => ({
 
 vi.mock('../services/orgExercisesService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/orgExercisesService')>()
-  return { ...actual, createOrgExercise: vi.fn(), getOrgExercises: vi.fn() }
+  return { ...actual, createOrgExercise: vi.fn(), getOrgExercises: vi.fn(), getExerciseBaseDomain: vi.fn() }
 })
 
 const mockCreate = vi.mocked(createOrgExercise)
+const mockBaseDomain = vi.mocked(getExerciseBaseDomain)
 
 const CREATED: CreateExerciseResult = {
   exercise: {
@@ -76,6 +77,7 @@ beforeEach(() => {
   resetStubSession()
   setStubSession({ role: 'orgAdmin', isLead: false })
   vi.resetAllMocks()
+  mockBaseDomain.mockResolvedValue(null)
 })
 
 describe('CreateExerciseForm — the happy path (COR-074 AC1/AC3)', () => {
@@ -194,7 +196,7 @@ describe('CreateExerciseForm — 409 hostname taken is RECOVERABLE (the whole po
     const describedBy = hostnameField().getAttribute('aria-describedby')
     expect(describedBy).not.toBeNull()
     const description = describedBy === null ? null : document.getElementById(describedBy)
-    expect(description?.textContent).toContain('already uses this hostname')
+    expect(description?.textContent).toContain('already uses this web address')
     // Never colour-only (NFR-001): the message carries an icon AND words.
     expect(description?.querySelector('svg')).not.toBeNull()
   })
@@ -312,5 +314,66 @@ describe('CreateExerciseForm — the other failures', () => {
       expect(screen.getByTestId('create-exercise-success')).not.toBeEmptyDOMElement()
     })
     expect(screen.getByTestId('create-exercise-error')).toBeEmptyDOMElement()
+  })
+})
+
+describe('CreateExerciseForm — the web address (#679)', () => {
+  const SITE = 'https://riverbend-flood-ttx.pulse.example.com'
+
+  it('previews the address made from the name, then the one typed', async () => {
+    const user = userEvent.setup()
+    mockBaseDomain.mockResolvedValue('pulse.example.com')
+    renderForm()
+
+    expect(await screen.findByText(/ending in \.pulse\.example\.com/)).toBeInTheDocument()
+    await user.type(nameField(), 'Riverbend Flood: TTX!')
+    expect(screen.getByText(/Leave blank to use riverbend-flood-ttx\.pulse\.example\.com/)).toBeInTheDocument()
+
+    await user.type(hostnameField(), 'Flood')
+    expect(screen.getByText('Players will open flood.pulse.example.com')).toBeInTheDocument()
+  })
+
+  it('sends the bare name when a whole address is pasted', async () => {
+    const user = userEvent.setup()
+    mockBaseDomain.mockResolvedValue('pulse.example.com')
+    mockCreate.mockResolvedValue(CREATED)
+    renderForm()
+    await screen.findByText(/ending in/)
+
+    await user.type(nameField(), 'Flood')
+    await user.type(hostnameField(), 'https://Flood.pulse.example.com/')
+    await user.click(screen.getByTestId('create-exercise-submit'))
+
+    await waitFor(() => { expect(mockCreate).toHaveBeenCalled() })
+    expect(mockCreate.mock.calls[0]?.[0]).toEqual({ name: 'Flood', hostname: 'flood' })
+  })
+
+  it('links the new site in a new tab', async () => {
+    const user = userEvent.setup()
+    mockCreate.mockResolvedValue({ ...CREATED, exercise: { ...CREATED.exercise, siteUrl: SITE } })
+    renderForm()
+
+    await user.type(nameField(), 'Riverbend Flood TTX')
+    await user.click(screen.getByTestId('create-exercise-submit'))
+
+    const link = await screen.findByRole('link', { name: /riverbend-flood-ttx\.pulse\.example\.com.*new tab/ })
+    expect(link).toHaveAttribute('href', SITE)
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
+  it('puts a refused address on the address field, not on the name', async () => {
+    const user = userEvent.setup()
+    mockCreate.mockRejectedValue(new OrgExerciseError('bad', {
+      status: 400, serverMessage: "hostname 'api' is reserved. Choose another.",
+    }))
+    renderForm()
+
+    await user.type(nameField(), 'Flood')
+    await user.type(hostnameField(), 'api')
+    await user.click(screen.getByTestId('create-exercise-submit'))
+
+    expect(await screen.findByText("The web address 'api' is reserved. Choose another.")).toBeInTheDocument()
+    expect(hostnameField()).toHaveAttribute('aria-invalid', 'true')
+    expect(nameField()).toHaveAttribute('aria-invalid', 'false')
   })
 })

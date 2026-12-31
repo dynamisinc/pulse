@@ -161,6 +161,30 @@ public sealed class MediaStoreTests : IDisposable
         await save.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task AzureStore_ErasesOneExercisesFiles_AndThrowsWhenStorageRefuses()
+    {
+        var service = new FakeBlobService();
+        var store = NewAzureStore(service);
+        var exerciseId = Guid.NewGuid();
+        var other = MediaBlobNames.Build(Guid.NewGuid(), Guid.NewGuid(), "png");
+        foreach (var name in new[]
+        {
+            MediaBlobNames.Build(exerciseId, Guid.NewGuid(), "png"), MediaBlobNames.Build(exerciseId, Guid.NewGuid(), "mp4"), other,
+        })
+        {
+            await store.SaveAsync(name, "image/png", new MemoryStream(MediaTestFiles.Png()), 4096, CancellationToken.None);
+        }
+
+        service.FailDeletes = true;
+        var refused = () => store.EraseExerciseAsync(exerciseId, CancellationToken.None);
+        await refused.Should().ThrowAsync<Azure.RequestFailedException>("the caller has to know, so that it tries again");
+
+        service.FailDeletes = false;
+        await store.EraseExerciseAsync(exerciseId, CancellationToken.None);
+        service.Committed.Keys.Should().Equal($"/post-media/{other}");
+    }
+
     // ---- LocalFileMediaStore (Development only) ------------------------------------------------------------
 
     [Fact]

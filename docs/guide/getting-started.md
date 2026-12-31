@@ -34,7 +34,7 @@ Pulse has two separate sides, and they are kept apart on purpose.
 | Who sees it | Players | Planners, controllers, evaluators, org admins |
 | What it looks like | Familiar consumer social, news and weather apps, branded for your exercise | Dense, plain operator screens in the COBRA style |
 | Times shown | Scenario time only | Scenario time and real time |
-| Help and instructions | None inside the app | Built into the screens |
+| Help and instructions | None inside the app | Built into the screens. **HELP** on the right edge of a staff screen explains that screen, and **Help** in the account menu opens this guide |
 
 **Why players never see help inside the app.** The player side has to feel like the real thing, so
 it contains nothing that breaks the fiction: no help pages, no "exercise control" labels and no
@@ -77,9 +77,9 @@ Every exercise moves through these states, in this order. The state appears as a
 | **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The channels the exercise has turned on. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
 | **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
-| **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |
+| **Archived** | Closed out and read-only for staff. An organization administrator can restore it. | Nothing. |
 
-An exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
+Apart from restoring an archived one, an exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
 an ended exercise cannot be reopened.
 
 Pausing is not one of these states. A controller pauses or freezes a **Live** exercise with the pause
@@ -166,6 +166,9 @@ the Staff sign-in page:
   exercises. Everyone else lands on the exercise they used most recently (or the exercise whose address
   they used), and switches with the exercise badge in the header. Changing organization means signing
   in again.
+- **With your work account**, where Dynamis has set it up for your organization: select **Sign in with
+  Microsoft** under the form and sign in as you do at work. Use this only if your organization invited
+  you to Pulse with that same email address. It does not create an account.
 - **Signing out** takes you back to your organization's address if you signed in there, otherwise to
   the Staff sign-in page.
 - After five wrong passwords your account is locked for 15 minutes, and the lock grows with further
@@ -222,8 +225,17 @@ The staff header also shows:
 - **Preview as participant**, which shows the real player feed read-only inside your staff screen
   (select **Exit preview** to return);
 - your **name**, on the account button: select it, then **Edit my name** to correct your display name
-  (see [Changing your own name](planner-guide.md#changing-your-own-name));
+  (see [Changing your own name](planner-guide.md#changing-your-own-name)), **Help** to open
+  this guide in a new tab, or **Show tips again** to bring back the welcome card;
 - **Sign out**.
+
+The first time you sign in as staff, a **welcome card** at the top of your first screen says what your role does
+and links to the screens you need. Select **Got it** to close it. A controller who first
+opens the console after the exercise has started does not get one.
+
+**HELP**, in the strip on the right edge of every staff screen, says what the screen is for, what your role can
+do there, and what its terms mean. It ends with a link to the matching section of this guide. The same mark beside a busy control, such as **PAUSE TIERS** or **Today's word**, explains that control. On the
+**Exercise Report** it is the **i** button beside **Back to console**.
 
 ### Working on more than one exercise
 

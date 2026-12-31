@@ -6,8 +6,11 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Row actions on the org exercise list (demo-feedback story 22, DF-35): <b>rename</b>
@@ -42,11 +45,15 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 /// <see cref="PulseDbContext"/> unit of work.
 /// </para>
 /// </remarks>
-public sealed class ExerciseManagementService
+public sealed partial class ExerciseManagementService
 {
     /// <summary>The <c>409</c> reason when archive is asked of an exercise that is not completed.</summary>
     public const string NotCompletedReason = "not-completed";
 
+    /// <summary>The <c>409</c> reason when a restore is asked of an exercise that is not archived.</summary>
+    public const string NotArchivedReason = "not-archived";
+
+    private const string UnarchivedEventType = "exercise.unarchived";
     private const string RenamedEventType = "exercise.renamed";
     private const string ArchivedEventType = "exercise.archived";
     private const string SystemActorKind = "system";
@@ -57,6 +64,12 @@ public sealed class ExerciseManagementService
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseLifecycleService _lifecycle;
+    private readonly DeletedExerciseSignal? _deletedExercises;
+    private readonly IExerciseClockPersistence? _clock;
+    private readonly ISessionConnectionRevoker? _connections;
+    private readonly ExerciseCreationService? _creation;
+    private readonly IMediaStore? _mediaStore;
+    private readonly IMediaBlobReader? _mediaReader;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -65,10 +78,22 @@ public sealed class ExerciseManagementService
     /// The request-scoped COR-032 lifecycle service (same <see cref="PulseDbContext"/> instance), entered through its
     /// tenant-checked <c>TransitionTenantCheckedAsync</c>, never through the caller's active exercise scope.
     /// </param>
+    /// <param name="clock">The exercise clock; a deleted exercise's is cleared.</param>
+    /// <param name="deletedExercises">Wakes the clean-up of a deleted exercise's files.</param>
+    /// <param name="connections">Closes the live connections of a deleted exercise's sessions.</param>
+    /// <param name="creation">Creates the new exercise of a copy.</param>
+    /// <param name="mediaStore">Stores the copy's files.</param>
+    /// <param name="mediaReader">Reads the files being copied.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
-        ExerciseLifecycleService lifecycle)
+        ExerciseLifecycleService lifecycle,
+        IExerciseClock? clock = null,
+        DeletedExerciseSignal? deletedExercises = null,
+        ISessionConnectionRevoker? connections = null,
+        ExerciseCreationService? creation = null,
+        IMediaStore? mediaStore = null,
+        IMediaBlobReader? mediaReader = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -77,6 +102,12 @@ public sealed class ExerciseManagementService
         _dbContext = dbContext;
         _staffCaller = staffCaller;
         _lifecycle = lifecycle;
+        _clock = clock as IExerciseClockPersistence;
+        _deletedExercises = deletedExercises;
+        _connections = connections;
+        _creation = creation;
+        _mediaStore = mediaStore;
+        _mediaReader = mediaReader;
     }
 
     /// <summary>
@@ -196,6 +227,50 @@ public sealed class ExerciseManagementService
     }
 
     /// <summary>
+    /// Restores an archived exercise to the state it was archived from (#580), through the COR-032 lifecycle service.
+    /// Org admin only. Emits <c>exercise.unarchived</c> in the same unit of work.
+    /// </summary>
+    /// <param name="exerciseId">The route id (a request, authorized against the caller's tenant).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A result the endpoint maps to a status.</returns>
+    public async Task<ExerciseManagementResult> UnarchiveAsync(Guid exerciseId, CancellationToken cancellationToken = default)
+    {
+        var (caller, refusal) = await ResolveCallerAsync(cancellationToken);
+        if (caller is null)
+        {
+            return refusal!;
+        }
+
+        if (!ExerciseAdminRoles.IsOrgAdmin(caller.Role))
+        {
+            return ExerciseManagementResult.Forbidden();
+        }
+
+        var exercise = await FindInCallersOrganizationAsync(caller, exerciseId, tracked: false, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseManagementResult.NotFound();
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        _dbContext.TelemetryEvents.Add(BuildTelemetry(exercise, caller, UnarchivedEventType, "{}", now));
+
+        var transition = await _lifecycle.UnarchiveTenantCheckedAsync(
+            caller.OrganizationId, exercise.Id, caller.Role, cancellationToken);
+        if (transition.Outcome != ExerciseLifecycleOutcome.Ok)
+        {
+            // Nothing was saved; drop the staged records so the request's unit of work is left clean.
+            _dbContext.ChangeTracker.Clear();
+            return transition.Outcome == ExerciseLifecycleOutcome.NotFound
+                ? ExerciseManagementResult.NotFound()
+                : ExerciseManagementResult.NotArchived();
+        }
+
+        exercise.Status = transition.Snapshot!.State;
+        return ExerciseManagementResult.Ok(ToDto(exercise));
+    }
+
+    /// <summary>
     /// The ONE way this class turns a route id into an exercise: bounded by the caller's server-resolved tenant.
     /// Another customer's exercise and a nonexistent id are indistinguishable here (both <c>null</c>).
     /// </summary>
@@ -265,6 +340,7 @@ public sealed class ExerciseManagementService
         Hostname = exercise.Hostname,
         CreatedAt = exercise.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
         CanManage = true,
+        HasRun = exercise.FirstLiveAt is not null,
     };
 
     /// <summary>
@@ -336,6 +412,18 @@ public enum ExerciseManagementOutcome
 
     /// <summary>Archive asked of an exercise that is not completed; 409 <c>{ reason: "not-completed" }</c>.</summary>
     NotCompleted,
+
+    /// <summary>A restore asked of an exercise that is not archived; 409 <c>{ reason: "not-archived" }</c>.</summary>
+    NotArchived,
+
+    /// <summary>Delete is refused by the exercise's state, or because the caller is signed in to it (409).</summary>
+    NotDeletable,
+
+    /// <summary>The exercise was deleted (204).</summary>
+    Deleted,
+
+    /// <summary>A new exercise was made from this one (201).</summary>
+    Duplicated,
 }
 
 /// <summary>The result of a rename or archive. Only <see cref="ExerciseManagementOutcome.Ok"/> carries a row.</summary>
@@ -356,6 +444,9 @@ public sealed class ExerciseManagementResult
 
     /// <summary>The human-readable reason on <see cref="ExerciseManagementOutcome.Invalid"/>.</summary>
     public string? Error { get; }
+
+    /// <summary>What a copy brought over; only on <see cref="ExerciseManagementOutcome.Duplicated"/>.</summary>
+    public ExerciseCopySummary? Copied { get; private init; }
 
     /// <summary>An applied action.</summary>
     /// <param name="exercise">The updated row.</param>
@@ -391,4 +482,27 @@ public sealed class ExerciseManagementResult
     /// <returns>A not-completed result.</returns>
     public static ExerciseManagementResult NotCompleted() =>
         new(ExerciseManagementOutcome.NotCompleted, null, null);
+
+    /// <summary>The restore refusal for an exercise that is not archived.</summary>
+    /// <returns>A not-archived result.</returns>
+    public static ExerciseManagementResult NotArchived() =>
+        new(ExerciseManagementOutcome.NotArchived, null, null);
+
+    /// <summary>Delete refused by the exercise's state (409); <paramref name="reason"/> is the stable reason literal.</summary>
+    /// <param name="reason">The reason literal.</param>
+    /// <returns>The refusal.</returns>
+    public static ExerciseManagementResult NotDeletable(string reason) =>
+        new(ExerciseManagementOutcome.NotDeletable, null, reason);
+
+    /// <summary>The exercise and everything it owned are gone (204).</summary>
+    /// <returns>The success.</returns>
+    public static ExerciseManagementResult Deleted() =>
+        new(ExerciseManagementOutcome.Deleted, null, null);
+
+    /// <summary>A new exercise was made.</summary>
+    /// <param name="exercise">The new exercise.</param>
+    /// <param name="copied">What it holds.</param>
+    /// <returns>The outcome.</returns>
+    public static ExerciseManagementResult Duplicated(OrgExerciseDto exercise, ExerciseCopySummary copied) =>
+        new(ExerciseManagementOutcome.Duplicated, exercise, null) { Copied = copied };
 }

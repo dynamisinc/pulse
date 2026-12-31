@@ -71,6 +71,7 @@ const SCREENS: readonly Screen[] = [
   { name: 'news', role: 'participant', path: '/news', ready: headings(/newsline 7/i, /emergency call wait times/i) },
   { name: 'weather', role: 'participant', path: '/weather', ready: headings(/active alerts/i, /tornado warning/i) },
   { name: 'staff sign in', role: 'participant', path: '/staff/login', ready: headings(/^staff sign-in$/i) },
+  { name: 'back from a work account', role: 'participant', path: '/staff/sso', ready: headings(/^pulse could not sign you in$/i) },
   {
     name: 'controller console',
     role: 'controller',
@@ -111,6 +112,20 @@ const SCREENS: readonly Screen[] = [
     role: 'controller',
     path: '/staff/exercises',
     ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
+  },
+  {
+    name: 'restoring an archived exercise',
+    role: 'orgAdmin',
+    path: '/staff/exercises',
+    ready: async page => {
+      await page.getByRole('button', { name: /^Archive /, disabled: false }).first().click()
+      await page.getByTestId('archive-exercise-confirm').click()
+      await button(page, /^Restore /)
+      await expect(page.getByTestId('restore-exercise-dialog')).toBeVisible()
+      // Contrast is measured on the finished dialog, not half way through its fade.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => null))))
+    },
   },
   {
     name: 'participants',

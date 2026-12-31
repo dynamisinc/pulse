@@ -9,7 +9,8 @@
  *  - ROWS: status as ICON + TEXT + colour (`ContentStatusChip`, never colour alone), an "Engine
  *    draft" flag for `origin: engine` drafts (published only by a controller action, NWS-022), the
  *    kind, headline, channel / outlet, a scenario / wall time pair where there is one, and
- *    "Featured #n" / "Background" tags (staff only, XC-002).
+ *    "Featured #n" / "Background" tags (staff only, XC-002), and "Alert on the bar" while an alert
+ *    it raised is still up (#1101).
  *  - DIDN'T PUBLISH: a draft whose scheduled publish failed says when it was due and why (#1008).
  *  - ACTIONS: Preview for everyone. A controller also gets Edit (draft / scheduled), Revise
  *    (published) or Open (retracted) on EVERY row. A kind with no registered editor says "No editor
@@ -46,6 +47,7 @@ import {
   isContentChannelId,
   type ChannelContentStaffDto,
 } from '@/features/channels/contract'
+import { AlertOnBarTag } from './AlertOnBarTag'
 import { ContentButton } from './ContentButton'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { ContentStatusChip } from './ContentStatusChip'
@@ -69,6 +71,8 @@ export interface ContentListProps {
   readonly onPreview: (item: ChannelContentStaffDto) => void
   readonly loading: boolean
   readonly failed: boolean
+  /** The items whose alert is on the participants' alert bar now. */
+  readonly alertItemIds?: ReadonlySet<string>
   /** The page size requested from the API; reaching it means the list may be cut off. */
   readonly limit?: number
 }
@@ -94,6 +98,7 @@ export function ContentList({
   loading,
   failed,
   limit,
+  alertItemIds,
 }: ContentListProps) {
   const set = (patch: Partial<ContentListFilters>): void =>
     onFiltersChange({ ...filters, ...patch })
@@ -262,6 +267,7 @@ export function ContentList({
                       {`Featured #${item.featuredRank}`}
                     </Box>
                   ) : null}
+                  {alertItemIds?.has(item.id) ? <AlertOnBarTag /> : null}
                   {item.background ? (
                     <Box component="span" data-testid="background-tag" sx={{ fontSize: 12, display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
                       <FontAwesomeIcon icon={faTag} aria-hidden="true" />

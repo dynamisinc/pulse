@@ -6,6 +6,8 @@
  * "Validation and errors" (client rule, server codes, `role="alert"` with icon + words, field
  * invalid and focused) and "Dynamis note".
  */
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { ReactNode } from 'react'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -14,6 +16,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { USER_GUIDE_URL } from '@/features/staffShell/userGuide'
 import { StaffAccountMenu } from './StaffAccountMenu'
 import { useStaffDisplayName } from '../hooks/useStaffProfile'
 import {
@@ -69,6 +72,34 @@ beforeEach(() => {
 })
 
 describe('StaffAccountMenu', () => {
+  it('brings back the closed welcome cards, and says so (#964)', async () => {
+    window.localStorage.setItem('pulse:dismissed:welcome:planner', '1')
+    const user = userEvent.setup()
+    renderMenu()
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Jane Doe' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Show tips again' }))
+    expect(window.localStorage.getItem('pulse:dismissed:welcome:planner')).toBeNull()
+    expect(await screen.findByText('The welcome tips will show again on your first page.')).toBeInTheDocument()
+  })
+
+  it('opens the user guide in a new tab, says so, and works with the keyboard', async () => {
+    setStubSession({ role: 'evaluator', isLead: false })
+    const user = userEvent.setup()
+    renderMenu()
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Jane Doe' }))
+    const help = screen.getByRole('menuitem', { name: 'Help (user guide, opens in a new tab)' })
+    expect(help).toHaveAttribute('href', USER_GUIDE_URL)
+    expect(help).toHaveAttribute('target', '_blank')
+    expect(help).toHaveAttribute('rel', 'noopener noreferrer')
+    await user.keyboard('{ArrowDown}')
+    expect(help).toHaveFocus()
+  })
+
+  it('names a guide page that is in this repository', () => {
+    const path = USER_GUIDE_URL.split('/blob/main/')[1] ?? ''
+    expect(existsSync(resolve(process.cwd(), '../..', path))).toBe(true)
+  })
+
   it.each(['planner', 'controller', 'evaluator', 'orgAdmin'] as const)(
     'shows the %s their own name, with the name in the accessible name',
     async role => {

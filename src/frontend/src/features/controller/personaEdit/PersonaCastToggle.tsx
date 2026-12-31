@@ -16,6 +16,8 @@
  * STATES (never colour alone, NFR-001): the state is always in WORDS beside an icon, "In AI cast"
  * or "Not in AI cast".
  *   - HIDDEN when the persona has no `castable` (an older backend that does not send it).
+ *   - REPLACED by words for a participant's account (#1102): the AI must never write as a real
+ *     person, and the server refuses it. One that is somehow ON keeps the switch, to turn it off.
  *   - DISABLED, with the reason in words, for an ARCHIVED persona (the server refuses it too).
  *   - SAVING: the switch is disabled and "Saving..." shows while the request runs.
  *   - REFUSED: the server's 409 (a participant's account / archived) is shown VERBATIM next to
@@ -42,8 +44,11 @@ import { usePersonaLifecycle } from './usePersonaLifecycle'
 /** Words shown when the persona is archived (the switch is disabled). */
 export const CAST_ARCHIVED_REASON = 'Archived. Restore this persona to change its AI cast.'
 
+/** Words shown instead of the switch for a persona that a participant plays. */
+export const CAST_PARTICIPANT_REASON = 'A participant\'s account. The AI cannot post as it.'
+
 export interface PersonaCastToggleProps {
-  readonly persona: Pick<StaffPersona, 'id' | 'displayName' | 'castable' | 'archived'>
+  readonly persona: Pick<StaffPersona, 'id' | 'displayName' | 'castable' | 'archived' | 'heldByParticipant'>
   /** Called after the server accepted a flip (not on a refusal). */
   readonly onChanged?: (castable: boolean) => void
 }
@@ -57,6 +62,17 @@ export function PersonaCastToggle({ persona, onChanged }: PersonaCastToggleProps
   }, [persona.castable])
 
   if (persona.castable === undefined) return null
+  if (persona.heldByParticipant === true && !value) {
+    return (
+      <Typography
+        variant="body2"
+        data-testid={`persona-cast-participant-${persona.id}`}
+        sx={{ fontSize: 12, color: MUTED_TEXT }}
+      >
+        {CAST_PARTICIPANT_REASON}
+      </Typography>
+    )
+  }
 
   const archived = persona.archived === true
   const busy = lifecycle.busy

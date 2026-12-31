@@ -28,6 +28,7 @@ import {
   getOrgExercises,
 } from '../services/orgExercisesService'
 import type { OrgExercise } from '../types'
+import { getStaffAssignments } from '@/features/staff/services/staffAssignmentsService'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
 
 // Story 17: role-gated controls read the session; stand in the session this suite signs in as.
@@ -41,6 +42,12 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
   return { ...actual, getOrgExercises: vi.fn(), createOrgExercise: vi.fn() }
 })
 
+vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/staff/services/staffAssignmentsService')>()),
+  getStaffAssignments: vi.fn(),
+}))
+
+const mockAssignments = vi.mocked(getStaffAssignments)
 const mockList = vi.mocked(getOrgExercises)
 const mockCreate = vi.mocked(createOrgExercise)
 
@@ -79,6 +86,25 @@ beforeEach(() => {
   resetStubSession()
   setStubSession({ role: 'orgAdmin', isLead: false })
   vi.resetAllMocks()
+  mockAssignments.mockResolvedValue([])
+})
+
+describe('ExerciseManagementPage — opening an exercise', () => {
+  it('offers it for the exercises the person holds a role in, and only those', async () => {
+    mockList.mockResolvedValue(PORTFOLIO)
+    mockAssignments.mockResolvedValue([{
+      exerciseId: 'EX-2',
+      exerciseName: 'Harbor Freeze Tabletop',
+      role: 'planner',
+      personId: 'p-1',
+      isLead: false,
+    }])
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: 'Open console for Harbor Freeze Tabletop' }))
+      .toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open console for Coastal Surge' })).not.toBeInTheDocument()
+  })
 })
 
 describe('ExerciseManagementPage — the four read states', () => {
@@ -162,7 +188,7 @@ describe('ExerciseManagementPage — table semantics (NFR-001)', () => {
 
     const table = await screen.findByRole('table')
     expect(table).toHaveAccessibleName(/exercises owned by your organization/i)
-    for (const header of ['Exercise', 'Status', 'Hostname', 'Created']) {
+    for (const header of ['Exercise', 'Status', 'Web address', 'Created']) {
       expect(within(table).getByRole('columnheader', { name: header })).toBeInTheDocument()
     }
     // The name is the ROW header, so each cell is announced against it.

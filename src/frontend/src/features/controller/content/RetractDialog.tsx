@@ -6,6 +6,10 @@
  * controller can restore it later, but not unsee. So the confirm button stays unavailable until the
  * controller types RETRACT (any case), and the hint says so in text. That typing
  * IS the single confirmation.
+ *
+ * An alert the item raised is a separate thing on every participant's bar, so when one is up the
+ * dialog asks about it too and offers yes (#1101). A weather product's alert always goes with it
+ * (the server's rule), so there the dialog says so instead of asking.
  */
 
 import { useId, useState, type ReactNode } from 'react'
@@ -16,6 +20,7 @@ import type { ChannelContentStaffDto } from '@/features/channels/contract'
 import { ContentDialog } from './ContentDialog'
 import { errorMessages } from './contentErrors'
 import { useContentActions } from './useContentData'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 
 export const RETRACT_WORD = 'RETRACT'
 
@@ -41,6 +46,10 @@ export function RetractDialog({
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<readonly string[]>([])
+  const [clearAlerts, setClearAlerts] = useState(true)
+  const { alerts, refresh } = useStaffAlerts()
+  const hasAlert = alerts.some(alert => alert.contentId === item.id)
+  const followsProduct = item.channelId === 'weather'
   const matches = typed.trim().toUpperCase() === RETRACT_WORD
 
   const confirm = async (): Promise<void> => {
@@ -48,7 +57,10 @@ export function RetractDialog({
     setBusy(true)
     setErrors([])
     try {
-      onDone(await actions.retract(item.id))
+      // Asked for even when none is known to be up: one raised a moment ago must not be missed.
+      const retracted = await actions.retract(item.id, clearAlerts)
+      void refresh()
+      onDone(retracted)
     } catch (error) {
       setErrors(errorMessages(error))
       setBusy(false)
@@ -75,6 +87,22 @@ export function RetractDialog({
         they will
         see only a notice that it was retracted. You can restore it afterwards.
       </Box>
+      {hasAlert && followsProduct ? (
+        <Box data-testid="retract-alert-note" sx={{ fontSize: 14 }}>
+          Its alert leaves the participants&apos; alert bar at the same time.
+        </Box>
+      ) : null}
+      {hasAlert && !followsProduct ? (
+        <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={clearAlerts}
+            onChange={event => setClearAlerts(event.target.checked)}
+            data-testid="retract-clear-alert"
+          />
+          Also clear its alert from the participants&apos; alert bar
+        </Box>
+      ) : null}
       <CobraTextField
         size="small"
         label={`Type ${RETRACT_WORD} to confirm`}

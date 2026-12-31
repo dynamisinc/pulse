@@ -133,22 +133,27 @@ internal static class PersonaAdminQueries
     /// <summary>
     /// Whether an ACTIVE participant-world enrollment (<c>participant</c> or <c>pio</c>) in <paramref name="exerciseId"/>
     /// names <paramref name="personaId"/> — a participant's account, which cannot be archived (#53). A revoked enrollment
-    /// grants nothing and does not count.
+    /// grants nothing and does not count. The citizen account made for a participant counts too while they post as an
+    /// organization (#1099).
     /// </summary>
     /// <param name="dbContext">The scoped context.</param>
     /// <param name="exerciseId">The resolved exercise.</param>
     /// <param name="personaId">The persona.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><c>true</c> when a participant is bound to the persona.</returns>
-    public static Task<bool> IsParticipantBoundAsync(
+    public static async Task<bool> IsParticipantBoundAsync(
         PulseDbContext dbContext, Guid exerciseId, Guid personaId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
-        return dbContext.Enrollments.Active().AnyAsync(
-            row => row.ExerciseId == exerciseId
-                && row.PersonaId == personaId
-                && (row.Role == EnrollmentRoles.Participant || row.Role == EnrollmentRoles.Pio),
-            cancellationToken);
+        return await dbContext.Enrollments.Active().AnyAsync(
+                row => row.ExerciseId == exerciseId
+                    && row.PersonaId == personaId
+                    && (row.Role == EnrollmentRoles.Participant || row.Role == EnrollmentRoles.Pio),
+                cancellationToken)
+
+            // #1099: a participant moved to an organization persona still owns the citizen account made in their name.
+            || await dbContext.Accounts.AnyAsync(
+                row => row.ExerciseId == exerciseId && row.CitizenPersonaId == personaId, cancellationToken);
     }
 }

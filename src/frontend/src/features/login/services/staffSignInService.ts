@@ -173,7 +173,7 @@ function extractServerMessage(data: unknown): string | undefined {
 }
 
 /** Translates any thrown transport failure into a `StaffSignInError`. Never echoes `secret`. */
-function toStaffSignInError(error: unknown, fallbackMessage: string): StaffSignInError {
+export function toStaffSignInError(error: unknown, fallbackMessage: string): StaffSignInError {
   if (error instanceof StaffSignInError) {
     return error
   }
@@ -258,15 +258,18 @@ export async function staffCadenceSignOn(code: string): Promise<StaffLoginEnvelo
   return data
 }
 
-/** Shared POST + response-shape check for the two org-level endpoints. */
-async function postOrgLogin(
+/** Shared POST + response-shape check for the org-level endpoints and work accounts. */
+export async function postOrgLogin(
   endpoint: string,
-  body: StaffOrgSignInCredentials | StaffOrgChooseRequest,
+  body: object,
   caller: string,
+  config?: AxiosRequestConfig & PulseRequestFlags,
 ): Promise<StaffOrgLoginResponse> {
   let data: unknown
   try {
-    const response = await api.post<StaffOrgLoginResponse>(endpoint, body)
+    const response = await (config
+      ? api.post<StaffOrgLoginResponse>(endpoint, body, config)
+      : api.post<StaffOrgLoginResponse>(endpoint, body))
     data = response.data
   } catch (error) {
     throw toStaffSignInError(error, 'Could not reach the sign-in service.')

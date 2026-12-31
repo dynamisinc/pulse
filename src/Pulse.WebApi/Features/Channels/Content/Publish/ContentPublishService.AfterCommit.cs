@@ -13,6 +13,9 @@ public sealed partial class ContentPublishService
     /// <summary>The warning when an alert was requested but no <see cref="IAlertRaiser"/> is registered.</summary>
     public const string NoAlertSourceMessage = "An alert was requested, but no alert source is available; none was raised.";
 
+    /// <summary>The warning when the item was retracted before its alert went up, so the alert came down with it.</summary>
+    public const string AlertTakenDownMessage = "The item was retracted while it was being published, so its alert was taken down.";
+
     /// <summary>The warning when an alert could not be raised.</summary>
     public const string AlertFailedMessage = "The alert could not be raised; the item was published without it.";
 
@@ -122,6 +125,11 @@ public sealed partial class ContentPublishService
         }
     }
 
+    /// <summary>Whether the STORED item is retracted now, whatever this unit of work still holds.</summary>
+    private Task<bool> IsRetractedAsync(Guid id) =>
+        _db.ContentItems.AsNoTracking().AnyAsync(
+            stored => stored.Id == id && stored.Status == ChannelVocabulary.StatusRetracted, CancellationToken.None);
+
     /// <summary>
     /// The optional side effects of a publish (FC-7): the alert through <see cref="IAlertRaiser"/> and the link card
     /// through <see cref="IPairedSocialPoster"/>, each only when the resolved options ask for it. An absent seam or a
@@ -170,6 +178,15 @@ public sealed partial class ContentPublishService
                     {
                         item.AlertId = alertId;
                         recorded = true;
+
+                        // The publish committed before this alert was stored, so a retract in between found no alert to
+                        // clear (#1101). The alert is stored now: a retract that already committed is seen here, and a
+                        // later one finds the alert itself, so no retracted item keeps its alert.
+                        if (await IsRetractedAsync(item.Id))
+                        {
+                            await _alertRaiser.ClearAsync(alertId, caller, CancellationToken.None);
+                            warnings.Add(AlertTakenDownMessage);
+                        }
                     }
                 }
 #pragma warning disable CA1031 // A side-effect fault must never fail a publish that has already committed.

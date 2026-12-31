@@ -27,8 +27,10 @@
 
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { invalidatePersonas } from '@/features/personas/personaService'
 import {
   addParticipant,
+  changePersona,
   importRoster,
   issueResetLink,
   issueTemporaryPassword,
@@ -41,6 +43,8 @@ import type {
   RosterActionResultDto,
   RosterEntryDto,
   RosterImportResultDto,
+  RosterPersonaChangeDto,
+  RosterPersonaChangeWrite,
   RosterRowWrite,
 } from '../types'
 import { rosterQueryKey } from './useRoster'
@@ -116,6 +120,34 @@ export function useRosterAction(): UseMutationResult<
     mutationFn: ({ kind, participantId }) => runRosterAction(kind, participantId),
     gcTime: MUTATION_GC_TIME_MS,
     onSuccess: () => refetch(),
+    onError: error => (error.status === 404 ? refetch() : undefined),
+  })
+}
+
+/** Variables of {@link useChangePersona}. */
+export interface ChangePersonaVariables {
+  /** The participant's ACCOUNT id, taken from the list response. */
+  readonly participantId: string
+  readonly target: RosterPersonaChangeWrite
+}
+
+/**
+ * Changes the persona a participant posts as (#1099). The persona lists other staff controls show
+ * are refetched too: who a persona belongs to, and whether the AI may use it, have changed.
+ */
+export function useChangePersona(): UseMutationResult<
+  RosterPersonaChangeDto,
+  RosterError,
+  ChangePersonaVariables
+> {
+  const refetch = useRefetchRoster()
+  return useMutation<RosterPersonaChangeDto, RosterError, ChangePersonaVariables>({
+    mutationFn: ({ participantId, target }) => changePersona(participantId, target),
+    gcTime: MUTATION_GC_TIME_MS,
+    onSuccess: () => {
+      invalidatePersonas()
+      return refetch()
+    },
     onError: error => (error.status === 404 ? refetch() : undefined),
   })
 }
