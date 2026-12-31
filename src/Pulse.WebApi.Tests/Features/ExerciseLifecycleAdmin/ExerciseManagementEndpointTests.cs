@@ -316,7 +316,7 @@ public sealed class ExerciseManagementEndpointTests
         (await client.PostAsync(ArchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
         (await client.PostAsync(UnarchiveUri(world.OwnExercise.Id), content: null)).EnsureSuccessStatusCode();
 
-        // Run again and archived from inside the exercise, which leaves no organization record. The telemetry says otherwise.
+        // Archived with no organization record of it. The telemetry says otherwise.
         await SetStatusAsync(world.OwnExercise.Id, "archived");
         await using (var seed = _fixture.CreateContext())
         {

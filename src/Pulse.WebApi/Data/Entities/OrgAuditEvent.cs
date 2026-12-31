@@ -8,8 +8,8 @@ namespace Pulse.WebApi.Data.Entities;
 /// </summary>
 /// <remarks>
 /// <b><see cref="IOrganizationScoped"/> — the central org filter covers every read.</b> Written in the SAME unit
-/// of work as the mutation it records. <see cref="Payload"/> is opaque JSON, never parsed server-side, and never
-/// carries a secret. Staff-world only (XC-002).
+/// of work as the mutation it records. <see cref="Payload"/> is opaque JSON that never carries a secret, and is
+/// not parsed server-side except to find the state an archived exercise came from (#580). Staff-world only (XC-002).
 /// </remarks>
 public sealed class OrgAuditEvent : IOrganizationScoped
 {
