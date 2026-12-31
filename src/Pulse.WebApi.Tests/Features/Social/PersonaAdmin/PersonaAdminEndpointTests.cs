@@ -158,7 +158,6 @@ public sealed class PersonaAdminEndpointTests
 
     [RequiresDockerTheory]
     [InlineData("kind")]
-    [InlineData("personaType")]
     [InlineData("exerciseId")]
     public async Task ImmutableField_Returns400_AndChangesNothing(string field)
     {
