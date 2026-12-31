@@ -705,10 +705,10 @@ Describe 'Test-DemoReady.ps1' {
             (Get-Result (Invoke-Ready) 14 'Weather products').status | Should -Be 'PASS'
         }
 
-        It '14: an active alert from <Source> is a <Status>' -ForEach @(@{ Source = 'weather'; Status = 'FAIL' }, @{ Source = 'news'; Status = 'WARN' }, @{ Source = $null; Status = 'WARN' }) {
+        It '14: an active alert from <Source> is a FAIL' -ForEach @(@{ Source = 'weather' }, @{ Source = 'news' }, @{ Source = $null }) {
             $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts = @([ordered]@{ id = 'a'; severity = 'advisory'; message = 'Test alert'; sourceChannel = $Source })
-            $result = Get-Result (Invoke-Ready) 14 'Weather alerts'
-            $result.status | Should -Be $Status
+            $result = Get-Result (Invoke-Ready) 14 'Active alerts'
+            $result.status | Should -Be 'FAIL'
             $result.detail | Should -Match "'Test alert' \($(if ($Source) { $Source } else { 'raised by hand' })\)"
         }
 
@@ -757,7 +757,7 @@ Describe 'Test-DemoReady.ps1' {
             @{ Route = 'GET /api/staff/exercise-settings'; Number = 13; Check = 'Channels' }
             @{ Route = 'GET /api/weather/zones/staff'; Number = 14; Check = 'Weather zones' }
             @{ Route = 'GET /api/content-items?channel=weather&limit=200'; Number = 14; Check = 'Weather products' }
-            @{ Route = 'GET /api/alerts'; Number = 14; Check = 'Weather alerts' }
+            @{ Route = 'GET /api/alerts'; Number = 14; Check = 'Active alerts' }
             @{ Route = 'GET /api/outlets/staff?channel=weather'; Number = 14; Check = 'Weather posts' }
             @{ Route = 'GET /api/content-items?status=scheduled&limit=200'; Number = 15; Check = 'Scheduled items' }
             @{ Route = 'GET /api/personas?includeArchived=true'; Number = 16; Check = 'Customer personas' }
@@ -1046,8 +1046,8 @@ Describe 'Test-DemoReady.ps1' {
                 $feed[2]['authorPersonaId'] = 'persona-weather'; $feed[2]['id'] = 'post-watch'
                 $run = Invoke-Ready
                 $run.Code | Should -Be 0
-                (Get-Result $run 14 'Weather alerts').status | Should -Be 'PASS'
-                (Get-Result $run 14 'Weather alerts').detail | Should -Match "got none \(the sample storm's own 1 alert\(s\) are up on purpose: check 18\)"
+                (Get-Result $run 14 'Active alerts').status | Should -Be 'PASS'
+                (Get-Result $run 14 'Active alerts').detail | Should -Match "got none \(the sample storm's own 1 alert\(s\) are up on purpose: check 18\)"
                 (Get-Result $run 14 'Weather posts').status | Should -Be 'PASS'
                 (Get-Result $run 14 'Weather posts').detail | Should -Match "got none \(the sample storm's own 1 post\(s\) are on purpose: check 18\)"
 
@@ -1055,9 +1055,9 @@ Describe 'Test-DemoReady.ps1' {
                 $feed[1]['authorPersonaId'] = 'persona-weather'
                 $run = Invoke-Ready
                 $run.Code | Should -Be 1
-                (Get-Result $run 14 'Weather alerts').status | Should -Be 'FAIL'
-                (Get-Result $run 14 'Weather alerts').detail | Should -Match "participants see 'Test alert' \(weather\)"
-                (Get-Result $run 14 'Weather alerts').detail | Should -Not -Match 'Severe Thunderstorm Watch'
+                (Get-Result $run 14 'Active alerts').status | Should -Be 'FAIL'
+                (Get-Result $run 14 'Active alerts').detail | Should -Match "participants see 'Test alert' \(weather\)"
+                (Get-Result $run 14 'Active alerts').detail | Should -Not -Match 'Severe Thunderstorm Watch'
                 (Get-Result $run 14 'Weather posts').status | Should -Be 'FAIL'
                 (Get-Result $run 14 'Weather posts').detail | Should -Match 'got 1,'
             }
@@ -1065,7 +1065,7 @@ Describe 'Test-DemoReady.ps1' {
             It 'an alert naming a storm item is NOT exempt when the weather list cannot be read (no identity to match)' {
                 $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 500; Body = $null }
                 $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts = @([ordered]@{ id = 'a1'; severity = 'advisory'; message = 'Severe Thunderstorm Watch'; sourceChannel = 'weather'; contentId = 'storm-watch' })
-                (Get-Result (Invoke-Ready) 14 'Weather alerts').status | Should -Be 'FAIL'
+                (Get-Result (Invoke-Ready) 14 'Active alerts').status | Should -Be 'FAIL'
             }
 
             It 'checks 14 and 15 let a loaded storm be, and say it is check 18''s' {

@@ -43,8 +43,8 @@
                other setting is sent back exactly as read, and both are checked afterwards.
       2. Reset-DemoState.ps1: the engine loop re-seed, with auto-confirm, so that an official post calms the crowd
          (-AutoConfirmResponses:$false turns it off). It fails if the server did not apply auto-confirm.
-      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items, the news articles, the
-         weather products and weather alerts, the direct messages and the evaluator notes (0, saying why, while
+      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items, the news articles
+         and their alerts, the weather products and weather alerts, the direct messages and the evaluator notes (0, saying why, while
          the evaluator-notes migration is not applied); vetoes stale drafts. It never touches a persona, account,
          outlet or weather zone.
       4. Seed-DemoContent.ps1 -RunSheet exceptMsel: the opening feed, pins, noise pool, media marking, the run
@@ -63,7 +63,8 @@
     step 3 gets -KeepNews, step 5 is not run, and step 6 gets -SkipNews. Scheduled news items are still
     unscheduled. Portal is still turned on. Its Top Stories are news articles and show only while News is on, so
     with -SkipNews and News on, Portal shows the news as it was, starter stories included: any starter story that
-    was scheduled is a draft now (step 1), and a draft never publishes. Check 17 then reports them.
+    was scheduled is a draft now (step 1), and a draft never publishes. Check 17 then reports them. A News alert that is still up stays up, and check 14 then
+    fails: clear it in the console.
 
     PORTAL'S STARTER STORIES. Step 3 archives them with the rest of the news, so after a reset Portal's Top Stories
     hold only step 5's articles. The closing lines say so: before go-live, a controller or planner chooses Add

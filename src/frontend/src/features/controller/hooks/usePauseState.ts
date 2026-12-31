@@ -665,38 +665,21 @@ function followServerFreeze(exerciseId: string): void {
 }
 
 /**
- * TEST-ONLY reset: returns the module store + ambient clock to the `running`
- * baseline between tests. Not for production — production has one long-lived
- * ambient pause fact per runtime.
+ * TEST-ONLY reset: returns the module store + ambient clock to the `running` baseline between
+ * tests. Like the session reset it advances the sequences and never rewinds them: with a reused
+ * number, a request that failed late in one test undid the next test's own change.
  */
 export function resetPauseStateForTest(): void {
-  if (storeState.tier === 'freeze') pausableExerciseClock.resume()
-  serverExerciseClock.clearOptimistic()
-  storeState = {
-    tier: 'running',
-    overlayRegister: 'out-of-fiction',
-    refusal: null,
-    displacedEngineMode: null,
-  }
-  resyncStarted = false
-  supersedeSequence = 0
-  transitionSequence = 0
-  pendingTierPosts = 0
-  pauseStopUnanswered = false
-  pauseStopStamp = undefined
-  restoreOnAnswer = null
-  lastFrozen = null
-  followInFlight = false
-  emitStoreChange()
+  resetPauseStateForSession()
 }
 
 /**
  * Sign-out / identity-switch reset (registered with `core/auth/sessionReset` below): the
  * pause fact is a module singleton that lives as long as the TAB, so without this the next
  * sign-in on the same tab would start from the previous session's tier, refusal notice and
- * displaced engine position, and its console would skip the mount resync. Unlike the test
- * reset it never rewinds the sequences — it ADVANCES both, so any request still in flight
- * from the ended session is superseded (its result lands on nobody's console).
+ * displaced engine position, and its console would skip the mount resync. It never rewinds the
+ * sequences — it ADVANCES both, so any request still in flight from the ended session is
+ * superseded (its result lands on nobody's console).
  */
 function resetPauseStateForSession(): void {
   if (storeState.tier === 'freeze') pausableExerciseClock.resume()

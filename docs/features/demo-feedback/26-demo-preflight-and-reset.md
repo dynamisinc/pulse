@@ -243,3 +243,10 @@ budget on a monotonic clock (each request timeout and sleep capped to what is le
 Existing `Clear-DemoContent`, `Import-Roster` and `Seed-DemoContent` suites: 483 passed, unchanged (full scripts/uat run: 605 passed).
 
 **Manual (pending):** the live run on UAT, both scripts, Saturday 10/17 after the last merge (Tom).
+
+### Amendment: News alerts (#1101)
+
+- [x] `Clear-DemoContent.ps1` archives the alerts News articles raised, with the news (`-KeepNews` leaves both). The
+      undo brings them back with the articles.
+- [x] Check 14 fails on any active alert, whoever raised it, not only one from Weather. The sample storm's own alerts are
+      still let through.
