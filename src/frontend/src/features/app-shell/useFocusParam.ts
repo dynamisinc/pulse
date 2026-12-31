@@ -37,14 +37,7 @@ export function useFocusParam(): void {
 
   useEffect(() => {
     if (id === null) return
-    let observer: MutationObserver | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const stop = () => {
-      observer?.disconnect()
-      clearTimeout(timer)
-    }
-    const finish = () => {
-      stop()
+    const clearParam = () => {
       setSearchParams(previous => {
         const next = new URLSearchParams(previous)
         next.delete(FOCUS_QUERY_PARAM)
@@ -52,19 +45,27 @@ export function useFocusParam(): void {
       }, { replace: true })
     }
     if (tryFocus(id)) {
-      finish()
+      clearParam()
       return
     }
-    observer = new MutationObserver(() => {
+    const observer = new MutationObserver(() => {
       if (tryFocus(id)) finish()
     })
+    const timer = setTimeout(finish, GIVE_UP_AFTER_MS)
+    function stop() {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
+    function finish() {
+      stop()
+      clearParam()
+    }
     observer.observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['disabled', 'hidden', 'id'],
     })
-    timer = setTimeout(finish, GIVE_UP_AFTER_MS)
     return stop
     // `setSearchParams` changes identity with the URL; only a new target restarts the wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps

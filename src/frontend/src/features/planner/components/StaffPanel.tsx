@@ -402,7 +402,8 @@ export function StaffPanel() {
               id="staff-add-person"
               variant="body2"
               data-testid="staff-no-candidates"
-              sx={{ mt: 0.5 }}>
+              sx={{ mt: 0.5 }}
+            >
               Everyone in your organization already has a role in this exercise. To invite more
               people, an organization admin selects Back to organization in the header menu, then
               opens People.
