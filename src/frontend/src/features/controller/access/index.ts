@@ -9,5 +9,7 @@ export {
   useCanEditContent,
   useCanStaffPost,
   useCanStaffPin,
+  useCanWriteChannelContent,
+  CHANNEL_CONTENT_WRITERS,
 } from './useCanControl'
 export { ViewOnlyChip } from './ViewOnlyChip'

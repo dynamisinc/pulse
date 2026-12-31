@@ -20,10 +20,10 @@ describe('the mock state machine mirrors the backend table', () => {
   // (Pulse.WebApi/Features/ExerciseConfiguration/Lifecycle).
   const BACKEND: Record<string, string[]> = {
     build: ['staged'],
-    staged: ['live'],
+    staged: ['live', 'build'],
     live: ['paused', 'completed'],
     paused: ['live', 'completed'],
-    completed: ['archived'],
+    completed: ['archived', 'live'],
     archived: [],
   }
 

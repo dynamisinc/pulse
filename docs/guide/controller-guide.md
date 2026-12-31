@@ -240,10 +240,9 @@ about 10 hours of scenario time, the later stories never appear.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
   To fix it, open **Channel content** from the menu at the top left, select **New article**, and then
-  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
-  add the outlet, so a planner needs to ask you.
+  select **Add the standard news outlet**. Then add the starter stories again.
 
-Controllers and planners can add starter stories. Evaluators cannot.
+You can add starter stories at any time. Planners can until the exercise is staged. Evaluators cannot.
 
 ### Starting the exercise (StartEx)
 
@@ -290,7 +289,7 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 
 ### Ending the exercise (EndEx)
 
-> **In the shared demo exercise, End is turned off.** EndEx cannot be undone, and the demo reset does not restore
+> **In the shared demo exercise, End is turned off.** EndEx stops play for everyone, and the demo reset does not restore
 > an ended exercise: it puts back the content, the clock and the pause state, but not the exercise state. So
 > Dynamis operations protect the demo exercise: **End exercise** is greyed out with a lock icon, and the line
 > beside it reads "End is turned off for this exercise." Pressing it does nothing, and the server refuses End
@@ -310,9 +309,9 @@ start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) whil
 2. In **End the exercise?**, read the exercise name, then type `END` in **Type END to confirm**.
 3. Select **End exercise** (the red button). The state pill changes to **ENDEX**.
 
-**EndEx cannot be undone.** No screen reopens an ended exercise, for any role. The only step left is to archive
-it, which a planner or org admin does on **Exercise Management**. Check the exercise name in the dialog before you
-type `END`.
+**EndEx stops play for everyone.** Check the exercise name in the dialog before you type `END`. If you end by
+mistake, you can [reopen the exercise](#reopening-an-ended-exercise). Once a planner or org admin archives it on
+**Exercise Management**, it can no longer be reopened.
 
 **What EndEx changes.** Players who already have Pulse open see it change on its own, with no reload: a banner
 reading **This exercise has ended. You can still read posts, but nothing new can be posted.** appears at the top,
@@ -332,6 +331,20 @@ ambient chatter stops, and a Freeze is refused.
 as a persona once the pill reads **ENDEX**: a player who reloads or opens Pulse afterwards can see it.
 
 The pause pill can still read **RUNNING**. Go by the state pill: once it reads **ENDEX**, the exercise has ended.
+
+#### Reopening an ended exercise
+
+Use this when the exercise was ended by mistake. Any controller of the exercise can do it, until it is archived.
+
+1. Select **Reopen exercise**, where **End exercise** was.
+2. In **Reopen the exercise?**, select **Reopen exercise**. The state pill changes to **LIVE**.
+
+The scenario clock carries on from the minute the exercise ended, however long ago that was. The ended banner goes
+away and players can post again, with no reload. A burst that EndEx cut off carries on firing. Nothing is deleted.
+If the world was frozen when the exercise ended, it is still frozen: select **Resume** when you are ready.
+
+Pulse records the time when you end an exercise. For one ended before this was added, it takes the time since the end off
+the clock, so check the scenario time before you fire anything.
 
 #### On a tablet
 
@@ -385,8 +398,9 @@ with no refresh, and with no sign that a controller sent it.
 > **Pinned** at the top.
 
 > **Accounts that belong to real people** are listed last and marked **PARTICIPANT**. A post you make from one goes
-> out under that person's name. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
-> the **Persona** list.
+> out under that person's name, so Pulse asks you to tick **Post as** (their name) first, each time. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
+> the **Persona** list, and
+> the item needs the same tick before you can save it.
 
 > **Need an account that does not exist yet?** Select **New persona** at the top of the same search list (one
 > <kbd>Tab</kbd> from the search box). See [To create a persona](#to-create-a-persona).
@@ -771,7 +785,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > refuses them too, so nothing can be fired until you resume.
 >
 > Your own **post as persona** panel is **not** locked during a Freeze. A post you send as a persona is published
-> into the frozen world and is in the feed when you resume. Do not post as a persona until you resume, unless you
+> into the frozen world and is in the feed when you resume, and the panel says so while the world is frozen. Do not post as a persona until you resume, unless you
 > mean it to be there.
 >
 > **Pause injects** and **Pause engine** refuse nothing from participants or from **post as persona**.
@@ -1193,7 +1207,8 @@ Evaluators see the same page to read only. Planners do not see it.
 
 ## Weather authoring
 
-Weather is written by controllers only: there is no participant weather composer. Open **Channel content**,
+Weather is written by staff only: planners while the exercise is being built, and controllers at any time. There is
+no participant weather composer. Open **Channel content**,
 choose **New weather product** (a watch, warning or advisory) or **New forecast**, write it, and publish, schedule
 or add it to the inject queue the same way as any other content. The editor shows a **Preview as participant**
 beside the form, so you see the Weather Desk page as participants will read it while you type.
@@ -1440,7 +1455,6 @@ it (a device check is pending), and the console cancels the browser's own action
 - Direct messages between personas and participants, unless turned on (see [Direct messages](#direct-messages)).
 - A director-only "break fiction" broadcast; use **Freeze world** with the out-of-fiction page.
 - Undoing a takedown or a **Mark fired**.
-- Undoing EndEx: an ended exercise cannot be reopened.
 - Creating personas from the console.
 
 If something on screen does not match this guide, see [Troubleshooting](troubleshooting.md).

@@ -6,9 +6,9 @@
  * session (XC-001).
  *
  *   GET    /weather/zones/staff         -> { zones: WeatherZoneStaffDto[], canAuthor, ... }
- *   POST   /weather/zones               -> 201 WeatherZoneStaffDto (controller only)
- *   PUT    /weather/zones/{id}          -> 200 WeatherZoneStaffDto (controller only; `version`)
- *   DELETE /weather/zones/{id}?version= -> 204 (controller only)
+ *   POST   /weather/zones               -> 201 WeatherZoneStaffDto (ChannelContentRoleFilter)
+ *   PUT    /weather/zones/{id}          -> 200 WeatherZoneStaffDto (ChannelContentRoleFilter; `version`)
+ *   DELETE /weather/zones/{id}?version= -> 204 (ChannelContentRoleFilter)
  *
  * There is no reorder or set-default route: both are a PUT that carries `sortOrder` / `isDefault`.
  * Every failure becomes a `ZoneAdminError` with a readable message (the server's ProblemDetails
@@ -51,7 +51,7 @@ const FALLBACK: Record<ZoneAdminErrorKind, string> = {
   refused: 'The server refused this change.',
   invalid: 'The server refused these zone details.',
   'not-found': 'This zone no longer exists.',
-  forbidden: 'Only a controller can change weather zones.',
+  forbidden: 'Only controllers can change weather zones once the exercise is staged.',
   failed: 'The zones could not be saved. Try again.',
 }
 

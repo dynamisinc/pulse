@@ -67,6 +67,10 @@ export interface DraftPost {
   /** Inline note when a reorder/remove had to clear this post's sibling reply. */
   replyNotice?: string
   personaId: string
+  /** The persona the server already holds for this post: it was accepted once (#1102). */
+  savedPersonaId?: string
+  /** The author ticked "post as" for a participant's own account. Cleared with the persona. */
+  participantConfirmed?: boolean
   text: string
   media: DraftMedia[]
   reply: DraftReply
@@ -129,6 +133,7 @@ function postFromDto(post: InjectPostDto): DraftPost {
     id: post.id,
     fired: post.status === 'fired',
     personaId: post.personaId,
+    savedPersonaId: post.personaId,
     text: post.text,
     media: (post.media ?? []).map(m => ({ mediaId: m.mediaId, alt: m.alt })),
     reply: { kind: 'none' },
@@ -196,6 +201,7 @@ function postToWrite(
 ): InjectPostWrite {
   const write: InjectPostWrite = { personaId: post.personaId, text: post.text }
   if (post.id !== undefined) write.id = post.id
+  if (post.participantConfirmed === true) write.confirmParticipantAccount = true
 
   if (post.media.length > 0) {
     write.media = post.media.map(m => ({ mediaId: m.mediaId.trim(), alt: m.alt }))
@@ -224,6 +230,16 @@ function postToWrite(
   return write
 }
 
+/** Whether this post still needs the author's tick for a participant's own account (#1102). */
+export function needsParticipantConfirm(post: DraftPost): boolean {
+  return post.fired !== true && post.personaId !== post.savedPersonaId
+}
+
+export interface DraftToWriteOptions extends ValidateWriteOptions {
+  /** Whether a persona is a participant's own account, from the loaded personas. */
+  readonly isParticipantAccount?: (personaId: string) => boolean
+}
+
 export interface DraftResult {
   readonly write: InjectItemWrite
   /** Dotted field path -> message. Empty means the draft is valid to submit. */
@@ -236,7 +252,7 @@ export interface DraftResult {
  * media set — it is read AT CALL TIME, so ids pasted before the library loaded are checked
  * with the kinds known by the time of submit.
  */
-export function draftToWrite(draft: Draft, options: ValidateWriteOptions = {}): DraftResult {
+export function draftToWrite(draft: Draft, options: DraftToWriteOptions = {}): DraftResult {
   const submitted = draft.kind === 'post' ? draft.posts.slice(0, 1) : draft.posts
   const posts = submitted.map((post, index) => postToWrite(post, index, submitted))
   const write: InjectItemWrite = { kind: draft.kind, title: draft.title.trim(), posts }
@@ -251,7 +267,17 @@ export function draftToWrite(draft: Draft, options: ValidateWriteOptions = {}): 
     if (window !== undefined) write.burstWindowSeconds = window
   }
 
-  return { write, errors: validateWrite(write, options) }
+  const errors = validateWrite(write, options)
+  submitted.forEach((post, index) => {
+    if (
+      options.isParticipantAccount?.(post.personaId) === true
+      && needsParticipantConfirm(post)
+      && post.participantConfirmed !== true
+    ) {
+      errors[`posts.${index}.personaId`] = 'Confirm below that you mean to post as this participant'
+    }
+  })
+  return { write, errors }
 }
 
 export const REPLY_TARGET_REMOVED = 'The post this replied to was removed, so the reply was cleared.'

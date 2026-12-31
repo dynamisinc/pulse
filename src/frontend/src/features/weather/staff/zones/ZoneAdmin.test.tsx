@@ -19,8 +19,10 @@ import { ZoneAdminPanel } from './ZoneAdminPanel'
 import { deriveZoneSlug, moved, validateZoneForm } from './zoneAdminTypes'
 
 const control = vi.hoisted(() => ({ can: true }))
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => control.can,
+  useCanWriteChannelContent: () => control.can,
 }))
 
 beforeEach(() => {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.RoleMatrix;
 
 /// <summary>
 /// The staff content API (channels-foundation story 07, FC-4) on <c>/api/content-items*</c>: list / read / preview, and
@@ -16,7 +17,7 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// <para>
 /// <b>Staff only.</b> On empty-prefix groups, exactly as <c>InjectEndpoints</c>: every route behind the SHIPPED
 /// <see cref="EngineCockpitStaffAuthorizationFilter"/> (no staff session or unresolved scope → <c>401</c>; a staff user not
-/// assigned to the exercise → <c>403</c>), every mutation also behind <see cref="EngineCockpitControllerRoleFilter"/>. The
+/// assigned to the exercise → <c>403</c>), every mutation also behind <see cref="ChannelContentRoleFilter"/>. The
 /// reads are open to any assigned staff role. Writes are blind to <c>exerciseId</c>: the scope is the session's.
 /// </para>
 /// <para>
@@ -82,29 +83,29 @@ public static class StaffContentEndpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>();
 
-        var controllerOnly = staff
+        var writers = staff
             .MapGroup(string.Empty)
-            .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
+            .RequireChannelContentWriter();
 
         staff.MapGet("/api/content-items", ListAsync);
         staff.MapGet("/api/content-items/{id:guid}", GetAsync);
         staff.MapGet("/api/content-items/{id:guid}/preview", PreviewAsync);
 
-        controllerOnly.MapPost("/api/content-items", CreateAsync);
-        controllerOnly.MapPut("/api/content-items/{id:guid}", UpdateAsync);
-        controllerOnly.MapDelete("/api/content-items/{id:guid}", DeleteAsync);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/publish", PublishAsync)
+        writers.MapPost("/api/content-items", CreateAsync);
+        writers.MapPut("/api/content-items/{id:guid}", UpdateAsync);
+        writers.MapDelete("/api/content-items/{id:guid}", DeleteAsync);
+        writers.MapPost("/api/content-items/{id:guid}/publish", PublishAsync)
             .RequireRateLimiting(ContentPublishRateLimiterPolicy.PolicyName);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/schedule", ScheduleAsync)
+        writers.MapPost("/api/content-items/{id:guid}/schedule", ScheduleAsync)
             .RequireRateLimiting(ContentPublishRateLimiterPolicy.PolicyName);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/unschedule", UnscheduleAsync);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/retract", RetractAsync)
+        writers.MapPost("/api/content-items/{id:guid}/unschedule", UnscheduleAsync);
+        writers.MapPost("/api/content-items/{id:guid}/retract", RetractAsync)
             .RequireRateLimiting(ContentPublishRateLimiterPolicy.PolicyName);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/restore", RestoreAsync);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/revise", ReviseAsync)
+        writers.MapPost("/api/content-items/{id:guid}/restore", RestoreAsync);
+        writers.MapPost("/api/content-items/{id:guid}/revise", ReviseAsync)
             .RequireRateLimiting(ContentPublishRateLimiterPolicy.PolicyName);
-        controllerOnly.MapPost("/api/content-items/{id:guid}/feature", FeatureAsync);
-        controllerOnly.MapPost("/api/content-items/feature/reorder", ReorderFeaturedAsync);
+        writers.MapPost("/api/content-items/{id:guid}/feature", FeatureAsync);
+        writers.MapPost("/api/content-items/feature/reorder", ReorderFeaturedAsync);
 
         return endpoints;
     }

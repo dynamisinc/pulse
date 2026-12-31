@@ -34,4 +34,19 @@ public interface IExerciseClockPersistence
     /// <param name="exerciseId">The exercise whose clock to clear.</param>
     /// <returns><c>true</c> when a started clock was cleared; <c>false</c> when there was none.</returns>
     bool Clear(Guid exerciseId);
+
+    /// <summary>
+    /// Puts a started clock at exactly <paramref name="elapsed"/> scenario time from its start, keeping its frozen or
+    /// running state: Reopen (#580) uses it to resume where the exercise ended. Unlike <see cref="Restore"/> this is a
+    /// change, so it is persisted.
+    /// </summary>
+    /// <param name="exerciseId">The exercise.</param>
+    /// <param name="elapsed">The scenario time since the clock's start; negative is treated as zero.</param>
+    /// <returns><c>false</c> when the exercise has no started clock (nothing changed).</returns>
+    bool SetElapsed(Guid exerciseId, TimeSpan elapsed);
+
+    /// <summary>The scenario time elapsed on the exercise's clock now, or <c>null</c> when it has none.</summary>
+    /// <param name="exerciseId">The exercise.</param>
+    /// <returns>The elapsed scenario time.</returns>
+    TimeSpan? Elapsed(Guid exerciseId);
 }

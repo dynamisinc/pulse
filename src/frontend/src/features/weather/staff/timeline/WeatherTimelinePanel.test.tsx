@@ -30,8 +30,10 @@ import { MOCK_TIMELINE_WARNING_ID, readMockWeatherTimeline } from './weatherTime
 import { WeatherTimelinePanel } from './WeatherTimelinePanel'
 
 const access = vi.hoisted(() => ({ canControl: true }))
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => access.canControl,
+  useCanWriteChannelContent: () => access.canControl,
   useCanEditContent: () => access.canControl,
   useCanStaffPost: () => access.canControl,
   useCanStaffPin: () => access.canControl,

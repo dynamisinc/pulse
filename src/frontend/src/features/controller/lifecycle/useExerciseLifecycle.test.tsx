@@ -48,7 +48,7 @@ describe('useExerciseLifecycle (mock data)', () => {
     await waitFor(() => expect(result.current).not.toBeNull())
     expect(result.current.lifecycle).toMatchObject({
       state: 'staged',
-      allowedTransitions: ['live'],
+      allowedTransitions: ['live', 'build'],
       loadPhase: 'ready',
       loadError: undefined,
       canStart: true,
@@ -103,8 +103,19 @@ describe('useExerciseLifecycle (mock data)', () => {
     })
   })
 
-  it('a transition the machine refuses returns false with the server\'s own 409 sentence, and changes nothing', async () => {
+  it('Reopen (#580): offered once COMPLETED only, and moves the exercise back to live', async () => {
     const { result } = mountHook('completed')
+    await waitFor(() => expect(result.current).not.toBeNull())
+    expect(result.current.lifecycle).toMatchObject({ canReopen: true, canStart: false, canEnd: false })
+
+    await act(async () => { await result.current.lifecycle.transition('live') })
+
+    await waitFor(() => expect(result.current.scope.status).toBe('live'))
+    expect(result.current.lifecycle).toMatchObject({ canReopen: false, canEnd: true })
+  })
+
+  it('a transition the machine refuses returns false with the server\'s own 409 sentence, and changes nothing', async () => {
+    const { result } = mountHook('archived')
     await waitFor(() => expect(result.current).not.toBeNull())
 
     let ok = true
@@ -113,14 +124,14 @@ describe('useExerciseLifecycle (mock data)', () => {
     expect(ok).toBe(false)
     // The mutation's error state is published on the query client's next notification tick.
     await waitFor(() => expect(result.current.lifecycle.transitionError).toBe(
-      "'completed' -> 'live' is not an allowed lifecycle transition (allowed from 'completed': archived).",
+      "'archived' -> 'live' is not an allowed lifecycle transition ('archived' is a terminal state).",
     ))
-    expect(result.current.scope.status).toBe('completed')
+    expect(result.current.scope.status).toBe('archived')
     expect(result.current.lifecycle.lastTransition).toBeUndefined()
   })
 
   it('clearError drops the message, and the next attempt starts without one', async () => {
-    const { result } = mountHook('completed')
+    const { result } = mountHook('archived')
     await waitFor(() => expect(result.current).not.toBeNull())
     await act(async () => { await result.current.lifecycle.transition('live') })
     await waitFor(() => expect(result.current.lifecycle.transitionError).toBeDefined())

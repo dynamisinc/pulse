@@ -170,14 +170,14 @@ describe('liveOverlayStateStore — ended (read-only review)', () => {
     expect(liveOverlayStateStore.getSnapshot()).toMatchObject({ state: 'none', ended: true })
   })
 
-  it('an ended: false push after ended keeps ended latched (F-2)', async () => {
+  it('an ended: false push after ended gives the tab back: the exercise was reopened (#580)', async () => {
     resolveGet(wireState({ ended: true, sequence: 3 }))
     liveOverlayStateStore.ensureStarted(connection)
     await flush()
 
     connection.push(wireState({ ended: false, sequence: 4 }))
 
-    expect(liveOverlayStateStore.getSnapshot().ended).toBe(true)
+    expect(liveOverlayStateStore.getSnapshot().ended).toBe(false)
   })
 
   it('the latch is per exercise: binding a different exercise starts fresh', async () => {
@@ -239,7 +239,9 @@ describe('liveOverlayStateStore — ended (read-only review)', () => {
     await flush()
 
     liveOverlayStateStore.bindExercise('exercise-a')
-    connection.push(wireState({ ended: false, sequence: 4 }))
+    getMock.mockRejectedValue(httpError(403, 'get'))
+    connection.setState(HubConnectionState.Connected)
+    await flush()
 
     expect(liveOverlayStateStore.getSnapshot().ended).toBe(true)
   })

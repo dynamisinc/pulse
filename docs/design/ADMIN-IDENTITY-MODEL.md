@@ -691,6 +691,9 @@ Key: ✅ allowed · — refused (403; 404 where the bare-404 pattern applies) ·
 | Content pack upload/apply *(L: build)* | via enrollment | ✅ | — | — | — | — |
 | Run sheet edit | via enrollment | ✅ | ✅ | — | — | — |
 | **Setup authoring in build**: post as persona (backdated, setup posts), pin; the composer as used by build-golive/01 and persona-management/04 | via enrollment | ✅ | ✅ | — | — | — |
+| **Channel content in build** *(L: build)*: outlets; news, press and weather items (write, publish, schedule, retract, feature); weather zones and timeline; Top Stories; starter stories | via enrollment | ✅ | ✅ | — | — | — |
+| **Channel content from staged onward**: the same writes | via enrollment | — **(planner reads only)** | ✅ | — | — | — |
+| Portal masthead, modules and resources | via enrollment | ✅ | ✅ | — | — | — |
 | Conduct (staged/live): fire injects, post as persona, takedown, pin, noise, steering, engine review | via enrollment | — | ✅ | — | — | — |
 | Read everything in the exercise (console, feeds, report) | via enrollment | ✅ | ✅ | ✅ | — | — |
 | Sim writes (post, reply, react, follow, own avatar) *(L: live **or staged** (dry run); refused when paused or frozen)* | — | — | — | — | ✅ | — |
@@ -712,6 +715,11 @@ session refused on both staff operations.
 
 **Recorded decision (#481), signed off:** **stage** = planner. **Archive** = planner or org admin. StartEx and
 EndEx stay controller-only. The narrowings on create exercise, settings and the view-only code are signed off.
+
+**Recorded decision, 2026-12-31 (COR-040):** planners set up all channel content while the exercise is in build, then
+controllers take over at staging. Controllers keep write access in build, because set-up work is shared. The server enforces
+it (`ChannelContentRoleFilter`); the pages only mirror it. Raising or clearing an alert directly, and the press approval
+settings, stay controller-only. Portal masthead, modules and resources are settings, and are unchanged.
 
 ### 8.3 Password policy
 §3.2. Staff 12 characters, participants 8, no composition rules, blocklist, progressive lockout, no expiry,

@@ -7,7 +7,8 @@
  * STAFF world: COBRA, FontAwesome, MUI 9 `sx`-only, desktop-first.
  *
  * Who may open it is decided by the staff route registry alone (controller and planner, matching
- * the server's `PlannerOrController` write filter), so both can edit everything here.
+ * the server's `PlannerOrController` write filter), so both can edit everything here,
+ * except that the starter stories are news and follow `useCanWriteChannelContent()`.
  *
  * No client telemetry: the server emits `portal_config_changed` (XC-004).
  *

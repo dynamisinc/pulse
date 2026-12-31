@@ -108,6 +108,7 @@ import {
   faCircleQuestion,
   faImages,
   faReply,
+  faSnowflake,
   faTriangleExclamation,
   faUpload,
   faXmark,
@@ -130,13 +131,15 @@ import {
   type Post,
   type ReplyTarget,
 } from '@/features/social'
-import type { Persona } from '@/features/personas'
+import type { Persona, StaffPersona } from '@/features/personas'
 import { useComposeAsPersona, type ReplyMismatch } from '../hooks/useComposeAsPersona'
+import { useWorldFrozen } from '../hooks/usePauseState'
 import { useRemovedPostIds } from '../hooks/useRemovedPostIds'
 import { AttachmentTray } from '../media/AttachmentTray'
 import { MediaLibraryPicker } from '../media/MediaLibraryPicker'
 import { useLibraryAssetLookup } from '../media/useLibraryAssetLookup'
 import { EngagementBaselineSection } from './EngagementBaselineSection'
+import { ParticipantAccountConfirm } from './ParticipantAccountConfirm'
 import { PersonaComposerPreview } from './PersonaComposerPreview'
 import styles from './PersonaComposer.module.css'
 import emojiSkin from './PersonaComposerEmoji.module.css'
@@ -148,7 +151,7 @@ export interface PersonaComposerProps {
    * name/handle/avatar/verified and never the staff-only `personaType`, so it
    * declares the fields it actually reads. `useActivePersona()` hands it a
    * `StaffPersona`, which is assignable. */
-  activePersona: Persona
+  activePersona: Persona & Pick<StaffPersona, 'heldByParticipant'>
   /** The operating controller behind the persona (COR-018; console-shell/01). */
   actingHumanId: string
   /** Human-readable console identity of the operating controller (e.g.
@@ -281,6 +284,7 @@ export function PersonaComposer({
     removedPostIds,
   })
   const { tray } = compose
+  const isFrozen = useWorldFrozen()
   const locked = compose.isPublishing
 
   const lookupLibraryAsset = useLibraryAssetLookup()
@@ -681,6 +685,25 @@ export function PersonaComposer({
             })}
           </span>
         </p>
+      )}
+
+      {compose.needsParticipantConfirm && (
+        <ParticipantAccountConfirm
+          displayName={activePersona.displayName}
+          checked={compose.participantConfirmed}
+          disabled={locked}
+          onChange={compose.setParticipantConfirmed}
+        />
+      )}
+
+      {isFrozen && (
+        <div className={styles.replyBanner} role="status" data-testid="composer-frozen">
+          <FontAwesomeIcon icon={faSnowflake} aria-hidden="true" />
+          <span className={styles.replyText}>
+            <strong>The world is frozen.</strong> This post still goes out,
+            and players see it when you resume.
+          </span>
+        </div>
       )}
 
       <div className={styles.fireControl}>

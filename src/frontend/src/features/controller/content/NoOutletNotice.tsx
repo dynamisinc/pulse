@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * Shown in place of a dead end: content needs an outlet, and an exercise that turned a channel on
  * without one gives participants an empty channel and staff an empty "Outlet" list. One click adds
- * the standard outlet(s) for the channel (`POST /api/outlets/defaults`, controllers only). STAFF.
+ * the standard outlet(s) for the channel (`POST /api/outlets/defaults`, planners during set-up, and controllers). STAFF.
  */
 import { useState } from 'react'
 import { Box } from '@mui/material'
@@ -51,7 +51,7 @@ export function NoOutletNotice({ channel, canAdd, onAdded }: NoOutletNoticeProps
         {canAdd
           ? `Everything on this channel is published by an outlet, and participants have nothing to open
             until there is one.`
-          : 'Ask a controller to add one here before you publish to this channel.'}
+          : 'A controller can add one here.'}
         {error !== null ? <Box role="alert" sx={{ mt: 0.5 }}>{error}</Box> : null}
       </Box>
       {canAdd ? (

@@ -243,9 +243,9 @@ const REGISTRY_TABLE = [
     //
     // `allowedRoles` (controller, evaluator, planner) mirrors the server's READ gate for
     // `/api/content-items*` (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the
-    // exercise). Every mutation is controller-only on the server
-    // (`EngineCockpitControllerRoleFilter`); the page shows no mutating control without
-    // `useCanControl()`, so evaluators and planners get the list and the preview. An org admin is
+    // exercise). Every mutation is a planner's or controller's in `build` and
+    // a controller's after that (`ChannelContentRoleFilter`); the page shows no mutating control
+    // without `useCanWriteChannelContent()`, so an evaluator gets the list and the preview. An org admin is
     // not assigned to an exercise and would get a 403, so the surface is not offered. Nobody's
     // home page.
     ...CONTENT_AUTHORING_ROUTE,
@@ -260,8 +260,8 @@ const REGISTRY_TABLE = [
     // panel in a dialog. `allowedRoles` mirrors the server's READ gate for
     // `GET /api/weather/zones/staff`
     // (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the exercise). Every write is
-    // controller-only on the server (`EngineCockpitControllerRoleFilter`) and the panel shows no
-    // mutating control without `useCanControl()`. Nobody's home page.
+    // behind `ChannelContentRoleFilter` on the server and the panel shows no mutating control
+    // without `useCanWriteChannelContent()`. Nobody's home page.
     id: 'weather-zones',
     path: '/staff/weather-zones',
     label: 'Weather Zones',
@@ -272,7 +272,7 @@ const REGISTRY_TABLE = [
     group: 'conduct',
     description: 'Add, rename, reorder and remove the zones weather products are issued for.',
   },
-  { // weather 12 (#763): read by any assigned staff role; only a controller sees write controls
+  { // weather 12 (#763): read by any assigned staff role; writes follow `useCanWriteChannelContent()`
     id: 'weather-timeline',
     path: '/staff/weather-timeline',
     label: 'Weather timeline',
@@ -345,8 +345,8 @@ const REGISTRY_TABLE = [
     : []),
   // SURFACE #10 (exercise-portal 22, #785): order the portal's Top Stories. Declared only while the
   // Portal channel is offered (`core/config/offeredFeatures`, #936): the launcher is built from
-  // this table, so a hidden Portal means no nav item. `featured` writes are controller-only on the
-  // server; a planner gets the board read-only (`useCanControl()`). Nobody's home page.
+  // this table, so a hidden Portal means no nav item. `featured` writes are behind the server's
+  // `ChannelContentRoleFilter`; a planner gets the board read-only once the exercise is staged. Nobody's home page.
   ...(isChannelOffered('portal')
     ? [{
       id: 'top-stories-board',
