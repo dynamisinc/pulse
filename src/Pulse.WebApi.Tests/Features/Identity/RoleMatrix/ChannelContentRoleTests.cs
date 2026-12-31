@@ -121,6 +121,10 @@ public sealed class ChannelContentRoleTests
         using var controller = world.Client(host, await world.TokenForAsync(MatrixRole.Controller));
         using var takenOver = await controller.PostAsJsonAsync($"/api/content-items/{second}/publish", new { });
         takenOver.StatusCode.Should().Be(HttpStatusCode.OK, "the controller carries on with the planner's draft");
+
+        using var unstaged = await planner.PostAsJsonAsync("/api/staff/exercise-lifecycle/transition", new { to = "build" });
+        unstaged.StatusCode.Should().Be(HttpStatusCode.OK, await unstaged.Content.ReadAsStringAsync());
+        await CreateArticleAsync(planner, outletId!, "Unstaging gives the planner the channels back");
     }
 
     [Fact]
