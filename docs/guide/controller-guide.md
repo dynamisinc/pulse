@@ -162,18 +162,6 @@ launcher (planners cannot). It shows one view, the timeline of the exercise: pos
 published, revised and retracted content, alerts and fired injects, newest first. It is read-only, except that
 evaluators can add notes.
 
-**Evaluator notes.** Only evaluators can add notes, and only evaluators see them, including each other's.
-Controllers see the timeline without them.
-
-- Use the flag (**Add note**) on a post, reply or takedown row, or press <kbd>B</kbd> while focus is in that row.
-  **Add moment note** notes the current moment.
-- Type the note (up to 500 characters), choose **STRENGTH**, **IMPROVEMENT** or **OBSERVATION** (the default)
-  with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
-  <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
-- The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
-- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes. In the channel filter
-  notes count as **SYSTEM / INJECTS**, so choosing only other channels hides them.
-
 - The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
   marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
   **SETUP** marks backdated set-up posts.
@@ -185,6 +173,18 @@ Controllers see the timeline without them.
   its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
 - Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
   turn on **Show noise**.
+
+**Evaluator notes.** Only evaluators can add notes, and only evaluators see them, including each other's.
+Controllers see the timeline without them.
+
+- Use the flag (**Add note**) on a post, reply or takedown row, or press <kbd>B</kbd> while focus is in that row.
+  **Add moment note** notes the current moment.
+- Type the note (up to 500 characters), choose **STRENGTH**, **IMPROVEMENT** or **OBSERVATION** (the default)
+  with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
+  <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
+- The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
+- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes. In the channel filter
+  notes count as **SYSTEM / INJECTS**, so choosing only other channels hides them.
 
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
