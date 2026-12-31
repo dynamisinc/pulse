@@ -54,9 +54,9 @@ internal sealed class ExerciseCopier
         typeof(Account), typeof(ParticipantLink), typeof(ExerciseGroupLink), typeof(ExerciseDayWord), typeof(SharedCredential),
         typeof(Session), typeof(CadenceSignOnCode), typeof(CadenceLinkKey),
         typeof(PostReaction), typeof(PostEdit), typeof(ContentItemRevision), typeof(PressReleaseEvent), typeof(ChannelAlert),
-        typeof(DmConversation), typeof(DmMessage), typeof(DmReadState), typeof(EvaluatorNote),
+        typeof(DmConversation), typeof(DmMessage), typeof(DmReadState),
         typeof(EngineReviewItemEntity), typeof(EngineSafetyState), typeof(ExerciseRuntimeState), typeof(InjectQueueState),
-        typeof(TelemetryEvent), typeof(OrgAuditEvent),
+        typeof(TelemetryEvent), typeof(OrgAuditEvent), typeof(EvaluatorNote),
     };
 
     private readonly PulseDbContext _db;
