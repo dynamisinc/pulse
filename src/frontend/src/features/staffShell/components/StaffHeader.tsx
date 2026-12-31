@@ -92,6 +92,7 @@ import { Box, Popover, Stack, Tooltip, Typography, useMediaQuery } from '@mui/ma
 import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faCircleQuestion,
   faEllipsis,
   faEye,
   faEyeSlash,
@@ -110,6 +111,7 @@ import {
   STAFF_TOUCH_TARGET_PX,
   staffShellTokens,
 } from '../staffShellTokens'
+import { USER_GUIDE_URL } from '../userGuide'
 import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
 import { STAFF_CLASSIFICATION, useStaffMarking } from '../chromeSettings/useStaffMarking'
 import { pauseStatePillConfig, STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
@@ -717,6 +719,27 @@ export function StaffHeader({
               </Stack>
             )}
             {previewButton}
+            <Box
+              component="a"
+              href={USER_GUIDE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="staff-header-help"
+              onClick={closeMore}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                minHeight: 24,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'inherit',
+                ...headerButtonTouchSx,
+              }}
+            >
+              <FontAwesomeIcon icon={faCircleQuestion} size="sm" aria-hidden="true" />
+              Help: user guide (opens in a new tab)
+            </Box>
             <Typography sx={{ fontSize: 11, color: staffShellTokens.header.textMuted }}>
               Training use only — all content simulated
             </Typography>
