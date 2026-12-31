@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.Sessions;
+using Pulse.WebApi.Features.Injects;
 
 /// <summary>What a reset removes, and what the planner has to look at afterwards.</summary>
 /// <param name="Posts">Posts of the run, replies included.</param>
@@ -67,6 +69,12 @@ internal sealed class ExerciseResetter
     private List<Guid> _goneFiles = [];
     private DateTimeOffset? _runStart;
 
+    /// <summary>When opening content stopped: the start of the run, or, before any start, the move to staged (a dry run).</summary>
+    private DateTimeOffset? _openingUntil;
+
+    /// <summary>For each kept story corrected while it was out, what it said before the first correction.</summary>
+    private Dictionary<Guid, string> _wordingBefore = [];
+
     internal ExerciseResetter(PulseDbContext db, Exercise exercise)
     {
         _db = db;
@@ -85,21 +93,39 @@ internal sealed class ExerciseResetter
     internal async Task<ExerciseResetSummary> PlanAsync(CancellationToken cancellationToken)
     {
         _runStart = await ExerciseRunStart.ReadAsync(_db, _exercise, cancellationToken);
+        _openingUntil = _runStart ?? await ExerciseRunStart.ReadStagedAsync(_db, _exercise, cancellationToken);
         _keptPosts = await ReadKeptPostsAsync(cancellationToken);
         _keptStories = await ReadKeptStoriesAsync(cancellationToken);
+        _wordingBefore = await ReadWordingBeforeAsync(cancellationToken);
         _goneFiles = await ReadGoneFilesAsync(cancellationToken);
 
+        var onRunSheet = Rows<InjectItem>().Where(item => item.DeletedAt == null).Select(item => item.Id);
         return new ExerciseResetSummary(
             await Rows<Post>().CountAsync(post => post.DeletedAt == null, cancellationToken) - _keptPosts.Count,
             await Rows<DmMessage>().CountAsync(message => message.DeletedAt == null, cancellationToken),
             await Rows<ContentItem>().CountAsync(story => story.DeletedAt == null && !_keptStories.Contains(story.Id), cancellationToken),
             _goneFiles.Count,
-            (await Rows<InjectItemPost>().Where(post => post.DeletedAt == null && post.ReplyToPostId != null)
+            (await Rows<InjectItemPost>()
+                .Where(post => post.DeletedAt == null && onRunSheet.Contains(post.InjectItemId) && post.ReplyToPostId != null)
                 .Select(post => post.ReplyToPostId!.Value).ToListAsync(cancellationToken))
                 .Count(target => !_keptPosts.Contains(target)),
             await Rows<Account>().CountAsync(
                 account => account.Enrollment.Role == EnrollmentRoles.Participant || account.Enrollment.Role == EnrollmentRoles.Pio,
                 cancellationToken));
+    }
+
+    /// <summary>
+    /// Whether a run-sheet post is going out right now. Its outcome is recorded after it is published, so a reset in between
+    /// would leave the post, and an item that reads as fired, in Build. A claim made after this read changes the item's
+    /// version, and the reset's own save then fails instead.
+    /// </summary>
+    /// <param name="now">The server instant.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> while one is.</returns>
+    internal Task<bool> IsPublishingAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var expired = now - InjectBurstPlanner.ClaimLease;
+        return Rows<InjectItemPost>().AnyAsync(post => post.ClaimedAt > expired, cancellationToken);
     }
 
     /// <summary>Removes the run. Call after <see cref="PlanAsync"/>, inside the caller's transaction.</summary>
@@ -172,6 +198,40 @@ internal sealed class ExerciseResetter
             .ToHashSet();
     }
 
+    /// <summary>
+    /// A correction made while a story was out overwrites its text and keeps the earlier one only as a revision, which a reset
+    /// removes. An edit of a draft is preparation, and so is a correction of opening content before any start.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> ReadWordingBeforeAsync(CancellationToken cancellationToken)
+    {
+        if (_openingUntil is not { } until)
+        {
+            return [];
+        }
+
+        var revisions = await Rows<ContentItemRevision>().AsNoTracking()
+            .Where(revision => revision.WallClock >= until && revision.Kind != ChannelVocabulary.RevisionEdit)
+            .OrderBy(revision => revision.Number)
+            .Select(revision => new { revision.ContentItemId, revision.SnapshotJson })
+            .ToListAsync(cancellationToken);
+        var first = revisions.Where(revision => _keptStories.Contains(revision.ContentItemId))
+            .DistinctBy(revision => revision.ContentItemId)
+            .ToDictionary(revision => revision.ContentItemId, revision => revision.SnapshotJson);
+        if (_runStart is null && first.Count > 0)
+        {
+            var onRunSheet = await RunSheetStoriesAsync(cancellationToken);
+            foreach (var story in await Rows<ContentItem>().AsNoTracking().Where(story => first.Keys.Contains(story.Id)).ToListAsync(cancellationToken))
+            {
+                if (PreparedStories.IsOpening(story, onRunSheet.Contains(story.Id), until))
+                {
+                    first.Remove(story.Id);
+                }
+            }
+        }
+
+        return first;
+    }
+
     private async Task<HashSet<Guid>> RunSheetStoriesAsync(CancellationToken cancellationToken) =>
         (await Rows<InjectItem>().Where(item => item.ContentItemId != null)
             .Select(item => item.ContentItemId!.Value).ToListAsync(cancellationToken)).ToHashSet();
@@ -215,6 +275,11 @@ internal sealed class ExerciseResetter
             {
                 MediaMentions.AddFrom(named, row.HeroMediaId, row.PayloadJson, row.BodyHtml, row.PublishOptionsJson);
             }
+        }
+
+        foreach (var snapshot in _wordingBefore.Values)
+        {
+            MediaMentions.AddFrom(named, null, snapshot);
         }
 
         foreach (var row in await Rows<Outlet>().AsNoTracking().ToListAsync(cancellationToken))
@@ -277,16 +342,71 @@ internal sealed class ExerciseResetter
         var onRunSheet = await RunSheetStoriesAsync(cancellationToken);
         foreach (var story in await Rows<ContentItem>().ToListAsync(cancellationToken))
         {
-            PreparedStories.Restore(story, onRunSheet.Contains(story.Id), _runStart);
+            if (_wordingBefore.TryGetValue(story.Id, out var before))
+            {
+                await RestoreWordingAsync(story, before, cancellationToken);
+            }
+
+            PreparedStories.Restore(story, onRunSheet.Contains(story.Id), _openingUntil);
             story.PairedPostId = story.PairedPostId is { } paired && _keptPosts.Contains(paired) ? paired : null;
             story.Version++;
         }
     }
 
+    /// <summary>Puts back the fields a correction overwrote (<c>ContentPublishService.AddRevisionAsync</c> writes the snapshot).</summary>
+    private async Task RestoreWordingAsync(ContentItem story, string snapshotJson, CancellationToken cancellationToken)
+    {
+        if (JsonNode.Parse(snapshotJson) is not JsonObject snapshot || Text("headline") is not { } headline)
+        {
+            return;
+        }
+
+        story.Headline = headline;
+        story.Dek = Text("dek");
+        story.Kicker = Text("kicker");
+        story.Category = Text("category");
+        story.BylineName = Text("bylineName");
+        story.BylinePersonaId = Id(snapshot["bylinePersonaId"]);
+        story.BodyHtml = Text("bodyHtml") ?? string.Empty;
+        story.HeroMediaId = Id(snapshot["heroMediaId"]);
+        story.PayloadJson = snapshot["payload"]?.ToJsonString() ?? story.PayloadJson;
+        story.Background = snapshot["background"]?.GetValue<bool>() ?? false;
+        story.FeaturedRank = snapshot["featuredRank"]?.GetValue<int>();
+
+        await Rows<ContentItemMedia>().Where(row => row.ContentItemId == story.Id).ExecuteDeleteAsync(cancellationToken);
+        var media = snapshot["media"] as JsonArray ?? [];
+        _db.ContentItemMedia.AddRange(media.OfType<JsonObject>().Select((row, order) => new ContentItemMedia
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = story.ExerciseId,
+            ContentItemId = story.Id,
+            MediaAssetId = Id(row["mediaId"]) ?? Guid.Empty,
+            Role = row["role"]?.GetValue<string>() ?? string.Empty,
+            SortOrder = order,
+            Alt = row["alt"]?.GetValue<string>(),
+        }));
+
+        string? Text(string name) => snapshot[name]?.GetValue<string>();
+        static Guid? Id(JsonNode? node) => Guid.TryParse(node?.GetValue<string>(), out var id) ? id : null;
+    }
+
     private async Task ResetPostsAsync(CancellationToken cancellationToken)
     {
-        await Rows<PostMediaItem>().Where(row => !_keptPosts.Contains(row.PostId)).ExecuteDeleteAsync(cancellationToken);
-        await Rows<Post>().Where(post => !_keptPosts.Contains(post.Id)).ExecuteDeleteAsync(cancellationToken);
+        await ExerciseRowSet.DeleteInBatchesAsync(Rows<PostMediaItem>().Where(row => !_keptPosts.Contains(row.PostId)), cancellationToken);
+
+        // Replies before what they answer, so that a batch never leaves one pointing at nothing.
+        var all = Rows<Post>();
+        var gone = all.Where(post => !_keptPosts.Contains(post.Id));
+        await ExerciseRowSet.DeleteInBatchesAsync(
+            gone.Where(post => !all.Any(reply => reply.ParentPostId == post.Id)), cancellationToken);
+        if (_openingUntil is { } until)
+        {
+            await all.Where(post => post.PinnedForAllAt >= until).ExecuteUpdateAsync(
+                set => set.SetProperty(post => post.PinnedForAllAt, (DateTimeOffset?)null)
+                    .SetProperty(post => post.PinnedForAllByHumanId, (string?)null),
+                cancellationToken);
+        }
+
         await Rows<Post>().ExecuteUpdateAsync(
             set => set
                 .SetProperty(post => post.RumorRef, (Guid?)null)
@@ -310,30 +430,44 @@ internal static class ExerciseRunStart
     /// </summary>
     internal static async Task<DateTimeOffset?> ReadAsync(PulseDbContext db, Exercise exercise, CancellationToken cancellationToken)
     {
-        // org-scope-exempt(TenantChecked): the caller resolved this exercise inside its own organization.
-        var reset = await db.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.ExerciseId == exercise.Id && row.EventType == ResetEventType)
-            .OrderByDescending(row => row.WallClockTime)
-            .Select(row => (DateTimeOffset?)row.WallClockTime)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (reset is null)
-        {
-            return exercise.FirstLiveAt;
-        }
+        var reset = await ReadResetAsync(db, exercise, cancellationToken);
+        return reset is null
+            ? exercise.FirstLiveAt
+            : (await ReadMovesAsync(db, exercise, reset, ExerciseLifecycleStates.Live, cancellationToken)).Cast<DateTimeOffset?>().FirstOrDefault();
+    }
 
-        // org-scope-exempt(TenantChecked): the same exercise as above.
+    /// <summary>The last move to staged since a reset, or ever. <c>null</c> when there is none.</summary>
+    internal static async Task<DateTimeOffset?> ReadStagedAsync(PulseDbContext db, Exercise exercise, CancellationToken cancellationToken) =>
+        (await ReadMovesAsync(
+            db, exercise, await ReadResetAsync(db, exercise, cancellationToken), ExerciseLifecycleStates.Staged, cancellationToken))
+        .Cast<DateTimeOffset?>().LastOrDefault();
+
+    // From the organization's audit trail: it outlives the reset, and no client can write to it.
+    // org-scope-exempt(TenantChecked): the caller resolved this exercise inside its own organization.
+    private static Task<DateTimeOffset?> ReadResetAsync(PulseDbContext db, Exercise exercise, CancellationToken cancellationToken) =>
+        db.OrgAuditEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(row => row.ExerciseId == exercise.Id && row.Kind == ExerciseManagementService.ResetAuditKind)
+            .OrderByDescending(row => row.OccurredAt)
+            .Select(row => (DateTimeOffset?)row.OccurredAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static async Task<List<DateTimeOffset>> ReadMovesAsync(
+        PulseDbContext db, Exercise exercise, DateTimeOffset? since, string target, CancellationToken cancellationToken)
+    {
+        // org-scope-exempt(TenantChecked): the caller resolved this exercise inside its own organization.
         var moves = await db.TelemetryEvents.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.ExerciseId == exercise.Id && row.EventType == ExerciseLifecycleService.TransitionedEventType && row.WallClockTime >= reset)
+            .Where(row => row.ExerciseId == exercise.Id && row.EventType == ExerciseLifecycleService.TransitionedEventType)
+            .Where(row => since == null || row.WallClockTime >= since)
             .OrderBy(row => row.WallClockTime)
             .Select(row => new { row.WallClockTime, row.Payload })
             .ToListAsync(cancellationToken);
-        return moves.Find(move => IsGoLive(move.Payload))?.WallClockTime;
+        return moves.Where(move => LeadsTo(move.Payload, target)).Select(move => move.WallClockTime).ToList();
     }
 
     /// <summary>Whether something from <paramref name="wallClock"/> is preparation.</summary>
     internal static bool IsBefore(DateTimeOffset? runStart, DateTimeOffset wallClock) => runStart is not { } start || wallClock < start;
 
-    private static bool IsGoLive(string? payload)
+    private static bool LeadsTo(string? payload, string target)
     {
         if (string.IsNullOrEmpty(payload))
         {
@@ -341,6 +475,6 @@ internal static class ExerciseRunStart
         }
 
         using var document = JsonDocument.Parse(payload);
-        return document.RootElement.TryGetProperty("to", out var to) && to.GetString() == ExerciseLifecycleStates.Live;
+        return document.RootElement.TryGetProperty("to", out var to) && to.GetString() == target;
     }
 }

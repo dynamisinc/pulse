@@ -115,6 +115,9 @@ export const NOT_DELETABLE_REASON = 'not-deletable'
 /** The server's 409 reason when reset is asked of an exercise that is neither staged nor completed. */
 export const NOT_RESETTABLE_REASON = 'not-resettable'
 
+/** The server's 409 reason when a reset met something being saved or published at that moment. */
+export const EXERCISE_BUSY_REASON = 'busy'
+
 /** The server's 409 reason when the caller's own session is inside the exercise being deleted. */
 export const SIGNED_IN_TO_IT_REASON = 'signed-in-to-it'
 
@@ -211,6 +214,18 @@ export function isNotResettableError(error: unknown): boolean {
   return error instanceof OrgExerciseError
     && error.status === HTTP_CONFLICT
     && error.reason === NOT_RESETTABLE_REASON
+}
+
+/** True when no answer, or only a server failure, came back: the change may still have been made. */
+export function isOutcomeUnknownError(error: unknown): boolean {
+  return error instanceof OrgExerciseError && (error.status === undefined || error.status >= 500)
+}
+
+/** True when a reset changed nothing because something of the exercise was in flight. */
+export function isExerciseBusyError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === EXERCISE_BUSY_REASON
 }
 
 /** True when delete was refused because the exercise is past Build or once ran. */

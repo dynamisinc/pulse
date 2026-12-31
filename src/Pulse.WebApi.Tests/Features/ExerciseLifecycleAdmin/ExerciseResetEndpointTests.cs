@@ -155,6 +155,121 @@ public sealed class ExerciseResetEndpointTests
     }
 
     [RequiresDockerFact]
+    public async Task AStoryCorrectedDuringTheRun_GetsItsPreparedWordingBack()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var store = new InMemoryMediaStore();
+        var exercise = await ExerciseDuplicateEndpointTests.SeedAsync(_fixture, world, store);
+        Guid photo;
+        await using (var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id }))
+        {
+            photo = (await db.PostMediaItems.SingleAsync()).MediaAssetId;
+            (await db.MediaAssets.SingleAsync(a => a.Id == photo)).UploadedByAccountId = (await db.Accounts.SingleAsync()).Id;
+            var story = await db.ContentItems.SingleAsync(s => s.Headline == "On the run sheet");
+            story.Headline = "CORRECTION: the bridge is open";
+            story.BodyHtml = "<p>Open</p>";
+            db.AddRange(
+                NewRevision(story, 1, "edit", ExerciseDuplicateEndpointTests.FirstLive.AddHours(-1), new { headline = "First idea" }),
+                NewRevision(
+                    story,
+                    2,
+                    "correction",
+                    During,
+                    new
+                    {
+                        headline = "The bridge is closed",
+                        dek = "Use the ferry",
+                        bodyHtml = "<p>Closed</p>",
+                        media = new[] { new { mediaId = photo, role = "inline", alt = "The bridge" } },
+                        payload = new { deskNote = "x" },
+                    }),
+                NewRevision(story, 3, "correction", During.AddMinutes(5), new { headline = "The bridge may open" }));
+            await db.SaveChangesAsync();
+        }
+
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        await using var host = ExerciseDuplicateEndpointTests.WithStore(factory, store);
+        using var client = OrgAdminTestWorld.CreateClient(host, world.Token);
+        using var response = await ResetAsync(client, exercise.Id, exercise.Name);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id });
+        var after = await read.ContentItems.SingleAsync(s => s.Dek == "Use the ferry");
+        after.Headline.Should().Be("The bridge is closed");
+        after.BodyHtml.Should().Be("<p>Closed</p>");
+        after.PayloadJson.Should().Contain("deskNote");
+        after.Status.Should().Be("draft");
+        (await read.ContentItemMedia.SingleAsync(m => m.ContentItemId == after.Id)).Alt.Should().Be("The bridge");
+        (await read.MediaAssets.AnyAsync(a => a.Id == photo)).Should().BeTrue("the prepared wording shows it again");
+    }
+
+    [RequiresDockerFact]
+    public async Task ResetOfADryRun_TakesItsStoriesOffThePage_AndKeepsOpeningContent()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var exercise = await ExerciseDuplicateEndpointTests.SeedAsync(_fixture, world, new InMemoryMediaStore());
+        var staged = ExerciseDuplicateEndpointTests.FirstLive;
+        await using (var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id }))
+        {
+            var row = await db.Exercises.SingleAsync(e => e.Id == exercise.Id);
+            row.Status = "staged";
+            row.FirstLiveAt = null;
+            db.Add(new TelemetryEvent
+            {
+                EventId = $"{Guid.NewGuid()}",
+                SchemaVersion = "v0",
+                ExerciseId = exercise.Id,
+                EventType = "exercise.lifecycle.transitioned",
+                Channel = "system",
+                Actor = new TelemetryActor { Kind = "system" },
+                WallClockTime = staged,
+                ScenarioTime = staged,
+                TimeZone = "UTC",
+                Payload = """{"from":"build","to":"staged"}""",
+                EmittedAt = staged,
+            });
+            var test = await db.ContentItems.AsNoTracking().SingleAsync(s => s.Headline == "Opening");
+            test.Id = Guid.NewGuid();
+            test.Slug = "test";
+            test.Headline = "TEST: dam failure";
+            test.CreatedWallClock = During;
+            test.PublishedWallClock = During;
+            db.Add(test);
+            (await db.Posts.SingleAsync(p => p.Body == "Welcome")).PinnedForAllAt = During;
+            await db.SaveChangesAsync();
+        }
+
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+        (await ResetAsync(client, exercise.Id, exercise.Name)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id });
+        (await read.ContentItems.SingleAsync(s => s.Headline == "TEST: dam failure")).Status.Should().Be("draft", "never lost, only taken off the page");
+        (await read.ContentItems.SingleAsync(s => s.Headline == "Opening")).Status.Should().Be("published");
+        (await read.Posts.AnyAsync(p => p.PinnedForAllAt != null)).Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
+    public async Task Reset_WhileARunSheetPostIsGoingOut_ChangesNothing()
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+        var exercise = await ExerciseDuplicateEndpointTests.SeedAsync(_fixture, world, new InMemoryMediaStore());
+        await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id });
+        (await db.InjectItemPosts.FirstAsync()).ClaimedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        using var refused = await ResetAsync(client, exercise.Id, exercise.Name);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString()
+            .Should().Be(ExerciseManagementService.ResetBusyReason);
+        (await db.Posts.CountAsync()).Should().Be(4);
+        (await db.Exercises.AsNoTracking().SingleAsync(e => e.Id == exercise.Id)).Status.Should().Be("completed");
+    }
+
+    [RequiresDockerFact]
     public async Task Reset_WithAnotherName_OrInAnotherState_ClearsNothing()
     {
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
@@ -235,6 +350,19 @@ public sealed class ExerciseResetEndpointTests
         await db.SaveChangesAsync();
         return (account.Id, mayor.AvatarMediaId!.Value, photo);
     }
+
+    private static ContentItemRevision NewRevision(ContentItem story, int number, string kind, DateTimeOffset at, object snapshot) => new()
+    {
+        Id = Guid.NewGuid(),
+        ExerciseId = story.ExerciseId,
+        ContentItemId = story.Id,
+        Number = number,
+        Kind = kind,
+        SnapshotJson = JsonSerializer.Serialize(snapshot),
+        ScenarioTime = at,
+        WallClock = at,
+        ActingHumanId = "x",
+    };
 
     // SQL Server orders ids its own way, and the table keeps the lower one first.
     private static Guid Min(Guid a, Guid b) => new System.Data.SqlTypes.SqlGuid(a).CompareTo(new System.Data.SqlTypes.SqlGuid(b)) < 0 ? a : b;

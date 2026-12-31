@@ -6,6 +6,7 @@ using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.DirectMessages;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Social.Moderation;
 
@@ -90,6 +91,9 @@ public static partial class ServerOwnedTelemetryEventTypes
 
         // The exercise's own state history (COR-032): only ExerciseLifecycleService emits it.
         ExerciseLifecycleService.TransitionedEventType,
+
+        // An exercise put back to Build without its run (#580): only the org tier's reset emits it.
+        ExerciseRunStart.ResetEventType,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

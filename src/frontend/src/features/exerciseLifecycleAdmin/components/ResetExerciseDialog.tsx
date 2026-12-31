@@ -29,7 +29,9 @@ import {
 import { useExerciseResetPreview, useResetExercise } from '../hooks/useExerciseRowActions'
 import {
   isExerciseNotFoundError,
+  isExerciseBusyError,
   isNotResettableError,
+  isOutcomeUnknownError,
   type OrgExerciseError,
 } from '../services/orgExercisesService'
 import type { ExerciseResetSummary, OrgExercise } from '../types'
@@ -54,6 +56,10 @@ function reasonText(error: OrgExerciseError): string {
   if (isNotResettableError(error)) {
     return 'Only an exercise that is staged or has ended can be reset.'
   }
+  if (isExerciseBusyError(error)) {
+    return 'Something in it was being saved or published just then. Nothing was removed. Try again '
+      + 'in a minute.'
+  }
   if (isExerciseNotFoundError(error)) {
     return 'This exercise is no longer in your organization’s list.'
   }
@@ -77,6 +83,7 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
   const preview = useExerciseResetPreview(exercise.exerciseId, done === undefined)
   const titleId = useId()
   const errorId = useId()
+  const inputId = useId()
   const doneRef = useRef<HTMLButtonElement>(null)
 
   const pending = reset.isPending
@@ -168,6 +175,7 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
                 + 'print the exercise report.'}
             </Typography>
             <CobraTextField
+              id={inputId}
               label="Exercise name"
               helperText="Type the exercise’s name to confirm"
               value={typed}
@@ -181,7 +189,7 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
                 htmlInput: {
                   readOnly: pending,
                   'aria-disabled': pending,
-                  ...(errorText === undefined ? {} : { 'aria-describedby': errorId }),
+                  ...(errorText === undefined ? {} : { 'aria-describedby': `${inputId}-helper-text ${errorId}` }),
                   'data-testid': 'reset-exercise-input',
                 },
               }}
@@ -200,7 +208,16 @@ export function ResetExerciseDialog({ exercise, onClose }: ResetExerciseDialogPr
                   style={{ marginTop: 3 }}
                 />
                 <span>
-                  <strong>The exercise was not reset.</strong> {errorText}
+                  {isOutcomeUnknownError(error) ? (
+                    <>
+                      <strong>The server did not confirm the reset.</strong> The exercise may or may
+                      not have been reset. Close this and check its status in the list.
+                    </>
+                  ) : (
+                    <>
+                      <strong>The exercise was not reset.</strong> {errorText}
+                    </>
+                  )}
                 </span>
               </Typography>
             )}

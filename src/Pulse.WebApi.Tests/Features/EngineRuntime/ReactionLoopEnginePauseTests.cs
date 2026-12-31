@@ -235,8 +235,10 @@ public sealed class ReactionLoopEnginePauseTests
         (await ReviewItemCountAsync(host, exerciseId)).Should().Be(expectedCalls);
     }
 
-    [Fact]
-    public async Task Tick_WhenTheExerciseEndsDuringGeneration_DiscardsTheDraft()
+    [Theory]
+    [InlineData("completed", "a draft for an exercise that is over is no use (#640)")]
+    [InlineData("build", "it belongs to a run that a reset has removed (#580)")]
+    public async Task Tick_WhenTheExerciseEndsOrIsResetDuringGeneration_DiscardsTheDraft(string status, string because)
     {
         var exerciseId = Guid.NewGuid();
         var manualTime = new ManualTimeProvider(ScenarioStart);
@@ -255,7 +257,7 @@ public sealed class ReactionLoopEnginePauseTests
             using var scope = host.CreateScope();
             ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
             var context = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
-            context.Exercises.Single(e => e.Id == exerciseId).Status = "completed";
+            context.Exercises.Single(e => e.Id == exerciseId).Status = status;
             context.SaveChanges();
         };
         host.GetRequiredService<IExerciseClock>().Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
@@ -266,7 +268,7 @@ public sealed class ReactionLoopEnginePauseTests
         await RunOneTickAsync(host, Registration(exerciseId, [storyline], cast));
 
         provider.Calls.Should().Be(1);
-        (await ReviewItemCountAsync(host, exerciseId)).Should().Be(0, "a draft for an exercise that is over is no use (#640)");
+        (await ReviewItemCountAsync(host, exerciseId)).Should().Be(0, because);
     }
 
     [Fact]

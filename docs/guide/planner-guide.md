@@ -200,7 +200,8 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 | The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
 
 Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
-down during the run stays down. A safety stop on the AI stays on. An exercise that has been live before can be archived
+down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story
+published while the exercise was staged goes back to a draft if the exercise never started. A safety stop on the AI stays on. An exercise that has been live before can be archived
 afterwards, but not deleted.
 
 ### Duplicating an exercise

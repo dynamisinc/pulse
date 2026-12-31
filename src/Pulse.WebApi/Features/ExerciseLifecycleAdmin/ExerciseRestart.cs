@@ -59,12 +59,15 @@ internal static class RunSheetRestart
 /// <summary>Puts a prepared story back to how it stood before the run: shared by a copy (#76) and a reset (#580).</summary>
 internal static class PreparedStories
 {
-    /// <summary>Published before the start is opening content, and stays on the page. Anything else goes back to waiting.</summary>
+    /// <summary>Published before the start is opening content, and stays on the page.</summary>
+    internal static bool IsOpening(ContentItem story, bool onRunSheet, DateTimeOffset? runStart) =>
+        !onRunSheet && story.Status == ChannelVocabulary.StatusPublished
+        && story.PublishedWallClock is { } published && ExerciseRunStart.IsBefore(runStart, published);
+
+    /// <summary>Keeps opening content on the page. Anything else goes back to waiting.</summary>
     internal static void Restore(ContentItem story, bool onRunSheet, DateTimeOffset? runStart)
     {
-        var isOpening = !onRunSheet && story.Status == ChannelVocabulary.StatusPublished
-            && story.PublishedWallClock is { } published && ExerciseRunStart.IsBefore(runStart, published);
-        if (!isOpening)
+        if (!IsOpening(story, onRunSheet, runStart))
         {
             story.Status = !onRunSheet && story.ScheduledScenarioTime is not null
                 ? ChannelVocabulary.StatusScheduled

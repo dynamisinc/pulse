@@ -464,6 +464,23 @@ describe('the Reset dialog (#580)', () => {
     await user.click(within(dialog).getByTestId('reset-exercise-confirm'))
     expect(await within(dialog).findByRole('alert'))
       .toHaveTextContent('The exercise was not reset. Only an exercise that is staged or has ended')
+    expect(within(dialog).getByTestId('reset-exercise-input')).toHaveAccessibleDescription(
+      /Type the exercise’s name to confirm.*The exercise was not reset/,
+    )
+  })
+
+  it.each([
+    [{ status: 409, reason: 'busy' }, 'Nothing was removed. Try again in a minute.'],
+    [{}, 'The server did not confirm the reset. The exercise may or may not have been reset.'],
+    [{ status: 504 }, 'The server did not confirm the reset.'],
+  ])('says what is known after a failure (%o)', async (details, text) => {
+    const user = userEvent.setup()
+    mockPreview.mockResolvedValue({ exercise: COMPLETED, removed: REMOVED })
+    mockReset.mockRejectedValue(new OrgExerciseError('Failed', details))
+    const dialog = await openReset(user)
+    await user.type(within(dialog).getByTestId('reset-exercise-input'), COMPLETED.name)
+    await user.click(within(dialog).getByTestId('reset-exercise-confirm'))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(text)
   })
 })
 

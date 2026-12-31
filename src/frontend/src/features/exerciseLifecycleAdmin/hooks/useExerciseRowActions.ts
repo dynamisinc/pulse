@@ -69,6 +69,7 @@ import {
   isNotCompletedError,
   isNotDeletableError,
   isNotResettableError,
+  isOutcomeUnknownError,
   previewOrgExerciseReset,
   renameOrgExercise,
   resetOrgExercise,
@@ -295,6 +296,8 @@ export function useResetExercise(): UseMutationResult<
       })
       await refreshScope?.().catch(() => undefined)
     },
-    onError: error => invalidateOnStaleRow(queryClient, error),
+    onError: error => (isOutcomeUnknownError(error)
+      ? queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY })
+      : invalidateOnStaleRow(queryClient, error)),
   })
 }

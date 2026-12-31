@@ -60,6 +60,11 @@ It differs from the text above in four ways:
   no `needs-repair` status.
 - A safety stop on the AI is kept: a person lifts it.
 - An opening post taken down during the run stays down.
+
+A story corrected while it was out gets back the text from before its first correction in the run. After a dry run (staged,
+never live), stories published since the move to staged become drafts: nothing staff wrote is lost, and nothing of the dry
+run stays on the page. Rows go in batches, so a long run never locks a table that other exercises are writing to. A reset
+that meets a run-sheet post going out, or a concurrent save, changes nothing and answers `409 busy`.
 Removing the files participants uploaded is best effort after the commit: a failure is logged and leaves an unreachable
 file. `Clear-DemoContent.ps1` still runs its own SQL.
 
