@@ -358,6 +358,13 @@
   overflow-wrap: anywhere;
 }
 
+.siteAddress {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #4a5b68;
+  font-size: 14px;
+}
+
 .heading:focus {
   outline: none;
 }

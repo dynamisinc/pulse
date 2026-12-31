@@ -282,13 +282,14 @@ const ERROR_ID = 'participant-signin-error'
  * stays `undefined` while loading or on error, and the caller falls back to
  * a generic heading — this hook NEVER throws and NEVER blocks a render.
  */
-function useResolvedExerciseName(): string | undefined {
+function useResolvedExercise(): { name?: string, unnamed: boolean } {
   const { data } = useQuery({
     queryKey: ['login', 'exercise-context'],
     queryFn: resolveExerciseContext,
     retry: false,
   })
-  return data?.exerciseName ?? undefined
+  const name = data?.exerciseName || undefined
+  return { name, unnamed: data !== undefined && name === undefined }
 }
 
 /**
@@ -297,7 +298,7 @@ function useResolvedExerciseName(): string | undefined {
 export function ParticipantSignInPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const exerciseName = useResolvedExerciseName()
+  const { name: exerciseName, unnamed } = useResolvedExercise()
   // Read once: a page does not switch between browser tab and home-screen app.
   const [standalone] = useState(() => isStandalone())
   const allowed = useParticipantSignInMethods()
@@ -477,6 +478,10 @@ export function ParticipantSignInPage() {
       <h1 className={styles.heading}>
         {exerciseName ? `Sign in to ${exerciseName}` : 'Sign in'}
       </h1>
+      {/* No participant-facing name yet: the address tells exercises apart, never the internal name. */}
+      {unnamed && !standalone ? (
+        <p className={styles.siteAddress}>{window.location.hostname}</p>
+      ) : null}
 
       <div
         className={methods.length > 3 ? `${styles.toggleGroup} ${styles.toggleGroupFour}` : styles.toggleGroup}

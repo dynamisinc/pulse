@@ -71,7 +71,7 @@ export interface CreateExerciseResult {
 }
 
 /**
- * What the creation form submits. Both fields are optional on the wire
+ * What the creation form submits. Every field is optional on the wire
  * (`CreateExerciseRequest`) so a missing one is a server-side 400 rather than a
  * deserialization failure; `name` is required in practice and the form refuses
  * to submit without it.
@@ -84,6 +84,8 @@ export interface CreateExerciseInput {
   readonly name: string
   /** An optional proposed host. Omitted/blank → the server allocates one. */
   readonly hostname?: string
+  /** The optional name participants see. Never filled from `name`, which can give away the scenario. */
+  readonly participantName?: string
 }
 
 /** What a duplicate holds, and what the planner has to look at (`ExerciseCopySummary`, #76). */

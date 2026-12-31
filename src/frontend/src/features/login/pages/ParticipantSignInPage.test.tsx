@@ -868,6 +868,16 @@ describe('ParticipantSignInPage — exercise-name branding is non-blocking (AC5)
     ).toBeInTheDocument()
   })
 
+  it('shows the web address when the exercise has no participant-facing name', async () => {
+    mockResolveExerciseContext.mockResolvedValue({
+      exerciseId: 'ex-1', exerciseName: null, timeZone: 'UTC', status: 'build',
+    })
+    renderPage()
+
+    expect(await screen.findByText(window.location.hostname)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  })
+
   it('falls back to a generic "Sign in" heading, with a fully working form, on lookup failure', async () => {
     mockResolveExerciseContext.mockRejectedValue(new Error('unknown host'))
     renderPage()
