@@ -102,6 +102,7 @@ import {
   faLocationDot,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import { useStorylineTarget } from '../../hooks/useStorylineTarget'
 import type { StorylinePhase } from '../../services/storylineMock'
 // Dark operator-chrome tokens (matches `EngineControlBar`/`ReviewQueue`'s tokens). Staff-only.
@@ -347,6 +348,7 @@ export function EscalationDial() {
           sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', color: chrome.inkMuted }}
         >
           ESCALATION
+          <ControlHelpButton control="escalation" color={chrome.inkMuted} />
         </Typography>
         {/* Storyline title (Gate-1 W-008) — names what the dial is steering, never just numbers.
             On the header row: the dial's height is taken from the run sheet and Live world below. */}

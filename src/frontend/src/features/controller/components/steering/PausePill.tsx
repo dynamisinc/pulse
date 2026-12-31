@@ -106,6 +106,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import { CobraLinkButton, CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import {
   PAUSE_TIER_LABELS,
@@ -562,8 +563,8 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
                 </Typography>
               </Stack>
               <Typography sx={{ fontSize: 11.5, color: chrome.inkMuted, lineHeight: 1.4 }}>
-                Everything stops and the scenario clock halts. Participants will see the pause
-                page — this is a deliberate, visible safety stop.
+                Injects, white noise, new AI drafts and the scenario clock stop, and participants
+                see the pause page. Posts by staff and drafts you approve still publish.
               </Typography>
               {/* Story 08: name the page participants will actually get, so the
                   guarded step states the participant-visible consequence. */}
@@ -600,11 +601,14 @@ export function PausePill({ ended = false }: PausePillProps = {}) {
             </Stack>
           ) : (
             <Stack sx={{ gap: 1 }}>
-              <Typography
-                sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', color: chrome.inkFaint }}
-              >
-                PAUSE TIERS
-              </Typography>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+                <Typography
+                  sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', color: chrome.inkFaint }}
+                >
+                  PAUSE TIERS
+                </Typography>
+                <ControlHelpButton control="pause-tiers" color={chrome.inkMuted} />
+              </Stack>
 
               <RadioGroup
                 aria-label="Pause tier"

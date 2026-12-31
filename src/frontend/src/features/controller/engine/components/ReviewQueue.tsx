@@ -61,6 +61,7 @@ import {
   faHourglassHalf,
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import { Avatar, VerifiedMark, type AvatarPersona } from '@/features/social'
 import { usePersonas } from '@/features/personas'
 import type { Persona } from '@/features/personas'
@@ -227,6 +228,8 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (editingItem) return
+      // Keys from a layer opened here (the help panel) bubble through React, though it is elsewhere on the page.
+      if (!event.currentTarget.contains(event.target as Node)) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       if (event.key === 'ArrowDown') {
@@ -242,6 +245,8 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
 
       if (!canControl) return
       const key = event.key.toLowerCase()
+      // Space on a button presses that button.
+      if (key === ' ' && (event.target as Element).closest('button')) return
       if (key === 'b') {
         event.preventDefault()
         runBatchApprove()
@@ -362,24 +367,27 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
           </Box>}
         </Stack>
 
-        <Typography
-          data-testid="review-queue-counts"
-          role="status"
-          aria-live="polite"
-          sx={{ mt: 0.75, fontSize: 11.5, color: chrome.inkMuted }}
-        >
-          <Box component="span" data-testid="pending-count" sx={{ color: chrome.blue, fontWeight: 700 }}>
-            {pendingCount} need review
-          </Box>
-          <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
-          <Box component="span" data-testid="timers-under-60s" sx={{ color: chrome.amber }}>
-            {timersUnder60sCount} timer{timersUnder60sCount === 1 ? '' : 's'} under 60s
-          </Box>
-          <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
-          <Box component="span" data-testid="held-count" sx={{ color: chrome.redText }}>
-            {heldCount} held
-          </Box>
-        </Typography>
+        <Stack direction="row" sx={{ mt: 0.75, alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }}>
+          <Typography
+            data-testid="review-queue-counts"
+            role="status"
+            aria-live="polite"
+            sx={{ fontSize: 11.5, color: chrome.inkMuted }}
+          >
+            <Box component="span" data-testid="pending-count" sx={{ color: chrome.blue, fontWeight: 700 }}>
+              {pendingCount} need review
+            </Box>
+            <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
+            <Box component="span" data-testid="timers-under-60s" sx={{ color: chrome.amber }}>
+              {timersUnder60sCount} timer{timersUnder60sCount === 1 ? '' : 's'} under 60s
+            </Box>
+            <Box component="span" sx={{ color: chrome.inkFaint }}> · </Box>
+            <Box component="span" data-testid="held-count" sx={{ color: chrome.redText }}>
+              {heldCount} held
+            </Box>
+          </Typography>
+          <ControlHelpButton control="review-queue" color={chrome.inkMuted} />
+        </Stack>
 
         <Typography sx={{ mt: 0.5, fontSize: 10.5, color: chrome.inkFaint, lineHeight: 1.4 }}>
           {canControl ? REVIEW_HINT_CONTROLLER : REVIEW_HINT_READ_ONLY}

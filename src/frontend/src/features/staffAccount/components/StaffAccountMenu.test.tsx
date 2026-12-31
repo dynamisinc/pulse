@@ -72,6 +72,16 @@ beforeEach(() => {
 })
 
 describe('StaffAccountMenu', () => {
+  it('brings back the closed welcome cards, and says so (#964)', async () => {
+    window.localStorage.setItem('pulse:dismissed:welcome:planner', '1')
+    const user = userEvent.setup()
+    renderMenu()
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Jane Doe' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Show tips again' }))
+    expect(window.localStorage.getItem('pulse:dismissed:welcome:planner')).toBeNull()
+    expect(await screen.findByText('The welcome tips will show again on your first page.')).toBeInTheDocument()
+  })
+
   it('opens the user guide in a new tab, says so, and works with the keyboard', async () => {
     setStubSession({ role: 'evaluator', isLead: false })
     const user = userEvent.setup()

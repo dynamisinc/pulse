@@ -84,6 +84,7 @@ import {
   faTriangleExclamation,
   faWandMagicSparkles,
 } from '@fortawesome/free-solid-svg-icons'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import { useExerciseContext } from '@/core/exerciseContext'
 import {
   CobraDeleteButton,
@@ -394,6 +395,7 @@ function DayWordPanelBody({ collapseWhenSet }: { readonly collapseWhenSet: boole
       >
         Today's word
       </Typography>
+      <ControlHelpButton control="day-word" />
     </Box>
   )
 

@@ -33,13 +33,13 @@ export const HELP_GLOSSARY = {
 
 export type HelpTerm = keyof typeof HELP_GLOSSARY
 
-export interface PageHelp {
-  /** One sentence: what the page is for. */
+export interface HelpText {
+  /** One sentence: what the page or control is for. */
   summary: string
   /** Two or three sentences: what you do here. */
   details: string
   terms?: readonly HelpTerm[]
-  /** What this page means for one role, shown only to that role. */
+  /** What it means for one role, shown only to that role. */
   roleTips?: Partial<Record<StaffSurfaceRole, string>>
   /** The guide file and heading, for example `planner-guide.md#people-directory`; absent when it has none yet. */
   guide?: string
@@ -48,7 +48,7 @@ export interface PageHelp {
 const VIEW_ONLY = 'You can read everything here. The controls that change the exercise are not shown to evaluators.'
 
 /** Page help by staff route id. */
-export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
+export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
   'exercise-management': {
     summary: 'Every exercise your organization owns.',
     details:
@@ -193,5 +193,69 @@ export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
   },
 }
 
-/** The address of a {@link PageHelp.guide} reference. */
+const EVALUATOR_SEES = 'You can see the current setting, but not change it. This console is view only for you.'
+
+/** Help on single controls (#962), by an id of its own. */
+export const CONTROL_HELP = {
+  autonomy: {
+    title: 'Autonomy',
+    summary: 'How much the AI engine may do without a person.',
+    details:
+      'With Suggest, every draft waits for a controller. With Delayed-auto, each draft shows a countdown, and is ' +
+      'held for you when it ends. It posts by itself only while Swamped mode is on.',
+    terms: ['Review queue', 'Lead controller'],
+    roleTips: {
+      controller: 'Any controller can lower it. Only the lead controller can raise it.',
+      planner: 'You can see the current setting. Only controllers change it.',
+      evaluator: EVALUATOR_SEES,
+    },
+    guide: 'controller-guide.md#autonomy-suggest-and-delayed-auto',
+  },
+  'review-queue': {
+    title: 'Review queue',
+    summary: 'AI drafts waiting for a decision. Players see none of them yet.',
+    details:
+      'Approve publishes a draft under its persona. Veto discards it. Edit lets you rewrite it first. Re-roll asks ' +
+      'for another one. A draft whose countdown ends is held for you, unless Swamped mode is on.',
+    terms: ['Persona'],
+    roleTips: {
+      controller: 'Any controller can decide on any draft.',
+      planner: 'You can read the drafts. Only controllers decide on them.',
+      evaluator: 'You can read the drafts, but not decide on them. This console is view only for you.',
+    },
+    guide: 'controller-guide.md#the-review-queue',
+  },
+  'pause-tiers': {
+    title: 'Pause tiers',
+    summary: 'Three levels of hold, from the lightest to a full stop.',
+    details:
+      'Pause injects suspends bursts, and you can still fire by hand. Pause engine stops new AI drafts. Players ' +
+      'notice neither. Freeze world stops injects, white noise, new AI drafts and the scenario clock, and players ' +
+      'see a holding page. Posting as a persona and approving a draft still publish.',
+    terms: ['Inject', 'AI engine', 'Scenario time'],
+    guide: 'controller-guide.md#the-three-tiers',
+  },
+  escalation: {
+    title: 'Escalation',
+    summary: 'How intense the storyline is now, and how intense you want it to get.',
+    details:
+      'Set a target on the track, and the AI engine moves the storyline toward it while the storyline is escalating ' +
+      'or at its peak. It does not jump there.',
+    terms: ['AI engine'],
+    guide: 'controller-guide.md#steering-a-storyline',
+  },
+  'day-word': {
+    title: 'Today’s word',
+    summary: 'One word that lets every player sign in for one day.',
+    details:
+      'Players type it with their own sign-in name. Pulse shows a new word once only, so write it down. Changing it ' +
+      'signs nobody out. Observers use the view-only code instead, which Dynamis support sets up.',
+    terms: ['Personal link', 'View-only code'],
+    guide: 'planner-guide.md#setting-todays-word',
+  },
+} as const satisfies Record<string, HelpText & { title: string }>
+
+export type HelpControlId = keyof typeof CONTROL_HELP
+
+/** The address of a {@link HelpText.guide} reference. */
 export const guideUrl = (reference: string) => `${GUIDE_URL}/${reference}`
