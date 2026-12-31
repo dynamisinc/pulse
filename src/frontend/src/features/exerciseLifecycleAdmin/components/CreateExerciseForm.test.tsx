@@ -377,3 +377,40 @@ describe('CreateExerciseForm — the web address (#679)', () => {
     expect(nameField()).toHaveAttribute('aria-invalid', 'false')
   })
 })
+
+describe('CreateExerciseForm: the name participants see', () => {
+  const participantNameField = () =>
+    screen.getByTestId<HTMLInputElement>('create-exercise-participant-name')
+
+  it('sends it when typed, and clears it after creating', async () => {
+    const user = userEvent.setup()
+    mockCreate.mockResolvedValue(CREATED)
+    renderForm()
+
+    await user.type(nameField(), 'Flood')
+    await user.type(participantNameField(), 'Harbor Exercise')
+    await user.click(screen.getByTestId('create-exercise-submit'))
+
+    await waitFor(() => { expect(participantNameField().value).toBe('') })
+    expect(mockCreate.mock.calls[0]?.[0]).toEqual({
+      name: 'Flood', hostname: '', participantName: 'Harbor Exercise',
+    })
+  })
+
+  it('puts a refused one on its own field, and moves focus there', async () => {
+    const user = userEvent.setup()
+    mockCreate.mockRejectedValue(new OrgExerciseError('bad', {
+      status: 400, serverMessage: 'participantName must be at most 80 characters.',
+    }))
+    renderForm()
+
+    await user.type(nameField(), 'Flood')
+    await user.type(participantNameField(), 'Harbor')
+    await user.click(screen.getByTestId('create-exercise-submit'))
+
+    expect(await screen.findByText('The name participants see must be at most 80 characters.'))
+      .toBeInTheDocument()
+    expect(participantNameField()).toHaveFocus()
+    expect(nameField()).toHaveAttribute('aria-invalid', 'false')
+  })
+})
