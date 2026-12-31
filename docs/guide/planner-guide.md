@@ -198,6 +198,7 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 | The staff team, settings, branding and the Cadence connection | Stories written during the run, corrections and alerts |
 | Personas, opening posts and staff media | Pictures participants uploaded, unless something kept still shows them |
 | The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
+| | Evaluators' notes on the run. **Reset the exercise?** shows how many, never what they say or who wrote them |
 
 Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
 down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story

@@ -28,7 +28,7 @@ popover, `annoFlyOpen` flyout).
 | # | Story | Requirement(s) | Design | Status | Issue |
 |---|---|---|---|---|---|
 | 01 | Live storyline board | EVL-022, NFR-001 | D6-001 (+ D5-019 heritage) | In Progress: mock UI only | — |
-| 02 | Live annotation capture (≤10s) | EVL-020 | D6-003 | In Progress: live-data slice (notes on the live timeline) in review | #235 |
+| 02 | Live annotation capture (≤10s) | EVL-020 | D6-003 | Complete (live-data slice: notes on the live timeline), 31 Dec 2026 | #235 |
 | 03 | Annotation push to Cadence | EVL-021 | D6-003 | In Progress: mock buttons only | — |
 
 **Status (24 Dec 2026).** A mock UI exists for all three (`StorylineBoard`, `LiveStream`,
@@ -38,6 +38,9 @@ browser state and are lost on reload; "push to Cadence" only flips a local flag.
 **Update (30 Dec 2026).** For the 12 Jan 2027 demo, story 02 is building a narrow live-data slice:
 evaluators add and view notes on the live Timeline. Nothing else here changes; stories 01 and 03
 stay mock only.
+
+**Update (31 Dec 2026).** The story 02 slice is merged: #1124 (backend and migration), #1147
+(frontend, carrying #1125) and #1149 (copies leave notes behind, resets clear them).
 
 ## Dependencies
 `evaluation-timeline` (tile-click → Timeline pre-filter deep link; the live stream shares its row

@@ -44,8 +44,8 @@ public sealed class ExerciseResetEndpointTests
         var exercise = await ExerciseDuplicateEndpointTests.SeedAsync(_fixture, world, store);
         var run = await SeedRunAsync(exercise.Id);
         var neighbour = await SeedNeighbourAsync(world);
-        await SeedEvaluatorNotesAsync(exercise.Id, archivedToo: true);
-        await SeedEvaluatorNotesAsync(neighbour, archivedToo: false);
+        await SeedEvaluatorNotesAsync(exercise.Id, onPost: "During the run", archivedToo: true);
+        await SeedEvaluatorNotesAsync(neighbour, onPost: "Theirs", archivedToo: false);
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = ExerciseDuplicateEndpointTests.WithStore(factory, store);
         using var client = OrgAdminTestWorld.CreateClient(host, world.Token);
@@ -69,6 +69,7 @@ public sealed class ExerciseResetEndpointTests
         removed.GetProperty("files").GetInt32().Should().Be(1);
         removed.GetProperty("repliesToFix").GetInt32().Should().Be(1);
         removed.GetProperty("participantsKept").GetInt32().Should().Be(1);
+        removed.GetProperty("evaluatorNotes").GetInt32().Should().Be(2, "the notes evaluators see; the archived one goes unseen");
 
         await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id });
         var after = await db.Exercises.SingleAsync(e => e.Id == exercise.Id);
@@ -392,10 +393,10 @@ public sealed class ExerciseResetEndpointTests
     };
 
     /// <summary>An evaluator's notes on the run: one on a moment, one on a post, and optionally one archived.</summary>
-    private async Task SeedEvaluatorNotesAsync(Guid exerciseId, bool archivedToo)
+    private async Task SeedEvaluatorNotesAsync(Guid exerciseId, string onPost, bool archivedToo)
     {
         await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exerciseId });
-        var post = await db.Posts.FirstAsync();
+        var post = await db.Posts.SingleAsync(p => p.Body == onPost);
         EvaluatorNote NewNote(string anchorKind, Guid? anchorPostId, DateTimeOffset? deletedAt = null) => new()
         {
             Id = Guid.NewGuid(),

@@ -1,6 +1,6 @@
 # Story: Live annotation capture — evaluator notes on the live timeline
 
-**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Progress: live-data slice in review
+**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Complete (live-data slice): merged 31 Dec 2026 in #1124 (backend), #1147 (frontend, carrying #1125) and #1149 (copy and reset)
 **Requirements:** EVL-020 (partial), COR-013, COR-053, XC-001, XC-002, NFR-001, NFR-004  ·  **Design decisions:** D6-003  ·  **Issue:** #235
 
 ## Context
@@ -17,6 +17,9 @@ string and are lost on reload.
 **This slice (approved scope).** An evaluator picks a post or a moment on the live Timeline tab,
 writes a short note, and sees it on the timeline with author and scenario time. **Adding and viewing
 only.** A mistaken note cannot be edited or deleted; it stays visible until the demo reset archives it.
+The admin **Reset** (exercise-build-golive/07, #580) hard-deletes the exercise's notes, archived ones
+included, as records of the run (Tom, 31 Dec 2026). Its preview counts them for the planner or org admin,
+a number only, never the text or author.
 
 EVL-020 is covered only in part: a post (or reply) or a moment can be noted, not an article, alert
 or inject, and only from the Timeline.
@@ -27,7 +30,7 @@ or inject, and only from the Timeline.
 ### Table `EvaluatorNotes`
 Implements `IExerciseScoped` (central exercise filter) and `ISoftDeletable`
 (`src/Pulse.WebApi/Data/ISoftDeletable.cs`). The soft delete exists only so the demo reset can
-archive notes; there is no UI or API delete.
+archive notes; there is no UI or API delete. The admin Reset removes notes outright instead (above).
 
 | Column | Type | Rule |
 |---|---|---|
@@ -97,57 +100,57 @@ nothing. Evaluators otherwise stay read-only: writing notes is their only write.
 ## Acceptance Criteria
 
 ### Backend
-- [ ] **B1 Create.** Given an evaluator enrolled on the resolved exercise, when they POST a valid
+- [x] **B1 Create.** Given an evaluator enrolled on the resolved exercise, when they POST a valid
       post or moment note, then the response is 201 with the note and exactly one `EvaluatorNotes`
       row exists; a taken-down post can be noted; an omitted `category` stores `observation`.
-- [ ] **B2 Server stamping.** Given a request that also supplies author, exercise or time fields,
+- [x] **B2 Server stamping.** Given a request that also supplies author, exercise or time fields,
       when it is saved, then those values are ignored: author is the signed-in staff user, exercise
       comes from `IExerciseContext`, created times come from the server, and the anchor time is the
       post's scenario time (post) or the current scenario time (moment), including while the clock is
       frozen (COR-053). With no running clock the exercise's stored scenario time is used, else the
       server time, and the row is `preStart` per story 05.
-- [ ] **B3 Validation.** Given an empty or whitespace-only body (or one with no visible character
+- [x] **B3 Validation.** Given an empty or whitespace-only body (or one with no visible character
       once whitespace and Unicode format characters such as U+200B and U+FEFF are set aside), a body
       over 500 characters after trimming, a request body over 16 KiB (413), a control character other than newline (CRLF is first normalised to newline and each
       tab to one space), an
       unknown category or anchor kind, a post anchor with no post id, or a moment anchor with one,
       then 400 (413 for the oversized request). Given a post id that does not exist or belongs to another exercise, then the same
       404 for both. In every case no row is written.
-- [ ] **B4 Role gate.** Given an enrolled evaluator, then 201. Given a controller, planner, PIO,
+- [x] **B4 Role gate.** Given an enrolled evaluator, then 201. Given a controller, planner, PIO,
       participant or shared read-only session, or staff with no live enrollment here, then 403; no
       session or an org-scope staff session, 401. No refusal writes a row or returns note data.
       Responses are `no-store`. No route updates or deletes a note.
-- [ ] **B5 Timeline rows.** Given notes exist, when an evaluator reads the timeline, then every
+- [x] **B5 Timeline rows.** Given notes exist, when an evaluator reads the timeline, then every
       evaluator's notes on this exercise appear as `note` rows with the fields above, merged in story
       05's order, filtered as above, and paged with `nextBefore` so each row is returned exactly once;
       archived notes (`DeletedAt` set) do not appear.
-- [ ] **B6 Exercise isolation (XC-001/002, COR-001/002/007).** Given exercises A and B with notes,
+- [x] **B6 Exercise isolation (XC-001/002, COR-001/002/007).** Given exercises A and B with notes,
       when B's evaluator reads with any parameters (including a cursor from A), then no note, author,
       excerpt or id from A appears; anchor and author lookups are bounded to this exercise and its
       organization. The standing isolation suite is extended.
-- [ ] **B7 No leakage.** Given notes exist, then nothing about them appears in participant feeds or
+- [x] **B7 No leakage.** Given notes exist, then nothing about them appears in participant feeds or
       threads, any participant endpoint, `PostRemoved` or any other SignalR payload, any telemetry
       event or any participant-visible export; the timeline read by a controller is the same as with
       no notes (including `q` and paging), and read by a participant is 403.
 
 ### Frontend
-- [ ] **F1 Capture.** Given an evaluator on the live Timeline, when they use a row's ⚑, the toolbar
+- [x] **F1 Capture.** Given an evaluator on the live Timeline, when they use a row's ⚑, the toolbar
       button, or B with focus in a row, then one popover opens (not a modal) naming its anchor, with
       an empty, focused note field and `observation` selected; no other role sees these controls.
-- [ ] **F2 Save and cancel.** Given the popover, when Enter is pressed (or Save), then the note is
+- [x] **F2 Save and cancel.** Given the popover, when Enter is pressed (or Save), then the note is
       saved once; Esc (or Cancel) closes it with no request. An empty note cannot be saved, and a
       failed save keeps the popover and its text with a readable error. Open, type, categorise and
       save takes 10 seconds or less (D6-003; manual check).
-- [ ] **F3 Appears.** Given a successful save, then the note row appears at once without being held
+- [x] **F3 Appears.** Given a successful save, then the note row appears at once without being held
       behind "N new", survives the next poll without duplicating, and "Note saved" is announced even
       when the current filters hide the row.
-- [ ] **F4 Note row.** Given a note row, then it shows NOTE, the category as a word (not colour
+- [x] **F4 Note row.** Given a note row, then it shows NOTE, the category as a word (not colour
       alone), the author, scenario time in the exercise zone as the primary time, wall time secondary
       and labelled "Wall", the body, and for a post anchor "About: <post author> · <time>"
       (COR-053, NFR-001).
-- [ ] **F5 Plain text (NFR-004).** Given a body containing HTML or script, then it renders as literal
+- [x] **F5 Plain text (NFR-004).** Given a body containing HTML or script, then it renders as literal
       text in the note row and nothing executes.
-- [ ] **F6 Keyboard and screen reader (NFR-001).** Given keyboard only, then the whole path works;
+- [x] **F6 Keyboard and screen reader (NFR-001).** Given keyboard only, then the whole path works;
       controls have accessible names (each row's ⚑ is distinguishable), the selected category is
       exposed as state and in text, and focus returns to the opening control on save or cancel. The
       shortcuts never fire while typing elsewhere (open questions 6, 7, 9).
@@ -175,11 +178,10 @@ Staff world (COBRA, `@/theme/styledComponents`), desktop-first. See `implementat
 ## Dependencies
 - `evaluation-timeline` 05, 06 and 07 (all Complete).
 - Product-owner sign-off on the migration and the open questions: approved by Tom, 30 Dec 2026.
-- **Demo reset (owned by another session; no edits planned here).** `scripts/uat/Clear-DemoContent.ps1`,
-  `scripts/uat/Invoke-DemoReset.ps1` and `scripts/prod/Invoke-DemoReset.ps1` must archive this
-  exercise's notes created before `-Before` (by `CreatedWallClock`) by setting `DeletedAt`, restore
-  them by stamp, and report 0 if the table is missing, as they already do for `DmMessages`. Until then
-  rehearsal notes survive a reset, and can sort above new ones once the scenario clock restarts.
+- **Demo reset: done in #1106 (another session).** `scripts/uat/Clear-DemoContent.ps1`,
+  `scripts/uat/Invoke-DemoReset.ps1` and `scripts/prod/Invoke-DemoReset.ps1` archive this exercise's
+  notes created before `-Before` (by `CreatedWallClock`) by setting `DeletedAt`, restore them by stamp,
+  and report 0 if the table is missing, as they do for `DmMessages`.
 
 ## Linked tests
 Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):

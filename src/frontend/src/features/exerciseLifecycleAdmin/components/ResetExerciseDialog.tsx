@@ -48,8 +48,9 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 function removedText(removed: ExerciseResetSummary): string {
   return `${count(removed.posts, 'post', 'posts')}, `
     + `${count(removed.messages, 'direct message', 'direct messages')}, `
-    + `${count(removed.stories, 'story', 'stories')} and `
-    + `${count(removed.files, 'participant upload', 'participant uploads')}`
+    + `${count(removed.stories, 'story', 'stories')}, `
+    + `${count(removed.files, 'participant upload', 'participant uploads')} and `
+    + `${count(removed.evaluatorNotes, 'evaluator note', 'evaluator notes')}`
 }
 
 function reasonText(error: OrgExerciseError): string {

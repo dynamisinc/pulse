@@ -109,6 +109,11 @@ export interface ExerciseResetSummary {
   /** Run sheet replies to a post of the run, now ordinary posts. */
   readonly repliesToFix: number
   readonly participantsKept: number
+  /**
+   * Evaluators' notes on the run. Only the number: the planners and org admins who reset never
+   * see a note's text or author.
+   */
+  readonly evaluatorNotes: number
 }
 
 /** The body of `GET` and `POST /api/org/exercises/{id}/reset`. */
