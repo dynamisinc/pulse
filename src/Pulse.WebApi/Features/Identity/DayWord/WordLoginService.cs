@@ -221,10 +221,12 @@ public sealed class WordLoginService
             .Include(a => a.Enrollment)
             .FirstOrDefaultAsync(a => a.ExerciseId == exerciseId && a.Username == signInName, cancellationToken);
 
-        // 6. Everything must hold: today's word, an exercise whose lifecycle accepts participant reads (one rule for all,
+        // 6. Everything must hold: today's word, an exercise that allows the day word (identity-auth-roles/22),
+        //    an exercise whose lifecycle accepts participant reads (one rule for all,
         //    2026-10-19: Staged / Live / Paused / Completed; an unknown status fails closed), and an enabled
         //    participant-world account of that name.
         if (!wordMatches
+            || !facts.SignInMethods.HasFlag(ExerciseSignInMethods.DayWord)
             || !ExerciseLifecycleStates.IsParticipantSignInAllowed(facts.Status)
             || account is null
             || account.DisabledAt is not null

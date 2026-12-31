@@ -135,6 +135,7 @@ import {
   type JoinFailure,
 } from '../services/joinService'
 import type { LoginEnvelope } from '../services/participantSignInService'
+import { useParticipantSignInMethods } from '../services/signInMethodsService'
 import styles from './JoinPage.module.css'
 
 /**
@@ -153,6 +154,8 @@ interface RegionSpec {
   readonly role: 'status' | 'alert'
   readonly icon: IconDefinition
   readonly text: string
+  /** Used where the exercise does not accept today's word (#577). */
+  readonly textWithoutWord?: string
   readonly tone: 'status' | 'notice' | 'alert'
   readonly spin?: boolean
 }
@@ -170,6 +173,7 @@ const REGIONS: Record<JoinView, RegionSpec> = {
     icon: faCircleInfo,
     text: 'To sign in, tap your link again or scan your card. '
       + "You can also sign in with today's word.",
+    textWithoutWord: 'To sign in, tap your link again or scan your card.',
     tone: 'notice',
   },
   // ONE generic message for a refused link: never wrong vs revoked vs replaced.
@@ -178,6 +182,7 @@ const REGIONS: Record<JoinView, RegionSpec> = {
     icon: faTriangleExclamation,
     text: "This link isn't working any more. Ask your controller for a new one, "
       + "or sign in with today's word.",
+    textWithoutWord: "This link isn't working any more. Ask your controller for a new one.",
     tone: 'alert',
   },
   'rate-limited': {
@@ -230,6 +235,7 @@ export function JoinPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const exerciseName = useResolvedExerciseName()
+  const { dayWord } = useParticipantSignInMethods()
 
   // The credential, in memory only. Seeded once from the route; emptied on success.
   const tokenRef = useRef<string | null>(routeToken ? routeToken : null)
@@ -293,6 +299,7 @@ export function JoinPage() {
   }, [view])
 
   const region = REGIONS[view]
+  const text = dayWord ? region.text : (region.textWithoutWord ?? region.text)
 
   return (
     <main className={styles.page}>
@@ -317,7 +324,7 @@ export function JoinPage() {
             aria-hidden
             className={`${styles.regionIcon} ${region.spin ? styles.spinner : ''}`}
           />
-          <p className={styles.message}>{region.text}</p>
+          <p className={styles.message}>{text}</p>
         </div>
 
         {view === 'unreachable' ? (

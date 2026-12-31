@@ -198,6 +198,10 @@ import {
   isUnauthorizedSignInError,
   type LoginEnvelope,
 } from '../services/participantSignInService'
+import {
+  useParticipantSignInMethods,
+  type ParticipantSignInMethods,
+} from '../services/signInMethodsService'
 import { useKeepSubmitVisible } from '../hooks/useKeepSubmitVisible'
 import styles from './ParticipantSignInPage.module.css'
 
@@ -208,7 +212,7 @@ interface SignInMethod {
   readonly label: string
 }
 
-/** The three methods, in display order. `word` is the default (first). */
+/** The methods of the browser page, in display order. `word` is the default (first). */
 const SIGN_IN_METHODS: readonly SignInMethod[] = [
   { mode: 'word', label: "Today's word" },
   { mode: 'named', label: 'Password' },
@@ -221,6 +225,27 @@ const STANDALONE_SIGN_IN_METHODS: readonly SignInMethod[] = [
   ...SIGN_IN_METHODS,
 ]
 
+/**
+ * The forms to offer (#577): a method the exercise has switched off is left out. The view-only
+ * code is a separate switch and always shows. In a browser the link form normally stays away,
+ * because opening the link is enough, but where links are the only way in for participants the
+ * page would otherwise offer them nothing.
+ */
+function visibleMethods(
+  allowed: ParticipantSignInMethods,
+  standalone: boolean,
+): readonly SignInMethod[] {
+  const linkOnly = allowed.personalLink && !allowed.dayWord && !allowed.password
+  const shown: Record<SignInMode, boolean> = {
+    link: allowed.personalLink,
+    word: allowed.dayWord,
+    named: allowed.password,
+    shared: true,
+  }
+  return (standalone || linkOnly ? STANDALONE_SIGN_IN_METHODS : SIGN_IN_METHODS)
+    .filter(method => shown[method.mode])
+}
+
 const WORD_UNAUTHORIZED_MESSAGE =
   "That name or word wasn't recognized. Check today's word with your controller."
 const RATE_LIMITED_MESSAGE = 'Too many tries. Wait a minute and try again.'
@@ -231,6 +256,8 @@ const LINK_NOT_A_LINK_MESSAGE =
   "That doesn't look like a sign-in link. Paste the whole link from your invitation."
 const LINK_UNAUTHORIZED_MESSAGE =
   "That link wasn't recognized. Check you copied all of it, or sign in with today's word."
+const LINK_UNAUTHORIZED_NO_WORD_MESSAGE =
+  "That link wasn't recognized. Check you copied all of it, or ask your controller for a new one."
 
 /** Where focus goes once a request settles (see the module header's FOCUS note). */
 type FocusTarget = 'word' | 'word-submit' | 'link' | 'link-submit'
@@ -269,9 +296,12 @@ export function ParticipantSignInPage() {
   const exerciseName = useResolvedExerciseName()
   // Read once: a page does not switch between browser tab and home-screen app.
   const [standalone] = useState(() => isStandalone())
-  const methods = standalone ? STANDALONE_SIGN_IN_METHODS : SIGN_IN_METHODS
+  const allowed = useParticipantSignInMethods()
+  const methods = visibleMethods(allowed, standalone)
 
-  const [mode, setMode] = useState<SignInMode>(standalone ? 'link' : 'word')
+  const [chosenMode, setMode] = useState<SignInMode | null>(null)
+  // The first form shown, until the person picks another (and again if theirs is switched off).
+  const mode = (methods.find(method => method.mode === chosenMode) ?? methods[0])?.mode ?? 'shared'
   const [pastedLink, setPastedLink] = useState('')
   const [signInName, setSignInName] = useState('')
   const [word, setWord] = useState('')
@@ -375,7 +405,10 @@ export function ParticipantSignInPage() {
     } catch (caught) {
       const failure = classifyJoinFailure(caught)
       if (failure === 'link-invalid') {
-        setError({ mode: 'link', message: LINK_UNAUTHORIZED_MESSAGE })
+        setError({
+          mode: 'link',
+          message: allowed.dayWord ? LINK_UNAUTHORIZED_MESSAGE : LINK_UNAUTHORIZED_NO_WORD_MESSAGE,
+        })
         setPastedLink('')
         focusAfterSubmitRef.current = 'link'
       } else {
@@ -450,7 +483,7 @@ export function ParticipantSignInPage() {
         </h1>
 
         <div
-          className={standalone ? `${styles.toggleGroup} ${styles.toggleGroupFour}` : styles.toggleGroup}
+          className={methods.length > 3 ? `${styles.toggleGroup} ${styles.toggleGroupFour}` : styles.toggleGroup}
           role="group"
           aria-label="Sign-in method"
         >

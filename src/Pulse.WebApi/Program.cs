@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Chrome;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
+using Pulse.WebApi.Features.ExerciseConfiguration.SignInMethods;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Credentials;    // #576
@@ -149,6 +150,7 @@ builder.Services.AddExerciseConfiguration();
 // ExerciseConfiguration/CompositionRootWiringTests.
 builder.Services.AddComplianceChromeConfig();   // story 02 — per-exercise COR-031 chrome + the NFR-008 guard
 builder.Services.AddPracticeMode();             // story 04 — COR-033 practice flag + IEvaluationEligibility
+builder.Services.AddSignInMethods();            // identity-auth-roles 22 — per-exercise participant sign-in methods
 builder.Services.AddExerciseLifecycle();        // story 03 — COR-032 state machine + shell/overlay projections
 // ⚠ The order-independence note above stops being true one line further down: world-steering #351
 // (AddPauseParticipantOverlay, below) Replace()s the SAME IOverlayStateProjection this line does, to decorate
@@ -539,6 +541,7 @@ app.MapExerciseConfigurationEndpoints();
 // wave 3 only changed what backs them (the Replace()d projections).
 app.MapComplianceChromeEndpoints();     // story 02 — GET/PUT /api/staff/chrome-settings
 app.MapPracticeModeEndpoints();         // story 04 — GET/PUT /api/staff/practice-mode
+app.MapSignInMethodsEndpoints();        // identity-auth-roles 22 — GET/PUT /api/staff/sign-in-methods + the pre-auth read
 app.MapExerciseLifecycleEndpoints();    // story 03 — GET /api/staff/exercise-lifecycle, POST .../transition
 
 // E1 exercise-lifecycle-admin (COR-074/075/076) — the ORGANIZATION-tier staff surface, the endpoint half of

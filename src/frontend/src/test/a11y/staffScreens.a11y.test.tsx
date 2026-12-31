@@ -145,6 +145,17 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('exercise settings: the sign-in methods, with a problem showing', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderStaff(<PlannerWorkspaceRoute />, 'planner')
+    await user.click(await screen.findByTestId('exercise-config-nav-sign-in-methods'))
+    for (const name of ['Personal link', 'Today\u2019s word', 'Password']) {
+      await user.click(await screen.findByRole('checkbox', { name }))
+    }
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
   it('exercise management, and the dialog that deletes an exercise', async () => {
     const user = userEvent.setup()
     renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')

@@ -124,6 +124,11 @@ vi.mock('../services/practiceModeService', async importOriginal => {
   return { ...actual, getPracticeMode: vi.fn(), setPracticeMode: vi.fn() }
 })
 
+vi.mock('../services/signInMethodsService', () => ({
+  getSignInMethods: () => new Promise(() => {}),
+  setSignInMethods: vi.fn(),
+}))
+
 // The Stage control reads the exercise context + lifecycle; it has its own suite.
 vi.mock('../components/StageExerciseControl', () => ({
   StageExerciseControl: () => <div data-testid="stub-stage-control" />,
@@ -157,6 +162,7 @@ const SECTIONS = [
   { id: 'practice', nav: 'Practice / sandbox', heading: 'Practice / sandbox' },
   { id: 'live-ai', nav: 'Live AI', heading: 'Live AI' },
   { id: 'ready-scenarios', nav: 'Ready-made scenarios', heading: 'Ready-made scenarios' },
+  { id: 'sign-in-methods', nav: 'Sign-in methods', heading: 'Sign-in methods' },
   { id: 'accounts', nav: 'Import participant accounts', heading: 'Import participant accounts' },
   { id: 'personas', nav: 'Personas', heading: 'Personas' },
 ] as const

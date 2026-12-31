@@ -126,16 +126,34 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerFact]
-    public async Task SignInMethods_IsAlwaysNotChecked_AndNeverBlocks()
+    public async Task SignInMethods_Blocks_OnlyWhenEveryMethodIsOff_AndParticipantsExist()
     {
-        var exerciseId = await SeedReadyAsync();
+        var withPeople = await SeedReadyAsync();
+        Blocking(await ReadAsync(withPeople), "sign-in-methods").Status.Should().Be(ReadinessItemStatuses.Ok);
 
-        var report = await ReadAsync(exerciseId);
+        await SetSignInMethodsAsync(withPeople, ExerciseSignInMethods.None);
+        var report = await ReadAsync(withPeople);
+        Blocking(report, "sign-in-methods").Status.Should().Be(ReadinessItemStatuses.Open);
+        report.Ready.Should().BeFalse("nobody could sign in");
 
-        var methods = Blocking(report, "sign-in-methods");
-        methods.Status.Should().Be(ReadinessItemStatuses.NotChecked);
-        methods.Detail.Should().Be("Pulse does not check this for you. Try one participant link before you start.");
-        report.Ready.Should().BeTrue("a not-checked item never blocks");
+        var viewOnly = await SeedReadyAsync(accounts: 0);
+        await AddSharedCredentialAsync(viewOnly, enabled: true);
+        await SetSignInMethodsAsync(viewOnly, ExerciseSignInMethods.None);
+        Blocking(await ReadAsync(viewOnly), "sign-in-methods").Status.Should().Be(
+            ReadinessItemStatuses.Ok, "the view-only code is a separate switch and there is no account to sign in");
+    }
+
+    /// <summary>A password or link the exercise does not accept is not a way in (identity-auth-roles/22).</summary>
+    [RequiresDockerTheory]
+    [InlineData(ExerciseSignInMethods.Password, ReadinessItemStatuses.Ok)]
+    [InlineData(ExerciseSignInMethods.PersonalLink, ReadinessItemStatuses.Open)]
+    [InlineData(ExerciseSignInMethods.DayWord, ReadinessItemStatuses.Ok)]
+    public async Task SignInIssued_CountsOnlyWhatTheExerciseAccepts(ExerciseSignInMethods methods, string expected)
+    {
+        var exerciseId = await SeedReadyAsync(); // one account, with a password and no link
+        await SetSignInMethodsAsync(exerciseId, methods);
+
+        Warning(await ReadAsync(exerciseId), "sign-in-issued").Status.Should().Be(expected);
     }
 
     [RequiresDockerFact]
@@ -559,6 +577,13 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     /// <summary>Seeds an exercise where every evaluable item is ok; each flag removes one ingredient.</summary>
+    private async Task SetSignInMethodsAsync(Guid exerciseId, ExerciseSignInMethods methods)
+    {
+        await using var context = _fixture.CreateContext();
+        await context.Exercises.Where(e => e.Id == exerciseId)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, methods));
+    }
+
     private async Task<Guid> SeedReadyAsync(
         bool controller = true,
         bool lead = true,

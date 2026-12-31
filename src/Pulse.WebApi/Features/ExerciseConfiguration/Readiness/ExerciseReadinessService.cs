@@ -166,6 +166,7 @@ public sealed class ExerciseReadinessService
                 e.ComplianceChromeEnabled,
                 e.WatermarkEnabled,
                 e.ParticipantName,
+                e.SignInMethods,
             })
             .FirstOrDefaultAsync(cancellationToken);
         if (exercise is null)
@@ -207,12 +208,18 @@ public sealed class ExerciseReadinessService
             .Select(g => new { Total = g.Count(), Unbound = g.Count(a => a.Unbound) })
             .FirstOrDefaultAsync(cancellationToken);
 
-        var withoutSignIn = await participantAccounts
-            .CountAsync(
-                a => a.CredentialHash == null
-                    && !_dbContext.ParticipantLinks.Any(
-                        l => l.ExerciseId == exerciseId && l.AccountId == a.Id && l.RevokedAt == null),
-                cancellationToken);
+        // A link or password counts only while the exercise accepts it. With neither accepted, the day word is the only
+        // way in and there is nothing to issue to each person.
+        var linksOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink);
+        var passwordsOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.Password);
+        var withoutSignIn = !linksOn && !passwordsOn
+            ? 0
+            : await participantAccounts
+                .CountAsync(
+                    a => !(passwordsOn && a.CredentialHash != null)
+                        && !(linksOn && _dbContext.ParticipantLinks.Any(
+                            l => l.ExerciseId == exerciseId && l.AccountId == a.Id && l.RevokedAt == null)),
+                    cancellationToken);
 
         var viewOnlyCodeOn = await _dbContext.SharedCredentials
             .AsNoTracking()
@@ -280,10 +287,11 @@ public sealed class ExerciseReadinessService
                 "Participants bound to personas",
                 unbound == 0,
                 Counted(unbound, "participant account has no persona.", "participant accounts have no persona.")),
-            NotChecked(
+            Check(
                 "sign-in-methods",
                 "Participant sign-in methods",
-                "Pulse does not check this for you. Try one participant link before you start."),
+                accountCount == 0 || exercise.SignInMethods != ExerciseSignInMethods.None,
+                "Every participant sign-in method is off, so participants cannot sign in. Turn one on under Sign-in methods."),
             ScheduleItem(exercise.ScheduledStartAt, exercise.TimeZone, HasStarted(state)),
             Check(
                 "chrome-valid",
@@ -354,9 +362,6 @@ public sealed class ExerciseReadinessService
         satisfied
             ? new ReadinessItem(id, label, ReadinessItemStatuses.Ok, null)
             : new ReadinessItem(id, label, ReadinessItemStatuses.Open, openDetail);
-
-    private static ReadinessItem NotChecked(string id, string label, string detail) =>
-        new(id, label, ReadinessItemStatuses.NotChecked, detail);
 
     private static string Counted(int count, string singular, string plural) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural)}");

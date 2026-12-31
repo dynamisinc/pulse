@@ -64,6 +64,9 @@ using Microsoft.AspNetCore.Routing;
 ///   (a link goes only to the address itself, and only when a mailer is configured). The participant route takes the
 ///   exercise only from the Host-resolved scope.
 ///   </description></item>
+///   <item><description><c>/api/auth/participant/methods</c> (identity-auth-roles/22) — which of the three participant
+///   sign-in forms the host-resolved exercise allows, so the sign-in page can leave the others out. Three booleans, no
+///   exercise name or id; an unknown host is a bare 404.</description></item>
 ///   <item><description><c>/api/auth/staff/cadence</c> — opens Pulse from Cadence. The one-time code in the body IS the
 ///   credential; every refusal is the same bodyless 401, behind the staff-login rate limiter.</description></item>
 ///   <item><description><c>/api/auth/sso/*</c> — signing in with a work account. The first three make no session and read
@@ -89,7 +92,7 @@ public static class PreAuthAllowlist
 
     /// <summary>
     /// The allowlist, as <c>"{METHOD} {routePattern}"</c> keys matching
-    /// <see cref="RoutePattern.RawText"/>. Exactly twenty-one routes.
+    /// <see cref="RoutePattern.RawText"/>. Every entry is explained above.
     /// </summary>
     public static IReadOnlySet<string> Routes { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -105,6 +108,7 @@ public static class PreAuthAllowlist
         "POST /api/auth/password/reset",
         "POST /api/auth/password/forgot",
         "POST /api/auth/participant/password/forgot",
+        "GET /api/auth/participant/methods",
         "POST /api/auth/shared",
         "POST /api/auth/join",
         "POST /api/auth/word",
