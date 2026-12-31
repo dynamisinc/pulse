@@ -154,12 +154,13 @@ your name.
 
 **Evaluators** land on this same console, in a read-only form, when they sign in. They see a **View only** chip, and
 every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
-([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
-evaluators keep their notes outside Pulse.
+([section 12](#12-after-the-exercise-export-and-report)). Their one write is a note on the evaluator timeline,
+described next.
 
 **The evaluator timeline.** Evaluators and controllers can also open **Evaluator Dashboard** from the surface
-launcher (planners cannot). It is read-only and shows one view, the timeline of the exercise: posts and replies,
-takedowns, published, revised and retracted content, alerts and fired injects, newest first.
+launcher (planners cannot). It shows one view, the timeline of the exercise: posts and replies, takedowns,
+published, revised and retracted content, alerts and fired injects, newest first. It is read-only, except that
+evaluators can add notes.
 
 - The first time on each row is **scenario time**. The smaller line starting **Wall** is the real clock. A row
   marked **PRE-START** happened before the exercise first went live, so its time is not exercise time.
@@ -172,6 +173,18 @@ takedowns, published, revised and retracted content, alerts and fired injects, n
   its own. Reload the page to see it (or use **Load earlier**, if it is older than everything shown).
 - Filter by channel, origin, scenario time range or a search of name, handle and text. Noise is hidden until you
   turn on **Show noise**.
+
+**Evaluator notes.** Only evaluators can add notes, and only evaluators see them, including each other's.
+Controllers see the timeline without them.
+
+- Use the flag (**Add note**) on a post, reply or takedown row, or press <kbd>B</kbd> while focus is in that row.
+  **Add moment note** notes the current moment.
+- Type the note (up to 500 characters), choose **STRENGTH**, **IMPROVEMENT** or **OBSERVATION** (the default)
+  with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
+  <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
+- The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
+- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes. In the channel filter
+  notes count as **SYSTEM / INJECTS**, so choosing only other channels hides them.
 
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
@@ -198,7 +211,7 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
 | ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
-| ☐ | Evaluators know they are view-only and that StartEx/EndEx are controller actions | Briefing |
+| ☐ | Evaluators know they are view-only apart from their own notes, and that StartEx/EndEx are controller actions | Briefing |
 
 > **Note:** For a demo or a rehearsal, your Pulse administrator can also run a readiness check and reset the
 > demo content between runs. Ask them before the first rehearsal of the day.

@@ -15,6 +15,7 @@ import {
   isTakedownCategory,
   type TakedownCategory,
 } from '@/features/controller/services/takedownCategories'
+import { noteFromWire, type TimelineNote } from './notesService'
 import { timelineMockAdapter } from './timelineMock'
 
 export const TIMELINE_URL = '/evaluation/timeline'
@@ -30,6 +31,7 @@ export type TimelineRowKind =
   | 'alert_cleared'
   | 'alert_expired'
   | 'inject_fired'
+  | 'note'
 
 /** `system`: inject firings, and anything whose stored channel the server does not know. */
 export type TimelineRowChannel = 'social' | 'news' | 'press' | 'weather' | 'system'
@@ -46,7 +48,7 @@ export interface TimelineRowFlags {
 }
 
 export interface TimelineRowTarget {
-  type: 'post' | 'contentItem' | 'alert' | 'injectItem'
+  type: 'post' | 'contentItem' | 'alert' | 'injectItem' | 'note'
   id: string
   /** Omitted when there is no parent, or it is outside the exercise. */
   parentId?: string
@@ -75,7 +77,8 @@ export interface TimelineRow {
   /** `null` when the persona or outlet does not resolve in the exercise. */
   actorName: string | null
   personaHandle: string | null
-  origin: TimelineRowOrigin
+  /** `evaluator` on note rows only; it is not an origin filter value (story 02). */
+  origin: TimelineRowOrigin | 'evaluator'
   actingHumanName: string | null
   text: string
   /** A number on `post` and `reply` rows only. */
@@ -84,12 +87,15 @@ export interface TimelineRow {
   target: TimelineRowTarget
   /** On a `takedown` row with a server record only (story 07); absent otherwise. */
   takedownCategory?: TakedownCategory
+  /** On a `note` row only (evaluator-tools story 02); mapped by `notesService`. */
+  note?: TimelineNote
   mock?: TimelineMockExtras
 }
 
-/** A row as received: `takedownCategory` is not trusted until checked. */
-export type TimelineRowWire = Omit<TimelineRow, 'takedownCategory'> & {
+/** A row as received: `takedownCategory` and `note` are not trusted until checked. */
+export type TimelineRowWire = Omit<TimelineRow, 'takedownCategory' | 'note'> & {
   takedownCategory?: unknown
+  note?: unknown
 }
 
 export interface TimelinePage {
@@ -130,7 +136,8 @@ export function timelineParams(query: TimelineQuery, before?: string): Record<st
 }
 
 /** Keeps only a known takedown category; anything else is absent, never shown as text. */
-function fromWire({ takedownCategory, ...row }: TimelineRowWire): TimelineRow {
+function fromWire({ takedownCategory, note, ...rest }: TimelineRowWire): TimelineRow {
+  const row: TimelineRow = rest.kind === 'note' ? { ...rest, note: noteFromWire(note) } : rest
   return isTakedownCategory(takedownCategory) ? { ...row, takedownCategory } : row
 }
 
