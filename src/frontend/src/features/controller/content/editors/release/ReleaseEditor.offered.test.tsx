@@ -14,8 +14,10 @@ import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => true,
+  useCanWriteChannelContent: () => true,
   useCanEditContent: () => true,
   useCanStaffPost: () => true,
   useCanStaffPin: () => true,

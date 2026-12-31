@@ -20,6 +20,7 @@ import {
   faSpinner,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
+import { CHANNEL_CONTENT_WRITERS, useCanWriteChannelContent } from '../access'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 import type { FillerSeedResult } from './types'
 import { useSeedStarterStories } from './usePortalSetup'
@@ -37,6 +38,8 @@ function resultMessage({ created, skipped, published, scheduled }: FillerSeedRes
 
 export function StarterStories() {
   const seed = useSeedStarterStories()
+  // The stories are published news, so they follow the channel content rule, not Portal setup's.
+  const canAdd = useCanWriteChannelContent()
   const section = useRef<HTMLDivElement>(null)
   // Set on the press itself: `isPending` only shows on the next render.
   const running = useRef(false)
@@ -72,16 +75,20 @@ export function StarterStories() {
         instead of one an hour. Safe to press again (it never duplicates or overwrites edits).
         Removed stories are not restored.
       </Box>
-      <CobraSecondaryButton
-        data-testid="starter-add"
-        aria-describedby="portal-starter-help"
-        startIcon={<FontAwesomeIcon icon={faNewspaper} aria-hidden="true" />}
-        disabled={seed.isPending}
-        onClick={add}
-        sx={COARSE_TARGET_SX}
-      >
-        {seed.isPending ? 'Adding stories…' : 'Add starter stories'}
-      </CobraSecondaryButton>
+      {canAdd ? (
+        <CobraSecondaryButton
+          data-testid="starter-add"
+          aria-describedby="portal-starter-help"
+          startIcon={<FontAwesomeIcon icon={faNewspaper} aria-hidden="true" />}
+          disabled={seed.isPending}
+          onClick={add}
+          sx={COARSE_TARGET_SX}
+        >
+          {seed.isPending ? 'Adding stories…' : 'Add starter stories'}
+        </CobraSecondaryButton>
+      ) : (
+        <Box data-testid="starter-view-only" sx={{ fontSize: 14 }}>{CHANNEL_CONTENT_WRITERS}</Box>
+      )}
       <Box role="status" data-testid="starter-result" sx={{ fontSize: 14, fontWeight: 700 }}>
         {seed.isPending ? (
           <>

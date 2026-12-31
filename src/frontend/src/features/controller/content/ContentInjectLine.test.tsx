@@ -16,8 +16,10 @@ import { contentItemIdOf } from './contentItemId'
 import { resetContentMock } from './contentMock'
 import { clearContentInjectAttachForTests, registerContentInjectAttach } from './contentInjectSeam'
 
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => true,
+  useCanWriteChannelContent: () => true,
   useCanEditContent: () => true,
   useCanStaffPost: () => true,
   useCanStaffPin: () => true,

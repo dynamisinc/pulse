@@ -17,7 +17,16 @@ import { resetPortalSetupMock } from './portalSetupMock'
 vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 
-beforeEach(() => resetPortalSetupMock())
+const access = vi.hoisted(() => ({ canAdd: true }))
+vi.mock('../access', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useCanWriteChannelContent: () => access.canAdd,
+}))
+
+beforeEach(() => {
+  access.canAdd = true
+  resetPortalSetupMock()
+})
 afterEach(() => {
   vi.restoreAllMocks()
   onlineManager.setOnline(true)
@@ -44,6 +53,13 @@ async function open() {
 }
 
 describe('starter stories', () => {
+  it('offers no button to a planner once the exercise is staged, and says who can add them', async () => {
+    access.canAdd = false
+    await open()
+    expect(screen.queryByTestId('starter-add')).toBeNull()
+    expect(screen.getByTestId('starter-view-only')).toHaveTextContent(/until the exercise is staged/)
+  })
+
   it('says what the first press added, in a polite live region that was already there', async () => {
     const post = vi.spyOn(api, 'post')
     await open()

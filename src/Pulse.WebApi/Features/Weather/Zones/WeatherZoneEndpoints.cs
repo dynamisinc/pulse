@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.RoleMatrix;
 
 /// <summary>
 /// The weather zone API (weather-source story 02, WX-004) on <c>/api/weather/zones*</c>: the participant zone list and the
@@ -25,8 +26,8 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// <para>
 /// <b>Staff routes.</b> On empty-prefix groups, exactly as <c>OutletEndpoints</c>: every staff route behind the SHIPPED
 /// <see cref="EngineCockpitStaffAuthorizationFilter"/> (no staff session or unresolved scope → <c>401</c>; not assigned to
-/// the exercise → <c>403</c>) and every MUTATION also behind <see cref="EngineCockpitControllerRoleFilter"/> (controllers
-/// only). The staff list (<c>GET /api/weather/zones/staff</c>) is open to any assigned staff role and is not channel-gated,
+/// the exercise → <c>403</c>) and every MUTATION also behind <see cref="ChannelContentRoleFilter"/> (planners in
+/// build, controllers always). The staff list (<c>GET /api/weather/zones/staff</c>) is open to any assigned staff role and is not channel-gated,
 /// so zones can be prepared before the channel is switched on. <c>/staff</c> is GET-only and <c>{id:guid}</c> is
 /// PUT/DELETE-only, so they never collide. <c>GET /api/weather/zones/{id:guid}/usage</c> (the products that would block a
 /// delete, by the guard's exact rule) has the staff list's gate: any assigned staff role, not channel-gated.
@@ -64,15 +65,15 @@ public static class WeatherZoneEndpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>();
 
-        var controllerOnly = staff
+        var writers = staff
             .MapGroup(string.Empty)
-            .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
+            .RequireChannelContentWriter();
 
         staff.MapGet("/api/weather/zones/staff", ListStaffAsync);
         staff.MapGet(UsageRoute, UsageAsync);
-        controllerOnly.MapPost("/api/weather/zones", CreateAsync);
-        controllerOnly.MapPut("/api/weather/zones/{id:guid}", UpdateAsync);
-        controllerOnly.MapDelete("/api/weather/zones/{id:guid}", DeleteAsync);
+        writers.MapPost("/api/weather/zones", CreateAsync);
+        writers.MapPut("/api/weather/zones/{id:guid}", UpdateAsync);
+        writers.MapDelete("/api/weather/zones/{id:guid}", DeleteAsync);
 
         return endpoints;
     }

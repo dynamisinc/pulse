@@ -8,7 +8,7 @@
  * `allowedRoles` mirrors the server: the content READS (list, get, preview) are open to any
  * assigned staff role (`EngineCockpitStaffAuthorizationFilter`); every WRITE is controller-only
  * (`EngineCockpitControllerRoleFilter`). So controllers, evaluators and planners may open the
- * surface; only a controller sees any mutating control (`useCanControl()`).
+ * surface; mutating controls ask `useCanWriteChannelContent()`.
  *
  * The launcher line names only what the surface offers (#936): a channel or Schedule switched out
  * in `core/config/offeredFeatures` is left out of it.

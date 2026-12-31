@@ -15,7 +15,7 @@
  *
  * READ-ONLY (COR-015 parity). A non-controller (evaluator, planner: the server's writes are
  * controller-only) sees the list and the preview and NO mutating control: no New group, no Edit,
- * no editor at all (absent, not disabled). The gate is the console's one (`useCanControl()`); it
+ * no editor at all (absent, not disabled). The gate is `useCanWriteChannelContent()`; it
  * hides controls and authorizes nothing, the server enforces every write.
  *
  * `initialPreviewId` opens a preview on arrival (the run sheet's Preview link: `?preview={id}`).
@@ -34,7 +34,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent 
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faKeyboard, faPlus } from '@fortawesome/free-solid-svg-icons'
-import { useCanControl } from '../access'
+import { CHANNEL_CONTENT_WRITERS, useCanWriteChannelContent } from '../access'
 import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useInjectAssignees } from '../runSheet/useInjectAssignees'
 import { ContentButton } from './ContentButton'
@@ -88,7 +88,7 @@ export function ContentAuthoringShell({
   initialItemId = null,
   initialNewDraft = null,
 }: ContentAuthoringShellProps) {
-  const canControl = useCanControl()
+  const canControl = useCanWriteChannelContent()
   const [filters, setFilters] = useState<ContentListFilters>(EMPTY_FILTERS)
   const [view, setView] = useState<View>(() => (
     canControl && !initialItemId && initialNewDraft !== null && initialNewDraft !== 'invalid'
@@ -176,7 +176,7 @@ export function ContentAuthoringShell({
             <FontAwesomeIcon icon={faEye} aria-hidden="true" />
             View only
             <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
-              . Only a controller can change channel content.
+              {`. ${CHANNEL_CONTENT_WRITERS}`}
             </Box>
           </Box>
         ) : null}

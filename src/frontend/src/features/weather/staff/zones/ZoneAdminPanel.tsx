@@ -40,7 +40,10 @@ import {
   faStar,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons'
-import { useCanControl } from '@/features/controller/access/useCanControl'
+import {
+  CHANNEL_CONTENT_WRITERS,
+  useCanWriteChannelContent,
+} from '@/features/controller/access/useCanControl'
 import { ContentButton } from '@/features/controller/content/ContentButton'
 import { ZoneDeleteDialog } from './ZoneDeleteDialog'
 import { ZoneFormDialog } from './ZoneFormDialog'
@@ -64,7 +67,7 @@ type Dialog =
 type FocusTarget = { slug: string; action: 'up' | 'down' | 'edit' } | { heading: true }
 
 export function ZoneAdminPanel() {
-  const canMutate = useCanControl()
+  const canMutate = useCanWriteChannelContent()
   const list = useZoneAdminList()
   const admin = useZoneAdmin()
   const root = useRef<HTMLElement | null>(null)
@@ -189,7 +192,7 @@ export function ZoneAdminPanel() {
       </Box>
       {!canMutate ? (
         <Box data-testid="zone-admin-readonly" sx={{ fontSize: 13, color: 'text.secondary' }}>
-          You can see the zones but only a controller can change them.
+          {`View only. ${CHANNEL_CONTENT_WRITERS}`}
         </Box>
       ) : null}
 

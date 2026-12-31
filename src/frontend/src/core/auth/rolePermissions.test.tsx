@@ -68,7 +68,7 @@ describe('can() - role-only actions, every role', () => {
     for (const [action] of ROLE_ONLY) {
       expect(can(action, { role: 'evaluator', isLead: true })).toBe(false)
     }
-    for (const action of ['staffPost', 'staffFollow', 'staffPin', 'raiseAutonomy'] as const) {
+    for (const action of ['staffPost', 'staffFollow', 'staffPin', 'channelContent', 'raiseAutonomy'] as const) {
       expect(can(action, { role: 'evaluator', isLead: true, exerciseStatus: 'build' })).toBe(false)
     }
   })
@@ -104,7 +104,7 @@ describe('can() - raising needs the lead controller (raise-only, Option A)', () 
 })
 
 describe('can() - legacy `scheduled` is build (SG-004, the server maps it)', () => {
-  for (const action of ['staffPost', 'staffFollow', 'staffPin'] as const) {
+  for (const action of ['staffPost', 'staffFollow', 'staffPin', 'channelContent'] as const) {
     it(`${action}: a planner may in scheduled, and still not in active`, () => {
       expect(can(action, { role: 'planner', exerciseStatus: 'scheduled' })).toBe(true)
       expect(can(action, { role: 'planner', exerciseStatus: 'active' })).toBe(false)
@@ -113,7 +113,7 @@ describe('can() - legacy `scheduled` is build (SG-004, the server maps it)', () 
 })
 
 describe('can() - staff posting, follows and pins: build versus conduct', () => {
-  const actions = ['staffPost', 'staffFollow', 'staffPin'] as const
+  const actions = ['staffPost', 'staffFollow', 'staffPin', 'channelContent'] as const
   for (const action of actions) {
     it(`${action}: planner and controller in build; controller only otherwise`, () => {
       expect(can(action, { role: 'planner', exerciseStatus: 'build' })).toBe(true)

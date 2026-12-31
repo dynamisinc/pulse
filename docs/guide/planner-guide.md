@@ -30,7 +30,8 @@ refuses it and nothing changes.
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume, end or reopen the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
-| Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
+| Write and publish [channel content](#channel-content): outlets, news, weather, zones, Top Stories and [starter stories](#starter-stories), while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
+| The same once the exercise is **staged** or later | Only through a controller enrollment | No | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
@@ -65,6 +66,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Getting players signed in](#getting-players-signed-in)
 - [Managing personal links and access](#managing-personal-links-and-access)
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
+- [Channel content](#channel-content)
 - [Portal setup](#portal-setup), including [starter stories](#starter-stories)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
@@ -1174,10 +1176,29 @@ item if the item has not fired yet. An item that has already fired is left alone
 
 ---
 
+## Channel content
+
+As the planner, you set up what players will find on each channel before the exercise is staged. From
+then on, controllers take over: you can still open every page and read every item, but only they can
+change or publish anything. Controllers can also do all of this during setup.
+
+- **Outlets, news and weather:** open **Channel content** from the screen menu. Write an article, a weather
+  product or a forecast, check it with **Preview as participant**, then publish it, schedule it or add it to
+  the inject queue. If the channel has no outlet yet, the editor offers **Add the standard outlet**.
+- **Weather zones:** open **Weather Zones** first. A watch, warning or advisory needs at least one zone.
+- **Weather timeline:** open **Weather timeline** to see what plays out in each zone, and when.
+- **Top Stories:** pin and order the stories the portal leads with.
+
+What you publish during setup is what players find when you stage the exercise. Drafts and scheduled
+items are kept when you stage, so a controller can finish or change them. The steps for writing weather are in the
+[Controller guide](controller-guide.md#weather-authoring).
+
+---
+
 ## Portal setup
 
 **Portal Setup** is in the screen menu in the top-left corner. It sets the news portal's masthead,
-modules and resources. Planners and controllers can open it.
+modules and resources. Planners and controllers can open it and change those at any time.
 
 ### Starter stories
 
@@ -1197,7 +1218,7 @@ It adds 14 everyday local-news stories:
 Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
 if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
 
-**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+**Add them as your last step before staging,** or ask a controller to add them shortly before StartEx. The 10 scheduled stories fall due one to ten scenario hours after
 you add them, but they are published only while the exercise is live. Any scheduled story whose time
 passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
 about 10 hours of scenario time, the later stories never appear.
@@ -1205,11 +1226,10 @@ about 10 hours of scenario time, the later stories never appear.
 - **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
-  Ask a controller to open **Channel content** from the screen menu, select **New article**, and then
-  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
-  add the outlet.
+  Open **Channel content** from the screen menu, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again.
 
-Planners and controllers can add starter stories. Evaluators cannot.
+You can add starter stories until the exercise is staged. After that, a controller can. Evaluators cannot.
 
 ---
 
@@ -1264,7 +1284,7 @@ Directly under the checklist, while the exercise is still being built, you will 
 
 > **Note:** Once staged,
 > participants can sign in and see the ambient world, and planners can no longer post as personas
-> (controllers still can), so finish your setup first. Staging does not lock your content: you can still
+> or change channel content (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
 >
 > **Known gap:** the confirmation's line about the clock is not always accurate. A controller's **Start
@@ -1287,6 +1307,8 @@ Work through this list the day before the exercise and again on the morning.
 - [ ] **Compliance chrome**: the banners or the watermark (or both) are on, with the right wording.
 - [ ] **Practice / sandbox** matches the event: on for a rehearsal, off for the real exercise.
 - [ ] Organization personas exist, and the lookalike accounts you planned are in place.
+- [ ] **Channel content**: the outlets, weather zones, and the news and weather players should find are in
+  place. You cannot change them after staging.
 - [ ] The run sheet is loaded (from the MSEL or authored in the console), with no failed import rows.
 
 **Players**

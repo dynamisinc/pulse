@@ -46,6 +46,8 @@ export interface HelpText {
 }
 
 const VIEW_ONLY = 'You can read everything here. The controls that change the exercise are not shown to evaluators.'
+const PLANNER_SETUP =
+  'You can make changes here until the exercise is staged. After that, controllers take over.'
 
 /** Page help by staff route id. */
 export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
@@ -98,7 +100,7 @@ export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
       'queue.',
     terms: ['Channel', 'Alert bar', 'Scenario time'],
     roleTips: {
-      planner: 'You can read every item. Only controllers write and publish here.',
+      planner: PLANNER_SETUP,
       evaluator: VIEW_ONLY,
     },
     guide: 'controller-guide.md#weather-authoring',
@@ -140,7 +142,7 @@ export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
     details: 'A watch, warning or advisory needs at least one zone. Players see the zone names.',
     roleTips: {
       controller: 'Add the zones before you write a weather product.',
-      planner: 'You can see the zones. Only controllers change them.',
+      planner: `Add the zones before you write a weather product. ${PLANNER_SETUP}`,
       evaluator: VIEW_ONLY,
     },
     guide: 'controller-guide.md#to-write-a-weather-product',
@@ -151,6 +153,7 @@ export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
       'Items are grouped by zone, earliest first. The Now line is the exercise clock. While it says Clock frozen, ' +
       'scheduled items do not publish.',
     terms: ['Scenario time'],
+    roleTips: { planner: PLANNER_SETUP, evaluator: VIEW_ONLY },
     guide: 'controller-guide.md#weather-timeline',
   },
   'org-people-directory': {
@@ -183,7 +186,7 @@ export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
     summary: 'Which news stories the portal leads with.',
     details: 'Pin a story to keep it in place, or change the order. Players see the change on the portal.',
     terms: ['Channel'],
-    roleTips: { planner: 'You can see the order. Only controllers change it.' },
+    roleTips: { planner: PLANNER_SETUP },
     guide: 'planner-guide.md#portal-setup',
   },
   'press-approval': {
