@@ -21,7 +21,7 @@ public class EvaluatorNotesMigrationTests
     private const string MigrationName = "Evaluation_EvaluatorNotes";
 
     [Fact]
-    public void TheMigration_SortsAfterCadencePauseHold()
+    public void TheMigration_SortsAfterDeletedExerciseCleanUp()
     {
         using var context = ModelOnlyContext();
         var migrations = context.Database.GetMigrations().ToList();
@@ -29,7 +29,7 @@ public class EvaluatorNotesMigrationTests
         var index = migrations.FindIndex(m => m.EndsWith("_" + MigrationName, StringComparison.Ordinal));
         index.Should().BeGreaterThan(0, "Evaluation_EvaluatorNotes exists");
         migrations.Count(m => m.EndsWith("_" + MigrationName, StringComparison.Ordinal)).Should().Be(1);
-        string.CompareOrdinal(migrations[index], "20261229214959_CadencePauseHold").Should().BePositive("it is applied after CadencePauseHold");
+        string.CompareOrdinal(migrations[index], "20261231000022_DeletedExerciseCleanUp").Should().BePositive("it is applied after DeletedExerciseCleanUp");
     }
 
     [Fact]
