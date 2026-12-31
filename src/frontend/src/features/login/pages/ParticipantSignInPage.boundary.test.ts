@@ -123,8 +123,9 @@ function ruleBlock(css: string, className: string): string {
  * The `#rrggbb` value of `property` in a declaration block (a `1px solid` prefix, as on
  * `border`, is skipped). Throws if absent: a guard must not guess.
  */
+/** A brandable color reads as its fallback: the standard look (`signInBranding.test.ts` has the rest). */
 function hexValue(block: string, property: string): string {
-  const pattern = `(?:^|[;\\s])${property}\\s*:\\s*(?:1px solid\\s+)?(#[0-9a-fA-F]{6})\\b`
+  const pattern = `(?:^|[;\\s])${property}\\s*:\\s*(?:1px solid\\s+)?(?:var\\(--signin-[a-z-]+,\\s*)?(#[0-9a-fA-F]{6})\\b`
   const match = new RegExp(pattern).exec(block)
   const value = match?.[1]
   if (value === undefined) throw new Error(`no #rrggbb ${property} in: ${block}`)

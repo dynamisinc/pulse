@@ -182,6 +182,14 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('exercise settings: the brand, with the sign-in page preview', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderStaff(<PlannerWorkspaceRoute />, 'planner')
+    await user.click(await screen.findByTestId('exercise-config-nav-theming'))
+    expect(await screen.findByRole('img', { name: /preview of the participant/i })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
   it('exercise settings: the sign-in methods, with a problem showing', async () => {
     const user = userEvent.setup({ delay: null })
     renderStaff(<PlannerWorkspaceRoute />, 'planner')

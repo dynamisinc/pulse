@@ -25,10 +25,10 @@ import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleCheck,
-  faTowerBroadcast,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { LOGIN_PATH } from '@/features/app-shell/constants'
+import { SignInFrame } from '@/features/login/branding/SignInFrame'
 import styles from '@/features/login/pages/ParticipantSignInPage.module.css'
 import {
   ParticipantPasswordError,
@@ -93,82 +93,75 @@ export function ParticipantForgotPasswordPage() {
   )
 
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <div className={styles.brandRow}>
-          <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden className={styles.brandIcon} />
-          <span className={styles.brandLabel}>Pulse</span>
+    <SignInFrame classes={styles}>
+      {sent ? (
+        <div data-testid="participant-forgot-confirmation" className={styles.linkButtonRow}>
+          <h1 className={styles.heading} tabIndex={-1} ref={headingRef}>
+            Check your email
+          </h1>
+          <p role="status" className={styles.result}>
+            <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
+            <span>
+              {PARTICIPANT_FORGOT_CONFIRMATION} {PARTICIPANT_FORGOT_FALLBACK}
+            </span>
+          </p>
+          {backLink}
         </div>
-
-        {sent ? (
-          <div data-testid="participant-forgot-confirmation" className={styles.linkButtonRow}>
-            <h1 className={styles.heading} tabIndex={-1} ref={headingRef}>
-              Check your email
-            </h1>
-            <p role="status" className={styles.result}>
-              <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
-              <span>
-                {PARTICIPANT_FORGOT_CONFIRMATION} {PARTICIPANT_FORGOT_FALLBACK}
-              </span>
-            </p>
-            {backLink}
-          </div>
-        ) : (
-          <>
-            <h1 className={styles.heading}>Forgot your password?</h1>
-            <p className={styles.body}>
-              Enter your email and we&apos;ll send a link to set a new password.
-            </p>
-            <form
-              className={styles.form}
-              aria-label="Forgot password"
-              method="post"
-              onSubmit={handleSubmit}
+      ) : (
+        <>
+          <h1 className={styles.heading}>Forgot your password?</h1>
+          <p className={styles.body}>
+            Enter your email and we&apos;ll send a link to set a new password.
+          </p>
+          <form
+            className={styles.form}
+            aria-label="Forgot password"
+            method="post"
+            onSubmit={handleSubmit}
+          >
+            <div className={styles.field}>
+              <label htmlFor="participant-forgot-email" className={styles.label}>
+                Email
+              </label>
+              <input
+                id="participant-forgot-email"
+                ref={emailRef}
+                name="email"
+                type="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                inputMode="email"
+                enterKeyHint="go"
+                className={styles.input}
+                value={email}
+                onChange={event => setEmail(event.target.value)}
+                readOnly={submitting}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              className={styles.submitButton}
+              aria-disabled={submitting}
             >
-              <div className={styles.field}>
-                <label htmlFor="participant-forgot-email" className={styles.label}>
-                  Email
-                </label>
-                <input
-                  id="participant-forgot-email"
-                  ref={emailRef}
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  inputMode="email"
-                  enterKeyHint="go"
-                  className={styles.input}
-                  value={email}
-                  onChange={event => setEmail(event.target.value)}
-                  readOnly={submitting}
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                className={styles.submitButton}
-                aria-disabled={submitting}
-              >
-                Send reset link
-              </button>
-            </form>
-            {error ? (
-              <p role="alert" data-testid="participant-forgot-error" className={styles.alert}>
-                <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
-                <span>{error}</span>
-              </p>
-            ) : null}
-            <p role="status" aria-live="polite" className={styles.status}>
-              {submitting ? 'Sending…' : ''}
+              Send reset link
+            </button>
+          </form>
+          {error ? (
+            <p role="alert" data-testid="participant-forgot-error" className={styles.alert}>
+              <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+              <span>{error}</span>
             </p>
-            {backLink}
-          </>
-        )}
-      </div>
-    </main>
+          ) : null}
+          <p role="status" aria-live="polite" className={styles.status}>
+            {submitting ? 'Sending…' : ''}
+          </p>
+          {backLink}
+        </>
+      )}
+    </SignInFrame>
   )
 }
 

@@ -303,6 +303,8 @@ internal sealed class ExerciseResetter
             MediaMentions.AddFrom(named, null, [.. row.Media.Select(media => media.MediaId)]);
         }
 
+        MediaMentions.Add(named, _exercise.BrandLogoMediaId);
+
         // The poster frame of every video that stays.
         MediaMentions.Add(
             named,

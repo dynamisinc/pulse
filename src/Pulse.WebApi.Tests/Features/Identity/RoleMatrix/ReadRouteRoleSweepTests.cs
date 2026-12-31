@@ -26,6 +26,9 @@ public sealed class ReadRouteRoleSweepTests
         // Only the names of the offered ways to sign in, for the sign-in page.
         "/api/auth/participant/methods",
         "/api/auth/sso/methods",
+
+        // The brand name, logo and colors a planner chose for the sign-in page itself.
+        "/api/auth/participant/branding",
         "/api/build",
         "/api/exercise-context",
         "/health",

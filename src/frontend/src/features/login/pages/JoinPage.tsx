@@ -121,13 +121,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleInfo,
   faCircleNotch,
-  faTowerBroadcast,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { resolveExerciseContext } from '@/core/exerciseContext'
 import { JOIN_PATH, LOGIN_PATH } from '@/features/app-shell/constants'
 import { takeReturnTo } from '@/core/auth/returnTo'
+import { SignInFrame } from '../branding/SignInFrame'
 import { completeSignIn, SIGNED_IN_PATH } from '../completeSignIn'
 import {
   classifyJoinFailure,
@@ -302,49 +302,42 @@ export function JoinPage() {
   const text = dayWord ? region.text : (region.textWithoutWord ?? region.text)
 
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <div className={styles.brandRow}>
-          <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden className={styles.brandIcon} />
-          <span className={styles.brandLabel}>Pulse</span>
-        </div>
+    <SignInFrame classes={styles}>
+      <h1 className={styles.heading}>{exerciseName ?? GENERIC_HEADING}</h1>
 
-        <h1 className={styles.heading}>{exerciseName ?? GENERIC_HEADING}</h1>
-
-        <div
-          key={view}
-          ref={regionRef}
-          tabIndex={-1}
-          role={region.role}
-          aria-live={region.role === 'status' ? 'polite' : undefined}
-          className={`${styles.region} ${styles[region.tone]}`}
-        >
-          <FontAwesomeIcon
-            icon={region.icon}
-            aria-hidden
-            className={`${styles.regionIcon} ${region.spin ? styles.spinner : ''}`}
-          />
-          <p className={styles.message}>{text}</p>
-        </div>
-
-        {view === 'unreachable' ? (
-          <button type="button" className={styles.action} onClick={() => void runExchange()}>
-            Try again
-          </button>
-        ) : null}
-
-        {view === 'link-invalid' ? (
-          <Link to={LOGIN_PATH} className={styles.action}>
-            Go to sign in
-          </Link>
-        ) : null}
-
-        {view === 'no-link' ? (
-          <Link to={ENTRY_PATH} className={styles.action}>
-            Continue
-          </Link>
-        ) : null}
+      <div
+        key={view}
+        ref={regionRef}
+        tabIndex={-1}
+        role={region.role}
+        aria-live={region.role === 'status' ? 'polite' : undefined}
+        className={`${styles.region} ${styles[region.tone]}`}
+      >
+        <FontAwesomeIcon
+          icon={region.icon}
+          aria-hidden
+          className={`${styles.regionIcon} ${region.spin ? styles.spinner : ''}`}
+        />
+        <p className={styles.message}>{text}</p>
       </div>
-    </main>
+
+      {view === 'unreachable' ? (
+        <button type="button" className={styles.action} onClick={() => void runExchange()}>
+          Try again
+        </button>
+      ) : null}
+
+      {view === 'link-invalid' ? (
+        <Link to={LOGIN_PATH} className={styles.action}>
+          Go to sign in
+        </Link>
+      ) : null}
+
+      {view === 'no-link' ? (
+        <Link to={ENTRY_PATH} className={styles.action}>
+          Continue
+        </Link>
+      ) : null}
+    </SignInFrame>
   )
 }

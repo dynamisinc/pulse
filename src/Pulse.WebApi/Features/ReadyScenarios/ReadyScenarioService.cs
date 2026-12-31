@@ -335,6 +335,7 @@ public sealed partial class ReadyScenarioService
                 BrandAccent = current.BrandAccent,
                 BrandSurface = current.BrandSurface,
                 BrandOnSurface = current.BrandOnSurface,
+                BrandLogoMediaId = current.BrandLogoMediaId,
                 OutletNames = current.OutletNames,
             },
             cancellationToken);
