@@ -10,6 +10,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Features.Identity.DayWord;
 using Xunit;
 
 /// <summary>
@@ -54,8 +55,7 @@ public sealed class ExerciseReadinessServiceTests
         report.LifecycleState.Should().Be("build");
         report.Blocking.Select(i => i.Id).Should().Equal(BlockingIds, "the blocking items are a fixed, ordered contract");
         report.Warnings.Select(i => i.Id).Should().Equal(WarningIds, "the warnings are a fixed, ordered contract");
-        report.Blocking.Where(i => i.Id is not "sign-in-methods")
-            .Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
+        report.Blocking.Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
         report.Warnings.Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
         report.Blocking.Concat(report.Warnings).Should().OnlyContain(i => !string.IsNullOrWhiteSpace(i.Label));
     }
@@ -147,13 +147,35 @@ public sealed class ExerciseReadinessServiceTests
     [RequiresDockerTheory]
     [InlineData(ExerciseSignInMethods.Password, ReadinessItemStatuses.Ok)]
     [InlineData(ExerciseSignInMethods.PersonalLink, ReadinessItemStatuses.Open)]
-    [InlineData(ExerciseSignInMethods.DayWord, ReadinessItemStatuses.Ok)]
     public async Task SignInIssued_CountsOnlyWhatTheExerciseAccepts(ExerciseSignInMethods methods, string expected)
     {
         var exerciseId = await SeedReadyAsync(); // one account, with a password and no link
         await SetSignInMethodsAsync(exerciseId, methods);
 
         Warning(await ReadAsync(exerciseId), "sign-in-issued").Status.Should().Be(expected);
+    }
+
+    /// <summary>With only today's word on, it is the word that must exist, for today or a later day.</summary>
+    [RequiresDockerTheory]
+    [InlineData(null, ReadinessItemStatuses.Open)]
+    [InlineData(-2, ReadinessItemStatuses.Open)]
+    [InlineData(2, ReadinessItemStatuses.Ok)]
+    public async Task SignInIssued_WithOnlyTodaysWordOn_NeedsAWordForTodayOrLater(int? wordDay, string expected)
+    {
+        var exerciseId = await SeedReadyAsync();
+        await SetSignInMethodsAsync(exerciseId, ExerciseSignInMethods.DayWord);
+        if (wordDay is { } days)
+        {
+            await DayWordTestSupport.SeedWordAsync(
+                _fixture, exerciseId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(days), "Maple Harbor 42");
+        }
+
+        var item = Warning(await ReadAsync(exerciseId), "sign-in-issued");
+
+        item.Status.Should().Be(expected);
+        item.Detail.Should().Be(expected == ReadinessItemStatuses.Ok
+            ? null
+            : "Today's word is the only way to sign in, and no word is set for today or later.");
     }
 
     [RequiresDockerFact]

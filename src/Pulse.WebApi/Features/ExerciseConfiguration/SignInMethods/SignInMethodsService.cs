@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.Staff;
 
 /// <summary>What a sign-in-methods read or write came to.</summary>
@@ -12,7 +13,7 @@ public enum SignInMethodsOutcome
     /// <summary>Read or saved.</summary>
     Ok,
 
-    /// <summary>A required field is missing (400).</summary>
+    /// <summary>The request names no method (400).</summary>
     Invalid,
 
     /// <summary>It would switch off the last method while participants exist (409).</summary>
@@ -47,15 +48,18 @@ public sealed class SignInMethodsService
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
+    private readonly IExerciseClock? _exerciseClock;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The database.</param>
     /// <param name="exerciseContext">The server-resolved exercise.</param>
     /// <param name="currentStaffSession">The acting staff member, for the event.</param>
+    /// <param name="exerciseClock">The live exercise clock for the event's scenario time, when the host has one.</param>
     public SignInMethodsService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
-        ICurrentStaffSessionAccessor currentStaffSession)
+        ICurrentStaffSessionAccessor currentStaffSession,
+        IExerciseClock? exerciseClock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -64,6 +68,7 @@ public sealed class SignInMethodsService
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _currentStaffSession = currentStaffSession;
+        _exerciseClock = exerciseClock;
     }
 
     /// <summary>The methods the resolved exercise allows, or <c>null</c> when there is no such exercise.</summary>
@@ -100,8 +105,11 @@ public sealed class SignInMethodsService
             : new SignInMethodsResult(SignInMethodsOutcome.NotFound);
     }
 
-    /// <summary>Stores the three switches, with one event in the same save when something changed.</summary>
-    /// <param name="request">The three switches, all required.</param>
+    /// <summary>
+    /// Changes the switches the request names, with one event in the same save when something changed. A switch it leaves
+    /// out keeps its stored value, so a page that was opened earlier never turns back on what someone else turned off.
+    /// </summary>
+    /// <param name="request">The switches to change, at least one.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The stored state, or why nothing was saved.</returns>
     public async Task<SignInMethodsResult> UpdateAsync(
@@ -115,7 +123,7 @@ public sealed class SignInMethodsService
             return new SignInMethodsResult(SignInMethodsOutcome.ScopeUnresolved);
         }
 
-        if (request is not { PersonalLink: { } personalLink, DayWord: { } dayWord, Password: { } password })
+        if (request is { PersonalLink: null, DayWord: null, Password: null })
         {
             return new SignInMethodsResult(SignInMethodsOutcome.Invalid);
         }
@@ -128,11 +136,12 @@ public sealed class SignInMethodsService
             return new SignInMethodsResult(SignInMethodsOutcome.NotFound);
         }
 
-        var requested = (personalLink ? ExerciseSignInMethods.PersonalLink : ExerciseSignInMethods.None)
-            | (dayWord ? ExerciseSignInMethods.DayWord : ExerciseSignInMethods.None)
-            | (password ? ExerciseSignInMethods.Password : ExerciseSignInMethods.None);
+        var requested = Apply(exercise.SignInMethods, ExerciseSignInMethods.PersonalLink, request.PersonalLink);
+        requested = Apply(requested, ExerciseSignInMethods.DayWord, request.DayWord);
+        requested = Apply(requested, ExerciseSignInMethods.Password, request.Password);
 
-        // An account added after this read is not refused: go-live readiness reports it as an open, blocking item.
+        // An account added after this read is not refused: go-live readiness reports it as an open, blocking item, and the
+        // Participants page says that nobody can sign in.
         var hasAccounts = await HasParticipantAccountsAsync(exerciseId, cancellationToken);
         if (requested == ExerciseSignInMethods.None && hasAccounts)
         {
@@ -148,6 +157,14 @@ public sealed class SignInMethodsService
 
         return Ok(exerciseId, requested, hasAccounts);
     }
+
+    private static ExerciseSignInMethods Apply(ExerciseSignInMethods methods, ExerciseSignInMethods method, bool? on) =>
+        on switch
+        {
+            true => methods | method,
+            false => methods & ~method,
+            null => methods,
+        };
 
     private static SignInMethodsResult Ok(Guid exerciseId, ExerciseSignInMethods methods, bool hasAccounts) =>
         new(SignInMethodsOutcome.Ok, SignInMethodsDto.From(exerciseId, methods, hasAccounts));
@@ -177,11 +194,12 @@ public sealed class SignInMethodsService
             Actor = new TelemetryActor
             {
                 Kind = "system",
+                Role = EnrollmentRoles.Planner, // the route is planner-only
                 ActingHumanId = staff?.StaffUserId.ToString(),
                 SessionId = staff?.SessionId.ToString(),
             },
             WallClockTime = now,
-            ScenarioTime = exercise.CurrentScenarioTime ?? now,
+            ScenarioTime = _exerciseClock?.CurrentScenarioTime(exercise.Id) ?? exercise.CurrentScenarioTime ?? now,
             TimeZone = exercise.TimeZone,
             Target = new TelemetryTarget { EntityType = "exercise", EntityId = exercise.Id.ToString() },
             Payload = JsonSerializer.Serialize(new

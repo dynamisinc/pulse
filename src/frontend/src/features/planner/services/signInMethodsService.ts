@@ -12,14 +12,17 @@ import { api } from '@/core/services/api'
 
 const ENDPOINT = '/staff/sign-in-methods'
 
-/** The three switches, all required on a write. */
-export interface SignInMethodsUpdate {
+/** The three switches. */
+export interface SignInMethodSwitches {
   readonly personalLink: boolean
   readonly dayWord: boolean
   readonly password: boolean
 }
 
-export interface SignInMethodsState extends SignInMethodsUpdate {
+/** Only the switches to change; the server keeps the stored value of any left out. */
+export type SignInMethodsUpdate = Partial<SignInMethodSwitches>
+
+export interface SignInMethodsState extends SignInMethodSwitches {
   readonly exerciseId: string
   /** With participants, one method must stay on (the server answers 409 otherwise). */
   readonly hasParticipantAccounts: boolean
@@ -54,12 +57,12 @@ let mockState: SignInMethodsState = {
 
 const mockAdapter: AxiosAdapter = config => {
   if (config.method === 'put') {
-    const update = JSON.parse(String(config.data)) as SignInMethodsUpdate
-    if (!update.personalLink && !update.dayWord && !update.password) {
+    const next = { ...mockState, ...JSON.parse(String(config.data)) as SignInMethodsUpdate }
+    if (!next.personalLink && !next.dayWord && !next.password) {
       const response = { data: '', status: 409, statusText: 'Conflict', headers: {}, config }
       return Promise.reject(new AxiosError('Conflict', AxiosError.ERR_BAD_REQUEST, config, null, response))
     }
-    mockState = { ...mockState, ...update }
+    mockState = next
   }
   return Promise.resolve({ data: mockState, status: 200, statusText: 'OK', headers: {}, config })
 }

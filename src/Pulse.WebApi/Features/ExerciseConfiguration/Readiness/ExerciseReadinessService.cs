@@ -6,10 +6,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Chrome;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 
 /// <summary>The status literals a readiness item carries on the wire.</summary>
 public static class ReadinessItemStatuses
@@ -130,17 +132,27 @@ public sealed class ExerciseReadinessService
 
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
+    private readonly TimeProvider _timeProvider;
+    private readonly int _dayRolloverHour;
 
     /// <summary>Creates the service over persistence and the resolved scope.</summary>
     /// <param name="dbContext">The persistence context every count runs through.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope, the ONLY source of "which exercise".</param>
-    public ExerciseReadinessService(PulseDbContext dbContext, IExerciseContext exerciseContext)
+    /// <param name="easyLoginOptions">The hour the exercise day (and so today's word) rolls over.</param>
+    /// <param name="timeProvider">The server wall clock, for "today".</param>
+    public ExerciseReadinessService(
+        PulseDbContext dbContext,
+        IExerciseContext exerciseContext,
+        IOptions<EasyLoginOptions>? easyLoginOptions = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _dayRolloverHour = (easyLoginOptions?.Value ?? new EasyLoginOptions()).DayRolloverHour;
     }
 
     /// <summary>Evaluates the resolved exercise's readiness checklist. Fails closed on an unresolved scope.</summary>
@@ -208,8 +220,8 @@ public sealed class ExerciseReadinessService
             .Select(g => new { Total = g.Count(), Unbound = g.Count(a => a.Unbound) })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // A link or password counts only while the exercise accepts it. With neither accepted, the day word is the only
-        // way in and there is nothing to issue to each person.
+        // A link or password counts only while the exercise accepts it. With neither accepted there is nothing to issue to
+        // each person: the day word is the only way in, so a word must be set for today or a later day.
         var linksOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink);
         var passwordsOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.Password);
         var withoutSignIn = !linksOn && !passwordsOn
@@ -220,6 +232,15 @@ public sealed class ExerciseReadinessService
                         && !(linksOn && _dbContext.ParticipantLinks.Any(
                             l => l.ExerciseId == exerciseId && l.AccountId == a.Id && l.RevokedAt == null)),
                     cancellationToken);
+
+        var wordMissing = false;
+        if (!linksOn && !passwordsOn && accounts is not null && exercise.SignInMethods.HasFlag(ExerciseSignInMethods.DayWord))
+        {
+            var today = ExerciseDay.Today(exercise.TimeZone, _timeProvider.GetUtcNow(), _dayRolloverHour);
+            wordMissing = !await _dbContext.ExerciseDayWords
+                .AsNoTracking()
+                .AnyAsync(w => w.ExerciseId == exerciseId && w.ForDate >= today, cancellationToken);
+        }
 
         var viewOnlyCodeOn = await _dbContext.SharedCredentials
             .AsNoTracking()
@@ -318,11 +339,13 @@ public sealed class ExerciseReadinessService
             Check(
                 "sign-in-issued",
                 "Participant sign-in issued",
-                withoutSignIn == 0,
-                Counted(
-                    withoutSignIn,
-                    "participant account has no sign-in link or password yet.",
-                    "participant accounts have no sign-in link or password yet.")),
+                withoutSignIn == 0 && !wordMissing,
+                wordMissing
+                    ? "Today's word is the only way to sign in, and no word is set for today or later."
+                    : Counted(
+                        withoutSignIn,
+                        "participant account has no sign-in link or password yet.",
+                        "participant accounts have no sign-in link or password yet.")),
             Check("evaluator-enrolled", "Evaluator enrolled", evaluators > 0, "No evaluator is enrolled."),
             Check(
                 "lead-controller",

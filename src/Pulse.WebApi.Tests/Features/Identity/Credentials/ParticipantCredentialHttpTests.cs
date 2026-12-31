@@ -192,6 +192,31 @@ public sealed class ParticipantCredentialHttpTests
         (await _world.ReadTokensAsync(enabled.Id)).Should().BeEmpty();
     }
 
+    /// <summary>identity-auth-roles/22: with passwords off neither credential works, and a temporary one would sign the person out.</summary>
+    [RequiresDockerFact]
+    public async Task BothRoutes_WhilePasswordsAreOff_AreRefused_AndLeaveThePersonSignedIn()
+    {
+        var (org, _) = await _staff.SeedOrganizationAsync();
+        var (exercise, host) = await _world.SeedExerciseAsync(org, ExerciseSignInMethods.All & ~ExerciseSignInMethods.Password);
+        var planner = await SeedStaffAsync(org, exercise, "planner");
+        var account = await _world.SeedAccountAsync(exercise, withEmail: false);
+        var session = await _world.SeedParticipantSessionAsync(exercise, account.Id);
+
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!);
+        using var client = ParticipantCredentialTestWorld.HostClient(factory, host, planner.Token);
+        foreach (var (route, call) in AccountIdCallers)
+        {
+            using var response = await call(client, account.Id);
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict, route);
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()
+                .Should().Be(ParticipantCredentialAdminService.PasswordsOffError, route);
+        }
+
+        (await _world.ReadTokensAsync(account.Id)).Should().BeEmpty();
+        await using var read = _fixture.CreateContext();
+        (await read.Sessions.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == session)).RevokedAt.Should().BeNull();
+    }
+
     [RequiresDockerFact]
     public async Task BothRoutes_ForAForeignExerciseOrForeignOrgAccount_AreTheSameBare404AsAMissingId_AndChangeNothing()
     {

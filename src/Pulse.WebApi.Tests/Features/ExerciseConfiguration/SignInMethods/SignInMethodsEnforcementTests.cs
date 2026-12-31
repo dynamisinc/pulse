@@ -6,7 +6,9 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseConfiguration.SignInMethods;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
@@ -98,6 +100,27 @@ public sealed class SignInMethodsEnforcementTests
         using var unknown = ParticipantCredentialTestWorld.HostClient(factory, $"unknown-{Guid.NewGuid():N}.example.com");
         using var missing = await unknown.GetAsync(new Uri("/api/auth/participant/methods", UriKind.Relative));
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await missing.Content.ReadAsStringAsync()).Should().BeEmpty();
+    }
+
+    [RequiresDockerFact]
+    public async Task APlannerOfAnotherCustomer_CannotChangeThisExercise_EvenFromItsOwnAddress()
+    {
+        var (org, _) = await _staff.SeedOrganizationAsync();
+        var (otherOrg, _) = await _staff.SeedOrganizationAsync();
+        var (exercise, host) = await _participants.SeedExerciseAsync(org);
+        var (elsewhere, _) = await _participants.SeedExerciseAsync(otherOrg);
+        var (person, _) = await _staff.SeedPersonAsync(otherOrg);
+        await _staff.SeedEnrollmentAsync(elsewhere, person, "planner");
+        var (_, token, _) = await _staff.SeedStaffSessionAsync(person, elsewhere, "planner");
+
+        await using var factory = ParticipantCredentialTestWorld.MailingFactory(_fixture.ConnectionString!, new RecordingPulseMailer());
+        using var client = ParticipantCredentialTestWorld.HostClient(factory, host, token);
+        using var response = await client.PutAsJsonAsync(
+            new Uri(SignInMethodsEndpoints.StaffRoute, UriKind.Relative), new { exerciseId = exercise, password = false });
+
+        await using var read = _fixture.CreateContext();
+        (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == exercise)).SignInMethods.Should().Be(ExerciseSignInMethods.All);
     }
 
     private static async Task<string> ReadAsync(CredentialProbeFactory factory, string host)

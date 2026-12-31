@@ -25,6 +25,9 @@ public enum LinkEmailOutcome
 
     /// <summary>The exercise has no usable site address (<c>JoinUrlBuilder</c>), so no join link can be built (<c>503</c>). Nothing was sent.</summary>
     JoinLinksUnavailable,
+
+    /// <summary>The exercise does not accept personal links (identity-auth-roles/22) (<c>409</c>). Nothing was sent.</summary>
+    PersonalLinksOff,
 }
 
 /// <summary>The fixed, generic <c>reason</c> values of a <c>failed</c> result (never a provider message).</summary>
@@ -148,4 +151,11 @@ public sealed class LinkEmailResult
     /// <returns>A <see cref="LinkEmailOutcome.JoinLinksUnavailable"/> result.</returns>
     public static LinkEmailResult JoinLinksUnavailable() =>
         new(LinkEmailOutcome.JoinLinksUnavailable, body: null, JoinLinksUnavailableMessage);
+
+    /// <summary>The exercise does not accept personal links.</summary>
+    /// <returns>A <see cref="LinkEmailOutcome.PersonalLinksOff"/> result.</returns>
+    public static LinkEmailResult PersonalLinksOff() => new(
+        LinkEmailOutcome.PersonalLinksOff,
+        body: null,
+        "Personal links are off for this exercise, so no link can be emailed. Turn them on under Exercise Settings, Sign-in methods.");
 }

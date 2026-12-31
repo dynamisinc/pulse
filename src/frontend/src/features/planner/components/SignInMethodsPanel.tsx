@@ -21,6 +21,7 @@ import {
   getSignInMethods,
   setSignInMethods,
   type SignInMethodsError,
+  type SignInMethodSwitches,
   type SignInMethodsState,
   type SignInMethodsUpdate,
 } from '../services/signInMethodsService'
@@ -30,7 +31,7 @@ const QUERY_KEY = ['staff', 'sign-in-methods'] as const
 const LAST_METHOD_MESSAGE =
   'This exercise has participants, so at least one sign-in method must stay on.'
 
-const METHODS: readonly { key: keyof SignInMethodsUpdate; label: string; help: string }[] = [
+const METHODS: readonly { key: keyof SignInMethodSwitches; label: string; help: string }[] = [
   {
     key: 'personalLink',
     label: 'Personal link',
@@ -92,9 +93,10 @@ function SignInMethodsForm({ state }: { state: SignInMethodsState }) {
     },
   })
 
-  // Only what the planner changed; everything else follows the stored state.
-  const [edits, setEdits] = useState<Partial<SignInMethodsUpdate>>({})
-  const chosen: SignInMethodsUpdate = {
+  // Only what the planner changed, and only that is sent: another planner's change to another
+  // method is never undone from here.
+  const [edits, setEdits] = useState<SignInMethodsUpdate>({})
+  const chosen: SignInMethodSwitches = {
     personalLink: edits.personalLink ?? state.personalLink,
     dayWord: edits.dayWord ?? state.dayWord,
     password: edits.password ?? state.password,
@@ -144,7 +146,7 @@ function SignInMethodsForm({ state }: { state: SignInMethodsState }) {
       <Box sx={{ mt: 2 }}>
         <CobraPrimaryButton
           type="button"
-          onClick={() => save.mutate(chosen, { onSuccess: () => setEdits({}) })}
+          onClick={() => save.mutate(edits, { onSuccess: () => setEdits({}) })}
           disabled={save.isPending || !dirty || refused}
           startIcon={save.isPending
             ? <CircularProgress size={16} color="inherit" aria-hidden="true" />
@@ -176,6 +178,7 @@ export function SignInMethodsPanel() {
   const query = useQuery<SignInMethodsState, SignInMethodsError>({
     queryKey: QUERY_KEY,
     queryFn: getSignInMethods,
+    staleTime: 0,
   })
 
   return (

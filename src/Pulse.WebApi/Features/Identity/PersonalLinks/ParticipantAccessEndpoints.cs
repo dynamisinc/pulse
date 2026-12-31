@@ -37,7 +37,8 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// link, <c>{FrontendBaseUrl}/reset#token=…</c>, also emailed when a mailer is configured and the account has an email);
 /// <c>409 {"error":"account-disabled"}</c>; <c>503 {"error":"reset-link-unavailable"}</c> without a frontend base URL.
 /// <c>POST …/temporary-password</c>: <c>200 {"temporaryPassword":"…","expiresAt":"ISO-8601"}</c> once;
-/// <c>409 {"error":"account-has-email"}</c> or <c>409 {"error":"account-disabled"}</c>. Both answer the BARE <c>404</c> (no
+/// <c>409 {"error":"account-has-email"}</c> or <c>409 {"error":"account-disabled"}</c>. Both answer
+/// <c>409 {"error":"passwords-off"}</c> while the exercise does not accept passwords, and the BARE <c>404</c> (no
 /// body) for an unknown id or another exercise's — the design doc's bare-404 pattern, unlike the four easy-login routes'
 /// ProblemDetails.
 /// </para>

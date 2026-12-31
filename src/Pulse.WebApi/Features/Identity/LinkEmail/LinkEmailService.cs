@@ -236,6 +236,11 @@ public sealed partial class LinkEmailService
             return LinkEmailResult.Unauthenticated();
         }
 
+        if (!facts.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink))
+        {
+            return LinkEmailResult.PersonalLinksOff();
+        }
+
         var requested = parsed.Accounts!;
         var candidates = await LoadCandidatesAsync(exerciseId, requested, cancellationToken);
         var plan = candidates.Select(Decide).ToList();

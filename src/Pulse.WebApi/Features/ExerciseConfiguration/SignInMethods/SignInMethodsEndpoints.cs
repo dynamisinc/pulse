@@ -84,7 +84,7 @@ public static class SignInMethodsEndpoints
     private static IResult ToResponse(SignInMethodsResult result) => result.Outcome switch
     {
         SignInMethodsOutcome.Ok => Results.Ok(result.State),
-        SignInMethodsOutcome.Invalid => Results.BadRequest("personalLink, dayWord and password are all required (true or false)."),
+        SignInMethodsOutcome.Invalid => Results.BadRequest("Send at least one of personalLink, dayWord and password (true or false)."),
         SignInMethodsOutcome.LastMethod => Results.Conflict(LastMethodMessage),
         SignInMethodsOutcome.ScopeUnresolved => Results.Unauthorized(),
         SignInMethodsOutcome.NotFound => Results.NotFound(),

@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Identity.PersonalLinks;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Xunit;
 
@@ -301,17 +302,36 @@ public sealed class ExerciseLifecycleServiceTests
         (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == exerciseId)).FirstLiveAt.Should().BeNull();
     }
 
-    /// <summary>exercise-build-golive/04: notChecked blocking items never block a stage.</summary>
+    /// <summary>exercise-build-golive/04: an exercise with nothing open may be staged.</summary>
     [RequiresDockerFact]
-    public async Task Stage_WithEveryEvaluableBlockingItemOk_AndNotCheckedItemsPresent_IsApplied()
+    public async Task Stage_WithEveryBlockingItemOk_IsApplied()
     {
         var exerciseId = await SeedAsync("build", stageReady: true);
 
         var result = await TransitionAsync(exerciseId, "staged");
 
-        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok, "sign-in-methods is notChecked and never blocks (participant-name is seeded, so it is ok)");
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
         (await ReadStatusAsync(exerciseId)).Should().Be("staged");
         (await CountTransitionEventsAsync(exerciseId)).Should().Be(1);
+    }
+
+    /// <summary>identity-auth-roles/22: participants who could not sign in at all keep an exercise from being staged.</summary>
+    [RequiresDockerFact]
+    public async Task Stage_WithParticipantsAndEverySignInMethodOff_IsRefused()
+    {
+        var exerciseId = await SeedAsync("build", stageReady: true);
+        await PersonalLinkSeed.AccountAsync(_fixture, exerciseId);
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exerciseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, ExerciseSignInMethods.None));
+        }
+
+        var result = await TransitionAsync(exerciseId, "staged");
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.ReadinessBlocked);
+        result.OpenBlocking!.Select(i => i.Id).Should().Contain("sign-in-methods");
+        (await ReadStatusAsync(exerciseId)).Should().Be("build");
     }
 
     /// <summary>exercise-build-golive/04: StartEx (staged → live) does NOT re-run the readiness check.</summary>

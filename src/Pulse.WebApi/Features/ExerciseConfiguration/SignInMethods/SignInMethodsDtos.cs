@@ -45,8 +45,8 @@ public sealed class SignInMethodsDto
 }
 
 /// <summary>
-/// <c>PUT /api/staff/sign-in-methods</c> request. Every field is required: an absent one is a 400, never an implied "off".
-/// It names no exercise (COR-001).
+/// <c>PUT /api/staff/sign-in-methods</c> request: the switches to change. An absent one keeps its stored value, never an
+/// implied "off"; naming none is a 400. It names no exercise (COR-001).
 /// </summary>
 public sealed class UpdateSignInMethodsRequest
 {

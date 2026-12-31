@@ -75,6 +75,7 @@ public sealed class SignInMethodsSettingTests
             "saving the same choice again records nothing").Subject;
         recorded.EventType.Should().Be(SignInMethodsService.UpdatedEventType);
         recorded.Channel.Should().Be("system");
+        recorded.Actor.Role.Should().Be("planner");
         recorded.Actor.ActingHumanId.Should().Be(host.StaffUserId.ToString());
         recorded.ScenarioTime.Should().Be(scenario);
         recorded.Payload.Should().Be("""{"personalLink":true,"dayWord":true,"password":false}""");
@@ -105,8 +106,8 @@ public sealed class SignInMethodsSettingTests
     [RequiresDockerTheory]
     [InlineData("{}")]
     [InlineData("null")]
-    [InlineData("""{"personalLink":true,"dayWord":true}""")]
-    public async Task AMissingSwitch_IsA400_AndChangesNothing(string body)
+    [InlineData("""{"personalLink":null}""")]
+    public async Task NamingNoMethod_IsA400_AndChangesNothing(string body)
     {
         var exercise = await PersonalLinkSeed.ExerciseAsync(_fixture);
         await using var host = await StartAsync(exercise.Id);
@@ -114,6 +115,22 @@ public sealed class SignInMethodsSettingTests
         using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
         (await host.Client.PutAsync(Route, content)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await StoredAsync(exercise.Id)).Should().Be(ExerciseSignInMethods.All);
+    }
+
+    /// <summary>A page opened before someone else's change saves only its own, so it cannot undo theirs.</summary>
+    [RequiresDockerFact]
+    public async Task ASwitchTheRequestLeavesOut_KeepsItsStoredValue_AndStillCountsAsTheLastOne()
+    {
+        var exercise = await PersonalLinkSeed.ExerciseAsync(_fixture);
+        await PersonalLinkSeed.AccountAsync(_fixture, exercise.Id);
+        await using var host = await StartAsync(exercise.Id);
+
+        (await host.Client.PutAsJsonAsync(Route, new { password = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await host.Client.PutAsJsonAsync(Route, new { dayWord = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StoredAsync(exercise.Id)).Should().Be(ExerciseSignInMethods.PersonalLink);
+
+        (await host.Client.PutAsJsonAsync(Route, new { personalLink = false })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync(exercise.Id)).Should().Be(ExerciseSignInMethods.PersonalLink);
     }
 
     [RequiresDockerFact]

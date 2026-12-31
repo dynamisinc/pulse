@@ -945,8 +945,12 @@ The participant sign-in page then leaves out the methods that are off, and Pulse
 link, word or password were wrong. Anyone already signed in stays signed in.
 
 - With **Personal link** off, links and cards you already gave out stop working until you turn it on again.
-- With **Password** off, **Forgot password** sends no email, and password reset links and temporary
-  passwords do not get anyone in.
+  **Print cards** and **Email links** are refused meanwhile.
+- With **Password** off, **Forgot password** sends no email, and Pulse refuses to make a reset link or
+  a temporary password.
+- With only **Today's word** on, set a word for the day (see [Setting today's word](#setting-todays-word)).
+  **Readiness** warns you until one is set.
+- The **Participants** page says which methods are off.
 - An exercise with participants must keep at least one method on.
 - The group link and the view-only code are separate and do not change here.
 

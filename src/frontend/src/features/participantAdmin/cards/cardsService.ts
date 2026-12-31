@@ -92,6 +92,7 @@ const SKIP_REASONS: readonly RosterCardSkipReason[] = [
 /**
  * What went wrong, in the terms the preview needs to choose its message.
  *   notConfigured  409: the server has no join base URL (`Authentication:FrontendBaseUrl`).
+ *   linksOff       409 `personal-links-off`: the exercise does not accept personal links.
  *   forbidden      403: signed in as staff, but not allowed to print cards.
  *   unauthorized   401: no staff session (the shared client already tried one refresh).
  *   badRequest     400: the server refused the request (e.g. too many ids), or the input
@@ -102,6 +103,7 @@ const SKIP_REASONS: readonly RosterCardSkipReason[] = [
  */
 export type RosterCardsErrorKind =
   | 'notConfigured'
+  | 'linksOff'
   | 'forbidden'
   | 'unauthorized'
   | 'badRequest'
@@ -112,6 +114,7 @@ export type RosterCardsErrorKind =
 /** Fixed, secret-free messages (they may end up in a log; they never carry a body). */
 const ERROR_MESSAGES: Readonly<Record<RosterCardsErrorKind, string>> = {
   notConfigured: 'Personal links are not configured on this server.',
+  linksOff: 'Personal links are off for this exercise.',
   forbidden: 'This account is not allowed to print cards.',
   unauthorized: 'The staff session has ended.',
   badRequest: 'The server could not accept the card request.',
@@ -153,7 +156,10 @@ function toCardsError(error: unknown): RosterCardsError {
   if (axios.isCancel(error)) return new RosterCardsError('cancelled')
   if (axios.isAxiosError(error)) {
     const status = error.response?.status
-    return new RosterCardsError(kindForStatus(status), status)
+    const body: unknown = error.response?.data
+    const linksOff = status === 409 && typeof body === 'object' && body !== null
+      && (body as Record<string, unknown>).error === 'personal-links-off'
+    return new RosterCardsError(linksOff ? 'linksOff' : kindForStatus(status), status)
   }
   return new RosterCardsError('unavailable')
 }

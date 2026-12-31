@@ -22,11 +22,17 @@ public enum LinkCardOutcome
 
     /// <summary>The exercise has no usable site address (<see cref="JoinUrlBuilder"/>), so no join URL can be built (<c>409</c>).</summary>
     JoinLinksUnavailable,
+
+    /// <summary>The exercise does not accept personal links (identity-auth-roles/22), so a card would not work (<c>409</c>).</summary>
+    PersonalLinksOff,
 }
 
 /// <summary>The result of one card-sheet request: an outcome and, only for <see cref="LinkCardOutcome.Ok"/>, the body.</summary>
 public sealed class LinkCardResult
 {
+    /// <summary>The <c>error</c> code of a <see cref="LinkCardOutcome.PersonalLinksOff"/> <c>409</c>, which tells it from the other one.</summary>
+    public const string PersonalLinksOffError = "personal-links-off";
+
     private LinkCardResult(LinkCardOutcome outcome, RosterCardsDto? sheet, string? message)
     {
         Outcome = outcome;
@@ -83,4 +89,11 @@ public sealed class LinkCardResult
         LinkCardOutcome.JoinLinksUnavailable,
         sheet: null,
         "Join links are not configured on this server for this exercise (check Authentication:FrontendBaseUrl and Authentication:ExerciseSites), so no card can be printed.");
+
+    /// <summary>The exercise does not accept personal links.</summary>
+    /// <returns>A <see cref="LinkCardOutcome.PersonalLinksOff"/> result.</returns>
+    public static LinkCardResult PersonalLinksOff() => new(
+        LinkCardOutcome.PersonalLinksOff,
+        sheet: null,
+        "Personal links are off for this exercise, so no card can be printed. Turn them on under Exercise Settings, Sign-in methods.");
 }

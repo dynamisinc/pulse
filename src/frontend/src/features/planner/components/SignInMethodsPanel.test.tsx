@@ -45,7 +45,7 @@ beforeEach(() => {
 })
 
 describe('SignInMethodsPanel', () => {
-  it('saves all three switches and shows what the server stored', async () => {
+  it('saves only the changed switch and shows what the server stored', async () => {
     const user = await show()
     expect(saveButton()).toBeDisabled()
     mockSet.mockResolvedValue({ ...ALL_ON, password: false })
@@ -53,7 +53,7 @@ describe('SignInMethodsPanel', () => {
     await user.click(box('Password'))
     await user.click(saveButton())
 
-    expect(mockSet.mock.calls[0]?.[0]).toEqual({ personalLink: true, dayWord: true, password: false })
+    expect(mockSet.mock.calls[0]?.[0]).toEqual({ password: false })
     expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
     expect(box('Password')).not.toBeChecked()
     expect(saveButton()).toBeDisabled()
