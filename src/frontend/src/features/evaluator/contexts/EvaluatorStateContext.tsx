@@ -19,7 +19,8 @@
  * fixtures in `services/mockData.ts` + `services/stageContent.ts`.
  *
  * Keyboard shortcuts (D6-003, D6-005): B opens the annotation popover
- * anywhere; 1/2/3 pick its category while open; Enter saves; Esc cancels
+ * anywhere (except an evaluator's Timeline, where notes own it);
+ * 1/2/3 pick its category while open; Enter saves; Esc cancels
  * (and closes flyouts); Space toggles replay playback while the Replay view
  * is active. All are wired here so every component gets them for free.
  */
@@ -47,6 +48,7 @@ import type {
 import { ARC_DURATION_MINUTES, TIME_JUMP_T, scenarioClock } from '../services/scenarioTime'
 import { INITIAL_ANNOTATIONS, INITIAL_COVERAGE_ITEMS } from '../services/mockData'
 import { offeredWorldChannel } from '../offeredWorldChannels'
+import { useCanAddNotes } from '../hooks/useCanAddNotes'
 
 // ---------------------------------------------------------------------------
 // State shape + reducer
@@ -349,6 +351,13 @@ export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps
     stateRef.current = state
   }, [state])
 
+  // On the Timeline an evaluator's B belongs to the focused row (evaluator-tools story 02).
+  const rowNotes = useCanAddNotes()
+  const rowNotesRef = useRef(rowNotes)
+  useEffect(() => {
+    rowNotesRef.current = rowNotes
+  }, [rowNotes])
+
   const isStorm = state.exerciseState === 'live-storm'
   const engineOff = state.exerciseState === 'pre-e8'
   const isHotwashExercise = state.exerciseState === 'hotwash'
@@ -416,6 +425,7 @@ export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps
       if (typing) return
 
       if (e.key === 'b' || e.key === 'B') {
+        if (rowNotesRef.current && stateRef.current.view === 'timeline') return
         e.preventDefault()
         openAnnotation()
         return

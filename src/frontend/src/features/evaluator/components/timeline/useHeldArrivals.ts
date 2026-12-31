@@ -8,7 +8,8 @@
  *  - a row whose kind or position changed is an arrival: its old copy stays until `release()`
  *    and it counts in "N new";
  *  - a gap reset (`jumped`) keeps the old list until `release()`;
- *  - rows from "Load earlier" come in, since the reader asked for them.
+ *  - rows from "Load earlier" come in, since the reader asked for them, and so does a note the
+ *    reader just saved (`ownIds`).
  * Also produces the polite live-region announcement. State is adjusted during render (React's
  * derived-state pattern), so a held row never paints.
  */
@@ -67,9 +68,10 @@ function synced(held: Snapshot, feed: TimelineFeed): Snapshot {
     const latest = current.get(row.id)
     return latest !== undefined && samePlace(row, latest) ? latest : row
   })
-  const asked = feed.items.filter(
-    row => !shown.has(row.id) && feed.earlierIds.has(row.id) && !held.earlierSeen.has(row.id),
-  )
+  const asked = feed.items.filter(row => !shown.has(row.id) && (
+    feed.ownIds.has(row.id)
+    || (feed.earlierIds.has(row.id) && !held.earlierSeen.has(row.id))
+  ))
   const changed = asked.length > 0
     || rows.some((row, index) => row !== held.rows[index])
     || held.nextBefore !== feed.nextBefore

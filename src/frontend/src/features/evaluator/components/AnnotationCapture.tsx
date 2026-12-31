@@ -1,60 +1,123 @@
 /**
  * features/evaluator/components/AnnotationCapture.tsx
  * ---------------------------------------------------------------------------
- * The ≤10s annotation-capture popover (D6-003, EVL-020): opens on B or any
- * ⚑, no modal, anchored to whatever the evaluator was looking at. Category
- * chips STRENGTH/IMPROVEMENT/OBSERVATION select on keys 1/2/3; Enter saves,
- * Esc cancels — both shortcuts are wired centrally in
- * `EvaluatorStateContext` so they work regardless of what has focus.
+ * The capture popover (D6-003, EVL-020): one popover, not a modal, with a focused note field and
+ * the STRENGTH / IMPROVEMENT / OBSERVATION chips. Presentational: the live timeline drives it
+ * through `timeline/NoteCapture`, the mock dashboard through `shell/EvaluatorFlyoutLayer`.
+ *
+ * Keys, inside the popover only (NFR-001, WCAG 2.1.4):
+ *  - Enter in the field saves; Shift+Enter adds a line.
+ *  - Alt+1/2/3 picks a category anywhere; plain 1/2/3 does when focus is outside the field.
+ *  - Esc cancels.
+ * The text is only ever a form value or React text, never HTML (NFR-004). STAFF world (COBRA).
  */
 
-import { Box, Stack, Typography, Chip, Button } from '@mui/material'
-import type { KeyboardEvent } from 'react'
-import { CobraTextField } from '@/theme/styledComponents'
-import { useEvaluatorState } from '../contexts/EvaluatorStateContext'
-import type { AnnotationCategory } from '../types'
+import { useId, type KeyboardEvent, type Ref } from 'react'
+import { Alert, Box, Stack, Typography } from '@mui/material'
+import { visuallyHidden } from '@mui/utils'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCheck } from '@fortawesome/free-solid-svg-icons'
+import {
+  CobraLinkButton,
+  CobraPrimaryButton,
+  CobraSecondaryButton,
+  CobraTextField,
+} from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
+import {
+  cleanNoteBody,
+  NOTE_CATEGORIES,
+  NOTE_MAX_CHARS,
+  type NoteCategory,
+} from '../services/notesService'
 
-interface CategoryOption {
-  category: AnnotationCategory;
-  key: string;
-  colors: { border: string; bg: string; fg: string };
+export interface AnnotationCaptureProps {
+  title: string
+  /** What the note is about. */
+  anchorLabel: string
+  category: NoteCategory
+  body: string
+  onCategoryChange: (category: NoteCategory) => void
+  onBodyChange: (body: string) => void
+  onSave: () => void
+  onCancel: () => void
+  saving?: boolean
+  /** A failed save, in words. The text stays. */
+  error?: string | null
+  footnote?: string
+  fieldRef?: Ref<HTMLTextAreaElement>
 }
 
-const CATEGORIES: CategoryOption[] = [
-  { category: 'STRENGTH', key: '1', colors: { border: '#256b43', bg: '#eef7f0', fg: '#256b43' } },
-  { category: 'IMPROVEMENT', key: '2', colors: { border: '#8a5300', bg: '#fdf3e3', fg: '#8a5300' } },
-  { category: 'OBSERVATION', key: '3', colors: { border: '#1e3a5f', bg: '#eef3f9', fg: '#1e3a5f' } },
-]
+export function AnnotationCapture({
+  title,
+  anchorLabel,
+  category,
+  body,
+  onCategoryChange,
+  onBodyChange,
+  onSave,
+  onCancel,
+  saving = false,
+  error = null,
+  footnote,
+  fieldRef,
+}: AnnotationCaptureProps) {
+  const titleId = useId()
+  const anchorId = useId()
+  const length = cleanNoteBody(body).length
+  const tooLong = length > NOTE_MAX_CHARS
+  const empty = length === 0
 
-export function AnnotationCapture() {
-  const {
-    annotationPopoverOpen,
-    annotationNote,
-    annotationCategory,
-    annotationAnchor,
-    setAnnotationNote,
-    setAnnotationCategory,
-    saveAnnotation,
-    closeAnnotation,
-  } = useEvaluatorState()
+  const save = () => {
+    if (!saving && !empty && !tooLong) onSave()
+  }
+  // The request is already on its way: cancelling could not take it back.
+  const cancel = () => {
+    if (!saving) onCancel()
+  }
 
-  if (!annotationPopoverOpen) return null
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') saveAnnotation()
-    if (e.key === 'Escape') closeAnnotation()
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const inField = e.target instanceof HTMLTextAreaElement
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      cancel()
+      return
+    }
+    // Ctrl too, so AltGr (Ctrl+Alt) still types its character.
+    if (e.ctrlKey || e.metaKey) return
+    // `code` as well: Option+1 on a Mac types another character.
+    const digit = /^Digit([123])$/.exec(e.code)?.[1] ?? e.key
+    const picked = ['1', '2', '3'].includes(digit)
+      ? NOTE_CATEGORIES[Number(digit) - 1]
+      : undefined
+    if (picked && (e.altKey || !inField)) {
+      e.preventDefault()
+      e.stopPropagation()
+      onCategoryChange(picked.value)
+      return
+    }
+    if (e.key === 'Enter' && inField && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      if (!e.repeat) save()
+    }
   }
 
   return (
     <Box
+      role="dialog"
+      aria-labelledby={titleId}
+      aria-describedby={anchorId}
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
       sx={{
-        position: 'absolute',
-        top: 96,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 40,
-        width: 430,
+        position: 'fixed',
+        bottom: 24,
+        right: 24,
+        zIndex: 1250,
+        width: 'min(440px, calc(100vw - 48px))',
+        maxHeight: 'calc(100vh - 48px)',
+        overflow: 'auto',
         bgcolor: '#fff',
         border: '1px solid #b9c7d8',
         borderRadius: '12px',
@@ -65,68 +128,76 @@ export function AnnotationCapture() {
         gap: 1.25,
       }}
     >
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-        <Typography sx={{ font: '800 10px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.12em', color: '#4a4f55' }}>
-          NEW ANNOTATION
+      <Stack sx={{ gap: 0.25 }}>
+        <Typography
+          id={titleId}
+          component="h2"
+          sx={{ fontSize: 11, fontWeight: 800, letterSpacing: '.12em', color: '#4a4f55' }}
+        >
+          {title}
         </Typography>
-        <Typography sx={{ font: '500 10.5px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted }}>
-          ⚓ {annotationAnchor}
-        </Typography>
-        <Box sx={{ flex: 1 }} />
-        <Typography sx={{ font: '600 9.5px ui-monospace,Menlo,monospace', color: cobraTheme.palette.text.muted }}>
-          ENTER saves · ESC cancels
+        <Typography id={anchorId} sx={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+          {`About: ${anchorLabel}`}
         </Typography>
       </Stack>
 
       <CobraTextField
         autoFocus
+        inputRef={fieldRef}
+        label="Note"
         placeholder="What did you observe?"
-        value={annotationNote}
-        onChange={e => setAnnotationNote(e.target.value)}
-        onKeyDown={handleKeyDown}
+        multiline
+        minRows={2}
+        maxRows={8}
+        value={body}
+        onChange={e => onBodyChange(e.target.value)}
+        error={tooLong}
+        helperText={`${length} / ${NOTE_MAX_CHARS} characters${tooLong ? ' (too long)' : ''}`}
+        slotProps={{ htmlInput: { readOnly: saving } }}
         fullWidth
         size="small"
-        sx={{
-          '& .MuiOutlinedInput-root': {
-            borderRadius: '8px',
-            font: '500 13px ui-sans-serif,system-ui,sans-serif',
-          },
-          '& .MuiOutlinedInput-notchedOutline': { borderColor: '#1e3a5f', borderWidth: '1.5px' },
-        }}
       />
+      <Box role="status" sx={visuallyHidden}>
+        {tooLong ? `Note is over the ${NOTE_MAX_CHARS} character limit` : ''}
+      </Box>
 
-      <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-        {CATEGORIES.map(({ category, key, colors }) => {
-          const selected = annotationCategory === category
+      <Stack direction="row" role="group" aria-label="Category" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
+        {NOTE_CATEGORIES.map((option, index) => {
+          const selected = option.value === category
           return (
-            <Chip
-              key={category}
-              label={`${key} ${category}`}
+            <CobraSecondaryButton
+              key={option.value}
               size="small"
-              clickable
-              onClick={() => setAnnotationCategory(category)}
-              sx={{
-                fontWeight: 700,
-                fontSize: 10,
-                letterSpacing: '.06em',
-                borderRadius: '999px',
-                border: `1px solid ${selected ? colors.border : '#c4c4c4'}`,
-                bgcolor: selected ? colors.bg : 'transparent',
-                color: selected ? colors.fg : cobraTheme.palette.text.muted,
-              }}
-            />
+              aria-pressed={selected}
+              aria-keyshortcuts={`Alt+${index + 1}`}
+              onClick={() => onCategoryChange(option.value)}
+              startIcon={selected ? <FontAwesomeIcon icon={faCheck} /> : undefined}
+              // Selected: a tick and a heavier border as well as the fill, never colour alone.
+              sx={selected ? { fontWeight: 800, borderWidth: 2, bgcolor: '#eef3f9' } : undefined}
+            >
+              {`${index + 1} ${option.label}`}
+            </CobraSecondaryButton>
           )
         })}
-        <Box sx={{ flex: 1 }} />
-        <Button onClick={closeAnnotation} sx={{ fontWeight: 600, fontSize: 11.5, color: '#4a4f55' }}>
-          Cancel
-        </Button>
-        <Button
-          onClick={saveAnnotation}
-          sx={{ fontWeight: 700, fontSize: 11.5, color: '#fff', bgcolor: '#1e3a5f', borderRadius: '999px', px: 2, '&:hover': { bgcolor: '#2f5580' } }}
+      </Stack>
+
+      {error !== null && <Alert severity="error">{error}</Alert>}
+
+      <Typography sx={{ fontSize: 11, color: cobraTheme.palette.text.muted }}>
+        Enter saves · Shift+Enter new line · Alt+1/2/3 category · Esc cancels
+        {footnote !== undefined && ` · ${footnote}`}
+      </Typography>
+
+      <Stack direction="row" sx={{ gap: 1, justifyContent: 'flex-end' }}>
+        <CobraLinkButton onClick={cancel} aria-disabled={saving}>Cancel</CobraLinkButton>
+        {/* aria-disabled while saving: a disabled button would drop focus. */}
+        <CobraPrimaryButton
+          onClick={save}
+          disabled={empty || tooLong}
+          aria-disabled={saving || empty || tooLong}
         >
-          Save ⏎
-        </Button>
+          {saving ? 'Saving…' : 'Save note'}
+        </CobraPrimaryButton>
       </Stack>
     </Box>
   )

@@ -12,6 +12,29 @@
 import { useToolstrip } from '@/features/staffShell/toolRegistry'
 import { EVALUATOR_TOOLS } from '../../evaluatorTools'
 import { AnnotationCapture } from '../AnnotationCapture'
+import { useEvaluatorState } from '../../contexts/EvaluatorStateContext'
+import type { AnnotationCategory } from '../../types'
+import type { NoteCategory } from '../../services/notesService'
+
+/** The mock dashboard's annotation popover: browser state only, lost on reload. */
+function MockAnnotationCapture() {
+  const mock = useEvaluatorState()
+  if (!mock.annotationPopoverOpen) return null
+  return (
+    <AnnotationCapture
+      title="NEW ANNOTATION"
+      anchorLabel={mock.annotationAnchor}
+      category={mock.annotationCategory.toLowerCase() as NoteCategory}
+      body={mock.annotationNote}
+      onCategoryChange={category => (
+        mock.setAnnotationCategory(category.toUpperCase() as AnnotationCategory)
+      )}
+      onBodyChange={mock.setAnnotationNote}
+      onSave={mock.saveAnnotation}
+      onCancel={mock.closeAnnotation}
+    />
+  )
+}
 
 export function EvaluatorFlyoutLayer() {
   const { activeToolId } = useToolstrip()
@@ -20,7 +43,7 @@ export function EvaluatorFlyoutLayer() {
   return (
     <>
       {ActiveFlyout && <ActiveFlyout />}
-      <AnnotationCapture />
+      <MockAnnotationCapture />
     </>
   )
 }

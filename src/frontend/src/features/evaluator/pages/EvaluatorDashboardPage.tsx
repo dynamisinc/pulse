@@ -9,8 +9,9 @@
  * rather than drawing a strip of its own.
  *
  * REAL (non-mock) builds show the live Timeline ONLY (evaluation-timeline
- * story 06): no tabs, no dev toggle, no Annotations / AAR tools, no keyboard
- * shortcuts and no mock state — `EvaluatorStateProvider` is not mounted.
+ * story 06): no tabs, no dev toggle, no Annotations / AAR tools, no app-wide
+ * keyboard shortcuts and no mock state — `EvaluatorStateProvider` is not mounted.
+ * An evaluator can add notes on that Timeline (evaluator-tools story 02).
  *
  * MOCK builds keep four views: Live (storyline board + live stream + read-only
  * world view), Timeline, Replay (video-scrubber over the exercise), Metrics
@@ -27,6 +28,7 @@ import { StorylineBoard } from '../components/StorylineBoard'
 import { LiveStream } from '../components/LiveStream'
 import { WorldView } from '../components/WorldView'
 import { TimelineExplorer } from '../components/TimelineExplorer'
+import { useCanAddNotes } from '../hooks/useCanAddNotes'
 import { ReplayPlayer } from '../components/replay/ReplayPlayer'
 import { MetricsViews } from '../components/metrics/MetricsViews'
 import type { EvaluatorView } from '../types'
@@ -46,9 +48,12 @@ const visuallyHidden = {
 } as const
 
 function ReadOnlyCaption() {
+  const canNote = useCanAddNotes()
   return (
     <Typography sx={{ font: '500 11px ui-sans-serif,system-ui,sans-serif', color: cobraTheme.palette.text.muted, pb: 0.75 }}>
-      Read-only — evaluators observe; steering lives in the Controller Console (COR-013)
+      {canNote
+        ? 'Read-only apart from your notes — steering lives in the Controller Console (COR-013)'
+        : 'Read-only — evaluators observe; steering lives in the Controller Console (COR-013)'}
     </Typography>
   )
 }
@@ -57,6 +62,7 @@ function ReadOnlyCaption() {
 function MockTimeline() {
   const {
     timelineStoryline, setTimelineStoryline, openAnnotation, jumpToReplayMoment,
+    annotationPopoverOpen, closeAnnotation,
   } = useEvaluatorState()
   return (
     <TimelineExplorer
@@ -64,6 +70,8 @@ function MockTimeline() {
         storyline: { value: timelineStoryline, onChange: setTimelineStoryline },
         onBookmark: openAnnotation,
         onViewInSitu: jumpToReplayMoment,
+        annotationOpen: annotationPopoverOpen,
+        closeAnnotation,
       }}
     />
   )
