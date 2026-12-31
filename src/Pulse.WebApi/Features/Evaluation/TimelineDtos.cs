@@ -53,7 +53,10 @@ public sealed class TimelineItemDto
     [JsonPropertyName("personaHandle")]
     public required string? PersonaHandle { get; init; }
 
-    /// <summary><c>participant</c>, <c>persona</c>, <c>inject</c>, <c>engine</c> or <c>noise</c>.</summary>
+    /// <summary>
+    /// <c>participant</c>, <c>persona</c>, <c>inject</c>, <c>engine</c> or <c>noise</c>; on a <c>note</c> row the output-only
+    /// <c>evaluator</c> (evaluator-tools story 02), which is not an <c>origin</c> filter value.
+    /// </summary>
     [JsonPropertyName("origin")]
     public required string Origin { get; init; }
 
@@ -74,7 +77,10 @@ public sealed class TimelineItemDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TakedownCategory { get; init; }
 
-    /// <summary>A plain-text excerpt, at most 500 characters.</summary>
+    /// <summary>
+    /// A plain-text excerpt, at most 500 characters. On a <c>note</c> row, the note body exactly as stored (plain text, at
+    /// most 500 characters, newlines kept); a client renders it as text, never as markup.
+    /// </summary>
     [JsonPropertyName("text")]
     public required string Text { get; init; }
 
@@ -89,6 +95,59 @@ public sealed class TimelineItemDto
     /// <summary>The entity the row is about.</summary>
     [JsonPropertyName("target")]
     public required TimelineTargetDto Target { get; init; }
+
+    /// <summary>
+    /// On a <c>note</c> row only (evaluator-tools story 02): the note's category and anchor. Omitted from the JSON on every
+    /// other row. Additive and optional; note rows reach evaluators only.
+    /// </summary>
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TimelineNoteDto? Note { get; init; }
+}
+
+/// <summary>The note part of a <c>note</c> row (evaluator-tools story 02). Staff DTO, evaluators only.</summary>
+public sealed class TimelineNoteDto
+{
+    /// <summary><c>strength</c>, <c>improvement</c> or <c>observation</c>.</summary>
+    [JsonPropertyName("category")]
+    public required string Category { get; init; }
+
+    /// <summary>What the note is about.</summary>
+    [JsonPropertyName("anchor")]
+    public required TimelineNoteAnchorDto Anchor { get; init; }
+}
+
+/// <summary>
+/// What a note is about: a post (or reply) of this exercise, or a scenario moment. Every property is always present; the
+/// post fields are <c>null</c> on a moment.
+/// </summary>
+public sealed class TimelineNoteAnchorDto
+{
+    /// <summary><c>post</c> or <c>moment</c>.</summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+
+    /// <summary>
+    /// The anchor's scenario instant (COR-053), ISO 8601 in the exercise's zone offset: the post's scenario time, or for a
+    /// moment the server's scenario time when the note was written.
+    /// </summary>
+    [JsonPropertyName("scenarioTime")]
+    public required string ScenarioTime { get; init; }
+
+    /// <summary>The noted post's id; <c>null</c> on a moment.</summary>
+    [JsonPropertyName("postId")]
+    public required string? PostId { get; init; }
+
+    /// <summary>The noted post author's persona handle (without <c>@</c>); <c>null</c> on a moment or when it does not resolve in this exercise.</summary>
+    [JsonPropertyName("postAuthorHandle")]
+    public required string? PostAuthorHandle { get; init; }
+
+    /// <summary>
+    /// A short plain-text excerpt of the post as first posted (at most 140 characters, also for a taken-down post);
+    /// <c>null</c> on a moment or when the post does not resolve in this exercise.
+    /// </summary>
+    [JsonPropertyName("postExcerpt")]
+    public required string? PostExcerpt { get; init; }
 }
 
 /// <summary>A row's flags; all six are always present.</summary>
@@ -122,7 +181,7 @@ public sealed class TimelineFlagsDto
 /// <summary>The entity a row is about.</summary>
 public sealed class TimelineTargetDto
 {
-    /// <summary><c>post</c>, <c>contentItem</c>, <c>alert</c> or <c>injectItem</c>.</summary>
+    /// <summary><c>post</c>, <c>contentItem</c>, <c>alert</c>, <c>injectItem</c> or <c>note</c>.</summary>
     [JsonPropertyName("type")]
     public required string Type { get; init; }
 
@@ -150,4 +209,7 @@ public static class TimelineTargetTypes
 
     /// <summary>An inject queue item.</summary>
     public const string InjectItem = "injectItem";
+
+    /// <summary>An evaluator note (evaluator-tools story 02).</summary>
+    public const string Note = "note";
 }

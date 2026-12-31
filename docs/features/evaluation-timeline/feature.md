@@ -41,7 +41,7 @@ amendment.
 | 04 | Hotwash mode switch (participant-visible replay) | EVL-014, EVL-033, COR-054 | D6-007 | In Progress: mock UI only | — |
 | 05 | Timeline read API (backend) | EVL-001/002/004 (partial), COR-018 | D6-004 | Complete (PR #1055) | — |
 | 06 | Live timeline on the real route | EVL-001/002/004 (partial), COR-053 | D6-002, D6-004 | Complete (PR #1059) | — |
-| 07 | Server-authored takedown record *(optional)* | EVL-001, CTL-025, XC-004 | none | In Progress | — |
+| 07 | Server-authored takedown record *(optional)* | EVL-001, CTL-025, XC-004 | none | Complete (PR #1066, #1067) | — |
 
 **Status (24 Dec 2026).** Stories 01-04 exist only as a mock UI in `features/evaluator/` on
 `services/mockData.ts`; the route `/staff/evaluate` is absent from real builds. No AC that needs live

@@ -299,6 +299,12 @@ public class PulseDbContext : DbContext
     /// <summary>Per-member read markers on a conversation (direct-messages story 01). Exercise-scoped.</summary>
     public DbSet<DmReadState> DmReadStates => Set<DmReadState>();
 
+    /// <summary>
+    /// Evaluator notes on the live timeline (evaluator-tools story 02). Exercise-scoped, soft-deleted (the demo reset
+    /// archives them); staff world only, never on a participant path.
+    /// </summary>
+    public DbSet<EvaluatorNote> EvaluatorNotes => Set<EvaluatorNote>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1380,6 +1386,7 @@ public class PulseDbContext : DbContext
         ConfigureChannels(modelBuilder);
         ConfigurePress(modelBuilder);
         ConfigureDirectMessages(modelBuilder);
+        ConfigureEvaluatorNotes(modelBuilder);
 
         // ------------------------------------------------------------------------------------------
         // READ-SIDE GLOBAL QUERY FILTER — exercise-isolation/01 (#44): the always-Critical read half of
@@ -1847,6 +1854,41 @@ public class PulseDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => new { e.ExerciseId, e.ConversationId })
                 .HasPrincipalKey(e => new { e.ExerciseId, e.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    /// <summary>
+    /// evaluator-tools/02 — the <c>Evaluation_EvaluatorNotes</c> migration: one table, <c>EvaluatorNotes</c>.
+    /// <see cref="IExerciseScoped"/> and <see cref="ISoftDeletable"/>, so the reflection loops in <see cref="OnModelCreating"/>
+    /// give it the central exercise-and-soft-delete filter and <see cref="GuardExerciseScope"/> covers its writes. As in M1,
+    /// <c>ExerciseId</c> is a concurrency token that never changes after insert, with a Restrict foreign key to
+    /// <c>Exercises</c> (XC-010). The author and the anchor post are logical references (no foreign key). The one index is
+    /// the timeline's keyset order over live rows, <c>IX_EvaluatorNotes_Timeline</c>; it leads with <c>ExerciseId</c>, so
+    /// EF adds no separate foreign-key index.
+    /// </summary>
+    private static void ConfigureEvaluatorNotes(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<EvaluatorNote>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExerciseId).IsRequired().IsConcurrencyToken()
+                .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
+
+            // No database default: the app stores "observation" when a request omits the category (EvaluatorNotePolicy).
+            entity.Property(e => e.Category).IsRequired().HasMaxLength(EvaluatorNote.MaxCategoryLength);
+            entity.Property(e => e.Body).IsRequired().HasMaxLength(EvaluatorNote.MaxBodyLength);
+            entity.Property(e => e.AnchorKind).IsRequired().HasMaxLength(EvaluatorNote.MaxAnchorKindLength);
+
+            // The timeline's keyset order (scenario, wall, id) over live notes; scope leads (COR-001). EF emits the filtered
+            // CREATE INDEX inside EXEC(N'...') in the idempotent script (#413).
+            entity.HasIndex(e => new { e.ExerciseId, e.CreatedScenarioTime, e.CreatedWallClock, e.Id })
+                .HasDatabaseName("IX_EvaluatorNotes_Timeline")
+                .HasFilter("[DeletedAt] IS NULL");
+
+            entity.HasOne<Exercise>()
+                .WithMany()
+                .HasForeignKey(e => e.ExerciseId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

@@ -90,6 +90,12 @@ public sealed class ParticipantWriteRouteCoverageTests
         // not /api/press, so every press participant write is still swept.
         "/api/press/settings",
 
+        // Evaluator-tools story 02: an evaluator's note. EvaluatorNoteWriterRoleFilter admits only an evaluator enrolled
+        // on the exercise; participant, PIO and shared read-only sessions are 403 (EvaluatorNoteRoleSqlTests, RoleMatrix).
+        // Staff observation, not the fiction: notes must work while the world is frozen, and the lifecycle gate exempts
+        // staff anyway. Deliberately /api/evaluation/notes, not /api/evaluation, so a future write is still swept.
+        "/api/evaluation/notes",
+
         // Operator bootstrap / seeding (ops-key gated).
         "/api/ops",
 

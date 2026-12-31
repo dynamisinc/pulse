@@ -18,6 +18,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;
@@ -695,6 +696,47 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task Timeline_NeverCarriesAnEvaluatorNote_EvenWhenNotesExist()
+    {
+        await using var scene = await SceneAsync();
+        (await scene.FireAsync(scene.Inject())).StatusCode.Should().Be(HttpStatusCode.OK);
+        Guid deliveryId;
+        await using (var db = scene.Db())
+        {
+            deliveryId = (await db.Posts.SingleAsync(post => post.Origin == "inject")).Id;
+        }
+
+        var marker = $"cadence-note-{Guid.NewGuid():N}";
+        using var evaluator = scene.As((await scene.World.TokenForAsync(MatrixRole.Evaluator))!);
+        var moment = await NoteKit.CreateAsync(evaluator, NoteKit.Moment($"{marker} moment"));
+        var onPost = await NoteKit.CreateAsync(evaluator, NoteKit.OnPost(deliveryId, $"{marker} on the post"));
+        var noteIds = new[] { moment.GetProperty("id").GetString()!, onPost.GetProperty("id").GetString()! };
+        var evaluatorPage = await evaluator.GetFromJsonAsync<JsonElement>(EvaluationEndpoints.TimelineRoute);
+        evaluatorPage.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString())
+            .Should().Contain(noteIds, "precondition: the notes exist and the evaluator's own timeline shows them");
+
+        var raw = await scene.Cadence.GetStringAsync($"{Api}/timeline");
+        var seen = new List<JsonElement>();
+        string? before = null;
+        do
+        {
+            var page = await scene.Cadence.GetFromJsonAsync<JsonElement>(
+                $"{Api}/timeline?limit=1{(before is null ? string.Empty : $"&before={Uri.EscapeDataString(before)}")}");
+            seen.AddRange(page.GetProperty("items").EnumerateArray());
+            before = page.GetProperty("nextBefore").GetString();
+        }
+        while (before is not null && seen.Count < 20);
+
+        raw.Should().NotContain(marker, "a note is evaluator-only; Cadence never sees one");
+        seen.Should().NotBeEmpty("precondition: the delivered post is on the Cadence timeline");
+        seen.Should().NotContain(item => item.GetProperty("kind").GetString() == "note", "no page carries a note row");
+        seen.Should().NotContain(item => item.GetProperty("origin").GetString() == "evaluator");
+        seen.Select(item => item.GetProperty("id").GetString()).Should().NotIntersectWith(noteIds);
+        seen.Select(item => item.GetProperty("targetId").GetString()).Should().NotIntersectWith(
+            noteIds.Select(id => id.Split(':')[^1]), "nor any row that points at a note");
+    }
+
+    [RequiresDockerFact]
     public async Task Firing_ASkippedOrUnusableInject_SaysWhy()
     {
         await using var scene = await SceneAsync();
@@ -759,6 +801,14 @@ public sealed class CadenceLinkTests
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", controllerToken);
                 return client;
             }
+        }
+
+        /// <summary>A client on the exercise's host presenting the session <paramref name="token"/>.</summary>
+        public HttpClient As(string token)
+        {
+            var client = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"http://{world.Hostname}/") });
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return client;
         }
 
         /// <summary>A client as Cadence is: on the API's own host, which names no exercise.</summary>

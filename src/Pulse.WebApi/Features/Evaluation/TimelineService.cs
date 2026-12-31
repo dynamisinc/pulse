@@ -76,6 +76,15 @@ public sealed record TimelineResult(TimelineOutcome Outcome, TimelinePageDto? Pa
 /// not (a documented limit).
 /// </para>
 /// <para>
+/// <b>Evaluator notes (evaluator-tools story 02).</b> <c>note</c> rows come from <c>EvaluatorNotes</c> only when the caller
+/// may read them (<see cref="EvaluatorNotePolicy.MayRead"/>, decided by the endpoint from the caller's live role); for
+/// anyone else the source is never queried, so a controller's page, cursor and <c>q</c> results are exactly those of an
+/// exercise with no notes. The source is the plain filtered set (exercise AND not archived), never
+/// <c>IncludingSoftDeleted</c>; its author-name match is a subquery over the exercise's live staff enrollments joined to
+/// staff users bounded by the exercise's tenant, and its anchor posts are read for the returned page only through the
+/// central filter (taken-down posts included, since <c>Post</c> keeps its own <c>DeletedAt</c>).
+/// </para>
+/// <para>
 /// <b>Not emitted.</b> No telemetry: the timeline is polled every 10 s, and a view event per poll would flood the store
 /// (story 05, out of scope).
 /// </para>
@@ -108,11 +117,22 @@ public sealed class TimelineService
         _exerciseClock = exerciseClock;
     }
 
-    /// <summary>Reads one page of the resolved exercise's timeline.</summary>
+    /// <summary>Reads one page of the resolved exercise's timeline, without note rows.</summary>
     /// <param name="query">The validated query.</param>
     /// <param name="cancellationToken">The request-aborted token.</param>
     /// <returns>The result the endpoint maps to a status.</returns>
-    public async Task<TimelineResult> ReadAsync(TimelineQuery query, CancellationToken cancellationToken = default)
+    public Task<TimelineResult> ReadAsync(TimelineQuery query, CancellationToken cancellationToken = default) =>
+        ReadAsync(query, includeNotes: false, cancellationToken);
+
+    /// <summary>Reads one page of the resolved exercise's timeline.</summary>
+    /// <param name="query">The validated query.</param>
+    /// <param name="includeNotes">
+    /// Whether the evaluator-note source is merged in: <c>true</c> only when the caller may read notes
+    /// (<see cref="EvaluatorNotePolicy.MayRead"/>). When <c>false</c> the notes table is not queried at all.
+    /// </param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>The result the endpoint maps to a status.</returns>
+    public async Task<TimelineResult> ReadAsync(TimelineQuery query, bool includeNotes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
 
@@ -144,7 +164,8 @@ public sealed class TimelineService
 
         // 1. Every source, one bounded query (plus its boundary groups) each.
         var slices = new List<SourceSlice>();
-        foreach (var source in Sources(query, scenarioNow, outletMatch))
+        var notes = includeNotes ? new NoteScope(exerciseId, facts.OrganizationId) : null;
+        foreach (var source in Sources(query, scenarioNow, outletMatch, notes))
         {
             slices.Add(await FetchAsync(source, query, cancellationToken));
         }
@@ -186,11 +207,47 @@ public sealed class TimelineService
             });
     }
 
+    /// <summary>
+    /// The <c>note</c> row of one note of the resolved exercise, exactly as the timeline lists it (the create response,
+    /// evaluator-tools story 02), or <c>null</c> when the scope is unresolved or the note is not a live note of this
+    /// exercise.
+    /// </summary>
+    /// <param name="noteId">The note id.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>The row, or <c>null</c>.</returns>
+    public async Task<TimelineItemDto?> ReadNoteRowAsync(Guid noteId, CancellationToken cancellationToken = default)
+    {
+        var scope = _exerciseContext.CurrentExerciseId;
+        if (scope is null || scope.Value == Guid.Empty)
+        {
+            return null;
+        }
+
+        var exerciseId = scope.Value;
+        var facts = await _exerciseFacts.GetAsync(exerciseId, cancellationToken);
+        if (facts is null)
+        {
+            return null;
+        }
+
+        var row = await NoteCandidates(_dbContext.EvaluatorNotes.AsNoTracking().Where(note => note.Id == noteId))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (row is null)
+        {
+            return null;
+        }
+
+        var lookups = await ReadLookupsAsync(exerciseId, facts.OrganizationId, [row], cancellationToken);
+        ExerciseDay.TryResolveTimeZone(facts.TimeZone, out var zone);
+        return ToDto(KeyOf(row).Id, row, lookups, zone, facts.FirstLiveAt);
+    }
+
     private static TimelineKey KeyOf(Candidate row) =>
         new(row.ScenarioTime.UtcTicks, row.WallClock?.UtcTicks, TimelineCursor.RowId(row.Kind, row.EntityId));
 
     /// <summary>The source queries, each already confined by the filters that are not time bounds.</summary>
-    private IEnumerable<IQueryable<Candidate>> Sources(TimelineQuery query, DateTimeOffset? scenarioNow, List<Guid> outletMatch)
+    private IEnumerable<IQueryable<Candidate>> Sources(
+        TimelineQuery query, DateTimeOffset? scenarioNow, List<Guid> outletMatch, NoteScope? noteScope)
     {
         var search = query.Search;
         var posts = _dbContext.Posts.AsNoTracking();
@@ -432,7 +489,51 @@ public sealed class TimelineService
                 ExternalRef = item.ExternalRef,
             }),
             query);
+
+        // note (evaluator-tools story 02): only for a caller who may read notes. Any origin filter hides notes (the output-only
+        // origin is not a filter value, open question 8); the channel filter treats them as system, from / to as their created
+        // scenario time, and q matches the body or the author's name.
+        if (noteScope is { } scope && query.Origins.Count == 0)
+        {
+            var notes = _dbContext.EvaluatorNotes.AsNoTracking();
+            if (search is not null)
+            {
+                // The author name as the row resolves it: a live staff enrollment on THIS exercise, joined to a staff user of
+                // the exercise's own tenant (ReadHumansAsync's bound), as a subquery.
+                var exerciseId = scope.ExerciseId;
+                var organizationId = scope.OrganizationId;
+                var authorMatch =
+                    from assignment in _dbContext.Enrollments.Active().Where(EnrollmentRoles.IsStaffEnrollment)
+                    where assignment.ExerciseId == exerciseId
+                    join staffUser in _dbContext.StaffUsers.InOrganization(organizationId)
+                        on assignment.PersonId equals (Guid?)staffUser.Id
+                    where staffUser.DisplayName.Contains(search)
+                    select staffUser.Id;
+                notes = notes.Where(note => note.Body.Contains(search) || authorMatch.Contains(note.AuthorStaffUserId));
+            }
+
+            yield return Confine(NoteCandidates(notes), query);
+        }
     }
+
+    /// <summary>The <c>note</c> projection of evaluator notes (the plain filtered set: this exercise, not archived).</summary>
+    private static IQueryable<Candidate> NoteCandidates(IQueryable<EvaluatorNote> notes) =>
+        notes.Select(note => new Candidate
+        {
+            Kind = TimelineVocabulary.KindNote,
+            EntityId = note.Id,
+            ScenarioTime = note.CreatedScenarioTime,
+            WallClock = note.CreatedWallClock,
+            StoredOrigin = TimelineVocabulary.OriginEvaluator,
+            StoredChannel = TimelineVocabulary.ChannelSystem,
+            Background = false,
+            ActingHumanGuid = note.AuthorStaffUserId,
+            Text = note.Body,
+            NoteCategory = note.Category,
+            NoteAnchorKind = note.AnchorKind,
+            NoteAnchorPostId = note.AnchorPostId,
+            NoteAnchorScenarioTime = note.AnchorScenarioTime,
+        });
 
     /// <summary>The origin, noise and channel filters, applied in SQL to one source.</summary>
     private static IQueryable<Candidate> Confine(IQueryable<Candidate> source, TimelineQuery query)
@@ -520,7 +621,20 @@ public sealed class TimelineService
 
     private async Task<Lookups> ReadLookupsAsync(Guid exerciseId, Guid organizationId, List<Candidate> rows, CancellationToken cancellationToken)
     {
-        var personaIds = rows.Where(row => row.PersonaId is not null).Select(row => row.PersonaId!.Value).Distinct().ToArray();
+        // The posts the page's notes are about, through the central filter (a taken-down post still resolves: Post keeps
+        // its own DeletedAt). Their authors and first-posted text join the lookups below.
+        var anchorIds = rows.Where(row => row.NoteAnchorPostId is not null).Select(row => row.NoteAnchorPostId!.Value).Distinct().ToArray();
+        var anchorRows = anchorIds.Length == 0
+            ? []
+            : await _dbContext.Posts.AsNoTracking()
+                .Where(post => anchorIds.Contains(post.Id))
+                .Select(post => new AnchorPostRow(post.Id, post.AuthorPersonaId, post.Body, post.EditCount))
+                .ToListAsync(cancellationToken);
+
+        var personaIds = rows.Where(row => row.PersonaId is not null).Select(row => row.PersonaId!.Value)
+            .Concat(anchorRows.Select(post => post.AuthorPersonaId))
+            .Distinct()
+            .ToArray();
         var personas = personaIds.Length == 0
             ? new Dictionary<Guid, (string Handle, string DisplayName)>()
             : await _dbContext.Personas.AsNoTracking()
@@ -546,7 +660,10 @@ public sealed class TimelineService
                 .ToDictionaryAsync(group => group.PostId, group => group.Count, cancellationToken);
 
         // The text as first posted: PostEdit #1's PreviousBody (demo-feedback story 19), for edited posts and their takedowns.
-        var editedIds = rows.Where(row => row.EditCount > 0).Select(row => row.EntityId).Distinct().ToArray();
+        var editedIds = rows.Where(row => row.EditCount > 0).Select(row => row.EntityId)
+            .Concat(anchorRows.Where(post => post.EditCount > 0).Select(post => post.Id))
+            .Distinct()
+            .ToArray();
         var original = editedIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await _dbContext.PostEdits.AsNoTracking()
@@ -589,7 +706,16 @@ public sealed class TimelineService
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : await ReadHumansAsync(exerciseId, organizationId, humanKeys, cancellationToken);
 
-        return new Lookups(personas, outlets, media, original, parents, revisedItems, humans, takedowns);
+        var anchorPosts = new Dictionary<Guid, AnchorPost>();
+        foreach (var post in anchorRows)
+        {
+            var firstPosted = post.EditCount > 0 && original.TryGetValue(post.Id, out var before) ? before : post.Body;
+            anchorPosts[post.Id] = new AnchorPost(
+                personas.TryGetValue(post.AuthorPersonaId, out var author) ? author.Handle : null,
+                TimelineExcerpt.From(firstPosted, EvaluatorNotePolicy.AnchorExcerptMaxLength));
+        }
+
+        return new Lookups(personas, outlets, media, original, parents, revisedItems, humans, takedowns, anchorPosts);
     }
 
     /// <summary>
@@ -723,6 +849,11 @@ public sealed class TimelineService
 
     private static TimelineItemDto ToDto(string id, Candidate row, Lookups lookups, TimeZoneInfo zone, DateTimeOffset? firstLiveAt)
     {
+        if (IsNoteRow(row))
+        {
+            return NoteToDto(id, row, lookups, zone, firstLiveAt);
+        }
+
         var origin = TimelineVocabulary.NormalizeOrigin(row.StoredOrigin);
         var isPost = IsPostRow(row);
         var isPostish = isPost || IsTakedownRow(row);
@@ -788,6 +919,70 @@ public sealed class TimelineService
     }
 
     /// <summary>
+    /// A <c>note</c> row (evaluator-tools story 02): channel <c>system</c>, the output-only origin <c>evaluator</c>, the author's
+    /// name as <c>actorName</c> (resolved through the exercise-and-tenant-bounded human lookup; <c>null</c> when the author no
+    /// longer holds a live staff enrollment here), the body as stored as <c>text</c>, target <c>note</c>, and the
+    /// <c>note</c> object. Every flag is false except <c>preStart</c> (story 05's rule).
+    /// </summary>
+    private static TimelineItemDto NoteToDto(string id, Candidate row, Lookups lookups, TimeZoneInfo zone, DateTimeOffset? firstLiveAt)
+    {
+        var anchorPost = row.NoteAnchorPostId is { } postId ? lookups.AnchorPosts.GetValueOrDefault(postId) : null;
+        var authorKey = HumanKey(row);
+        return new TimelineItemDto
+        {
+            Id = id,
+            Kind = TimelineVocabulary.KindNote,
+            Channel = TimelineVocabulary.ChannelSystem,
+            ScenarioTime = ScenarioText(row.ScenarioTime, zone),
+            WallClockTime = row.WallClock?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ActorName = authorKey is null ? null : lookups.Humans.GetValueOrDefault(authorKey),
+            PersonaHandle = null,
+            Origin = TimelineVocabulary.OriginEvaluator,
+            ActingHumanName = null,
+            Text = NoteField(row.Text, nameof(Candidate.Text)),
+            MediaCount = null,
+            Flags = new TimelineFlagsDto
+            {
+                TakenDown = false,
+                Retracted = false,
+                Edited = false,
+                Revised = false,
+                Setup = false,
+                PreStart = firstLiveAt is not { } live || (row.WallClock is { } wall && wall < live),
+            },
+            Target = new TimelineTargetDto { Type = TimelineTargetTypes.Note, Id = row.EntityId.ToString("D") },
+            Note = new TimelineNoteDto
+            {
+                Category = NoteField(row.NoteCategory, nameof(Candidate.NoteCategory)),
+                Anchor = new TimelineNoteAnchorDto
+                {
+                    Kind = NoteField(row.NoteAnchorKind, nameof(Candidate.NoteAnchorKind)),
+                    ScenarioTime = ScenarioText(NoteField(row.NoteAnchorScenarioTime, nameof(Candidate.NoteAnchorScenarioTime)), zone),
+
+                    // Only a post that resolves in THIS exercise is named (a stored id is never echoed unresolved).
+                    PostId = anchorPost is null ? null : row.NoteAnchorPostId!.Value.ToString("D"),
+                    PostAuthorHandle = anchorPost?.Handle,
+                    PostExcerpt = anchorPost?.Excerpt,
+                },
+            },
+        };
+    }
+
+    /// <summary>
+    /// A note column the projection always fills (each is NOT NULL in the table). A <c>null</c> here is a projection
+    /// bug, so it throws rather than standing in a default that would hide it.
+    /// </summary>
+    private static string NoteField(string? value, string field) =>
+        value ?? throw new InvalidOperationException($"The note projection left {field} empty.");
+
+    /// <inheritdoc cref="NoteField(string, string)"/>
+    private static DateTimeOffset NoteField(DateTimeOffset? value, string field) =>
+        value ?? throw new InvalidOperationException($"The note projection left {field} empty.");
+
+    private static string ScenarioText(DateTimeOffset scenario, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(scenario, zone).ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// The human behind the row's ACTION. A takedown is a staff action of its own: it names the acting human of its
     /// matched <c>post_taken_down</c> record (story 07), whatever the post's origin, and nobody without one. A visible
     /// revision is its own action too, so it names the revision's acting human even on an engine- or noise-origin item.
@@ -847,6 +1042,9 @@ public sealed class TimelineService
     private static bool IsTakedownRow(Candidate row) =>
         string.Equals(row.Kind, TimelineVocabulary.KindTakedown, StringComparison.Ordinal);
 
+    private static bool IsNoteRow(Candidate row) =>
+        string.Equals(row.Kind, TimelineVocabulary.KindNote, StringComparison.Ordinal);
+
     private static bool IsAlertRow(Candidate row) =>
         row.Kind is TimelineVocabulary.KindAlertIssued or TimelineVocabulary.KindAlertCleared or TimelineVocabulary.KindAlertExpired;
 
@@ -865,7 +1063,17 @@ public sealed class TimelineService
         IReadOnlySet<Guid> Parents,
         IReadOnlySet<Guid> RevisedItems,
         IReadOnlyDictionary<string, string> Humans,
-        IReadOnlyDictionary<Guid, TakedownRecord> Takedowns);
+        IReadOnlyDictionary<Guid, TakedownRecord> Takedowns,
+        IReadOnlyDictionary<Guid, AnchorPost> AnchorPosts);
+
+    /// <summary>The caller may read notes: the exercise and its tenant, for the author-name match.</summary>
+    private sealed record NoteScope(Guid ExerciseId, Guid OrganizationId);
+
+    /// <summary>A noted post as read for the page (evaluator-tools story 02).</summary>
+    private sealed record AnchorPostRow(Guid Id, Guid AuthorPersonaId, string Body, int EditCount);
+
+    /// <summary>A noted post's display: its author's handle (or <c>null</c>) and its short first-posted excerpt.</summary>
+    private sealed record AnchorPost(string? Handle, string Excerpt);
 
     /// <summary>One <c>post_taken_down</c> row as the timeline reads it (story 07).</summary>
     internal sealed record TakedownRecordRow(
@@ -927,5 +1135,13 @@ public sealed class TimelineService
         public string? Severity { get; init; }
 
         public string? ExternalRef { get; init; }
+
+        public string? NoteCategory { get; init; }
+
+        public string? NoteAnchorKind { get; init; }
+
+        public Guid? NoteAnchorPostId { get; init; }
+
+        public DateTimeOffset? NoteAnchorScenarioTime { get; init; }
     }
 }

@@ -52,6 +52,7 @@ public class QueryFilterModelTests
     [InlineData(typeof(PortalConfig))]    // channels-foundation/01 (M1, portal PC-2)
     [InlineData(typeof(PortalResource))]  // channels-foundation/01 (M1, portal PC-2)
     [InlineData(typeof(WeatherZone))]     // channels-foundation/01 (M1, weather zones)
+    [InlineData(typeof(EvaluatorNote))]   // evaluator-tools/02 (Evaluation_EvaluatorNotes)
     public void EveryExerciseScopedEntity_HasAGlobalQueryFilter(Type scopedType)
     {
         using var context = BuildModelOnlyContext();
