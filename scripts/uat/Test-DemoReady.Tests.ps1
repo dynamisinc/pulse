@@ -989,6 +989,16 @@ Describe 'Test-DemoReady.ps1' {
                 $result.detail | Should -Not -Match 'publishes in|due now'
             }
 
+            It 'an unfinished load (a draft never scheduled, version 1): a WARN that says to load again, not to reset' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                $items[2]['status'] = 'draft'; $items[2]['scheduledScenarioTime'] = $null; $items[2]['version'] = 1
+                $result = Get-Result (Invoke-Ready) 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'An earlier load stopped part way: warning was created but never scheduled\. Run Add-SampleStorm\.ps1 again: it schedules it$'
+                $items[2]['version'] = 4
+                (Get-Result (Invoke-Ready) 18 'Sample storm').detail | Should -Match 'A draft or retracted item never goes out by itself' -Because 'a draft someone unscheduled is held'
+            }
+
             It 'played out (the warning already published): a WARN, since none of it is still to come' {
                 $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
                 foreach ($i in 1, 2) { $items[$i]['status'] = 'published'; $items[$i]['publishedScenarioTime'] = ([DateTimeOffset]::UtcNow).AddMinutes(-10).ToString('o') }

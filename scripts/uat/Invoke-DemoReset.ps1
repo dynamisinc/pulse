@@ -884,7 +884,7 @@ function Get-SampleStormCommand {
     param([string] $ApiHost, [string] $StaffUsername, [string] $ExerciseId, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
     $command = "pwsh scripts/uat/Add-SampleStorm.ps1 -ApiHost $ApiHost -StaffUsername $StaffUsername"
     if ($ApiHost -match '(^|[.-])prod([.-]|$)') {
-        $command += " -Production -ExerciseId $ExerciseId"
+        $command += " -Production -ExerciseId $(if ($ExerciseId) { $ExerciseId } else { '<the demo exercise id>' })"
         if ($Subscription) { $command += " -Subscription $Subscription" }
         if ($ResourceGroup) { $command += " -ResourceGroup $ResourceGroup" }
         if ($WebAppName) { $command += " -WebAppName $WebAppName" }
@@ -895,7 +895,7 @@ function Get-SampleStormCommand {
 function Write-SampleStormNext {
     <# After a reset that passed: the weather sample storm is gone, and how to load it (Test-DemoReady.ps1 check 18). #>
     param([string] $Command)
-    Write-Host "NEXT: the weather sample storm, if this demo shows it. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset, for THIS exercise: $Command (add -WhatIf first: it shows each time). -WarningInMinutes N puts the warning N minutes from the load (with N under 60 the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert). README-seed.md, The sample storm, has the worked example. Then run Test-DemoReady.ps1 again, with this run's -ApiHost: check 18 lists when the watch and the warning publish (it warns until the storm is loaded), and checks 14 and 15 let the storm's own items, alerts and post through." -ForegroundColor Yellow
+    Write-Host "NEXT: the weather sample storm, if this demo shows it. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset, for THIS exercise: $Command (add -WhatIf first: it shows each time). -WarningInMinutes N puts the warning N minutes from the load (with N of 60 or less the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert). README-seed.md, The sample storm, has the worked example. Then run Test-DemoReady.ps1 again, with this run's -ApiHost: check 18 lists when the watch and the warning publish (it warns until the storm is loaded), and checks 14 and 15 let the storm's own items, alerts and post through." -ForegroundColor Yellow
 }
 
 function Get-DemoResetPlan {

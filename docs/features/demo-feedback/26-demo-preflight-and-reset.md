@@ -125,17 +125,19 @@ archived storm item as already loaded, so after a clear it created nothing. Scri
       product, alert, post or scheduled item still FAILs. They say the storm is check 18's. Check 18 (Sample storm)
       lists each step's status and scenario time, and when a scheduled step publishes (in scenario minutes, from
       check 9's clock reading). It is a WARN at most, never a FAIL: none loaded, a step missing, a draft or retracted
-      step, a storm that has played out (its warning already published), or the list unreadable.
+      step, an unfinished load (load it again), a storm that has played out (its warning already published), or the
+      list unreadable.
 - [x] `Add-SampleStorm.ps1` loads it (Tom: no console button; by API call before the training). It signs in and
       guards the environment like the other scripts (UAT by default; production only with `-Production` and
       `-ExerciseId`, and never with UAT's secret). It prints the exercise, the scenario time and the wall clock, and each
       item's scenario and wall-clock publish time; `-WhatIf` stops there. It refuses, with the fix, an unstarted clock
       and a start whose warning has under ten minutes of its hour left; a second run says ALREADY LOADED and changes
-      nothing; a storm with a draft or retracted item is HELD (exit 1: reset first). With no start it sends the planned
-      minute; a load the server laid out from another start (an archived item holds an older one) exits 1.
+      nothing; a storm with a draft or retracted item is HELD (exit 1: reset first), except a draft an earlier load
+      created but never scheduled (version 1, no scheduled time), which a load completes, as the server does. With no
+      start it sends the planned minute; a load the server laid out from another start (an archived item holds an
+      older one) exits 1. `-WarningInMinutes N` sets the start so the warning lands N minutes after the load.
 - [x] The reset's NEXT line prints the loader command for this run's host, with `-Production`, `-ExerciseId` and
       production's app on a production host (`scripts/prod/Invoke-DemoReset.ps1` runs this reset).
-      `-WarningInMinutes N` sets the start so the warning lands N minutes after the load.
 - [x] A start in the past, proved locally: the overdue items publish at once (the scheduler's next tick), stamped with
       the scenario time of the load, never earlier, and keep their intended scheduled, effective and expiry times; the
       watch raises its advisory alert and posts; the warning, when it comes, replaces it with the emergency alert.
@@ -160,7 +162,7 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests at first, 207 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 208 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
@@ -196,7 +198,7 @@ passes), a step missing, a look-alike source (`PULSE-SAMPLE`: check 14 FAILs, ch
 one line). The exact identity: another
 reference, another source or the news channel still FAILs checks 14 and 15; the storm's own alert and post pass check
 14 and any other weather alert or post FAILs; nothing is exempt when the weather list is unreadable. Check 15 names
-starter stories and the storm together. `Add-SampleStorm.Tests.ps1` (43): the guards (before any request), the exercise
+starter stories and the storm together. `Add-SampleStorm.Tests.ps1` (44): the guards (before any request), the exercise
 check, the unstarted clock, the plan (`-WhatIf`, overdue AT ONCE, the wall-clock time, a frozen clock), the too-late
 start and the ten-minute margin, ALREADY LOADED on the exact identity, PART LOADED (with the times of what is
 there) and HELD (a draft or retracted step), the planned minute sent with no start, the POST body and answer, 409/403/400/500, a start the server took from elsewhere, nothing created, the

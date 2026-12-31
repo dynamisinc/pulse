@@ -725,7 +725,7 @@ Describe 'Invoke-DemoReset.ps1' {
                 $run = Invoke-Reset -Extra $extra
                 $run.Code | Should -Be 0
                 $run.Text | Should -Match '(?s)NEXT: Portal is on.*NEXT: the weather sample storm, if this demo shows it\. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset'
-                $run.Text | Should -Match 'so load it after this reset, for THIS exercise: pwsh scripts/uat/Add-SampleStorm\.ps1 -ApiHost api\.fake\.test -StaffUsername controller1 -WarningInMinutes N \(add -WhatIf first: it shows each time\)\. -WarningInMinutes N puts the warning N minutes from the load \(with N under 60 the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert\)\.'
+                $run.Text | Should -Match 'so load it after this reset, for THIS exercise: pwsh scripts/uat/Add-SampleStorm\.ps1 -ApiHost api\.fake\.test -StaffUsername controller1 -WarningInMinutes N \(add -WhatIf first: it shows each time\)\. -WarningInMinutes N puts the warning N minutes from the load \(with N of 60 or less the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert\)\.'
                 $run.Text | Should -Match 'Then run Test-DemoReady\.ps1 again, with this run''s -ApiHost: check 18 lists when the watch and the warning publish \(it warns until the storm is loaded\), and checks 14 and 15 let the storm''s own items, alerts and post through\.'
                 $run.Text | Should -Not -Match '-Production|check 14 fails|storm''''s' -Because 'UAT needs no production arguments, the storm''s alert is exempt, and the text is not double-quoted'
             }
@@ -736,6 +736,8 @@ Describe 'Invoke-DemoReset.ps1' {
                 Should -BeExactly 'pwsh scripts/uat/Add-SampleStorm.ps1 -ApiHost app-pulse-api-uat-dynamis.azurewebsites.net -StaffUsername controller1 -WarningInMinutes N'
             Get-SampleStormCommand -ApiHost 'app-pulse-api-prod-dynamis.azurewebsites.net' -StaffUsername 'controller1' -ExerciseId '6f1d2c3b-0a9e-4d8c-b7a6-5e4f3d2c1b0a' -Subscription 'prod-sub' -ResourceGroup 'rg-pulse-prod-centralus' -WebAppName 'app-pulse-api-prod-dynamis' |
                 Should -BeExactly 'pwsh scripts/uat/Add-SampleStorm.ps1 -ApiHost app-pulse-api-prod-dynamis.azurewebsites.net -StaffUsername controller1 -Production -ExerciseId 6f1d2c3b-0a9e-4d8c-b7a6-5e4f3d2c1b0a -Subscription prod-sub -ResourceGroup rg-pulse-prod-centralus -WebAppName app-pulse-api-prod-dynamis -WarningInMinutes N'
+            Get-SampleStormCommand -ApiHost 'app-pulse-api-prod-dynamis.azurewebsites.net' -StaffUsername 'controller1' -ExerciseId '' -Subscription 'prod-sub' |
+                Should -BeExactly 'pwsh scripts/uat/Add-SampleStorm.ps1 -ApiHost app-pulse-api-prod-dynamis.azurewebsites.net -StaffUsername controller1 -Production -ExerciseId <the demo exercise id> -Subscription prod-sub -WarningInMinutes N'
         }
 
         It '-SkipNews: the NEXT line says the news and the starter stories were kept, scheduled ones are drafts now, and how to get a fresh set' {

@@ -214,6 +214,7 @@ Describe 'Add-SampleStorm.ps1' {
             $run.Code | Should -Be 1
             $run.Text | Should -Match 'has under 10 minutes left'
             Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T06:01:00-06:00'; WhatIf = $true } | Select-Object -ExpandProperty Code | Should -Be 0 -Because 'eleven minutes left is enough'
+            Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T06:00:00-06:00'; WhatIf = $true } | Select-Object -ExpandProperty Code | Should -Be 0 -Because 'exactly ten minutes left is not under ten'
         }
 
         It 'a start whose warning is inside its hour: allowed, the warning AT ONCE' {
@@ -259,6 +260,34 @@ Describe 'Add-SampleStorm.ps1' {
                     $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
                 }
             }
+        }
+
+        It 'an unfinished load (a draft created but never scheduled: no time, version 1) is not HELD: the POST schedules it' {
+            $stranded = [ordered]@{ id = 'storm-warning'; channelId = 'weather'; kind = 'weather_product'; status = 'draft'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/warning'; scheduledScenarioTime = $null; version = 1 }
+            $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @(
+                (New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z')
+                (New-StormItem 'watch' 'scheduled' '2027-01-12T15:10:00Z')
+                $stranded
+            )
+            $run = Invoke-Storm
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match 'UNFINISHED: an earlier load created warning but never scheduled it \(it stopped part way\)\. This run schedules it'
+            $run.Text | Should -Match 'PART LOADED: forecast and watch are here already'
+            $run.Text | Should -Not -Match 'HELD|ALREADY LOADED'
+            (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{}' -Because 'the server keeps the storm''s start'
+
+            # Only unfinished items: nothing carries a start, so it is a fresh plan, and the planned minute is sent.
+            $global:StormFake.Calls.Clear()
+            $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @($stranded)
+            $run = Invoke-Storm -Extra @{ WarningInMinutes = 20 }
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match 'Start: +2027-01-12 07:10 America/Chicago'
+            (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{"startScenarioTime":"2027-01-12T13:10:00+00:00"}'
+
+            # The same draft at a later version was unscheduled by someone (the reset's step 1): HELD.
+            $global:StormFake.Calls.Clear()
+            $stranded.version = 3
+            (Invoke-Storm).Text | Should -Match 'HELD: the sample storm is here, but warning is not scheduled'
         }
 
         It 'look-alikes are not the storm: another source, another reference or another channel, so it loads' {

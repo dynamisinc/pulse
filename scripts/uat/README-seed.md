@@ -168,8 +168,9 @@ exercise, the scenario time now and the wall clock, then each item's scenario ti
 publish, before it sends anything; `-WhatIf` stops there. It refuses (and says how to fix it) when the scenario clock is
 not started, and when the warning's hour would be over or have under ten minutes left (the server would leave the
 warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. A storm whose
-items are drafts (a reset that stopped after step 1, or one unscheduled in the console) is **HELD**: it would never go
-out, so the loader changes nothing, exits 1 and says to reset. With no start given it sends the planned minute, so the
+items are drafts or retracted (a reset that stopped after step 1, or one unscheduled in the console) is **HELD**: it
+would never go out, so the loader changes nothing, exits 1 and says to reset. A draft an earlier load created but never
+scheduled (it stopped part way) is not held: loading again schedules it, and check 18 says so. With no start given it sends the planned minute, so the
 storm is laid out exactly as printed. If the server
 lays the storm out from another start than the one printed (a storm item deleted in the console after the reset still
 holds its old start), it says so in red and exits 1: run the reset, then load again. Give the timing one of two ways:
@@ -185,7 +186,7 @@ scenario time of the load, never earlier, so the feed and the weather page show 
 scheduled time and its effective and expiry times (the watch is valid four hours from its own time, the warning one).
 The watch raises its **advisory** alert and the weather desk posts it at once. When the warning's time comes it
 publishes, and the alert bar moves from the watch's advisory to the warning's **emergency** alert. Nothing is refused
-or left unpublished, except a warning whose hour is already over: the loader refuses that start. While the world is
+or left unpublished, except a warning whose hour is over or has under ten minutes left: the loader refuses that start. While the world is
 **frozen** nothing publishes, overdue or not; the loader and check 18 say so.
 
 **For 12 Jan (America/Chicago): the warning about 20 minutes into the demo.** Load it about ten minutes before the

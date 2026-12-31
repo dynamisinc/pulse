@@ -17,8 +17,9 @@
     (the server's scheduler publishes an overdue item on its next tick, within seconds), stamped with the scenario time
     of the load, never back-dated; the products still carry their script times (effective and expiry) and keep their
     scheduled time. A watch that goes out late still raises its alert. A warning whose hour (start +3 h to +4 h) has
-    already passed would go out expired and raise nothing, so the server leaves it out (its note says so) and this
-    script refuses such a start. So for the warning 20 minutes from now, use -WarningInMinutes 20: the start is 2 h 40
+    already passed would go out expired and raise nothing, so the server leaves it out (its note says so); this script
+    refuses such a start, and one that leaves the warning less than ten minutes of its hour (its alert would barely
+    show). So for the warning 20 minutes from now, use -WarningInMinutes 20: the start is 2 h 40
     min ago, the forecast and the watch go out at once (the watch's alert goes up now), and the warning goes out in 20
     minutes, replacing the watch's alert with its own.
 
@@ -32,10 +33,13 @@
         pulse-sample and the three references scripted-storm/forecast, /watch and /warning.
     Then it prints the plan: the exercise, the scenario time now, and for each item its scenario time and the wall-clock
     time it publishes (or "at once"). With all three already loaded it says ALREADY LOADED, lists them and changes
-    nothing (the server would keep their start anyway). Otherwise it sends the POST (not under -WhatIf) and prints what
-    the server laid out, with its notes. The server creates nothing when a storm deleted in the console still holds the
-    references (an archived item counts as loaded): the script says so, and a demo reset (Clear-DemoContent.ps1) frees
-    it.
+    nothing (the server would keep their start anyway). A storm with a draft or retracted item (the reset's step 1, or
+    the console, unscheduled it) is HELD: it would never go out, so nothing is changed, it exits 1 and says to reset.
+    A draft an earlier load created but never scheduled is not held: the POST schedules it. Otherwise it sends the
+    POST (not under -WhatIf) with the planned start (the minute it printed, when no start was given) and prints what
+    the server laid out, with its notes. Two answers exit 1: the server created nothing while no storm is listed (one
+    deleted in the console is still archived and counts as loaded), and the server laid the storm out from another
+    start than the plan (an archived item holds an older one). A demo reset (Clear-DemoContent.ps1) frees both.
 
     WHERE IT RUNS. UAT by default. A host that looks like production (a "prod" label, as in
     app-pulse-api-prod-dynamis.azurewebsites.net) is refused unless -Production is given WITH -ExerciseId, and then
@@ -340,6 +344,13 @@ function Get-StormItems {
     return $found
 }
 
+function Test-StrandedItem {
+    <# A storm draft an earlier run created but never scheduled: no scheduled time, still at the creation version (1). #>
+    param([AllowNull()] [object] $Item)
+    return $Item -is [System.Collections.IDictionary] -and [string] $Item['status'] -eq 'draft' -and
+        $null -eq (ConvertTo-Instant $Item['scheduledScenarioTime']) -and $Item['version'] -is [ValueType] -and [int] $Item['version'] -eq 1
+}
+
 function Get-StormPlan {
     <#
         What the server will lay out from -Start, read against the scenario clock: per step its scenario time, and when
@@ -406,15 +417,20 @@ function Invoke-SampleStorm {
             Write-Host "  $($step.PadRight(8)) $status $when"
         }
     }
-    # A draft or retracted storm item never goes out by itself (the reset's step 1 unschedules a loaded storm), and the
-    # server would not schedule it again: only a reset frees it.
-    $held = @($existing.Keys | Where-Object { [string] $existing[$_]['status'] -in 'draft', 'retracted' })
+    # A draft an earlier run created but never got to schedule (no scheduled time, still at version 1) is STRANDED: the
+    # server schedules it when it runs again (WeatherSampleSeedService.IsStranded), so this run completes it. Any other
+    # draft (the reset's step 1 unscheduled it, or someone in the console) or a retracted item never goes out by itself
+    # and the server does not schedule it again: that storm is HELD, and only a reset frees it.
+    $stranded = @($existing.Keys | Where-Object { Test-StrandedItem $existing[$_] })
+    $held = @($existing.Keys | Where-Object { [string] $existing[$_]['status'] -in 'draft', 'retracted' -and $_ -notin $stranded })
+    # Items that carry a start the server keeps (scheduled or published ones have their scheduled time).
+    $anchored = @($existing.Keys | Where-Object { $_ -notin $stranded })
     if ($held.Count) {
         Write-Host "HELD: the sample storm is here, but $($held -join ' and ') $(if ($held.Count -eq 1) { 'is' } else { 'are' }) not scheduled or published, so $(if ($held.Count -eq 1) { 'it' } else { 'they' }) would never go out. Nothing was changed. Run the demo reset (it archives and frees the storm), then this script again." -ForegroundColor Red
         & $writeExisting
         return 1
     }
-    if ($existing.Count -eq 3) {
+    if ($existing.Count -eq 3 -and -not $stranded.Count) {
         Write-Host 'ALREADY LOADED: the sample storm is in this exercise, so nothing was changed. To load it again at another time, run the demo reset (it unschedules, archives and frees it), then this script.' -ForegroundColor Yellow
         & $writeExisting
         return 0
@@ -425,14 +441,17 @@ function Invoke-SampleStorm {
         $Start = $minute.AddMinutes($WarningInMinutes) - $script:StepOffsets['warning']
     }
     $planStart = if ($null -ne $Start) { [DateTimeOffset] $Start } else { [DateTimeOffset]::new($scenarioNow.Ticks - ($scenarioNow.Ticks % [TimeSpan]::TicksPerMinute), $scenarioNow.Offset) }
-    if ($existing.Count -gt 0) {
-        Write-Host "PART LOADED: $(@($existing.Keys) -join ' and ') $(if ($existing.Count -eq 1) { 'is' } else { 'are' }) here already, so the server keeps that storm's start and only adds what is missing; a start you give is not used. For a fresh storm, run the demo reset first." -ForegroundColor Yellow
+    if ($stranded.Count) {
+        Write-Host "UNFINISHED: an earlier load created $($stranded -join ' and ') but never scheduled $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }) (it stopped part way). This run schedules $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }), as the server does when it runs again." -ForegroundColor Yellow
+    }
+    if ($anchored.Count -gt 0) {
+        Write-Host "PART LOADED: $($anchored -join ' and ') $(if ($anchored.Count -eq 1) { 'is' } else { 'are' }) here already, so the server keeps that storm's start and only adds or schedules what is missing; a start you give is not used. For a fresh storm, run the demo reset first." -ForegroundColor Yellow
         & $writeExisting
     }
-    elseif (($planStart + $script:StepOffsets['warning'] + $script:WarningValidity - $script:WarningMargin) -le $scenarioNow) {
+    elseif (($planStart + $script:StepOffsets['warning'] + $script:WarningValidity - $script:WarningMargin) -lt $scenarioNow) {
         throw "REFUSED, nothing was loaded: with the start $(Format-Instant $planStart $zone) the warning's hour has passed or has under $([int] $script:WarningMargin.TotalMinutes) minutes left, so the server would leave it out (or its emergency alert would expire almost at once). Give a later start (the warning goes out three hours after it), or -WarningInMinutes."
     }
-    if ($existing.Count -eq 0) {
+    if ($anchored.Count -eq 0) {
         Write-Host "Start:           $(Format-Instant $planStart $zone)$(if ($null -eq $Start) { ' (now on the scenario clock, to the minute)' })"
         Write-Host 'The storm:'
         foreach ($row in (Get-StormPlan -Start $planStart -ScenarioNow $scenarioNow -ServerNow $serverNow -Frozen $frozen -Zone $zone)) { Write-Host $row.Line }
@@ -441,7 +460,7 @@ function Invoke-SampleStorm {
 
     # Sent in UTC (+00:00), the same instant whatever the offset it was given with. With no storm here the planned start
     # is always sent, so the server lays out exactly the plan printed (its own now could be a minute later).
-    if ($existing.Count -eq 0) { $Start = $planStart }
+    if ($anchored.Count -eq 0) { $Start = $planStart }
     $body = if ($null -ne $Start) { [ordered]@{ startScenarioTime = ([DateTimeOffset] $Start).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:sszzz", [cultureinfo]::InvariantCulture) } } else { [ordered]@{} }
     $answer = Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/weather/seed-sample-timeline' -Token $Token -Body $body
     if ($answer.Status -ne 200 -or $answer.Json -isnot [System.Collections.IDictionary]) {
@@ -464,7 +483,7 @@ function Invoke-SampleStorm {
     foreach ($note in @(Get-JsonList $answer.Json['notes'])) { Write-Host "  Note: $(Get-PrintableText $note -Max 400)" -ForegroundColor DarkYellow }
     # The list hides archived items, but the server takes the start from any storm item, archived or not (one deleted
     # in the console after the reset). Then the times are not the ones printed above.
-    if ($existing.Count -eq 0 -and $created -gt 0 -and $serverStart -and [math]::Abs(($serverStart - $planStart).TotalMinutes) -ge 1) {
+    if ($anchored.Count -eq 0 -and ($created -gt 0 -or $stranded.Count -gt 0) -and $serverStart -and [math]::Abs(($serverStart - $planStart).TotalMinutes) -ge 1) {
         Write-Host "THE TIMES ARE NOT THE PLAN: the server laid the storm out from $(Format-Instant $serverStart $zone), not $(Format-Instant $planStart $zone). A storm item deleted in the console is still archived and holds that older start. Run the demo reset (it frees it), then this script again." -ForegroundColor Red
         return 1
     }
