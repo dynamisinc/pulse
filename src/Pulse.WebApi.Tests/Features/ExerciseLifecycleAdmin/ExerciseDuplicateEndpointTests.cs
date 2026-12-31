@@ -189,7 +189,6 @@ public sealed class ExerciseDuplicateEndpointTests
             services.AddSingleton<IMediaBlobReader>(store);
         }));
 
-    /// <summary>A completed exercise with prepared content and a run's worth of leftovers.</summary>
     /// <summary>An evaluator's notes on the run: one on a moment, one on the source's opening post.</summary>
     private async Task SeedEvaluatorNotesAsync(Guid exerciseId)
     {
@@ -212,6 +211,7 @@ public sealed class ExerciseDuplicateEndpointTests
         await db.SaveChangesAsync();
     }
 
+    /// <summary>A completed exercise with prepared content and a run's worth of leftovers.</summary>
     private async Task<Exercise> SeedAsync(OrgAdminTestWorld.SeededWorld world, InMemoryMediaStore store)
     {
         var id = world.OwnExercise.Id;
