@@ -97,7 +97,10 @@ export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
       'Start a new item, check it in Preview as participant, then publish it, schedule it or add it to the inject ' +
       'queue.',
     terms: ['Channel', 'Alert bar', 'Scenario time'],
-    roleTips: { evaluator: VIEW_ONLY },
+    roleTips: {
+      planner: 'You can read every item. Only controllers write and publish here.',
+      evaluator: VIEW_ONLY,
+    },
     guide: 'controller-guide.md#weather-authoring',
   },
   'direct-messages': {
@@ -129,8 +132,12 @@ export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
   },
   'weather-zones': {
     summary: 'The places weather products are issued for.',
-    details: 'Add at least one zone before you write a watch, warning or advisory. Players see the zone names.',
-    roleTips: { evaluator: VIEW_ONLY },
+    details: 'A watch, warning or advisory needs at least one zone. Players see the zone names.',
+    roleTips: {
+      controller: 'Add the zones before you write a weather product.',
+      planner: 'You can see the zones. Only controllers change them.',
+      evaluator: VIEW_ONLY,
+    },
     guide: 'controller-guide.md#to-write-a-weather-product',
   },
   'weather-timeline': {
@@ -176,8 +183,13 @@ export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
   },
   'press-approval': {
     summary: 'Whether press releases written by players need approval before they publish.',
-    details: 'Choose who approves for each organization.',
+    details: 'It also shows who approves for each organization.',
     terms: ['Channel'],
+    roleTips: {
+      controller: 'You choose whether approval is on, and who approves.',
+      planner: 'You can see these settings. Only controllers change them.',
+      evaluator: VIEW_ONLY,
+    },
   },
 }
 

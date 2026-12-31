@@ -83,6 +83,8 @@ function PageHelp({ inToolstrip = false, registry, role }: PageHelpButtonProps &
         slotProps={{
           paper: {
             role: 'dialog',
+            // The console's Ctrl+K stands aside while a modal layer is open (core/a11y/modalPriority).
+            'aria-modal': true,
             'aria-labelledby': `${id}-title`,
             'aria-describedby': `${id}-summary`,
             tabIndex: -1,

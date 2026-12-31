@@ -21,6 +21,12 @@ describe('staff page help', () => {
     expect(Object.keys(PAGE_HELP).filter(id => !ids.includes(id) && !optional.includes(id))).toEqual([])
   })
 
+  it('says what each role can do on the pages only controllers change', () => {
+    const missing = ['channel-content', 'weather-zones', 'press-approval'].flatMap(id =>
+      (['planner', 'evaluator'] as const).filter(role => !PAGE_HELP[id]?.roleTips?.[role]).map(role => `${id}: ${role}`))
+    expect(missing).toEqual([])
+  })
+
   it('explains only terms the guide\'s glossary has', () => {
     const glossary = read('glossary.md')
     expect(Object.keys(HELP_GLOSSARY).filter(term => !glossary.includes(`\n**${term}.**`))).toEqual([])
