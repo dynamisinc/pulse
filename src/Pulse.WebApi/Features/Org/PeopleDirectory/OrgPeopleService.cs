@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.Enrollments;
 using Pulse.WebApi.Features.Identity.Sessions;
+using Pulse.WebApi.Features.Identity.Sso;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Realtime;
 
@@ -88,8 +89,8 @@ public sealed partial class OrgPeopleService
     public const string InvalidRequestError = "invalid-request";
 
     /// <summary>
-    /// The 409 error code for an org-admin grant to a person who has no Pulse password yet (#848): the grant would void
-    /// their unused invite and a peer admin cannot be re-invited, so the grant waits until they have set a password.
+    /// The 409 error code for an org-admin grant to a person who has no Pulse password and no work account yet (#848): the grant would void
+    /// their unused invite and a peer admin cannot be re-invited, so the grant waits until they have a way to sign in.
     /// </summary>
     public const string PersonHasNoPasswordError = "person-has-no-password";
 
@@ -143,6 +144,7 @@ public sealed partial class OrgPeopleService
     private readonly ISessionConnectionRevoker _connectionRevoker;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OrgPeopleService> _logger;
+    private readonly SsoFlow? _sso;
 
     // #858 review: set the moment a change commits. A deadlock surfacing AFTER that (a post-commit read or record) must
     // never re-run the committed change, so the retry only ever replays work that was rolled back.
@@ -154,12 +156,14 @@ public sealed partial class OrgPeopleService
     /// <param name="connectionRevoker">Cuts the live hub connections of the sessions a change revokes.</param>
     /// <param name="timeProvider">The server wall clock.</param>
     /// <param name="logger">Logs a post-commit connection cut that failed.</param>
+    /// <param name="sso">Says whether people can sign in with a work account.</param>
     public OrgPeopleService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
         ISessionConnectionRevoker connectionRevoker,
         TimeProvider timeProvider,
-        ILogger<OrgPeopleService>? logger = null)
+        ILogger<OrgPeopleService>? logger = null,
+        SsoFlow? sso = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -171,6 +175,7 @@ public sealed partial class OrgPeopleService
         _connectionRevoker = connectionRevoker;
         _timeProvider = timeProvider;
         _logger = logger ?? NullLogger<OrgPeopleService>.Instance;
+        _sso = sso;
     }
 
     /// <summary>Lists one page of the caller's organization's people, optionally filtered by name or email.</summary>
@@ -363,8 +368,9 @@ public sealed partial class OrgPeopleService
                 {
                     // #848: the grant voids every outstanding link (W5, below), and a peer admin can never be re-invited,
                     // so granting org admin to someone who has not set a Pulse password yet would strand them with a dead
-                    // invite. Refused until they have set one: invite first, then make them an admin.
-                    if (string.IsNullOrEmpty(person.PasswordHash))
+                    // invite. Refused until they have set one: invite first, then make them an admin. Someone who signs in
+                    // with a work account has a way in that the grant does not touch.
+                    if (string.IsNullOrEmpty(person.PasswordHash) && !await SignsInWithWorkAccountAsync(person, cancellationToken))
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         return OrgPeopleResult.Conflict(PersonHasNoPasswordError);
@@ -537,6 +543,14 @@ public sealed partial class OrgPeopleService
         var dto = await ReadPersonAsync(tenant, personId, cancellationToken);
         return dto is null ? OrgPeopleResult.NotFound() : OrgPeopleResult.Ok(dto);
     }
+
+    /// <summary>
+    /// The person has signed in with a work account at their present address, and work accounts are on.
+    /// </summary>
+    private async Task<bool> SignsInWithWorkAccountAsync(Person person, CancellationToken cancellationToken) =>
+        _sso is { Methods.Count: > 0 }
+        && await _dbContext.StaffWorkAccounts.AnyAsync(
+            account => account.PersonId == person.Id && account.Email == person.Email, cancellationToken);
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is Microsoft.Data.SqlClient.SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };

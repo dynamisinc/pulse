@@ -107,6 +107,7 @@ public static class PreAuthAllowlist
         "GET /api/auth/sso/methods",
         "POST /api/auth/sso/start",
         "POST /api/auth/sso/callback",
+        "GET /api/auth/sso/callback",
         "POST /api/auth/sso/complete",
         "POST /api/auth/password/reset",
         "POST /api/auth/password/forgot",

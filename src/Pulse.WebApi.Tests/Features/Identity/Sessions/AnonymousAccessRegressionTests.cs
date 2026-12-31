@@ -174,8 +174,10 @@ public sealed class AnonymousAccessRegressionTests
         // host is a bare 404, as for /api/exercise-context; no-store.
         // 30 -> 31 for GET /api/auth/participant/branding — the brand name, logo and colors a planner chose for the sign-in
         // page. The logo is a read URL for that one image; no exercise name or id; an unknown host is a bare 404; no-store.
+        // 31 -> 32 for GET /api/auth/sso/callback — Microsoft's answer about approving the app. It accepts no code and sends the
+        // browser to one of Pulse's own sites with a fixed message.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            31,
+            32,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 

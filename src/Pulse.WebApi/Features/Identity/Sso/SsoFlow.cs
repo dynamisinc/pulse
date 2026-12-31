@@ -40,6 +40,9 @@ public static class SsoErrors
     /// <summary>The account's organization, or its email domain, is not one of ours.</summary>
     public const string NotTrusted = "not-trusted";
 
+    /// <summary>The person did not get past the approval that their organization asks for.</summary>
+    public const string NeedsApproval = "needs-approval";
+
     /// <summary>It took too long or something did not add up. Starting again is the way out.</summary>
     public const string Failed = "failed";
 }
@@ -201,6 +204,12 @@ public sealed partial class SsoFlow
             return new SsoCallback(state.Site, null, shown);
         }
     }
+
+    /// <summary>
+    /// The site a state belongs to, for the answers that Microsoft puts in the address instead of posting them: about approving
+    /// the app, by an administrator or by someone who asked for it. They never sign anyone in.
+    /// </summary>
+    public string? SiteOf(string? protectedState) => Unprotect<State>(_states, protectedState)?.Site;
 
     /// <summary>Reads a ticket for the browser that holds the verifier.</summary>
     /// <returns>The person, or null when the ticket is false, too old or somebody else's.</returns>

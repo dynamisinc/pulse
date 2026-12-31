@@ -15,7 +15,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleNotch, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faCircleCheck, faCircleNotch, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { CobraPrimaryButton } from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { STAFF_LOGIN_PATH, STAFF_WORK_ACCOUNT_PATH } from '@/features/app-shell/constants'
@@ -35,6 +35,7 @@ import {
   readPendingWorkAccountSignIn,
 } from '../services/workAccountService'
 
+const APPROVED = 'Pulse is approved for your organization. Its people can sign in with Microsoft now.'
 const EXPIRED = 'This sign-in has expired. Go back and sign in again.'
 const FAILED =
   'Pulse could not sign you in with your work account. Try again, or use your email and password.'
@@ -42,6 +43,9 @@ const FAILED =
 /** What the server can send back in place of a ticket. */
 const CALLBACK_ERRORS = new Map([
   ['declined', 'You did not finish signing in with your work account.'],
+  ['needs-approval',
+    'Your organization has to approve Pulse first. Ask its IT administrator to approve the app in '
+    + 'Microsoft Entra, then sign in again. Until then, use your email and password.'],
   ['not-trusted',
     'Your organization is not set up to sign in to Pulse with work accounts. '
     + 'Use your email and password, or ask your administrator.'],
@@ -92,6 +96,14 @@ function Message({ children, waiting }: {
   )
 }
 
+function BackToSignIn({ to }: { readonly to: string }) {
+  return (
+    <Box component={Link} to={to} sx={{ alignSelf: 'center', py: 1, color: 'text.primary' }}>
+      Back to staff sign-in
+    </Box>
+  )
+}
+
 function WorkAccountBody() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -99,8 +111,9 @@ function WorkAccountBody() {
   const [answer] = useState(() => new URLSearchParams(window.location.hash.slice(1)))
   const [pending] = useState(readPendingWorkAccountSignIn)
   const ticket = answer.get('ticket')
+  const [approved] = useState(() => answer.has('approved'))
   const [problem, setProblem] = useState<Problem | null>(() => {
-    if (ticket && pending) return null
+    if ((ticket && pending) || approved) return null
     const code = answer.get('error')
     const message = code ? (CALLBACK_ERRORS.get(code) ?? FAILED) : EXPIRED
     return { message, canRetry: false }
@@ -185,6 +198,21 @@ function WorkAccountBody() {
     )
   }
 
+  if (approved) {
+    return (
+      <>
+        <Typography variant="h5" component="h1" tabIndex={-1} ref={headingRef}>Approved</Typography>
+        <Stack direction="row" role="status" sx={{ alignItems: 'flex-start', gap: 1 }}>
+          <Box component="span" sx={{ mt: '2px' }}>
+            <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
+          </Box>
+          <Typography variant="body1">{APPROVED}</Typography>
+        </Stack>
+        <BackToSignIn to={loginPath} />
+      </>
+    )
+  }
+
   return (
     <>
       <Typography variant="h5" component="h1" tabIndex={-1} ref={headingRef}>
@@ -194,15 +222,7 @@ function WorkAccountBody() {
       {problem?.canRetry ? (
         <CobraPrimaryButton onClick={finish}>Try again</CobraPrimaryButton>
       ) : null}
-      {problem ? (
-        <Box
-          component={Link}
-          to={loginPath}
-          sx={{ alignSelf: 'center', py: 1, color: 'text.primary' }}
-        >
-          Back to staff sign-in
-        </Box>
-      ) : null}
+      {problem ? <BackToSignIn to={loginPath} /> : null}
     </>
   )
 }

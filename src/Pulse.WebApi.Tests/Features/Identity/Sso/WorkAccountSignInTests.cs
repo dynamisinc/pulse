@@ -14,6 +14,7 @@ using Microsoft.IdentityModel.Tokens;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Sso;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Xunit;
 
@@ -355,6 +356,44 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
 
         (await RedeemAsync(ticket[..^4] + "AAAA")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await RedeemAsync(ticket)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [RequiresDockerFact]
+    public async Task SomeoneWithNoPassword_CanBeMadeAnAdministrator_OnceTheyHaveSignedIn()
+    {
+        var (admin, person) = await AdminAndPersonAsync();
+        await ChangeAsync(person, row => row.PasswordHash = null);
+        async Task<HttpStatusCode> GrantAsync() =>
+            (await admin.PatchAsJsonAsync($"/api/org/people/{person}", new { isOrgAdmin = true })).StatusCode;
+
+        (await GrantAsync()).Should().Be(HttpStatusCode.Conflict);
+        await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
+        (await GrantAsync()).Should().Be(HttpStatusCode.OK);
+        (await SignInAsync(FakeIdentityProvider.Member(_email, _personId)))
+            .GetProperty("session").GetProperty("scope").GetString().Should().Be("org");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("error=access_denied&error_description=AADSTS65004", "error=needs-approval")]
+    [InlineData("admin_consent=True&error=access_denied", "error=needs-approval")]
+    [InlineData("admin_consent=True&tenant=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "approved=1")]
+    [InlineData("", "error=failed")]
+    public async Task WhatMicrosoftSaysAboutApproval_ComesInTheAddress_AndGoesBackToThePage(string query, string expected)
+    {
+        var response = await Client.GetAsync($"/api/auth/sso/callback?{query}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.SeeOther);
+        response.Headers.Location!.OriginalString.Should().EndWith("/staff/sso#" + expected).And.StartWith("https://");
+    }
+
+    [RequiresDockerFact]
+    public async Task ACodeInTheAddress_SignsNobodyIn()
+    {
+        var form = _provider.SignIn(await StartUrlAsync(), FakeIdentityProvider.Member(_email, _personId));
+        var response = await Client.GetAsync(
+            $"/api/auth/sso/callback?code={Uri.EscapeDataString(form["code"])}&state={Uri.EscapeDataString(form["state"])}");
+
+        response.Headers.Location!.OriginalString.Should().EndWith("#error=failed");
     }
 
     [RequiresDockerFact]

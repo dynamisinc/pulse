@@ -68,6 +68,7 @@ public static partial class SsoEndpoints
 
         // The state in the form does what an antiforgery token would.
         group.MapPost("/callback", CallbackAsync).DisableAntiforgery().AllowAnonymousPreAuth();
+        group.MapGet("/callback", ApprovalCallback).AllowAnonymousPreAuth();
         group.MapPost("/complete", CompleteAsync).AllowAnonymousPreAuth();
         return endpoints;
     }
@@ -125,12 +126,31 @@ public static partial class SsoEndpoints
         CancellationToken cancellationToken)
     {
         var result = await sso.CompleteAsync(state, code, error, cancellationToken);
-        if ((result.Site ?? (siteUrls.TryGetBase(out var shared) ? shared : null)) is not { } site)
+        return BackToPage(
+            context, siteUrls, result.Site, result.Ticket is { } ticket ? $"ticket={ticket}" : $"error={result.Error}");
+    }
+
+    /// <summary>
+    /// Microsoft's answers about approving the app come here with GET, whatever was asked for: after "Return to the application"
+    /// on its approval screen, and after an administrator opened the approval link. A code is never accepted this way.
+    /// </summary>
+    private static IResult ApprovalCallback(
+        [FromQuery] string? state,
+        [FromQuery] string? error,
+        [FromQuery(Name = "admin_consent")] string? adminConsent,
+        HttpContext context,
+        SsoFlow sso,
+        JoinUrlBuilder siteUrls) =>
+        BackToPage(context, siteUrls, sso.SiteOf(state), !string.IsNullOrEmpty(error) ? $"error={SsoErrors.NeedsApproval}"
+            : string.IsNullOrEmpty(adminConsent) ? $"error={SsoErrors.Failed}" : "approved=1");
+
+    private static IResult BackToPage(HttpContext context, JoinUrlBuilder siteUrls, string? ownSite, string fragment)
+    {
+        if ((ownSite ?? (siteUrls.TryGetBase(out var shared) ? shared : null)) is not { } site)
         {
             return Results.BadRequest();
         }
 
-        var fragment = result.Ticket is { } ticket ? $"ticket={ticket}" : $"error={result.Error}";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers.Location = $"{site}{PagePath}#{fragment}";
         return Results.StatusCode(StatusCodes.Status303SeeOther);

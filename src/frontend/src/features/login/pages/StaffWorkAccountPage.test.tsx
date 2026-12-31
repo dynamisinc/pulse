@@ -67,6 +67,19 @@ describe('StaffWorkAccountPage', () => {
     expect(sessionStorage.getItem('pulse.workAccountSignIn')).toBeNull()
   })
 
+  it('says what is missing when their organization has not approved the app', () => {
+    renderPage('#error=needs-approval')
+    expect(screen.getByRole('alert')).toHaveTextContent('has to approve Pulse first')
+  })
+
+  it('tells the administrator who approved it that it is done', () => {
+    sessionStorage.clear()
+    renderPage('#approved=1')
+    expect(screen.getByRole('status')).toHaveTextContent('Pulse is approved')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Back to/ })).toBeInTheDocument()
+  })
+
   it('does not use a ticket that another browser began', async () => {
     sessionStorage.clear()
     renderPage()
