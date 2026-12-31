@@ -64,7 +64,7 @@ public class PostMediaSigningFailureTests
         // Ingest: the new post commits, answers 201 and is broadcast — without its media.
         var created = await client.PostAsync(PostsUri, Json(Body(text: "new post with a photo", media: new[] { Item(ownImage.Id) })));
         created.StatusCode.Should().Be(HttpStatusCode.Created, "a storage hiccup must not fail a write ({0})", failureKind);
-        var broadcast = factory.Broadcaster.Calls.Should().ContainSingle("the committed post is still broadcast").Subject.Post;
+        var broadcast = factory.Broadcaster.CallsTo(world.Exercise).Should().ContainSingle("the committed post is still broadcast").Subject.Post;
         broadcast.Text.Should().Be("new post with a photo");
         broadcast.Media.Should().BeNull("only the media is omitted");
 

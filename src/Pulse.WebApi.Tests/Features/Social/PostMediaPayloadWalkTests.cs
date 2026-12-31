@@ -96,8 +96,8 @@ public class PostMediaPayloadWalkTests
         }
 
         // SignalR serializes the RUNTIME type (DP-17), so walk exactly that.
-        factory.Broadcaster.Calls.Should().HaveCount(2, "the post and the reply were each broadcast once");
-        foreach (var (_, post) in factory.Broadcaster.Calls)
+        factory.Broadcaster.CallsTo(world.Exercise).Should().HaveCount(2, "the post and the reply were each broadcast once");
+        foreach (var (_, post) in factory.Broadcaster.CallsTo(world.Exercise))
         {
             payloads.Add(("PostReceived", JsonSerializer.Serialize(post, post.GetType(), WebOptions)));
         }

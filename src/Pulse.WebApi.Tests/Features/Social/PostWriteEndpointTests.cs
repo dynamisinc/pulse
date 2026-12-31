@@ -234,10 +234,12 @@ public class PostWriteEndpointTests
         // and the because-reason names the origin, so a failure still says which case broke.
         await using var factory = CreateFactory();
 
+        var exercises = new List<Guid>();
         // "noise" (demo-feedback/01, DF-12) is in-process only: the pacer's origin must never be claimable over HTTP.
         foreach (var origin in new[] { "controller-as-persona", "engine", "inject", "noise" })
         {
             var world = await SeedWorldAsync();
+            exercises.Add(world.Exercise);
             using var client = factory.CreateClientFor(world.Host, world.ParticipantToken);
 
             var body = ValidRequestBody(world.ParticipantPersona, origin, actingHumanId: "spoofed", injectId: "INJ-001");
@@ -252,7 +254,7 @@ public class PostWriteEndpointTests
                 0, "a refused '{0}' write persists nothing", origin);
         }
 
-        factory.Broadcaster.Calls.Should().BeEmpty("a rejected request must never reach the broadcast fan-out");
+        factory.Broadcaster.CallsTo([.. exercises]).Should().BeEmpty("a rejected request must never reach the broadcast fan-out");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -375,10 +377,12 @@ public class PostWriteEndpointTests
         // operator's write indistinguishable from a trainee's in the evaluation record.
         await using var factory = CreateFactory();
 
+        var exercises = new List<Guid>();
         // "noise" (demo-feedback/01, DF-12) joins the in-process-only provenances no staff caller can claim.
         foreach (var origin in new[] { "engine", "inject", "noise", "participant" })
         {
             var world = await SeedWorldAsync();
+            exercises.Add(world.Exercise);
             using var client = factory.CreateClientFor(world.Host, world.StaffToken);
 
             var body = ValidRequestBody(world.OtherPersona, origin, actingHumanId: "staff-1", injectId: "INJ-002");
@@ -393,7 +397,7 @@ public class PostWriteEndpointTests
                 0, "a refused '{0}' write persists nothing", origin);
         }
 
-        factory.Broadcaster.Calls.Should().BeEmpty();
+        factory.Broadcaster.CallsTo([.. exercises]).Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -518,7 +522,7 @@ public class PostWriteEndpointTests
 
         response.StatusCode.Should().Be(
             HttpStatusCode.Unauthorized, "an unresolved exercise scope fails closed with 401 (COR-001)");
-        factory.Broadcaster.Calls.Should().BeEmpty();
+        factory.Broadcaster.CallsTo(world.Exercise, Guid.Empty).Should().BeEmpty();
         (await CountPostsInAsync(world.Exercise)).Should().Be(0);
     }
 
@@ -671,7 +675,7 @@ public class PostWriteEndpointTests
         }
 
         // ...but the PostReceived payload every exercise member receives stays viewer-free.
-        var call = factory.Broadcaster.Calls.Should().ContainSingle().Subject;
+        var call = factory.Broadcaster.CallsTo(world.Exercise).Should().ContainSingle().Subject;
         call.Post.Viewer.Should().BeNull("the broadcast is one payload for everyone; viewer state is caller-specific");
         JsonSerializer.Serialize(call.Post).Should().NotContain("viewer").And.NotContain("editableForSeconds");
 
@@ -699,8 +703,8 @@ public class PostWriteEndpointTests
 
         var postId = await ReadPostIdAsync(response);
 
-        factory.Broadcaster.Calls.Should().ContainSingle("the real-time fan-out must be called exactly once per persisted post");
-        var call = factory.Broadcaster.Calls[0];
+        factory.Broadcaster.CallsTo(world.Exercise).Should().ContainSingle("the real-time fan-out must be called exactly once per persisted post");
+        var call = factory.Broadcaster.CallsTo(world.Exercise)[0];
         call.ExerciseId.Should().Be(world.Exercise);
         call.Post.Id.Should().Be(postId.ToString());
         call.Post.AuthorPersonaId.Should().Be(world.OtherPersona.ToString());
@@ -912,11 +916,20 @@ public class PostWriteEndpointTests
 /// </summary>
 public sealed class FakeFeedBroadcaster : IFeedBroadcaster
 {
-    public List<(Guid ExerciseId, ParticipantPostDto Post)> Calls { get; } = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(Guid ExerciseId, ParticipantPostDto Post)> _calls = new();
+
+    public IReadOnlyList<(Guid ExerciseId, ParticipantPostDto Post)> Calls => [.. _calls];
+
+    /// <summary>
+    /// The calls for these exercises. The host's background workers also deliver what is due in every other exercise of the
+    /// shared test database, so a test may only judge its own.
+    /// </summary>
+    public IReadOnlyList<(Guid ExerciseId, ParticipantPostDto Post)> CallsTo(params Guid[] exercises) =>
+        [.. _calls.Where(call => exercises.Contains(call.ExerciseId))];
 
     public Task BroadcastPostAsync(Guid exerciseId, ParticipantPostDto post, CancellationToken cancellationToken = default)
     {
-        Calls.Add((exerciseId, post));
+        _calls.Enqueue((exerciseId, post));
         return Task.CompletedTask;
     }
 }
