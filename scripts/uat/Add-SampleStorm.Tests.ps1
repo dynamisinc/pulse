@@ -160,10 +160,12 @@ Describe 'Add-SampleStorm.ps1' {
             Get-Call 'POST /api/weather/seed-sample-timeline' | Should -BeNullOrEmpty
         }
 
-        It 'frozen: the plan gives scenario times and says the wall-clock time is not known' {
+        It 'frozen: the plan gives scenario times and says the wall-clock time is not known; an overdue item waits too' {
             $global:StormFake.Routes['GET /api/clock'].Body.frozen = $true
             $run = Invoke-Storm -Extra @{ WarningInMinutes = 20; WhatIf = $true }
             $run.Text | Should -Match 'FROZEN: the storm waits while the world is frozen'
+            $run.Text | Should -Match 'watch +scenario 2027-01-12 09:10 America/Chicago \(15:10 UTC\); publishes when the world is unfrozen \(its time has passed; nothing publishes while the world is frozen\)'
+            $run.Text | Should -Not -Match 'AT ONCE'
             $run.Text | Should -Match 'warning +scenario 2027-01-12 10:10 America/Chicago \(16:10 UTC\); publishes when the clock reaches it \(the clock is FROZEN now'
         }
     }
@@ -202,9 +204,16 @@ Describe 'Add-SampleStorm.ps1' {
         It 'a start whose warning hour has passed: REFUSED before the POST (the server would leave the warning out)' {
             $run = Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T05:50:00-06:00' }
             $run.Code | Should -Be 1
-            $run.Text | Should -Match 'REFUSED, nothing was loaded: with the start 2027-01-12 05:50 America/Chicago \(11:50 UTC\) the warning''s hour has already passed'
+            $run.Text | Should -Match 'REFUSED, nothing was loaded: with the start 2027-01-12 05:50 America/Chicago \(11:50 UTC\) the warning''s hour has passed or has under 10 minutes left'
             Get-Call 'POST /api/weather/seed-sample-timeline' | Should -BeNullOrEmpty
             $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
+        }
+
+        It 'a start whose warning has under ten minutes of its hour left: REFUSED (its alert would barely show)' {
+            $run = Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T05:58:00-06:00'; WhatIf = $true }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match 'has under 10 minutes left'
+            Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T06:01:00-06:00'; WhatIf = $true } | Select-Object -ExpandProperty Code | Should -Be 0 -Because 'eleven minutes left is enough'
         }
 
         It 'a start whose warning is inside its hour: allowed, the warning AT ONCE' {
@@ -247,6 +256,7 @@ Describe 'Add-SampleStorm.ps1' {
             $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @((New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z'))
             $run = Invoke-Storm -Extra @{ WarningInMinutes = 20 }
             $run.Text | Should -Match 'PART LOADED: forecast is here already, so the server keeps that storm''s start'
+            $run.Text | Should -Match 'forecast published published at scenario 2027-01-12 07:10 America/Chicago \(13:10 UTC\)' -Because 'it shows the times of what is here'
             @(Get-Call 'POST /api/weather/seed-sample-timeline').Count | Should -Be 1
         }
 
@@ -298,6 +308,21 @@ Describe 'Add-SampleStorm.ps1' {
             $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
         }
 
+        It 'the server laid it out from another start (an archived item holds an older one): exit 1, says to reset' {
+            $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.startScenarioTime = '2027-01-12T05:00:00-06:00'
+            $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.createdCount = 2
+            $run = Invoke-Storm -Extra @{ WarningInMinutes = 20 }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match 'THE TIMES ARE NOT THE PLAN: the server laid the storm out from 2027-01-12 05:00 America/Chicago \(11:00 UTC\), not 2027-01-12 07:10 America/Chicago \(13:10 UTC\)\. A storm item deleted in the console'
+            $run.Text | Should -Not -Match 'NEXT:'
+            $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
+        }
+
+        It 'no start given: the server''s own minute is the plan''s, so it is not flagged' {
+            $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.startScenarioTime = '2027-01-12T09:50:00-06:00'
+            (Invoke-Storm).Code | Should -Be 0
+        }
+
         It 'nothing created and none listed (a storm deleted in the console holds it): exit 1, says to reset' {
             $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.createdCount = 0
             $run = Invoke-Storm -Extra @{ WarningInMinutes = 20 }
@@ -328,6 +353,16 @@ Describe 'Add-SampleStorm.ps1' {
                 $run.Text | Should -Not -Match ([regex]::Escape($global:StormFake.Token))
             }
             @($global:StormFake.Calls | Where-Object { $_.Body -match [regex]::Escape($script:Secret) }).Key | Sort-Object -Unique | Should -Be @('POST /api/auth/staff/login')
+        }
+
+        It 'the script itself, with -Verbose -Debug: no secret or token in any stream or in $Error' {
+            $global:Error.Clear()
+            $text = & $script:ScriptFile -WarningInMinutes 20 -Verbose -Debug *>&1 | Out-String
+            $text | Should -Match 'Loaded: the server created 3'
+            foreach ($needle in $script:Secret, $global:StormFake.Token) {
+                $text | Should -Not -Match ([regex]::Escape($needle))
+                ($global:Error | Out-String) | Should -Not -Match ([regex]::Escape($needle))
+            }
         }
 
         It 'a refused sign-in (401): exit 1, no POST, and nothing to sign out' {

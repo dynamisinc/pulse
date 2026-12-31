@@ -989,6 +989,16 @@ Describe 'Test-DemoReady.ps1' {
                 $result.detail | Should -Not -Match 'publishes in|due now'
             }
 
+            It 'a step whose time has passed under a FROZEN clock waits for the clock, it is not due now' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                $items[1]['scheduledScenarioTime'] = ([DateTimeOffset]::UtcNow).AddMinutes(-3).ToString('o')
+                $global:ReadyFake.Routes['GET /api/clock'].Body.frozen = $true
+                $result = Get-Result (Invoke-Ready) 18 'Sample storm'
+                $result.detail | Should -Match 'watch scheduled at scenario time [0-9: -]+ UTC, due, but the world is FROZEN: it publishes when the clock runs again'
+                $result.detail | Should -Not -Match 'due now'
+                $result.status | Should -Be 'PASS'
+            }
+
             It 'the exemptions match the storm''s exact identity: another source or another reference on the weather channel still FAILs 14 and 15' {
                 $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body += @(
                     [ordered]@{ id = 'x1'; channelId = 'weather'; kind = 'forecast'; headline = 'Other forecast'; status = 'published'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/other' }
@@ -1111,6 +1121,16 @@ Describe 'Test-DemoReady.ps1' {
                 $result.status | Should -Be 'WARN'
                 $result.detail | Should -Match 'it could not be read: .*connection reset'
                 @($run.Results | Where-Object { $_.number -eq '18' }).Count | Should -Be 1
+            }
+
+            It 'anything else that throws inside the check is a WARN too, never a FAIL' {
+                Mock Test-SampleStormCore { throw 'unexpected shape' }
+                $run = Invoke-Ready
+                $result = @($run.Results | Where-Object { $_.number -eq '18' })
+                $result.Count | Should -Be 1
+                $result[0].status | Should -Be 'WARN'
+                $result[0].detail | Should -Match 'the check stopped: unexpected shape'
+                $run.Code | Should -Be 0
             }
         }
 

@@ -725,7 +725,7 @@ Describe 'Invoke-DemoReset.ps1' {
                 $run = Invoke-Reset -Extra $extra
                 $run.Code | Should -Be 0
                 $run.Text | Should -Match '(?s)NEXT: Portal is on.*NEXT: the weather sample storm, if this demo shows it\. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset'
-                $run.Text | Should -Match 'so load it after this reset with Add-SampleStorm\.ps1: -WarningInMinutes N puts the warning N minutes from the load \(the forecast and the watch, whose times have passed, go out at once, and the watch raises its advisory alert\); -WhatIf shows each time first'
+                $run.Text | Should -Match 'so load it after this reset with Add-SampleStorm\.ps1: -WarningInMinutes N puts the warning N minutes from the load \(with N under 60 the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert\); -WhatIf shows each time first'
                 $run.Text | Should -Match 'Then run Test-DemoReady\.ps1 again: check 18 lists when the watch and the warning publish \(it warns until the storm is loaded\), and checks 14 and 15 let the storm''s own items, alerts and post through\.'
                 $run.Text | Should -Not -Match 'check 14 fails' -Because 'the storm''s own alert is exempt from check 14'
             }

@@ -130,7 +130,8 @@ archived storm item as already loaded, so after a clear it created nothing. Scri
       guards the environment like the other scripts (UAT by default; production only with `-Production` and
       `-ExerciseId`, and never with UAT's secret). It prints the exercise, the scenario time and the wall clock, and each
       item's scenario and wall-clock publish time; `-WhatIf` stops there. It refuses, with the fix, an unstarted clock
-      and a start whose warning hour has passed; a second run says ALREADY LOADED and changes nothing.
+      and a start whose warning has under ten minutes of its hour left; a second run says ALREADY LOADED and changes
+      nothing. A load the server laid out from another start (an archived item holds an older one) exits 1.
       `-WarningInMinutes N` sets the start so the warning lands N minutes after the load.
 - [x] A start in the past, proved locally: the overdue items publish at once (the scheduler's next tick), stamped with
       the scenario time of the load, never earlier, and keep their intended scheduled, effective and expiry times; the
@@ -156,7 +157,7 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests at first, 204 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 206 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
@@ -186,15 +187,17 @@ channel is on, and runs when the channels cannot be read (403, 500); without `-S
 
 Sample storm (2026-12-31): the ready fake has a loaded storm (forecast published, watch and warning scheduled), so a
 ready exercise passes checks 14, 15 and 18 with it. Check 18: the PASS (pinned, with when each step publishes, and no
-second clock read), a step due now, no clock reading, none loaded (WARN, exit 0), drafts (WARN, and check 14 still
+second clock read), a step due now, a due step under a frozen clock, no clock reading, none loaded (WARN, exit 0), drafts (WARN, and check 14 still
 passes), a step missing, a look-alike source (`PULSE-SAMPLE`: check 14 FAILs, check 18 finds none), a refused list
-(WARN; check 14 FAILs on the same read) and a request that throws (WARN, one line). The exact identity: another
+(WARN; check 14 FAILs on the same read), a request that throws and anything else that throws inside the check (WARN,
+one line). The exact identity: another
 reference, another source or the news channel still FAILs checks 14 and 15; the storm's own alert and post pass check
 14 and any other weather alert or post FAILs; nothing is exempt when the weather list is unreadable. Check 15 names
-starter stories and the storm together. `Add-SampleStorm.Tests.ps1` (36): the guards (before any request), the exercise
+starter stories and the storm together. `Add-SampleStorm.Tests.ps1` (40): the guards (before any request), the exercise
 check, the unstarted clock, the plan (`-WhatIf`, overdue AT ONCE, the wall-clock time, a frozen clock), the too-late
-start, ALREADY LOADED on the exact identity and PART LOADED, the POST body and answer, 409/403/400/500, nothing
-created, the sign-out on every path, and no secret or token in the output. In `Invoke-DemoReset.Tests.ps1`: the storm's NEXT line with and without
+start and the ten-minute margin, ALREADY LOADED on the exact identity and PART LOADED (with the times of what is
+there), the POST body and answer, 409/403/400/500, a start the server took from elsewhere, nothing created, the
+sign-out on every path, and no secret or token in any stream or `$Error` (the script itself, `-Verbose -Debug`). In `Invoke-DemoReset.Tests.ps1`: the storm's NEXT line with and without
 `-SkipNews`, and none on a stopped run or under `-WhatIf`. In `Clear-DemoContent.Tests.ps1` (117): the preview (pinned
 read, `-WhatIf` writes nothing), the retag (pinned, after the weather archive, in the transaction), the manifest key,
 earlier-clear rows alone, `-KeepNews` still frees it, a failing retag rolls back; the restore's source UPDATE (pinned,

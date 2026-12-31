@@ -94,6 +94,8 @@ $script:SampleStormSteps = [ordered]@{ forecast = 'scripted-storm/forecast'; wat
 # The script's offsets and the warning's validity (WeatherSampleScript.WatchAt, WarningAt, WarningValidity).
 $script:StepOffsets = [ordered]@{ forecast = [TimeSpan]::Zero; watch = [TimeSpan]::FromHours(2); warning = [TimeSpan]::FromHours(3) }
 $script:WarningValidity = [TimeSpan]::FromHours(1)
+# A start whose warning has less than this left of its hour is refused: its emergency alert would barely show.
+$script:WarningMargin = [TimeSpan]::FromMinutes(10)
 $script:UatSubscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b'
 $script:UatWebAppName = 'app-pulse-api-uat-dynamis'
 
@@ -132,6 +134,8 @@ function Assert-Target {
         means what it says.
     #>
     param([string] $HostName, [switch] $Production, [string] $ExerciseId, [string] $Subscription, [string] $WebAppName)
+    # Production is known by a "prod" label in the host name (app-pulse-api-prod-dynamis today). A production custom
+    # domain without one would not be caught here; UAT's secret would still be refused there (401).
     $looksProduction = $HostName -match '(^|[.-])prod([.-]|$)'
     if ($looksProduction -and -not $Production) {
         throw "$HostName looks like PRODUCTION. This script loads into UAT unless told otherwise: to load into production on purpose, add -Production and -ExerciseId <the demo exercise's id>. Nothing was sent."
@@ -346,7 +350,8 @@ function Get-StormPlan {
     foreach ($step in $script:StepOffsets.Keys) {
         $at = $Start + $script:StepOffsets[$step]
         $due = $at -le $ScenarioNow
-        $wall = if ($due) { 'AT ONCE (its time has passed), stamped with the scenario time of the load' }
+        $wall = if ($due -and $Frozen) { 'when the world is unfrozen (its time has passed; nothing publishes while the world is frozen)' }
+            elseif ($due) { 'AT ONCE (its time has passed), stamped with the scenario time of the load' }
             elseif ($Frozen) { 'when the clock reaches it (the clock is FROZEN now, so the wall-clock time is not known)' }
             else { "$(Format-Instant ($ServerNow + ($at - $ScenarioNow)) $Zone), in $(Format-Wait ($at - $ScenarioNow))" }
         $effect = switch ($step) {
@@ -392,8 +397,7 @@ function Invoke-SampleStorm {
     $list = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=weather&limit=200' -Token $Token
     if ($list.Status -ne 200) { throw "GET /api/content-items?channel=weather answered $($list.Status): the weather list could not be read, so a storm already loaded could not be seen. Nothing was loaded." }
     $existing = Get-StormItems @(Get-JsonList $list.Json)
-    if ($existing.Count -eq 3) {
-        Write-Host 'ALREADY LOADED: the sample storm is in this exercise, so nothing was changed. To load it again at another time, run the demo reset (it unschedules, archives and frees it), then this script.' -ForegroundColor Yellow
+    $writeExisting = {
         foreach ($step in $existing.Keys) {
             $item = $existing[$step]
             $status = Get-PrintableText $item['status'] -Max 20
@@ -401,6 +405,10 @@ function Invoke-SampleStorm {
             $when = if ($at) { "$(if ($status -eq 'published') { 'published at' } else { 'for' }) scenario $(Format-Instant $at $zone)$(if ($status -eq 'scheduled' -and -not $frozen) { ", wall clock $(Format-Instant ($serverNow + ($at - $scenarioNow)) $zone)" })" } else { '' }
             Write-Host "  $($step.PadRight(8)) $status $when"
         }
+    }
+    if ($existing.Count -eq 3) {
+        Write-Host 'ALREADY LOADED: the sample storm is in this exercise, so nothing was changed. To load it again at another time, run the demo reset (it unschedules, archives and frees it), then this script.' -ForegroundColor Yellow
+        & $writeExisting
         return 0
     }
 
@@ -411,9 +419,10 @@ function Invoke-SampleStorm {
     $planStart = if ($null -ne $Start) { [DateTimeOffset] $Start } else { [DateTimeOffset]::new($scenarioNow.Ticks - ($scenarioNow.Ticks % [TimeSpan]::TicksPerMinute), $scenarioNow.Offset) }
     if ($existing.Count -gt 0) {
         Write-Host "PART LOADED: $(@($existing.Keys) -join ' and ') $(if ($existing.Count -eq 1) { 'is' } else { 'are' }) here already, so the server keeps that storm's start and only adds what is missing; a start you give is not used. For a fresh storm, run the demo reset first." -ForegroundColor Yellow
+        & $writeExisting
     }
-    elseif (($planStart + $script:StepOffsets['warning'] + $script:WarningValidity) -le $scenarioNow) {
-        throw "REFUSED, nothing was loaded: with the start $(Format-Instant $planStart $zone) the warning's hour has already passed, so the server would leave it out and the storm would end at the watch. Give a later start (the warning goes out three hours after it), or -WarningInMinutes."
+    elseif (($planStart + $script:StepOffsets['warning'] + $script:WarningValidity - $script:WarningMargin) -le $scenarioNow) {
+        throw "REFUSED, nothing was loaded: with the start $(Format-Instant $planStart $zone) the warning's hour has passed or has under $([int] $script:WarningMargin.TotalMinutes) minutes left, so the server would leave it out (or its emergency alert would expire almost at once). Give a later start (the warning goes out three hours after it), or -WarningInMinutes."
     }
     if ($existing.Count -eq 0) {
         Write-Host "Start:           $(Format-Instant $planStart $zone)$(if ($null -eq $Start) { ' (now on the scenario clock, to the minute)' })"
@@ -443,6 +452,12 @@ function Invoke-SampleStorm {
         Write-Host "  $((Get-PrintableText $item['step'] -Max 20).PadRight(8)) $(Get-PrintableText $item['status'] -Max 20)$(if ($at) { " for scenario $(Format-Instant $at $zone)" })$(if ($item['created']) { ' (created)' })"
     }
     foreach ($note in @(Get-JsonList $answer.Json['notes'])) { Write-Host "  Note: $(Get-PrintableText $note -Max 400)" -ForegroundColor DarkYellow }
+    # The list hides archived items, but the server takes the start from any storm item, archived or not (one deleted
+    # in the console after the reset). Then the times are not the ones printed above.
+    if ($existing.Count -eq 0 -and $created -gt 0 -and $serverStart -and [math]::Abs(($serverStart - $planStart).TotalMinutes) -ge 1) {
+        Write-Host "THE TIMES ARE NOT THE PLAN: the server laid the storm out from $(Format-Instant $serverStart $zone), not $(Format-Instant $planStart $zone). A storm item deleted in the console is still archived and holds that older start. Run the demo reset (it frees it), then this script again." -ForegroundColor Red
+        return 1
+    }
     if ($created -eq 0 -and $existing.Count -eq 0) {
         Write-Host 'NOTHING WAS CREATED, and no storm is listed: one deleted in the console is still archived and counts as loaded. Run the demo reset (Clear-DemoContent.ps1 frees it), then this script again.' -ForegroundColor Red
         return 1

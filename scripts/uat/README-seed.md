@@ -166,8 +166,10 @@ here (`PULSE_STAFF_SECRET`, or the App Setting through your `az login`; nothing 
 by default, and refuses a production-looking host unless `-Production` and `-ExerciseId` are given. It prints the
 exercise, the scenario time now and the wall clock, then each item's scenario time and the wall-clock time it will
 publish, before it sends anything; `-WhatIf` stops there. It refuses (and says how to fix it) when the scenario clock is
-not started, and when the warning's hour would already be over (the server would leave the warning out). A second run
-says **ALREADY LOADED** and changes nothing. Give the timing one of two ways:
+not started, and when the warning's hour would be over or have under ten minutes left (the server would leave the
+warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. If the server
+lays the storm out from another start than the one printed (a storm item deleted in the console after the reset still
+holds its old start), it says so in red and exits 1: run the reset, then load again. Give the timing one of two ways:
 
 - `-WarningInMinutes N`: the warning publishes N minutes after the load (1 to 1440). The start is then N minutes from
   now, less three hours.
@@ -180,7 +182,8 @@ scenario time of the load, never earlier, so the feed and the weather page show 
 scheduled time and its effective and expiry times (the watch is valid four hours from its own time, the warning one).
 The watch raises its **advisory** alert and the weather desk posts it at once. When the warning's time comes it
 publishes, and the alert bar moves from the watch's advisory to the warning's **emergency** alert. Nothing is refused
-or left unpublished, except a warning whose hour is already over: the loader refuses that start.
+or left unpublished, except a warning whose hour is already over: the loader refuses that start. While the world is
+**frozen** nothing publishes, overdue or not; the loader and check 18 say so.
 
 **For 12 Jan (America/Chicago): the warning about 20 minutes into the demo.** Load it about ten minutes before the
 demo starts, after the last reset:

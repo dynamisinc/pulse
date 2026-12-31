@@ -82,12 +82,14 @@
              issued without one, and the message says how to add it. The reset does not add zones: which areas
              the demo needs is the customer's set-up;
            - no leftover product (GET /api/content-items?channel=weather): FAIL on a published one, WARN on a draft
-             or a retracted one (a scheduled one is check 15's). The sample storm's items (ExternalSource
-             pulse-sample) are loaded on purpose: check 18 reports them, this line lets them be;
-           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN. (The
-             storm's forecast raises none; its watch does, two scenario hours after its start, so run the last
-             pre-flight before then;)
-           - no post by the weather outlet's account in the feed: FAIL. (The same: only the watch and the warning post.)
+             or a retracted one (a scheduled one is check 15's). The sample storm's items are loaded on purpose:
+             check 18 reports them, this line lets them be. Only its exact identity: the weather channel, source
+             pulse-sample (case-sensitive) and its three references (scripted-storm/forecast, watch, warning);
+           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN. The
+             storm's own alerts (an alert whose contentId is one of its items) are let through: its watch raises an
+             advisory, its warning the emergency alert that replaces it;
+           - no post by the weather outlet's account in the feed: FAIL. The posts paired with the storm's items
+             (their pairedPostId) are let through. Nothing is let through when the weather list cannot be read.
      15. Scheduled items (GET /api/content-items?status=scheduled), every channel: FAIL on any, naming each one's
          channel, kind, headline and scheduled scenario time. It would publish itself during the demo. Portal's
          starter stories are scheduled on purpose (an hour apart), so they do not fail it: check 17 counts them.
@@ -1199,6 +1201,13 @@ function Test-StarterStories {
 }
 
 function Test-SampleStorm {
+    <# Check 18, never a FAIL: anything unexpected inside it is a WARN too (Invoke-ReadyStep would make it a FAIL). #>
+    param([string] $BaseUrl, [string] $Token)
+    try { Test-SampleStormCore -BaseUrl $BaseUrl -Token $Token }
+    catch { Add-ReadyResult 18 'Sample storm' WARN "expected the sample storm, for a demo that shows it; the check stopped: $(Get-PrintableText $_.Exception.Message -Max 200)" }
+}
+
+function Test-SampleStormCore {
     <#
         Check 18 (weather-source 15): the sample storm (POST /api/weather/seed-sample-timeline), if loaded. A WARN at most:
         a demo may not show it. Its times are relative to the start it was loaded with (the scenario clock's now, unless a
@@ -1229,7 +1238,10 @@ function Test-SampleStorm {
         $at = ConvertTo-Instant $item['scheduledScenarioTime']
         $published = ConvertTo-Instant $item['publishedScenarioTime']
         if ($status -eq 'scheduled' -and $at) {
-            $when = if (-not $now) { '' } elseif ($at -le $now) { ', due now (it publishes on the scheduler''s next tick)' } else { ", publishes in $([int] [math]::Round(($at - $now).TotalMinutes)) scenario min" }
+            $when = if (-not $now) { '' }
+                elseif ($at -le $now -and $script:ClockReading.Frozen) { ', due, but the world is FROZEN: it publishes when the clock runs again' }
+                elseif ($at -le $now) { ', due now (it publishes on the scheduler''s next tick)' }
+                else { ", publishes in $([int] [math]::Round(($at - $now).TotalMinutes)) scenario min" }
             "$step scheduled at scenario time $($at.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC$when"
         }
         elseif ($status -eq 'published' -and $published) { "$step published at scenario time $($published.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC" }

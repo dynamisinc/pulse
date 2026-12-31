@@ -877,7 +877,7 @@ function Write-StarterStoriesNext {
 
 function Write-SampleStormNext {
     <# After a reset that passed: the weather sample storm is gone, and how to load it (Test-DemoReady.ps1 check 18). #>
-    Write-Host 'NEXT: the weather sample storm, if this demo shows it. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset with Add-SampleStorm.ps1: -WarningInMinutes N puts the warning N minutes from the load (the forecast and the watch, whose times have passed, go out at once, and the watch raises its advisory alert); -WhatIf shows each time first. README-seed.md, The sample storm, has the worked example. Then run Test-DemoReady.ps1 again: check 18 lists when the watch and the warning publish (it warns until the storm is loaded), and checks 14 and 15 let the storm''s own items, alerts and post through.' -ForegroundColor Yellow
+    Write-Host 'NEXT: the weather sample storm, if this demo shows it. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset with Add-SampleStorm.ps1: -WarningInMinutes N puts the warning N minutes from the load (with N under 60 the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert); -WhatIf shows each time first. README-seed.md, The sample storm, has the worked example. Then run Test-DemoReady.ps1 again: check 18 lists when the watch and the warning publish (it warns until the storm is loaded), and checks 14 and 15 let the storm''s own items, alerts and post through.' -ForegroundColor Yellow
 }
 
 function Get-DemoResetPlan {
