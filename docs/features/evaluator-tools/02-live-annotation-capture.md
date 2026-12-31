@@ -1,6 +1,6 @@
 # Story: Live annotation capture — evaluator notes on the live timeline
 
-**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** Complete (live-data slice): merged 31 Dec 2026 in #1124 (backend), #1147 (frontend, carrying #1125) and #1149 (copy and reset)
+**Feature:** Live evaluator tools — storyline board & annotation capture  ·  **Epic:** E10  ·  **Phase:** 4 (narrow slice pulled forward for the 12 Jan 2027 demo)  ·  **Status:** In Progress: live-data slice merged 31 Dec 2026 in #1124 (backend), #1147 (frontend, carrying #1125) and #1149 (copy and reset); only F2's manual 10-second timing is still to record
 **Requirements:** EVL-020 (partial), COR-013, COR-053, XC-001, XC-002, NFR-001, NFR-004  ·  **Design decisions:** D6-003  ·  **Issue:** #235
 
 ## Context
@@ -19,7 +19,7 @@ writes a short note, and sees it on the timeline with author and scenario time. 
 only.** A mistaken note cannot be edited or deleted; it stays visible until the demo reset archives it.
 The admin **Reset** (exercise-build-golive/07, #580) hard-deletes the exercise's notes, archived ones
 included, as records of the run (Tom, 31 Dec 2026). Its preview counts them for the planner or org admin,
-a number only, never the text or author.
+a number only, never the text or author. The count is kept out of the `exercise.reset` telemetry event (B7).
 
 EVL-020 is covered only in part: a post (or reply) or a moment can be noted, not an article, alert
 or inject, and only from the Timeline.
@@ -137,7 +137,7 @@ nothing. Evaluators otherwise stay read-only: writing notes is their only write.
 - [x] **F1 Capture.** Given an evaluator on the live Timeline, when they use a row's ⚑, the toolbar
       button, or B with focus in a row, then one popover opens (not a modal) naming its anchor, with
       an empty, focused note field and `observation` selected; no other role sees these controls.
-- [x] **F2 Save and cancel.** Given the popover, when Enter is pressed (or Save), then the note is
+- [ ] **F2 Save and cancel.** Given the popover, when Enter is pressed (or Save), then the note is
       saved once; Esc (or Cancel) closes it with no request. An empty note cannot be saved, and a
       failed save keeps the popover and its text with a readable error. Open, type, categorise and
       save takes 10 seconds or less (D6-003; manual check).

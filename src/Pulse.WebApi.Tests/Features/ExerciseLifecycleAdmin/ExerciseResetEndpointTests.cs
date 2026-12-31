@@ -90,6 +90,8 @@ public sealed class ExerciseResetEndpointTests
         (await db.Follows.Select(f => f.IsSetupContent).ToListAsync()).Should().Equal(true);
         (await db.TelemetryEvents.Select(e => e.EventType).ToListAsync())
             .Should().BeEquivalentTo("exercise.reset", "exercise.lifecycle.transitioned");
+        var resetPayload = await db.TelemetryEvents.Where(e => e.EventType == "exercise.reset").Select(e => e.Payload).SingleAsync();
+        resetPayload.Should().Contain("\"posts\":2").And.NotContain("evaluatorNotes", "notes stay out of telemetry (B7)");
         (await db.OrgAuditEvents.IgnoreQueryFilters().CountAsync(e => e.ExerciseId == exercise.Id && e.Kind == ExerciseManagementService.ResetAuditKind))
             .Should().Be(1);
 
