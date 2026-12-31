@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Exports;
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -26,7 +27,7 @@ public enum PostExportOutcome
     /// <summary>The resolved scope has no exercise row; the endpoint returns 404.</summary>
     NotFound,
 
-    /// <summary>The exercise has more posts than <see cref="PostExportService.MaxRows"/>; the endpoint returns 413.</summary>
+    /// <summary>The time window (or the exercise, without one) has more posts than <see cref="PostExportService.MaxRows"/>; the endpoint returns 413.</summary>
     TooManyRows,
 }
 
@@ -102,6 +103,7 @@ public sealed class PostExportResult
 /// <b>Paged reads.</b> The ordered post ids are read first (at most <see cref="MaxRows"/> + 1, so an oversize
 /// exercise is refused without reading further); the rows are then read and written <see cref="PageSize"/> at a time,
 /// each page with batched engagement, media and parent reads, so the post table is never held in memory at once.
+/// A time window (#845, the report's own rule) narrows that list, and the limit counts what is in it.
 /// Reading the id list up front also pins the export to one consistent set of posts while new ones keep arriving.
 /// </para>
 /// <para>
@@ -142,6 +144,7 @@ public sealed class PostExportService
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
     private readonly TimeProvider _timeProvider;
     private readonly IExerciseClock? _exerciseClock;
+    private readonly int _maxRows;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The request's persistence context.</param>
@@ -158,7 +161,8 @@ public sealed class PostExportService
         ExerciseFactsReader exerciseFacts,
         ICurrentStaffSessionAccessor currentStaffSession,
         TimeProvider timeProvider,
-        IExerciseClock? exerciseClock = null)
+        IExerciseClock? exerciseClock = null,
+        ExerciseReportLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -174,13 +178,17 @@ public sealed class PostExportService
         _currentStaffSession = currentStaffSession;
         _timeProvider = timeProvider;
         _exerciseClock = exerciseClock;
+        _maxRows = (limits ?? ExerciseReportLimits.Default).MaxExercisePosts;
     }
 
     /// <summary>Builds the workbook for the resolved exercise and records one download event.</summary>
+    /// <param name="filter">Only its time window applies: every source is exported.</param>
     /// <param name="cancellationToken">The request-aborted token.</param>
     /// <returns>The result the endpoint maps to a status.</returns>
-    public async Task<PostExportResult> ExportAsync(CancellationToken cancellationToken = default)
+    public async Task<PostExportResult> ExportAsync(ExerciseReportFilter filter, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(filter);
+
         var scope = _exerciseContext.CurrentExerciseId;
         if (scope is null || scope.Value == Guid.Empty)
         {
@@ -195,25 +203,43 @@ public sealed class PostExportService
         }
 
         // 1. The ordered id list, capped one past the limit so an oversize exercise is refused without reading on.
-        var orderedIds = await _dbContext.Posts
-            .AsNoTracking()
+        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
+        var (from, before) = filter.InstantBounds(zone);
+        var inWindow = _dbContext.Posts.AsNoTracking();
+        if (from is { } start)
+        {
+            inWindow = inWindow.Where(post => post.CreatedScenarioTime >= start);
+        }
+
+        if (before is { } end)
+        {
+            inWindow = inWindow.Where(post => post.CreatedScenarioTime < end);
+        }
+
+        var ordered = await inWindow
             .OrderBy(post => post.CreatedScenarioTime)
             .ThenBy(post => post.CreatedWallClock)
             .ThenBy(post => post.Id)
-            .Select(post => post.Id)
-            .Take(MaxRows + 1)
+            .Select(post => new { post.Id, post.CreatedScenarioTime })
+            .Take(_maxRows + 1)
             .ToListAsync(cancellationToken);
 
-        if (orderedIds.Count > MaxRows)
+        if (ordered.Count > _maxRows)
         {
             return PostExportResult.TooManyRows(
-                "This exercise has more than 50,000 posts, which is more than one export can hold. "
-                + "Nothing was exported.");
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"This {(filter.HasWindow ? "time window" : "exercise")} has more than {_maxRows:N0} posts, the most one export can hold. ")
+                + (filter.HasWindow
+                    ? "Choose a shorter one."
+                    : "Open the exercise report, choose a time window, then select Export posts there."));
         }
+
+        // The bounds can be wider than the window around a clock change.
+        var orderedIds = ordered.Where(post => filter.InWindow(post.CreatedScenarioTime, zone)).Select(post => post.Id).ToArray();
 
         // 2. The small per-exercise lookups, read once.
         var lookups = await ReadLookupsAsync(exerciseId, facts.OrganizationId, cancellationToken);
-        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
 
         // 3. The rows, a page at a time.
         using var workbook = new PostExportWorkbook();

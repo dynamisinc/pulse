@@ -75,6 +75,7 @@ media on the server.
 | 32 | [Exercise report: when the verified-vs-lookalike section appears](32-report-lookalike-section-rules.md) | backend + frontend | Should | post-demo | 31 | Complete | #569 |
 | 33 | [Exercise report: controller-named lookalike pairs](33-report-named-lookalike-pairs.md) | backend + frontend | Could | post-demo | 32 | Complete | #588 |
 | 34 | [Exercise report: a denser printed post record, with engine repeats merged](34-report-record-density.md) | frontend | Should | post-demo | 31 | Complete | #632 |
+| 35 | [Exercise report and export: the limit counts the chosen time window](35-report-limit-by-scope.md) | both | Should | post-demo | 30, 31 | Complete | #845 |
 | C | [Content: Kestrel MSEL file, noise pool (C1 burn-in dropped 10/15)](C-content-tasks.md) | content | Must | any | #491, 16 | Not Started | #511 |
 
 ## Manual UAT walk (Sun 10/18, before pencils down)

@@ -1402,7 +1402,9 @@ Work through this list the day before the exercise and again on the morning.
    Then select **Print / Save as PDF**. Controllers, evaluators and planners can
    all open the report.
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
-   of every post for your after-action review. Planners can do this too.
+   of every post for your after-action review. Planners can do this too. A report or an export covers up
+   to 50,000 posts. For a larger exercise, open the report and choose a time window, for example one day at
+   a time. See [A very large exercise](controller-guide.md#a-very-large-exercise).
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
 5. **To run it again,** duplicate it, which keeps this run, or reset it, which removes it. See

@@ -20,7 +20,7 @@ import { Box, CircularProgress, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faFileExport } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
-import { downloadPostsExport, type ExportDependencies } from './exportService'
+import { downloadPostsExport, type ExportDependencies, type ExportWindow } from './exportService'
 
 /** Visually hidden but read by screen readers. */
 const SR_ONLY_SX = {
@@ -36,14 +36,17 @@ const SR_ONLY_SX = {
 } as const
 
 export interface ExportPostsButtonProps {
+  /** Exports only the posts in this scenario-time window (the report page's From / To, #845). */
+  readonly window?: ExportWindow
   /** Test seam: replaces the wait and the browser save. */
   readonly dependencies?: ExportDependencies
 }
 
-export function ExportPostsButton({ dependencies }: ExportPostsButtonProps = {}) {
+export function ExportPostsButton({ window: range, dependencies }: ExportPostsButtonProps = {}) {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedFileName, setSavedFileName] = useState<string | null>(null)
+  const windowed = (range?.from ?? null) !== null || (range?.to ?? null) !== null
   // A ref guard as well as state: two presses in one tick both see `running === false`.
   const inFlight = useRef(false)
 
@@ -54,14 +57,14 @@ export function ExportPostsButton({ dependencies }: ExportPostsButtonProps = {})
     setError(null)
     setSavedFileName(null)
     try {
-      setSavedFileName(await downloadPostsExport(dependencies))
+      setSavedFileName(await downloadPostsExport(dependencies, range))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The export failed. Try again.')
     } finally {
       inFlight.current = false
       setRunning(false)
     }
-  }, [dependencies])
+  }, [dependencies, range])
 
   return (
     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, position: 'relative' }}>
@@ -79,7 +82,7 @@ export function ExportPostsButton({ dependencies }: ExportPostsButtonProps = {})
         aria-disabled={running}
         aria-busy={running}
       >
-        {running ? 'Exporting…' : 'Export posts'}
+        {running ? 'Exporting…' : windowed ? 'Export posts in this window' : 'Export posts'}
       </CobraSecondaryButton>
 
       {error !== null && (

@@ -54,6 +54,14 @@ export class ExportError extends Error {
   }
 }
 
+/** An inclusive scenario-time window, "yyyy-MM-dd HH:mm" in the exercise zone; null is open. */
+export interface ExportWindow {
+  readonly from: string | null
+  readonly to: string | null
+}
+
+const WHOLE_EXERCISE: ExportWindow = { from: null, to: null }
+
 /** What `downloadPostsExport` needs from the outside world (replaced in tests). */
 export interface ExportDependencies {
   /** Waits `ms` milliseconds (the 429 back-off). */
@@ -130,7 +138,8 @@ function messageForStatus(status: number): string {
     case 404:
       return 'This exercise no longer exists.'
     case 413:
-      return 'This exercise has too many posts to export in one file.'
+      return 'There are too many posts to export in one file. Open the exercise report, '
+        + 'choose a time window, then select Export posts there.'
     case 429:
       return 'Another post export is being built right now. Try again in a few seconds.'
     default:
@@ -159,8 +168,9 @@ function headerValue(headers: unknown, name: string): unknown {
   return entry?.[1]
 }
 
-function requestExport() {
+function requestExport({ from, to }: ExportWindow) {
   return api.get<Blob>(EXPORT_PATH, {
+    params: { ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) },
     responseType: 'blob',
     timeout: REQUEST_TIMEOUT_MS,
     ...(USE_MOCK_DATA ? { adapter: mockExportAdapter } : {}),
@@ -168,20 +178,21 @@ function requestExport() {
 }
 
 /**
- * Fetches the export and saves it under the server's file name. Resolves to that file name;
+ * Fetches the export (of `window`, else of the whole exercise) and saves it under the server's file name. Resolves to that file name;
  * rejects with an {@link ExportError}. A 429 is retried once after {@link EXPORT_RETRY_DELAY_MS}.
  */
 export async function downloadPostsExport(
   dependencies: ExportDependencies = defaultDependencies,
+  window: ExportWindow = WHOLE_EXERCISE,
 ): Promise<string> {
   let response
   try {
     try {
-      response = await requestExport()
+      response = await requestExport(window)
     } catch (error) {
       if (!axios.isAxiosError(error) || error.response?.status !== 429) throw error
       await dependencies.wait(EXPORT_RETRY_DELAY_MS)
-      response = await requestExport()
+      response = await requestExport(window)
     }
   } catch (error) {
     throw await toExportError(error)

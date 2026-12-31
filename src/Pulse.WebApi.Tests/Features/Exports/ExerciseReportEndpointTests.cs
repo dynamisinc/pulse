@@ -599,7 +599,7 @@ public sealed class ExerciseReportEndpointTests
     // ---- Limits (story 30, DF-43) --------------------------------------------------------------------------------
 
     [Fact]
-    public void Limits_AreFiveThousandListed_AndFiftyThousandInTheExercise()
+    public void Limits_AreFiveThousandListed_AndFiftyThousandRead()
     {
         ExerciseReportService.MaxListedPosts.Should().Be(5_000);
         ExerciseReportService.MaxExercisePosts.Should().Be(50_000, "the same ceiling as the .xlsx export");
@@ -618,7 +618,7 @@ public sealed class ExerciseReportEndpointTests
         await using var host = await ExerciseReportTestHost.StartAsync(_seed.ConnectionString, exerciseId);
         using var response = await host.GetReportAsync(token);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK, "only an exercise above 50,000 posts is refused (DF-43)");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "only a request covering more than 50,000 posts is refused (DF-43)");
         using var json = await ReadAsync(response);
         var record = json.RootElement.GetProperty("postRecord");
         record.GetProperty("matching").GetInt32().Should().Be(5_001);
@@ -688,9 +688,9 @@ public sealed class ExerciseReportEndpointTests
             _seed.ConnectionString, exerciseId, limits: new ExerciseReportLimits { MaxExercisePosts = 3 });
         using var response = await host.GetReportAsync(token, "?sources=participant");
 
-        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, "the ceiling counts every post, whatever the filter");
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, "the sources do not narrow what is read");
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().Contain("This exercise has 4 posts, more than one report can read (3)");
+        body.Should().Contain("This exercise has 4 posts. A report can cover up to 3. Choose a shorter time window.");
         (await _seed.TelemetryAsync(exerciseId)).Should().BeEmpty();
     }
 

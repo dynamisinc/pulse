@@ -30,15 +30,17 @@ public enum ExerciseReportOutcome
     /// <summary>The resolved scope has no exercise row; the endpoint returns 404.</summary>
     NotFound,
 
-    /// <summary>The exercise has more than <see cref="ExerciseReportService.MaxExercisePosts"/> posts; the endpoint returns 413.</summary>
+    /// <summary>The request covers more than <see cref="ExerciseReportService.MaxExercisePosts"/> posts; the endpoint returns 413.</summary>
     TooManyPosts,
 }
 
 /// <summary>The result of <see cref="ExerciseReportService.BuildAsync"/>.</summary>
 public sealed class ExerciseReportResult
 {
-    private ExerciseReportResult(ExerciseReportOutcome outcome, ExerciseReportDto? report, string? reason)
+    private ExerciseReportResult(
+        ExerciseReportOutcome outcome, ExerciseReportDto? report, string? reason, ReportDayDto? latestDay = null)
     {
+        LatestDay = latestDay;
         Outcome = outcome;
         Report = report;
         Reason = reason;
@@ -52,6 +54,9 @@ public sealed class ExerciseReportResult
 
     /// <summary>The readable reason for <see cref="ExerciseReportOutcome.TooManyPosts"/>.</summary>
     public string? Reason { get; }
+
+    /// <summary>The latest scenario day, for <see cref="ExerciseReportOutcome.TooManyPosts"/>: a window to offer instead.</summary>
+    public ReportDayDto? LatestDay { get; }
 
     /// <summary>A built report.</summary>
     /// <param name="report">The report.</param>
@@ -68,8 +73,10 @@ public sealed class ExerciseReportResult
 
     /// <summary>Too many posts to list; nothing was built.</summary>
     /// <param name="reason">The readable reason.</param>
+    /// <param name="latestDay">The latest scenario day.</param>
     /// <returns>A too-many-posts result.</returns>
-    public static ExerciseReportResult TooManyPosts(string reason) => new(ExerciseReportOutcome.TooManyPosts, null, reason);
+    public static ExerciseReportResult TooManyPosts(string reason, ReportDayDto? latestDay) =>
+        new(ExerciseReportOutcome.TooManyPosts, null, reason, latestDay);
 }
 
 /// <summary>
@@ -98,9 +105,12 @@ public sealed class ExerciseReportResult
 /// (<see cref="ExerciseReportFilter.InWindow"/>). An inject is in the window when its first post is, and its response
 /// search runs over every post, so it still reaches 30 minutes past <c>to</c> (DF-42). The sources narrow only the
 /// post record (DF-44). With no window every post is in scope, as before. <c>exercise.latestDay</c> is computed over
-/// every post. When more than <see cref="MaxListedPosts"/> posts are listed, the record is withheld (empty, never
-/// truncated) and the rest of the report is still built. Only an exercise of more than <see cref="MaxExercisePosts"/>
-/// posts (counted over the whole exercise, whatever the filters) is refused (413), by a count before any row is read.
+/// every post, by a query of its own. When more than <see cref="MaxListedPosts"/> posts are listed, the record is withheld (empty, never
+/// truncated) and the rest of the report is still built. Only a request that
+/// covers more than <see cref="MaxExercisePosts"/> posts is refused (413), by a count before any row is read: the posts
+/// in the window and in the 30 minutes after it that the response search needs, or every post without a window.
+/// What the window's sections need from outside it (an inject delivered earlier, the author a reply answers, the authors
+/// a lookalike is matched against) is read by small queries of its own.
 /// </para>
 /// <para>
 /// <b>Threads (DF-47).</b> The record is threaded over the listed posts only: a reply whose parent is listed follows
@@ -126,7 +136,7 @@ public sealed partial class ExerciseReportService
     /// <summary>The most posts one report's record lists; above it the record is withheld (DF-43).</summary>
     public const int MaxListedPosts = 5_000;
 
-    /// <summary>The most posts in the exercise one report reads; above it the request is refused with 413 (DF-43).</summary>
+    /// <summary>The most posts one report reads; above it the request is refused with 413 (DF-43, amended by #845).</summary>
     public const int MaxExercisePosts = 50_000;
 
     /// <summary>The XC-004 event type.</summary>
@@ -221,17 +231,24 @@ public sealed partial class ExerciseReportService
             return ExerciseReportResult.NotFound();
         }
 
-        // 1. Refuse an oversize exercise before reading any rows.
+        // 1. The posts this request covers, and the facts that span the exercise whatever the window.
         var includeNoise = filter.IncludesNoise;
-        var exerciseCount = await _dbContext.Posts.AsNoTracking().CountAsync(cancellationToken);
-        if (exerciseCount > _limits.MaxExercisePosts)
+        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
+        var now = _timeProvider.GetUtcNow();
+        var conduct = await ReadConductAsync(exerciseId, facts, now, cancellationToken);
+        var latestPostAt = await ConductPosts(conduct).MaxAsync(post => (DateTimeOffset?)post.CreatedScenarioTime, cancellationToken);
+        var latestDay = LatestDay(latestPostAt, zone);
+        var covered = CoveredPosts(filter, zone);
+
+        // Refuse an oversize request before reading any rows.
+        var coveredCount = await covered.CountAsync(cancellationToken);
+        if (coveredCount > _limits.MaxExercisePosts)
         {
-            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(exerciseCount));
+            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(coveredCount, filter.HasWindow), latestDay);
         }
 
-        // 2. Every post (noise included, for the metrics); noise text only when noise is a selected source.
-        var everyPost = await _dbContext.Posts
-            .AsNoTracking()
+        // 2. Those posts (noise included, for the metrics); noise text only when noise is a selected source.
+        var everyPost = await covered
             .OrderBy(post => post.CreatedScenarioTime)
             .ThenBy(post => post.CreatedWallClock)
             .ThenBy(post => post.Id)
@@ -253,21 +270,19 @@ public sealed partial class ExerciseReportService
                 post.EditCount,
                 post.LastEditedScenarioTime,
                 post.IsSetupContent))
+            .Take(_limits.MaxExercisePosts + 1)
             .ToListAsync(cancellationToken);
 
         // Posts keep arriving between the count and this read, so the ceiling is checked again on what was read.
         if (everyPost.Count > _limits.MaxExercisePosts)
         {
-            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(everyPost.Count));
+            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(everyPost.Count, filter.HasWindow), latestDay);
         }
 
         // 3. The window in effect scopes every section (DF-45); the sources narrow only the record (DF-44). The record
         //    is withheld whole (never truncated) above the limit (DF-43).
         //    Posts made while the exercise was prepared are in none of it (#1115); `everyPost` only names what a listed
         //    reply answers and which account a lookalike imitates.
-        var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
-        var now = _timeProvider.GetUtcNow();
-        var conduct = await ReadConductAsync(exerciseId, facts, now, cancellationToken);
         var posts = everyPost.Where(post => !conduct.IsSetup(post)).ToList();
         var scoped = filter.HasWindow
             ? posts.Where(post => filter.InWindow(post.CreatedScenarioTime, zone)).ToList()
@@ -277,7 +292,7 @@ public sealed partial class ExerciseReportService
         var withheld = matching.Count > _limits.MaxListedPosts;
         List<PostRow> listed = withheld ? [] : matching;
 
-        // Every post's facts for the inject delivery and the DF-42 response search (it reaches past the window's end);
+        // Every covered post's facts for the inject delivery and the DF-42 response search (it reaches past the window's end);
         // the in-window facts for the chart and the busiest window.
         var postFacts = posts.ConvertAll(ToFact);
         var scopedFacts = filter.HasWindow ? scoped.ConvertAll(ToFact) : postFacts;
@@ -289,7 +304,9 @@ public sealed partial class ExerciseReportService
         //    sides posted inside the window (story 32). Matching over in-window authors alone would let a shorter
         //    verified prefix stand in for the real account when that account posted only outside the window.
         //    Decided before engagement, so only the paired personas' in-window posts need counts beyond the list.
-        var authorIds = everyPost.Select(post => post.AuthorPersonaId).ToHashSet();
+        var authorIds = filter.HasWindow
+            ? await _dbContext.Posts.AsNoTracking().Select(post => post.AuthorPersonaId).Distinct().ToHashSetAsync(cancellationToken)
+            : everyPost.Select(post => post.AuthorPersonaId).ToHashSet();
         var windowAuthorIds = scoped.Select(post => post.AuthorPersonaId).ToHashSet();
         // Controller-named pairs (DF-49, story 33) join the handle matches and replace a lookalike's own handle match;
         // they follow the same window rule, and a target that is not an author or no longer verified is skipped.
@@ -317,8 +334,13 @@ public sealed partial class ExerciseReportService
         // 7. Assemble.
         var chartBinMinutes = ExerciseReportBuilder.ChartBinMinutes(scopedFacts);
         var bins = ExerciseReportBuilder.BuildBins(scopedFacts, chartBinMinutes);
-        var injects = BuildInjects(posts, postFacts, lookups, bins, chartBinMinutes, filter, zone);
+        var deliveredEarlier = await ReadInjectsDeliveredBeforeAsync(filter, zone, conduct, cancellationToken);
+        var injects = BuildInjects(posts, deliveredEarlier, postFacts, lookups, bins, chartBinMinutes, filter, zone);
+        var parentAuthors = await ReadParentAuthorsAsync(everyPost, listed, cancellationToken);
         var busiest = ExerciseReportBuilder.BusiestFiveMinutes(scopedFacts);
+        var omittedSetup = filter.HasWindow
+            ? await CountSetupPostsAsync(conduct, cancellationToken)
+            : everyPost.Count - posts.Count;
 
         var report = new ExerciseReportDto
         {
@@ -332,12 +354,12 @@ public sealed partial class ExerciseReportService
                     ? TimeZoneInfo.ConvertTime(conducted, zone).ToString(DateFormat, CultureInfo.InvariantCulture)
                     : null,
                 PreparedAt = FormatAt(now, zone),
-                LatestDay = LatestDay(posts, zone),
+                LatestDay = latestDay,
                 SpansMultipleDays = SpansMultipleDays(
                     scoped, listed, injects.RespondedAt.Concat(ReserveFiredAt(lookups, filter, zone)), zone),
                 ScenarioNow = ExerciseReportBuilder.ScenarioNow(
                         _exerciseClock?.CurrentScenarioTime(exerciseId) ?? facts.StoredScenarioTime,
-                        posts.Count == 0 ? null : posts.Max(post => post.CreatedScenarioTime)) is { } scenarioNow
+                        latestPostAt) is { } scenarioNow
                     ? FormatAt(scenarioNow, zone)
                     : null,
             },
@@ -382,9 +404,9 @@ public sealed partial class ExerciseReportService
                 ToAccount(pair.Verified.Id, scoped, lookups, engagement),
                 ToAccount(pair.Lookalike.Id, scoped, lookups, engagement),
                 pair.Named)).ToArray(),
-            Posts = BuildPosts(everyPost, listed, lookups, engagement, media, avatars, urls, zone),
+            Posts = BuildPosts(parentAuthors, listed, lookups, engagement, media, avatars, urls, zone),
             OmittedNoiseCount = includeNoise ? 0 : scoped.Count(post => ExerciseReportBuilder.IsNoise(post.Origin)),
-            OmittedSetupCount = everyPost.Count - posts.Count,
+            OmittedSetupCount = omittedSetup,
             PostRecord = new ReportPostRecordDto
             {
                 Matching = matching.Count,
@@ -404,9 +426,9 @@ public sealed partial class ExerciseReportService
         return ExerciseReportResult.Ok(report);
     }
 
-    private string TooManyPostsReason(int count) =>
-        $"This exercise has {count.ToString("N0", CultureInfo.InvariantCulture)} posts, more than one report can read "
-        + $"({_limits.MaxExercisePosts.ToString("N0", CultureInfo.InvariantCulture)}). Nothing was built.";
+    private string TooManyPostsReason(int count, bool windowed) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"This {(windowed ? "time window" : "exercise")} has {count:N0} posts. A report can cover up to {_limits.MaxExercisePosts:N0}. Choose a shorter time window.");
 
     private static string FormatAt(DateTimeOffset instant, TimeZoneInfo zone) =>
         PostExportLabels.ScenarioTime(instant, zone);
@@ -415,14 +437,14 @@ public sealed partial class ExerciseReportService
         post.Id, post.AuthorPersonaId, post.Origin, post.CreatedScenarioTime, post.CreatedWallClock, post.ParentPostId, post.Body);
 
     /// <summary>The latest post's exercise-zone scenario date as 00:00..23:59 window bounds; <c>null</c> with no posts.</summary>
-    private static ReportDayDto? LatestDay(List<PostRow> posts, TimeZoneInfo zone)
+    private static ReportDayDto? LatestDay(DateTimeOffset? latestPostAt, TimeZoneInfo zone)
     {
-        if (posts.Count == 0)
+        if (latestPostAt is not { } latest)
         {
             return null;
         }
 
-        var day = TimeZoneInfo.ConvertTime(posts.Max(post => post.CreatedScenarioTime), zone).Date;
+        var day = TimeZoneInfo.ConvertTime(latest, zone).Date;
         return new ReportDayDto
         {
             From = ExerciseReportFilter.Format(day)!,
@@ -464,11 +486,12 @@ public sealed partial class ExerciseReportService
         TimeZoneInfo.ConvertTime(instant, zone).ToString(TimeOfDayFormat, CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The delivered injects whose first inject post (over every post) is in the window, each with its DF-42 response
-    /// searched over every post (<paramref name="facts"/>), so a response up to 30 minutes past <c>to</c> still counts.
+    /// The delivered injects whose first inject post is in the window (so none of <paramref name="deliveredEarlier"/>),
+    /// each with its DF-42 response searched over every covered post (<paramref name="facts"/>), so a response up to 30 minutes past <c>to</c> still counts.
     /// </summary>
     private static InjectSection BuildInjects(
         List<PostRow> posts,
+        IReadOnlySet<Guid> deliveredEarlier,
         List<ReportPostFact> facts,
         ReportLookups lookups,
         IReadOnlyList<ReportActivityBin> bins,
@@ -483,7 +506,8 @@ public sealed partial class ExerciseReportService
         foreach (var post in posts)
         {
             if (string.Equals(post.Origin, ExerciseReportBuilder.InjectOrigin, StringComparison.Ordinal)
-                && Guid.TryParse(post.InjectId, out var itemId) && lookups.Injects.TryGetValue(itemId, out var item) && item.Delivered)
+                && Guid.TryParse(post.InjectId, out var itemId) && lookups.Injects.TryGetValue(itemId, out var item) && item.Delivered
+                && !deliveredEarlier.Contains(itemId))
             {
                 if (!postsByInject.TryGetValue(itemId, out var list))
                 {
@@ -621,7 +645,7 @@ public sealed partial class ExerciseReportService
     }
 
     private static ReportPostDto[] BuildPosts(
-        List<PostRow> allPosts,
+        IReadOnlyDictionary<Guid, Guid> authorOf,
         List<PostRow> listed,
         ReportLookups lookups,
         IReadOnlyDictionary<Guid, PostEngagement> engagement,
@@ -630,9 +654,6 @@ public sealed partial class ExerciseReportService
         IReadOnlyDictionary<Guid, string> urls,
         TimeZoneInfo zone)
     {
-        // Parents resolve only when they are in this exercise: the full post list was read through the scoped set.
-        var authorOf = allPosts.ToDictionary(post => post.Id, post => post.AuthorPersonaId);
-
         // Threads (DF-47) over the listed posts only: roots in record order, each followed by its listed descendants.
         var slots = ExerciseReportBuilder.Thread(listed.ConvertAll(post => new ReportThreadPost(post.Id, post.ParentPostId)));
 

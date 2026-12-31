@@ -17,7 +17,8 @@ metrics and charts have no such problem, and refusing the whole report is the wr
   lookalikes are always built over **every** post. Only the post record is limited: when more than 5,000 posts match
   the record's filters, the record is **withheld** (not truncated, so no partial list can pass for a full one) and
   the page says how many match and how to narrow it. A 413 remains only above 50,000 posts in the exercise (the same
-  ceiling as the `.xlsx` export), where even the summary read is refused.
+  ceiling as the `.xlsx` export), where even the summary read is refused. *(Amended by
+  [story 35](35-report-limit-by-scope.md), #845: the ceiling counts the posts in the chosen time window.)*
 - **DF-44 · Record filters.** The post record can be narrowed by **source** (participant incl. controller-as-persona,
   scripted, engine, background noise) and by a **scenario-time window** (`from`/`to`, exercise zone). The defaults
   list everything except noise (DF-41 unchanged). Filters change only the record; the summary never changes with

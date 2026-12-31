@@ -9,4 +9,5 @@ export {
   ExportError,
   fileNameFromContentDisposition,
   type ExportDependencies,
+  type ExportWindow,
 } from './exportService'

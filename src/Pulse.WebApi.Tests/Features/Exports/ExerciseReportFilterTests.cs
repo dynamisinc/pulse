@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Exports;
 
 using System;
+using System.Linq;
 using FluentAssertions;
 using Pulse.WebApi.Features.Exports;
 using Xunit;
@@ -104,6 +105,35 @@ public sealed class ExerciseReportFilterTests
     {
         var filter = Parsed(source, null, null, null);
         filter.Matches(origin, DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).Should().BeTrue();
+    }
+
+    [Fact]
+    public void InstantBounds_AreTheWindow_AsInstants_ToTheEndOfTheLastMinute()
+    {
+        Parsed(null, null, "2033-09-04 08:05", "2033-09-04 08:10").InstantBounds(Chicago).Should().Be((
+            new DateTimeOffset(2033, 9, 4, 13, 5, 0, TimeSpan.Zero), new DateTimeOffset(2033, 9, 4, 13, 11, 0, TimeSpan.Zero)));
+        Parsed(null, null, null, null).InstantBounds(Chicago).Should().Be(((DateTimeOffset?)null, (DateTimeOffset?)null));
+        Parsed(null, null, "0001-01-01 00:00", "9999-12-31 23:59").InstantBounds(Chicago).Before
+            .Should().Be(DateTimeOffset.MaxValue, "a bound at the end of time does not overflow");
+    }
+
+    [Theory]
+    [InlineData("2026-11-01 00:30", "2026-11-01 01:30")]
+    [InlineData("2026-11-01 01:15", "2026-11-01 01:45")]
+    [InlineData("2026-11-01 01:59", "2026-11-01 03:00")]
+    [InlineData("2026-03-08 01:30", "2026-03-08 02:30")]
+    [InlineData("2026-03-08 02:15", "2026-03-08 02:45")]
+    [InlineData("2026-03-08 02:30", "2026-03-08 04:00")]
+    public void InstantBounds_NeverCutAnInstantTheWindowHolds_AroundAClockChange(string from, string to)
+    {
+        var filter = Parsed(null, null, from, to);
+        var (start, before) = filter.InstantBounds(Chicago);
+        var day = new DateTimeOffset(filter.From!.Value.Date, TimeSpan.Zero);
+
+        var held = Enumerable.Range(0, 36 * 60).Select(minute => day.AddMinutes(minute))
+            .Where(instant => filter.InWindow(instant, Chicago));
+
+        held.All(instant => instant >= start && instant < before).Should().BeTrue();
     }
 
     private static bool Parse(string? sources, bool? includeNoise, string? from, string? to) =>

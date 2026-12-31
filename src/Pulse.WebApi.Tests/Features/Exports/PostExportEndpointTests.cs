@@ -349,6 +349,45 @@ public sealed class PostExportEndpointTests
         (await _seed.TelemetryAsync(exerciseId)).Should().BeEmpty("nothing was downloaded");
     }
 
+    [RequiresDockerFact]
+    public async Task ATimeWindow_ExportsOnlyItsPosts_AndTheLimitCountsOnlyThem()
+    {
+        var exerciseId = await _seed.ExerciseAsync(timeZone: "America/Chicago");
+        var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, "controller")]);
+        var persona = await _seed.PersonaAsync(exerciseId, "resident", "Resident");
+        foreach (var minute in new[] { 0, 10, 15, 40 })
+        {
+            await _seed.PostAsync(exerciseId, persona, minute, p => p.Body = $"minute {minute}");
+        }
+
+        await using var host = await PostExportTestHost.StartAsync(
+            _seed.ConnectionString, exerciseId, new ExerciseReportLimits { MaxExercisePosts = 2 });
+
+        // 13:10 .. 13:15 UTC is 08:10 .. 08:15 in the exercise zone, both ends included.
+        using (var windowed = await host.GetExportAsync(token, "?from=2033-09-04%2008:10&to=2033-09-04%2008:15"))
+        {
+            windowed.StatusCode.Should().Be(HttpStatusCode.OK);
+            ExportWorkbookReader.Rows(await windowed.Content.ReadAsByteArrayAsync())
+                .Select(row => row["Text"]).Should().Equal("minute 10", "minute 15");
+        }
+
+        await host.WaitForExportGateOpenAsync();
+        using (var whole = await host.GetExportAsync(token))
+        {
+            whole.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+            (await whole.Content.ReadAsStringAsync()).Should().Contain("Open the exercise report, choose a time window");
+        }
+
+        using (var tooWide = await host.GetExportAsync(token, "?from=2033-09-04%2008:00&to=2033-09-04%2008:15"))
+        {
+            tooWide.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+            (await tooWide.Content.ReadAsStringAsync()).Should().Contain("This time window has more than 2 posts");
+        }
+
+        using var invalid = await host.GetExportAsync(token, "?from=yesterday");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ---- Isolation (XC-001) --------------------------------------------------------------------------------------
 
     [RequiresDockerFact]

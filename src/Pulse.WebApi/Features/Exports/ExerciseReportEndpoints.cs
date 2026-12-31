@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Exports;
 
+using System.Collections.Generic;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -27,8 +28,9 @@ using Pulse.WebApi.Features.Social.Engagement;
 /// <b>Responses.</b> 200 with the <see cref="ExerciseReportDto"/> JSON (a record of more than
 /// <see cref="ExerciseReportService.MaxListedPosts"/> matching posts is withheld, not refused). 400 with a readable
 /// reason for an invalid filter (<see cref="ExerciseReportFilter.TryParse"/>). 401 for an unresolved scope (fail
-/// closed), 404 when the scope has no exercise row, 413 with a readable reason when the exercise has more than
-/// <see cref="ExerciseReportService.MaxExercisePosts"/> posts.
+/// closed), 404 when the scope has no exercise row, 413 with a readable reason when the time window
+/// (or the exercise, without one) has more than <see cref="ExerciseReportService.MaxExercisePosts"/> posts; its
+/// <c>latestDay</c> is the 200's <c>exercise.latestDay</c>, so the page can still offer that window.
 /// </para>
 /// <para>
 /// <b>Required <c>Program.cs</c> wiring (orchestrator-owned):</b> <c>builder.Services.AddExerciseReport();</c> and
@@ -110,7 +112,8 @@ public static class ExerciseReportEndpoints
             ExerciseReportOutcome.TooManyPosts => Results.Problem(
                 detail: result.Reason,
                 statusCode: StatusCodes.Status413PayloadTooLarge,
-                title: "Too many posts for the report"),
+                title: "Too many posts for the report",
+                extensions: new Dictionary<string, object?> { ["latestDay"] = result.LatestDay }),
             ExerciseReportOutcome.ScopeUnresolved => Results.Unauthorized(),
             ExerciseReportOutcome.NotFound => Results.NotFound(),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),

@@ -22,6 +22,8 @@
  * window refetch with `sources`/`from`/`to`. The sources change only the post record; the WINDOW
  * scopes every section (DF-45), so the exercise's own start is remembered from the unfiltered
  * report (the window-scoped `scenarioStart` would otherwise block widening the window).
+ * A 413 (too many posts for one report, #845) leaves the filters working: its `latestDay` feeds
+ * "Latest scenario day", so a shorter window can be tried from the page that was refused.
  * States: loading, error (readable sentences), empty exercise, report. A 400
  * (bad filter) shows the server's reason beside the filters, keeps the last good sheet on
  * screen, and disables Print; the sheet's own filter statement says what it contains.
@@ -36,13 +38,14 @@ import { faArrowLeft, faCircleExclamation, faPrint } from '@fortawesome/free-sol
 import { cobraTheme } from '@/theme/cobraTheme'
 import { CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { PageHelpButton } from '@/features/help/PageHelpButton'
+import { ExportPostsButton } from '../../export'
 import { ReportFilterBar } from '../components/ReportFilterBar'
 import { ReportSheet } from '../components/ReportSheet'
 import styles from '../components/report.module.css'
 import { useExerciseReport } from '../hooks/useExerciseReport'
 import { DEFAULT_REPORT_FILTERS } from '../services/reportFilters'
 import { ReportError } from '../services/reportService'
-import type { ExerciseReport, ReportFilters } from '../types/report'
+import type { ExerciseReport, ReportDay, ReportFilters } from '../types/report'
 import { REPORT_PAGE_RULE, REPORT_PAGE_STYLE_ATTR } from '../services/reportFormat'
 
 /** The global class the print rules in `report.module.css` key on (`:global(.reportOpen)`). */
@@ -104,6 +107,10 @@ export function ExerciseReportPage() {
   if (unfiltered && start !== null && start !== exerciseStart) setExerciseStart(start)
   const badFilter =
     query.isError && query.error instanceof ReportError && query.error.status === 400
+  // Kept while the next window loads, so the button that asked for it stays usable and focused.
+  const [refusedLatestDay, setRefusedLatestDay] = useState<ReportDay | null>(null)
+  const refused = query.error instanceof ReportError ? query.error.latestDay : null
+  if (refused !== null && refused !== refusedLatestDay) setRefusedLatestDay(refused)
   const serverError = badFilter && report !== undefined ? query.error.message : null
 
   return createPortal(
@@ -127,11 +134,13 @@ export function ExerciseReportPage() {
           <ReportFilterBar
             filters={filters}
             onChange={setFilters}
-            windowStart={exerciseStart ?? start}
-            latestDay={report?.exercise.latestDay ?? null}
+            // Never a windowed report's own start: that would stop the window being widened again.
+            windowStart={exerciseStart}
+            latestDay={report?.exercise.latestDay ?? refusedLatestDay}
             scenarioNow={report?.exercise.scenarioNow ?? null}
             serverError={serverError}
           />
+          <ExportPostsButton window={{ from: filters.from, to: filters.to }} />
           <Box sx={{ flex: 1 }} />
           {query.isFetching && report !== undefined && (
             <Box role="status" sx={{ fontSize: 12, display: 'inline-flex', gap: 0.75, alignItems: 'center' }}>
