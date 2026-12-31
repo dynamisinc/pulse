@@ -85,7 +85,7 @@
              or a retracted one (a scheduled one is check 15's). The sample storm's items are loaded on purpose:
              check 18 reports them, this line lets them be. Only its exact identity: the weather channel, source
              pulse-sample (case-sensitive) and its three references (scripted-storm/forecast, watch, warning);
-           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN. The
+           - no active alert on the alert bar (GET /api/alerts), whoever raised it: FAIL. The
              storm's own alerts (an alert whose contentId is one of its items) are let through: its watch raises an
              advisory, its warning the emergency alert that replaces it;
            - no post by the weather outlet's account in the feed: FAIL. The posts paired with the storm's items
@@ -1125,16 +1125,15 @@ function Test-Weather {
     }
 
     $alerts = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/alerts' -Token $Token
-    if ($alerts.Status -ne 200 -or $alerts.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; GET /api/alerts answered $($alerts.Status)" }
+    if ($alerts.Status -ne 200 -or $alerts.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Active alerts' FAIL "expected no active alert; GET /api/alerts answered $($alerts.Status)" }
     else {
         $all = @(Get-JsonList $alerts.Json['alerts'] | Where-Object { $_ -is [System.Collections.IDictionary] })
         $stormAlerts = @($all | Where-Object { $_['contentId'] -and [string] $_['contentId'] -in $stormIds })
         $active = @($all | Where-Object { -not ($_['contentId'] -and [string] $_['contentId'] -in $stormIds) })
         $alertAside = if ($stormAlerts.Count) { " (the sample storm's own $($stormAlerts.Count) alert(s) are up on purpose: check 18)" } else { '' }
         $list = ($active | ForEach-Object { "'$(Get-PrintableText $_['message'] -Max 80)' ($(if ($_['sourceChannel']) { Get-PrintableText $_['sourceChannel'] -Max 20 } else { 'raised by hand' }))" }) -join '; '
-        if (-not $active.Count) { Add-ReadyResult 14 'Weather alerts' PASS "expected no active alert; got none$alertAside" }
-        elseif (@($active | Where-Object { $_['sourceChannel'] -eq 'weather' }).Count) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; participants see $list. Run Clear-DemoContent.ps1, or clear it in the console$alertAside" }
-        else { Add-ReadyResult 14 'Weather alerts' WARN "expected no active alert; none is from Weather, but participants see $list. The reset does not clear these: clear it in the console if it is left over$alertAside" }
+        if (-not $active.Count) { Add-ReadyResult 14 'Active alerts' PASS "expected no active alert; got none$alertAside" }
+        else { Add-ReadyResult 14 'Active alerts' FAIL "expected no active alert; participants see $list. Clear it in the console; Clear-DemoContent.ps1 also clears those from News and Weather$alertAside" }
     }
 
     if ($null -eq $Feed) { Add-ReadyResult 14 'Weather posts' FAIL 'expected no post by the weather outlet in the feed; the feed could not be read (GET /api/feed, above)'; return }

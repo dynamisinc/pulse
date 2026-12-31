@@ -120,6 +120,9 @@ BeforeAll {
             Weather       = @()      # the preview's products { Status; Headline; CreatedBefore }
             WeatherAlerts = 0        # alerts to archive
             WeatherActive = 0        # ... of them not cleared yet
+            NewsAlerts    = 0        # news alerts to archive (#1101)
+            NewsActive    = 0
+            NewsAlertsBack = 0
             WeatherBack   = @()      # the restore UPDATE's OUTPUT rows { Status }
             AlertsBack    = 0
             # The weather sample storm (weather-source 15): none by default, for the same reason.
@@ -193,9 +196,9 @@ BeforeAll {
             '^SELECT TOP 1 live\.Id' { return $fake.TakenBy["$($Parameters['@id'])"] }
             '^UPDATE InjectQueueStates' { return 1 }
             '^SELECT Status, Headline,' { return $fake.Weather }
-            '^SELECT COUNT\(\*\) AS Alerts' { return [pscustomobject]@{ Alerts = $fake.WeatherAlerts; NotCleared = $fake.WeatherActive } }
-            '^UPDATE a SET DeletedAt = @stamp' { return $fake.WeatherAlerts }
-            '^UPDATE ChannelAlerts SET DeletedAt = NULL' { return $fake.AlertsBack }
+            '^SELECT COUNT\(\*\) AS Alerts' { if ($Parameters['@channel'] -ceq 'news') { return [pscustomobject]@{ Alerts = $fake.NewsAlerts; NotCleared = $fake.NewsActive } }; return [pscustomobject]@{ Alerts = $fake.WeatherAlerts; NotCleared = $fake.WeatherActive } }
+            '^UPDATE a SET DeletedAt = @stamp' { return $(if ($Parameters['@channel'] -ceq 'news') { $fake.NewsAlerts } else { $fake.WeatherAlerts }) }
+            '^UPDATE ChannelAlerts SET DeletedAt = NULL' { return $(if ($Parameters['@channel'] -ceq 'news') { $fake.NewsAlertsBack } else { $fake.AlertsBack }) }
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 OUTPUT' { return $fake.WeatherBack }
             '^UPDATE ContentItems SET DeletedAt = @stamp' { if ($Parameters['@channel'] -ceq 'weather') { return @($fake.Weather | Where-Object CreatedBefore -eq 1).Count }; return [int] (($fake.News | Measure-Object -Property Items -Sum).Sum) }
             '^SELECT Status, COUNT\(\*\) AS Items\s+FROM ContentItems' { return $fake.News }
@@ -251,7 +254,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1, [int] $Starter = -1, [int] $Notes = -1)
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1, [int] $Weather = -1, [int] $WeatherAlerts = -1, [int] $Dm = -1, [int] $Starter = -1, [int] $Notes = -1, [int] $NewsAlerts = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -260,6 +263,7 @@ BeforeAll {
         $manifest['vetoedDrafts'] = @([ordered]@{ id = "$script:DraftQueued"; from = 0 })
         if ($null -ne $Items) { $manifest['importedItems'] = $Items }
         if ($News -ge 0) { $manifest['newsArchived'] = $News }
+        if ($NewsAlerts -ge 0) { $manifest['newsAlertsArchived'] = $NewsAlerts }
         if ($Starter -ge 0) { $manifest['starterStoriesRetagged'] = $Starter }
         if ($Weather -ge 0) { $manifest['weatherArchived'] = $Weather }
         if ($WeatherAlerts -ge 0) { $manifest['weatherAlertsArchived'] = $WeatherAlerts }
@@ -736,7 +740,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             $global:ClearFake.NewsRestored = 9
             Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
 
-            $onContent = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Parameters['@channel'] -cne 'weather' })
+            $onContent = @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bContentItems\b' -and $_.Sql -notmatch '\bChannelAlerts\b' -and $_.Parameters['@channel'] -cne 'weather' })
             $onContent.Count | Should -Be 8      # counts by status, kept, starter stories, archive; then the restore's guard read, starter check, restore, starter source
             foreach ($call in $onContent) {
                 $call.Sql | Should -Match 'ExerciseId = @ex AND (r\.)?ChannelId = @channel' -Because $call.Sql
@@ -752,7 +756,7 @@ Describe 'Clear-DemoContent.ps1: news articles' {
 
             $manifest = Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json
             $manifest.newsArchived | Should -Be 9
-            $run.Text | Should -Match 'Archived 9 news article\(s\)\. Seed them again with Seed-DemoNews\.ps1\.'
+            $run.Text | Should -Match 'Archived 9 news article\(s\) and 0 news alert\(s\)\. Seed them again with Seed-DemoNews\.ps1\.'
         }
 
         It 'news alone is enough to clear' {
@@ -1483,7 +1487,41 @@ WHERE a.ExerciseId = @ex AND a.SourceChannel = @channel AND a.DeletedAt IS NULL
         }
         @($global:ClearFake.Calls | Where-Object Sql -Match '\b(Personas|Accounts|Enrollments|Outlets|WeatherZones|MediaAssets)\b') | Should -BeNullOrEmpty
         @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty
-        @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bChannelAlerts\b' -and $_.Parameters['@channel'] -cne 'weather' }) | Should -BeNullOrEmpty
+        @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bChannelAlerts\b' -and $_.Parameters['@channel'] -cnotin 'weather', 'news' }) | Should -BeNullOrEmpty
+    }
+
+    It 'archives the news alerts like the weather ones, on their own too, and records them for the undo (#1101)' {
+        $fake = $global:ClearFake
+        $fake.News = @(); $fake.Weather = @(); $fake.WeatherAlerts = 0
+        $fake.OldPosts = 0; $fake.Drafts = @(); $fake.VetoedDrafts = @(); $fake.ImportedItems = @(); $fake.ArchivedItems = @()
+        $fake.NewsAlerts = 2; $fake.NewsActive = 1
+
+        (Invoke-Clear -Arguments @{ WhatIf = $true }).Text | Should -Match 'News alerts to archive:\s+2\s+\(not cleared yet: 1\)'
+        Get-Call '^UPDATE' | Should -BeNullOrEmpty
+        $run = Invoke-Clear
+
+        $alerts = @(Get-Call '^UPDATE a SET DeletedAt = @stamp')
+        $alerts.Count | Should -Be 1
+        $alerts[0].Parameters['@channel'] | Should -BeExactly 'news'
+        $alerts[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+        $alerts[0].Parameters['@before'] | Should -Be $script:Before
+        [object]::ReferenceEquals($alerts[0].Transaction, $fake.Transaction) | Should -BeTrue
+        (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).newsAlertsArchived | Should -Be 2
+        $run.Text | Should -Match 'Archived 0 news article\(s\) and 2 news alert\(s\)\.'
+    }
+
+    It '-KeepNews leaves the news alerts alone' {
+        $global:ClearFake.NewsAlerts = 2
+        Invoke-Clear -Arguments @{ KeepNews = $true } | Out-Null
+        @($global:ClearFake.Calls | Where-Object { $_.Sql -match '\bChannelAlerts\b' -and $_.Parameters['@channel'] -ceq 'news' }) | Should -BeNullOrEmpty
+    }
+
+    It 'a restore with <Live> live article(s) brings back <Back> of 2 news alerts' -ForEach @(@{ Live = 0; Back = 2 }, @{ Live = 1; Back = 0 }) {
+        $global:ClearFake.LiveNews = $Live; $global:ClearFake.NewsRestored = 1; $global:ClearFake.NewsAlertsBack = 2
+        $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 1 -NewsAlerts 2) } -AllowError
+
+        @(Get-Call '^UPDATE ChannelAlerts SET DeletedAt = NULL').Count | Should -Be $(if ($Back) { 1 } else { 0 })
+        $run.Text | Should -Match "Restored $Back of 2 news alert\(s\)\."
     }
 
     It '<What> alone is enough to clear, and a second run then finds nothing' -ForEach @(@{ What = 'a weather product'; Products = 1; Alerts = 0 }, @{ What = 'a weather alert'; Products = 0; Alerts = 1 }) {

@@ -108,7 +108,7 @@ Portal's Top Stories are news articles and show only while News is on).
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
   would fail if fired. The API's sample storm is archived with the rest and **freed** so it can be loaded again
-  ([below](#the-sample-storm-weather-source-15)). Alerts raised by another channel or by hand are not cleared; check 14 names them.
+  ([below](#the-sample-storm-weather-source-15)). Alerts raised by hand are not cleared; check 14 fails on any alert still active, and names it.
 - **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
   (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
@@ -278,7 +278,7 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 13. Channels — expected exactly social, news, weather, portal; got social, portal, news, weather
   [PASS] 14. Weather zones — expected at least one; got 1: Kestrel County
   [PASS] 14. Weather products — expected none left over; got none (the sample storm's 3 item(s) are loaded on purpose: check 18)
-  [PASS] 14. Weather alerts — expected no active alert; got none (the sample storm's own 1 alert(s) are up on purpose: check 18)
+  [PASS] 14. Active alerts — expected no active alert; got none (the sample storm's own 1 alert(s) are up on purpose: check 18)
   [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none (the sample storm's own 1 post(s) are on purpose: check 18)
   [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17; 1 sample storm item(s) scheduled on purpose: check 18)
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
@@ -597,9 +597,9 @@ Good to know:
   `-RestoreNewsOverLive` to restore them beside the live ones. A restore that refused the news ends with
   **exit code 2** and the line `RESTORE INCOMPLETE`, so it cannot be read as a clean restore; what it did
   restore is committed.
-- **Alerts are not cleared.** An article a person published with "Raise alert" keeps its alert on the alert bar
-  after a clear, as it does after the staff page's Delete. Clear the alert from the console. The seed never
-  raises one.
+- **News alerts are cleared too.** The alert of an article a person published with "Raise alert" is archived with
+  the news, and the undo brings it back. A page that is already open keeps showing it until it is refreshed. The
+  seed never raises one.
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
