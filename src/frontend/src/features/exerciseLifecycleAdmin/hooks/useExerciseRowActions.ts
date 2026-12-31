@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * React Query 5 mutations behind the org exercise table's row actions
  * (demo-feedback story 22, DF-35): RENAME, ARCHIVE,
- * RESTORE (#580) and DELETE (#581).
+ * RESTORE (#580), DELETE (#581) and DUPLICATE (#76).
  *
  * Both INVALIDATE the org exercise list on success rather than writing the
  * returned row into the cache, for the same reason `useCreateExercise` does: the
@@ -61,6 +61,7 @@ import { STAFF_ASSIGNMENTS_QUERY_KEY } from '@/features/staff/hooks/useStaffAssi
 import {
   archiveOrgExercise,
   deleteOrgExercise,
+  duplicateOrgExercise,
   isExerciseNotFoundError,
   isNotArchivedError,
   isNotCompletedError,
@@ -69,7 +70,7 @@ import {
   unarchiveOrgExercise,
   type OrgExerciseError,
 } from '../services/orgExercisesService'
-import type { OrgExercise } from '../types'
+import type { DuplicateExerciseResult, OrgExercise } from '../types'
 import { ORG_EXERCISES_QUERY_KEY } from './useOrgExercises'
 
 /** What the rename mutation takes. */
@@ -219,5 +220,28 @@ export function useDeleteExercise(): UseMutationResult<
       ])
     },
     onError: error => invalidateOnStaleRow(queryClient, error),
+  })
+}
+
+/**
+ * Makes a new exercise from an existing one. The copy takes the source's staff team, so the switcher's
+ * assignments re-read as well as the org list. The source is unchanged, so the scope is not touched.
+ */
+export function useDuplicateExercise(): UseMutationResult<
+  DuplicateExerciseResult,
+  OrgExerciseError,
+  RenameExerciseInput
+> {
+  const queryClient = useQueryClient()
+
+  return useMutation<DuplicateExerciseResult, OrgExerciseError, RenameExerciseInput>({
+    mutationFn: ({ exerciseId, name }) => duplicateOrgExercise(exerciseId, name),
+    // Also after a failure: when only the answer was lost, the copy exists and the list must show it.
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ORG_EXERCISES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STAFF_ASSIGNMENTS_QUERY_KEY }),
+      ])
+    },
   })
 }

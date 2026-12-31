@@ -81,7 +81,13 @@ import axios, {
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { isSiteUrl } from '../exerciseAddress'
-import type { CreateExerciseInput, CreateExerciseResult, OrgExercise } from '../types'
+import type {
+  CreateExerciseInput,
+  CreateExerciseResult,
+  DuplicateExerciseResult,
+  ExerciseCopySummary,
+  OrgExercise,
+} from '../types'
 
 /** The org-scoped exercise collection, relative to the shared client's `/api` base URL. */
 const ORG_EXERCISES_ENDPOINT = '/org/exercises'
@@ -108,7 +114,7 @@ export const NOT_DELETABLE_REASON = 'not-deletable'
 export const SIGNED_IN_TO_IT_REASON = 'signed-in-to-it'
 
 /** The server's name bound (`ExerciseSettingsFieldRules.MaxNameLength`), mirrored by the mock. */
-const MAX_NAME_LENGTH = 200
+export const MAX_NAME_LENGTH = 200
 
 /** The by-id org route for one exercise (story 22). The id is URL-encoded; it is never a scope. */
 function orgExerciseEndpoint(exerciseId: string): string {
@@ -446,6 +452,45 @@ const deleteMockAdapter: AxiosAdapter = config => {
     data: '',
     status: HTTP_NO_CONTENT,
     statusText: 'No Content',
+    headers: {},
+    config,
+  })
+}
+
+/** `POST /api/org/exercises/{id}/duplicate`: a new Build row, with invented counts. */
+const duplicateMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+
+  const body = (typeof config.data === 'string' ? JSON.parse(config.data) : config.data) as { name: string }
+  mockSequence += 1
+  const hostname = allocateMockHostname(body.name)
+  const copy: OrgExerciseBody = {
+    ...current,
+    exerciseId: `ex-mock-${mockSequence.toString().padStart(4, '0')}`,
+    name: body.name,
+    status: 'build',
+    hasRun: false,
+    hostname,
+    siteUrl: `https://${hostname}.${MOCK_BASE_DOMAIN}`,
+    createdAt: new Date().toISOString(),
+  }
+  mockExercises = [...mockExercises, copy]
+  const copied: ExerciseCopySummary = {
+    personas: 18,
+    posts: 24,
+    stories: 6,
+    runSheetItems: 31,
+    runSheetItemsLeftOut: 1,
+    repliesToFix: 2,
+    filesMissing: 0,
+  }
+  return Promise.resolve({
+    data: { exercise: copy, copied },
+    status: HTTP_CREATED,
+    statusText: 'Created',
     headers: {},
     config,
   })
@@ -819,4 +864,41 @@ export async function deleteOrgExercise(exerciseId: string, confirmName: string)
   } catch (error) {
     throw toOrgExerciseError(error, 'Could not delete the exercise.')
   }
+}
+
+const COPY_COUNTS = [
+  'personas', 'posts', 'stories', 'runSheetItems', 'runSheetItemsLeftOut', 'repliesToFix', 'filesMissing',
+] as const
+
+function isExerciseCopySummary(value: unknown): value is ExerciseCopySummary {
+  return typeof value === 'object' && value !== null
+    && COPY_COUNTS.every(key => typeof (value as Record<string, unknown>)[key] === 'number')
+}
+
+/**
+ * Makes a new exercise in Build from the prepared part of another (`POST /org/exercises/{id}/duplicate`, #76).
+ *
+ * @throws {OrgExerciseError} `404` for an exercise outside the caller's list, `400` for a refused name.
+ */
+export async function duplicateOrgExercise(
+  exerciseId: string,
+  name: string,
+): Promise<DuplicateExerciseResult> {
+  let data: unknown
+  try {
+    const response = await api.post<unknown>(
+      `${orgExerciseEndpoint(exerciseId)}/duplicate`,
+      { name: name.trim() },
+      USE_MOCK_ORG_EXERCISES ? { adapter: duplicateMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not duplicate the exercise.')
+  }
+
+  const body = (data ?? {}) as Record<string, unknown>
+  if (!isOrgExerciseBody(body.exercise) || !isExerciseCopySummary(body.copied)) {
+    throw new OrgExerciseError('duplicateOrgExercise: response was empty or malformed.')
+  }
+  return { exercise: toOrgExercise(body.exercise), copied: body.copied }
 }

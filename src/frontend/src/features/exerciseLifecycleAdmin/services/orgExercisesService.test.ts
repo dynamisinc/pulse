@@ -19,6 +19,7 @@ import {
   archiveOrgExercise,
   createOrgExercise,
   deleteOrgExercise,
+  duplicateOrgExercise,
   getOrgExercises,
   isExerciseNotFoundError,
   isNotCompletedError,
@@ -238,6 +239,23 @@ describe('row actions — the wire contract (story 22)', () => {
     const inside = await deleteOrgExercise('e1', 'One').catch((error: unknown) => error)
     expect([isNotDeletableError(ran), isSignedInToItError(ran)]).toEqual([true, false])
     expect([isNotDeletableError(inside), isSignedInToItError(inside)]).toEqual([false, true])
+  })
+
+  it('duplicates with the trimmed name, and refuses an answer without the counts', async () => {
+    const exercise = { exerciseId: 'e9', name: 'Copy of One', status: 'build' }
+    const copied = {
+      personas: 1, posts: 2, stories: 3, runSheetItems: 4, runSheetItemsLeftOut: 0, repliesToFix: 0, filesMissing: 0,
+    }
+    mockedPost.mockResolvedValueOnce({ data: { exercise, copied } })
+    mockedPost.mockResolvedValueOnce({ data: { exercise } })
+
+    const result = await duplicateOrgExercise('e1', ' Copy of One ')
+    const [url, body] = mockedPost.mock.calls[0] ?? []
+    expect(url).toBe('/org/exercises/e1/duplicate')
+    expect(body).toEqual({ name: 'Copy of One' })
+    expect(result.exercise).toMatchObject(exercise)
+    expect(result.copied).toEqual(copied)
+    await expect(duplicateOrgExercise('e1', 'X')).rejects.toThrow('malformed')
   })
 
   it('recognises the 409 not-completed reason, and a 404', async () => {

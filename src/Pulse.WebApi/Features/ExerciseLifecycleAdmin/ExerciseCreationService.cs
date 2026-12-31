@@ -242,9 +242,7 @@ public sealed class ExerciseCreationService
             return CreateExerciseResult.HostnameTaken(hostname);
         }
 
-        // The new site's pages may call the API at once, so "Open site" works straight after creating.
-        _sites?.Invalidate();
-        _joinUrls?.Invalidate();
+        ForgetSites();
 
         return CreateExerciseResult.Created(
             new CreateExerciseResponseDto
@@ -258,6 +256,13 @@ public sealed class ExerciseCreationService
     /// Projects a freshly created exercise onto the shared org-admin row shape. Creation is org-admin only, and an org
     /// admin manages every exercise of their organization, so <see cref="OrgExerciseDto.CanManage"/> is <c>true</c>.
     /// </summary>
+    /// <summary>A new site's pages may call the API at once, so "Open site" works straight after creating.</summary>
+    internal void ForgetSites()
+    {
+        _sites?.Invalidate();
+        _joinUrls?.Invalidate();
+    }
+
     private static OrgExerciseDto ToDto(Exercise exercise) => new()
     {
         ExerciseId = exercise.Id.ToString(),
@@ -342,7 +347,7 @@ public sealed class ExerciseCreationService
     /// creations at the same instant can still pick the same slug; the unique index then refuses the second with a 409, and
     /// trying again gives it a suffix.
     /// </remarks>
-    private async Task<string> AllocateHostnameAsync(string name, CancellationToken cancellationToken)
+    internal async Task<string> AllocateHostnameAsync(string name, CancellationToken cancellationToken)
     {
         var slug = Slugify(name);
         if (_baseDomain.IsSet && slug.Length >= MinPlainSlugLength && ExerciseBaseDomain.IsAssignable(slug))
@@ -419,7 +424,7 @@ public sealed class ExerciseCreationService
     /// Whether a failed save was a SQL Server unique-index / unique-constraint violation, rather than some
     /// other database error that must NOT be reported to the caller as a hostname conflict.
     /// </summary>
-    private static bool IsUniqueKeyViolation(DbUpdateException exception) =>
+    internal static bool IsUniqueKeyViolation(DbUpdateException exception) =>
         exception.InnerException is SqlException
         {
             Number: DuplicateKeyErrorNumber or UniqueConstraintErrorNumber,

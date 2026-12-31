@@ -270,6 +270,11 @@ public static class ExerciseLifecycleStates
     public static bool IsParticipantSignInAllowed(string? state) =>
         BehaviourOf(state).ParticipantReadsAccepted;
 
+    /// <summary>Whether the exercise is still being built, so what staff write now is set-up content (§5.4).</summary>
+    /// <param name="state">A canonical or legacy lifecycle literal.</param>
+    /// <returns><c>true</c> in <c>build</c>.</returns>
+    public static bool IsBuild(string? state) => TryParse(state, out var canonical) && canonical == Build;
+
     /// <summary>
     /// Whether the run is over (<c>completed</c> or <c>archived</c>), so nothing may still be fired or published into it
     /// (#640). An unknown literal is not "over": the callers' other checks decide it.

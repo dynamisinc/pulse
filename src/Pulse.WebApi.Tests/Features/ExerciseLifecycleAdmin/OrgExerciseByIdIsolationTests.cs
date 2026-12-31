@@ -42,6 +42,8 @@ public sealed class OrgExerciseByIdIsolationTests
                 client.PostAsync(new Uri($"/api/org/exercises/{id}/unarchive", UriKind.Relative), content: null),
             [("POST", ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute)] = (client, id) =>
                 client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/delete", UriKind.Relative), new { confirmName = "Cross Tenant" }),
+            [("POST", ExerciseLifecycleAdminEndpoints.DuplicateExerciseRoute)] = (client, id) =>
+                client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/duplicate", UriKind.Relative), new { name = "Cross Tenant" }),
         };
 
     private readonly MsSqlContainerFixture _fixture;
@@ -109,7 +111,7 @@ public sealed class OrgExerciseByIdIsolationTests
                 ownResponse.StatusCode.Should().Be(
                     route.Route is ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute or ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute
                         ? HttpStatusCode.Conflict
-                        : HttpStatusCode.OK,
+                        : route.Route == ExerciseLifecycleAdminEndpoints.DuplicateExerciseRoute ? HttpStatusCode.Created : HttpStatusCode.OK,
                     "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted, and only an archived one restored)",
                     route,
                     role);
