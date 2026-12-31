@@ -548,6 +548,7 @@ function RosterPageBody({
               </CobraSecondaryButton>
               <CobraPrimaryButton
                 type="button"
+                id="roster-add"
                 ref={addButtonRef}
                 startIcon={<FontAwesomeIcon icon={faUserPlus} />}
                 onClick={() => setAddOpen(true)}
@@ -599,7 +600,7 @@ function RosterPageBody({
             {entries.length === 0
               ? <EmptyState />
               : (
-                <Box component="section" aria-label="Roster">
+                <Box component="section" id="roster" aria-label="Roster">
                   <Typography
                     variant="body2"
                     data-testid="roster-summary"

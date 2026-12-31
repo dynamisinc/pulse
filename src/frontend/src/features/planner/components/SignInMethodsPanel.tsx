@@ -114,6 +114,7 @@ function SignInMethodsForm({ state }: { state: SignInMethodsState }) {
             <FormControlLabel
               control={
                 <Checkbox
+                  id={`sign-in-method-${key}`}
                   checked={chosen[key]}
                   disabled={save.isPending}
                   onChange={event => {

@@ -140,7 +140,7 @@ public sealed class ExerciseReadinessServiceTests
         await AddSharedCredentialAsync(viewOnly, enabled: true);
         await SetSignInMethodsAsync(viewOnly, ExerciseSignInMethods.None);
         Blocking(await ReadAsync(viewOnly), "sign-in-methods").Status.Should().Be(
-            ReadinessItemStatuses.Ok, "the view-only code is a separate switch and there is no account to sign in");
+            ReadinessItemStatuses.NotChecked, "the view-only code is a separate switch and there is no account to sign in");
     }
 
     /// <summary>A password or link the exercise does not accept is not a way in (identity-auth-roles/22).</summary>
@@ -300,15 +300,20 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerFact]
-    public async Task PersonasBound_UsesTheSingular_ForOneAccount_AndIsOkWithNoAccounts()
+    public async Task PersonasBound_UsesTheSingular_ForOneAccount_AndHasNothingToCheckWithNoAccounts()
     {
         var oneUnbound = await SeedReadyAsync();
         await AddAccountAsync(oneUnbound, personaBound: false, credential: true);
         var noAccounts = await SeedReadyAsync(accounts: 0);
 
         Blocking(await ReadAsync(oneUnbound), "personas-bound").Detail.Should().Be("1 participant account has no persona.");
-        Blocking(await ReadAsync(noAccounts), "personas-bound").Status.Should().Be(
-            ReadinessItemStatuses.Ok, "with no accounts there is nothing unbound");
+
+        var report = await ReadAsync(noAccounts);
+        foreach (var item in new[] { Blocking(report, "personas-bound"), Warning(report, "sign-in-issued") })
+        {
+            item.Status.Should().Be(ReadinessItemStatuses.NotChecked, "with no accounts there is nothing to check");
+            item.Detail.Should().Be("There are no participants yet.");
+        }
     }
 
     [RequiresDockerTheory]
@@ -467,11 +472,11 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerFact]
-    public async Task NoisePool_WarnsWhenEmpty()
+    public async Task NoisePool_IsNotListedWhenEmpty_BecauseNoScreenFillsIt()
     {
         var exerciseId = await SeedReadyAsync(noise: false);
 
-        Warning(await ReadAsync(exerciseId), "noise-pool").Status.Should().Be(ReadinessItemStatuses.Open);
+        (await ReadAsync(exerciseId)).Warnings.Select(w => w.Id).Should().Equal(WarningIds.Where(id => id != "noise-pool"));
     }
 
     [RequiresDockerFact]
@@ -485,6 +490,20 @@ public sealed class ExerciseReadinessServiceTests
 
         item.Status.Should().Be(ReadinessItemStatuses.Open);
         item.Detail.Should().Be("2 personas have no avatar.");
+    }
+
+    [RequiresDockerFact]
+    public async Task PersonaAvatars_IgnoresAnArchivedPersona()
+    {
+        var exerciseId = await SeedReadyAsync();
+        var archived = await AddPersonaAsync(exerciseId, avatar: false);
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Personas.IgnoreQueryFilters().Where(p => p.Id == archived)
+                .ExecuteUpdateAsync(set => set.SetProperty(p => p.ArchivedAt, DateTimeOffset.UtcNow));
+        }
+
+        Warning(await ReadAsync(exerciseId), "persona-avatars").Status.Should().Be(ReadinessItemStatuses.Ok);
     }
 
     [RequiresDockerFact]
@@ -560,10 +579,13 @@ public sealed class ExerciseReadinessServiceTests
             ReadinessItemStatuses.Open, "A's accounts and A's view-only code are not B's");
         Blocking(emptyReport, "participant-name").Status.Should().Be(
             ReadinessItemStatuses.Open, "A's participant-facing name is not B's");
-        foreach (var id in WarningIds)
+        emptyReport.Warnings.Should().NotContain(w => w.Id == "noise-pool", "A's noise pool is not B's");
+        foreach (var id in WarningIds.Where(id => id != "noise-pool"))
         {
             Warning(emptyReport, id).Status.Should().Be(
-                id == "persona-avatars" || id == "sign-in-issued" ? ReadinessItemStatuses.Ok : ReadinessItemStatuses.Open,
+                id == "persona-avatars" || id == "sign-in-issued"
+                    ? ReadinessItemStatuses.NotChecked
+                    : ReadinessItemStatuses.Open,
                 "B has no rows of its own, so {0} must not see A's",
                 id);
         }

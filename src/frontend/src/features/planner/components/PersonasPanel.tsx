@@ -196,6 +196,7 @@ export function PersonasPanel() {
 
       <Stack direction="row" sx={{ gap: 1.5, mt: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <CobraTextField
+          id="personas-filter"
           size="small"
           placeholder="Filter by name, handle or type…"
           autoComplete="off"

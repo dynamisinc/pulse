@@ -185,6 +185,7 @@ export function StaffPanel() {
 
   // W-002: planner only — an org admin assigns staff but does not pick the lead.
   const canMakeLead = can('setLeadController')
+  const firstMakeLeadId = roster.data?.enrollments.find(r => r.role === 'controller' && !r.isLead)?.id
   const isSelf = (row: StaffEnrollment) => myPersonId !== null && row.personId === myPersonId
 
   /** Every role change signs someone out, so it always goes through the confirm (S-002). */
@@ -366,6 +367,8 @@ export function StaffPanel() {
                         <Stack direction="row" sx={{ gap: 1 }}>
                           {row.role === 'controller' && !row.isLead && canMakeLead ? (
                             <CobraLinkButton
+                              // Readiness's lead item links to the first of these.
+                              id={row.id === firstMakeLeadId ? 'staff-make-lead' : undefined}
                               type="button"
                               disabled={busy}
                               aria-label={`Make ${row.displayName} lead`}
@@ -395,7 +398,11 @@ export function StaffPanel() {
             Add staff
           </Typography>
           {data.candidates.length === 0 ? (
-            <Typography variant="body2" data-testid="staff-no-candidates" sx={{ mt: 0.5 }}>
+            <Typography
+              id="staff-add-person"
+              variant="body2"
+              data-testid="staff-no-candidates"
+              sx={{ mt: 0.5 }}>
               Everyone in your organization already has a role in this exercise. To invite more
               people, an organization admin selects Back to organization in the header menu, then
               opens People.
@@ -403,6 +410,7 @@ export function StaffPanel() {
           ) : (
             <Stack direction="row" sx={{ gap: 1, mt: 1, alignItems: 'center', flexWrap: 'wrap' }}>
               <CobraTextField
+                id="staff-add-person"
                 select
                 size="small"
                 label="Person"

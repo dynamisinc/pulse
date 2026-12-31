@@ -718,6 +718,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
       component="section"
       role="region"
       aria-label="Run sheet"
+      id="run-sheet"
       data-testid="run-sheet-panel"
       onKeyDown={onKeyDown}
       sx={{

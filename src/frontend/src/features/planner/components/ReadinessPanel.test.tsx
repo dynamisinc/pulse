@@ -90,7 +90,7 @@ describe('ReadinessPanel', () => {
 
     expect(within(row('controller-enrolled')).getByText('Done')).toBeInTheDocument()
     expect(within(row('schedule-set')).getByText('Needs attention')).toBeInTheDocument()
-    expect(within(row('sign-in-methods')).getByText('Not checked yet')).toBeInTheDocument()
+    expect(within(row('sign-in-methods')).getByText('Nothing to check yet')).toBeInTheDocument()
     expect(within(row('sign-in-methods')).getByText('Arrives later')).toBeInTheDocument()
 
     for (const id of ['controller-enrolled', 'schedule-set', 'sign-in-methods']) {
@@ -142,7 +142,7 @@ describe('ReadinessPanel', () => {
     renderPanel()
 
     expect(await screen.findByText('Ready to stage')).toBeInTheDocument()
-    expect(within(row('sign-in-methods')).getByText('Not checked yet')).toBeInTheDocument()
+    expect(within(row('sign-in-methods')).getByText('Nothing to check yet')).toBeInTheDocument()
   })
 
   it('uses the singular for one blocking item', async () => {
@@ -171,15 +171,15 @@ describe('ReadinessPanel', () => {
     await screen.findByTestId('readiness-blocking')
 
     const schedule = within(row('schedule-set')).getByRole('link')
-    expect(schedule).toHaveAttribute('href', '/staff/plan?section=identity')
+    expect(schedule).toHaveAttribute('href', '/staff/plan?section=identity&focus=exercise-settings-scheduledStartAt')
     const access = within(row('participant-access')).getByRole('link')
-    expect(access).toHaveAttribute('href', '/staff/participant-admin')
+    expect(access).toHaveAttribute('href', '/staff/participant-admin?focus=roster-add')
 
     // mapped but done -> no link; unmapped (warning) -> no link; mapped and not checked -> link
     expect(within(row('chrome-valid')).queryByRole('link')).toBeNull()
     expect(within(row('lead-controller')).queryByRole('link')).toBeNull()
     expect(within(row('sign-in-methods')).getByRole('link'))
-      .toHaveAttribute('href', '/staff/plan?section=sign-in-methods')
+      .toHaveAttribute('href', '/staff/plan?section=sign-in-methods&focus=sign-in-method-personalLink')
   })
 
   it('links the open participant-name item to the Identity section (story 09)', async () => {
@@ -190,8 +190,41 @@ describe('ReadinessPanel', () => {
     expect(within(row('participant-name')).getByText('Needs attention')).toBeInTheDocument()
     expect(within(row('participant-name')).getByRole('link')).toHaveAttribute(
       'href',
-      '/staff/plan?section=identity',
+      '/staff/plan?section=identity&focus=exercise-settings-participantName',
     )
+  })
+
+  it.each([
+    ['run-sheet-items', '/staff/console?focus=run-sheet'],
+    ['run-sheet-repair', '/staff/console?focus=run-sheet'],
+    ['opening-feed', '/staff/console?focus=staff-tool-personas'],
+    ['persona-avatars', '/staff/plan?section=personas&focus=personas-filter'],
+  ])('links the open %s item to where it is fixed (#1121)', async (id, href) => {
+    mockGet.mockResolvedValue({ ...READY, warnings: [{ id, label: id, status: 'open', detail: null }] })
+    renderPanel()
+    await screen.findByTestId('readiness-warnings')
+
+    expect(within(row(id)).getByRole('link')).toHaveAttribute('href', href)
+  })
+
+  it.each([
+    ['staged', 'Staged. A controller can start it.'],
+    ['live', 'This exercise is running'],
+    ['completed', 'This exercise has ended'],
+  ])('says where a %s exercise stands, not "Ready to stage"', async (lifecycleState, words) => {
+    mockGet.mockResolvedValue({ ...READY, lifecycleState })
+    renderPanel()
+
+    expect(await screen.findByText(words)).toBeInTheDocument()
+    expect(screen.queryByText('Ready to stage')).toBeNull()
+  })
+
+  it('still counts what needs attention once staged', async () => {
+    mockGet.mockResolvedValue({ ...MIXED, lifecycleState: 'staged' })
+    renderPanel()
+
+    expect(await screen.findByText('Staged. A controller can start it. 4 items need attention'))
+      .toBeInTheDocument()
   })
 
   it('shows an error with a working retry', async () => {
