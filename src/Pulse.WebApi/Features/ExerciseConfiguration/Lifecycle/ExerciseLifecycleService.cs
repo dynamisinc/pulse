@@ -638,7 +638,7 @@ public sealed partial class ExerciseLifecycleService
                 From = from,
                 To = target,
                 StoredStatusBefore = storedBefore,
-                ScenarioElapsedSeconds = string.Equals(target, ExerciseLifecycleStates.Completed, StringComparison.Ordinal)
+                ScenarioElapsedSeconds = IsEnd(from, target)
                     ? _clock?.Elapsed(exerciseId)?.TotalSeconds
                     : null,
             }),
@@ -760,40 +760,58 @@ public sealed partial class ExerciseLifecycleService
         };
     }
 
+    /// <summary>EndEx itself. A restored exercise becomes completed too, long after it ended.</summary>
+    private static bool IsEnd(string? from, string? target) =>
+        from is ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused && target is ExerciseLifecycleStates.Completed;
+
     private static bool IsReopen(string from, string target) =>
         string.Equals(from, ExerciseLifecycleStates.Completed, StringComparison.Ordinal)
         && string.Equals(target, ExerciseLifecycleStates.Live, StringComparison.Ordinal);
 
     /// <summary>
-    /// Reopen (#580): puts the scenario clock back to where the last EndEx recorded it (the clock runs on after EndEx). An
-    /// exercise that ended before EndEx recorded it, or has no started clock, keeps the clock it has.
+    /// Reopen (#580): puts the scenario clock back to where the last EndEx recorded it (the clock runs on after EndEx). For
+    /// an exercise that ended before EndEx recorded it, the time since is taken off a running clock instead. Otherwise
+    /// everything scheduled in between would be published at once.
     /// </summary>
     private async Task ResumeClockWhereItEndedAsync(Guid exerciseId, CancellationToken cancellationToken)
     {
-        if (_clock is null)
+        if (_clock?.Elapsed(exerciseId) is not { } elapsed)
         {
             return;
         }
 
         // The filter is IGNORED and the id stated, because the org tier runs with no resolved exercise; the id is the
         // row this transition already loaded and authorized.
-        var payloads = await _dbContext.TelemetryEvents
+        var transitions = await _dbContext.TelemetryEvents
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType)
             .OrderByDescending(e => e.WallClockTime)
-            .Select(e => e.Payload)
-            .Take(1)
+            .Select(e => new { e.WallClockTime, e.Payload })
             .ToListAsync(cancellationToken);
 
-        // The newest transition of an ended exercise IS its EndEx; anything else is not a place to resume from.
-        if (payloads.Count == 1 && EndedAtSeconds(payloads[0]) is { } seconds)
+        // Not simply the newest: an exercise that was archived and restored has moved since it ended.
+        foreach (var transition in transitions)
         {
-            _clock.SetElapsed(exerciseId, TimeSpan.FromSeconds(seconds));
+            if (ReadTransition(transition.Payload) is not { } move || !IsEnd(move.From, move.To))
+            {
+                continue;
+            }
+
+            if (move.ScenarioElapsedSeconds is { } seconds)
+            {
+                _clock.SetElapsed(exerciseId, TimeSpan.FromSeconds(seconds));
+            }
+            else if (!_clock.IsFrozen(exerciseId))
+            {
+                _clock.SetElapsed(exerciseId, elapsed - (DateTimeOffset.UtcNow - transition.WallClockTime));
+            }
+
+            return;
         }
     }
 
-    private static double? EndedAtSeconds(string? payload)
+    private static LifecycleTransitionPayload? ReadTransition(string? payload)
     {
         if (string.IsNullOrEmpty(payload))
         {
@@ -802,10 +820,7 @@ public sealed partial class ExerciseLifecycleService
 
         try
         {
-            var transition = JsonSerializer.Deserialize<LifecycleTransitionPayload>(payload);
-            return string.Equals(transition?.To, ExerciseLifecycleStates.Completed, StringComparison.Ordinal)
-                ? transition!.ScenarioElapsedSeconds
-                : null;
+            return JsonSerializer.Deserialize<LifecycleTransitionPayload>(payload);
         }
         catch (JsonException)
         {

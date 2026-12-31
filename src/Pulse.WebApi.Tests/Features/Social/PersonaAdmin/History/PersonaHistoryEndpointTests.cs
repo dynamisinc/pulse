@@ -439,6 +439,33 @@ public sealed class PersonaHistoryEndpointTests
         }
     }
 
+    [RequiresDockerFact]
+    public async Task Add_AsAParticipantsOwnAccount_NeedsTheConfirmation()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("build");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        await using (var seed = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exercise.Id }))
+        {
+            seed.Enrollments.Add(new Enrollment
+            {
+                Id = Guid.NewGuid(), ExerciseId = exercise.Id, Role = "participant", PersonaId = persona, CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        using var factory = _seeder.CreateFactory();
+        using var client = ClientFor(factory, exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+        var item = Item(ProbeText, DateTimeOffset.UtcNow.AddDays(-2));
+
+        var refused = await AddAsync(client, persona, item);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("a participant's own account");
+        (await ReadPostsAsync(exercise.Id)).Should().BeEmpty();
+        var body = JsonSerializer.Serialize(new { items = new[] { item }, confirmParticipantAccount = true });
+        (await PostRawAsync(client, HistoryUri(persona), body)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
     // ---- No live push for history (decision 3) ---------------------------------------------------------------------
 
     [RequiresDockerFact]

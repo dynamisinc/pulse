@@ -435,7 +435,8 @@ function ExerciseLifecycleControlBody() {
         >
           {exerciseName ? <strong>{exerciseName}</strong> : 'The exercise'} goes back to LIVE for
           everyone in it, and the scenario clock carries on from where it ended. Participants can
-          post again at once, and a burst that End cut off carries on. Nothing is deleted.
+          post again at once, and a burst that End cut off carries on, unless the world was frozen:
+          then it stays frozen until you resume. Nothing is deleted.
         </LifecycleConfirmDialog>
       )}
 

@@ -165,6 +165,8 @@ export interface UseExerciseLifecycleResult {
   clearError(): void
 }
 
+const ENDED_REFETCH_MS = 30_000
+
 /** Reads and drives the resolved exercise's lifecycle. See the module header. */
 export function useExerciseLifecycle(): UseExerciseLifecycleResult {
   const { exerciseId, status } = useExerciseContext()
@@ -180,6 +182,8 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     enabled: !USE_MOCK_DATA,
     // A lifecycle read is only trusted while it is fresh: the buttons are decisions.
     staleTime: 0,
+    // Another controller can reopen an ended exercise, and nothing else tells this console.
+    refetchInterval: status === 'completed' ? ENDED_REFETCH_MS : false,
   })
 
   const [last, setLast] = useState<
@@ -284,6 +288,11 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     // Keyed on the answer's arrival, so a persistent mismatch asks once per read, never in a loop.
     if (scopeMismatch) void refreshScope().catch(() => undefined)
   }, [scopeMismatch, dataUpdatedAt, refreshScope])
+
+  const reopenedElsewhere = !USE_MOCK_DATA && status === 'completed' && lifecycle?.state === 'live'
+  useEffect(() => {
+    if (reopenedElsewhere) void refreshScope().catch(() => undefined)
+  }, [reopenedElsewhere, dataUpdatedAt, refreshScope])
 
   const loadPhase: LifecycleLoadPhase = scopeMismatch || (lifecycle === undefined && query.isError)
     ? 'error'

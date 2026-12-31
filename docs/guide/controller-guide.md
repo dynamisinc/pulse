@@ -331,8 +331,8 @@ The scenario clock carries on from the minute the exercise ended, however long a
 away and players can post again, with no reload. A burst that EndEx cut off carries on firing. Nothing is deleted.
 If the world was frozen when the exercise ended, it is still frozen: select **Resume** when you are ready.
 
-Pulse records the time when you end an exercise. One ended before this was added keeps the time its clock shows now, so check the scenario
-time before you fire anything.
+Pulse records the time when you end an exercise. For one ended before this was added, it takes the time since the end off
+the clock, so check the scenario time before you fire anything.
 
 #### On a tablet
 

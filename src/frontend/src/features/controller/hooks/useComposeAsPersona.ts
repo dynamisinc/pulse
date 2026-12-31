@@ -208,6 +208,7 @@ import { scenarioNow } from '@/core/clock'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import type { Persona, StaffPersona } from '@/features/personas'
+import { invalidatePersonas } from '@/features/personas/personaService'
 import type { EngagementBaseline, Post, ReplyTarget } from '@/features/social'
 import {
   classifyPublishFailure,
@@ -1026,6 +1027,9 @@ export function useComposeAsPersona(
       if (fromAPreviousSession()) return
       releaseInFlight(request)
       const classified = classifyPublishFailure(error)
+      // #1102: a participant may have been given this persona since the list was read. Read it
+      // again, so the tick the server asks for appears.
+      if (classified.status === 409) invalidatePersonas()
       // What a remounted composer must know about this request: the reply it carried (or
       // that it carried none).
       const sentContext: DraftContext = { replyTo: sentReplyTo }

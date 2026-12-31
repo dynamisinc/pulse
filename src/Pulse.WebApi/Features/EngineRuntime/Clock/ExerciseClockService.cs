@@ -174,7 +174,6 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
         return cleared;
     }
 
-    /// <summary>An anchor change: the persistence sink first, then the observers.</summary>
     /// <inheritdoc />
     public bool SetElapsed(Guid exerciseId, TimeSpan elapsed)
     {
@@ -192,6 +191,7 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
     public TimeSpan? Elapsed(Guid exerciseId) =>
         _clocks.TryGetValue(exerciseId, out var state) ? state.Elapsed(_timeProvider) : null;
 
+    /// <summary>An anchor change: the persistence sink first, then the observers.</summary>
     private void NotifyChanged(Guid exerciseId)
     {
         _changeSink.ClockChanged(exerciseId);

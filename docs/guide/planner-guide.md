@@ -716,6 +716,9 @@ dialog). It opens a window with three parts.
   **Add selected**, which adds all the included drafts at once. If any one is refused, none are added and the drafts
   stay for you to fix.
 
+If the persona is a participant's own account, the window names the person and asks you to tick **Post as** (their name)
+before anything can be added.
+
 History is available only while the exercise is in **Build** or **Staged**, and not for an **archived** persona
 (Pulse says why: "Backdated history can be added while the exercise is in build or staged." / "This persona is
 archived. Restore it before adding history."). If the environment has no AI set up, **Generate** says "AI generation

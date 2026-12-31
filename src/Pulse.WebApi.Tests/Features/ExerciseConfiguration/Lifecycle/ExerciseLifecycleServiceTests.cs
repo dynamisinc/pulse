@@ -508,7 +508,66 @@ public sealed class ExerciseLifecycleServiceTests
         clock.CurrentScenarioMinute(exerciseId).Should().Be(45);
     }
 
-    /// <summary>#580: with no recorded end (it ended on an older version), the clock is left as it is.</summary>
+    /// <summary>#580: archived and restored in between, it still resumes where it ended, not where it was restored.</summary>
+    [RequiresDockerFact]
+    public async Task Reopen_AfterARestore_ResumesWhereItEnded()
+    {
+        var exerciseId = await SeedAsync("live");
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ExerciseClockService(time);
+        clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
+        time.Advance(TimeSpan.FromMinutes(40));
+        (await TransitionAsync(exerciseId, "completed", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        time.Advance(TimeSpan.FromDays(2));
+        (await TransitionAsync(exerciseId, "archived", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        await using (var context = _fixture.CreateContext())
+        {
+            var organization = (await context.Exercises.SingleAsync(e => e.Id == exerciseId)).OrganizationId;
+            var service = NewService(context, new ExerciseContext(), new StubCurrentStaffSessionAccessor(null), clock: clock);
+            (await service.UnarchiveTenantCheckedAsync(organization, exerciseId, "orgAdmin")).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        }
+
+        (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(40);
+    }
+
+    /// <summary>#580: it ended on an older version, which did not record the minute: the time since EndEx is taken off.</summary>
+    [RequiresDockerFact]
+    public async Task Reopen_AfterAnOlderEnd_TakesOffTheTimeSince()
+    {
+        var exerciseId = await SeedAsync("completed");
+        var ended = DateTimeOffset.UtcNow.AddMinutes(-90);
+        await using (var context = _fixture.CreateContext())
+        {
+            context.TelemetryEvents.Add(new TelemetryEvent
+            {
+                EventId = $"{Guid.NewGuid()}",
+                SchemaVersion = "v0",
+                ExerciseId = exerciseId,
+                EventType = TransitionedEventType,
+                Channel = "system",
+                Actor = new TelemetryActor { Kind = "system" },
+                WallClockTime = ended,
+                ScenarioTime = ended,
+                TimeZone = "UTC",
+                Payload = """{"from":"live","to":"completed","storedStatusBefore":"live"}""",
+                EmittedAt = ended,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ExerciseClockService(time);
+        clock.Start(exerciseId, time.GetUtcNow(), TimeZoneInfo.Utc);
+        time.Advance(TimeSpan.FromMinutes(120.5));
+
+        (await TransitionAsync(exerciseId, "live", clock: clock)).Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+
+        clock.CurrentScenarioMinute(exerciseId).Should().Be(30);
+    }
+
+    /// <summary>#580: with no record of the end at all, the clock is left as it is.</summary>
     [RequiresDockerFact]
     public async Task Reopen_WithNoRecordedEnd_KeepsTheClock()
     {

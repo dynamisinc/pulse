@@ -123,6 +123,7 @@ public static class PersonaHistoryEndpoints
 
         IReadOnlyList<PersonaHistoryItem>? items;
         string? error;
+        bool confirmed;
         try
         {
             using var document = JsonDocument.Parse(body.Bytes);
@@ -130,6 +131,9 @@ public static class PersonaHistoryEndpoints
             {
                 return Results.BadRequest(error);
             }
+
+            confirmed = document.RootElement.TryGetProperty("confirmParticipantAccount", out var flag)
+                && flag.ValueKind == JsonValueKind.True;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
@@ -137,7 +141,7 @@ public static class PersonaHistoryEndpoints
             return Results.BadRequest(PersonaHistoryMessages.AddBodyInvalid);
         }
 
-        var result = await service.AddAsync(personaId, items, staffUserId, cancellationToken);
+        var result = await service.AddAsync(personaId, items, staffUserId, confirmed, cancellationToken);
         return result.Outcome switch
         {
             PersonaHistoryOutcome.Ok => Results.Json(result.Posts, statusCode: StatusCodes.Status201Created),
