@@ -91,9 +91,8 @@ $PSDefaultParameterValues = @{}
 # The storm's exact identity (WeatherSampleScript.cs). Test-DemoReady.ps1 checks 14, 15 and 18 use the same.
 $script:SampleStormSource = 'pulse-sample'
 $script:SampleStormSteps = [ordered]@{ forecast = 'scripted-storm/forecast'; watch = 'scripted-storm/watch'; warning = 'scripted-storm/warning' }
-# The script's offsets and validities (WeatherSampleScript.WatchAt, WarningAt, WatchValidity, WarningValidity).
+# The script's offsets and the warning's validity (WeatherSampleScript.WatchAt, WarningAt, WarningValidity).
 $script:StepOffsets = [ordered]@{ forecast = [TimeSpan]::Zero; watch = [TimeSpan]::FromHours(2); warning = [TimeSpan]::FromHours(3) }
-$script:WatchValidity = [TimeSpan]::FromHours(4)
 $script:WarningValidity = [TimeSpan]::FromHours(1)
 $script:UatSubscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b'
 $script:UatWebAppName = 'app-pulse-api-uat-dynamis'
@@ -340,17 +339,14 @@ function Get-StormItems {
 function Get-StormPlan {
     <#
         What the server will lay out from -Start, read against the scenario clock: per step its scenario time, and when
-        it publishes (at once when its time has passed; never for a warning whose hour has passed, which the server
-        leaves out). The wall-clock time is the server's now plus the scenario wait, when the clock runs.
+        it publishes (at once when its time has passed). The wall-clock time is the server's now plus the scenario
+        wait, when the clock runs. The caller has already refused a start whose warning hour has passed.
     #>
     param([DateTimeOffset] $Start, [DateTimeOffset] $ScenarioNow, [DateTimeOffset] $ServerNow, [bool] $Frozen, [TimeZoneInfo] $Zone)
     foreach ($step in $script:StepOffsets.Keys) {
         $at = $Start + $script:StepOffsets[$step]
-        $expires = switch ($step) { 'watch' { $at + $script:WatchValidity } 'warning' { $at + $script:WarningValidity } default { $null } }
         $due = $at -le $ScenarioNow
-        $leftOut = $step -eq 'warning' -and $expires -le $ScenarioNow
-        $wall = if ($leftOut) { 'never: its hour has passed, so the server leaves it out' }
-            elseif ($due) { 'AT ONCE (its time has passed), stamped with the scenario time of the load' }
+        $wall = if ($due) { 'AT ONCE (its time has passed), stamped with the scenario time of the load' }
             elseif ($Frozen) { 'when the clock reaches it (the clock is FROZEN now, so the wall-clock time is not known)' }
             else { "$(Format-Instant ($ServerNow + ($at - $ScenarioNow)) $Zone), in $(Format-Wait ($at - $ScenarioNow))" }
         $effect = switch ($step) {
@@ -358,7 +354,7 @@ function Get-StormPlan {
             'watch' { 'raises an advisory alert (and the weather desk posts, when the outlet has its account)' }
             'warning' { 'raises an emergency alert, which replaces the watch''s' }
         }
-        [pscustomobject]@{ Step = $step; At = $at; Due = $due; LeftOut = $leftOut; Line = "  $($step.PadRight(8)) scenario $(Format-Instant $at $Zone); publishes $wall. It $effect." }
+        [pscustomobject]@{ Step = $step; At = $at; Due = $due; Line = "  $($step.PadRight(8)) scenario $(Format-Instant $at $Zone); publishes $wall. It $effect." }
     }
 }
 
