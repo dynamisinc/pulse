@@ -606,6 +606,7 @@ public class TelemetryEnvelopeAuthorityTests
 
                 // The exercise's state history (exercise-build-golive 07).
                 "exercise.lifecycle.transitioned",
+                "exercise.reset",
             ],
             "the shared server-owned list holds exactly these types");
         ServerOwnedTelemetryEventTypes.Contains("steering_action").Should().BeFalse(

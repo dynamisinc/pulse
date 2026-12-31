@@ -244,6 +244,12 @@ public sealed partial class ScenarioLoopStarter
             await using var scope = _scopeFactory.CreateAsyncScope();
             var dbContext = ExerciseScopedContext.For(scope.ServiceProvider, exerciseId);
 
+            // A tick still waiting for the model when the exercise was reset (#580) must not bring the old run's progress back.
+            if (await dbContext.ReadStatusAsync(exerciseId, cancellationToken).ConfigureAwait(false) == ExerciseLifecycleStates.Build)
+            {
+                return;
+            }
+
             // One UPDATE matched on the storyline too, so a tick of the replaced story can never write over the new one.
             var json = ScenarioStoryline.Serialize(snapshot);
             await dbContext.ExerciseScenarios

@@ -210,3 +210,23 @@ public sealed class DuplicateExerciseResponseDto
     [JsonPropertyName("copied")]
     public required ExerciseCopySummary Copied { get; init; }
 }
+
+/// <summary>Body of <c>POST /api/org/exercises/{exerciseId}/reset</c> (#580).</summary>
+public sealed class ResetExerciseRequest
+{
+    /// <summary>The exercise's staff-facing name, typed again: anything else is a 400 and clears nothing.</summary>
+    [JsonPropertyName("confirmName")]
+    public string? ConfirmName { get; init; }
+}
+
+/// <summary>200 body of a reset and of its preview.</summary>
+public sealed class ResetExerciseResponseDto
+{
+    /// <summary>The exercise.</summary>
+    [JsonPropertyName("exercise")]
+    public required OrgExerciseDto Exercise { get; init; }
+
+    /// <summary>What was removed, or would be.</summary>
+    [JsonPropertyName("removed")]
+    public required ExerciseResetSummary Removed { get; init; }
+}

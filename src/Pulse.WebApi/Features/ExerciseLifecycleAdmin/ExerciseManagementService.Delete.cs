@@ -52,26 +52,10 @@ public sealed partial class ExerciseManagementService
         List<Guid> sessions;
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            // The caller's own row first (see PersonSessionLock): switching this session into the exercise, or taking the
-            // caller's role away, either committed before the reads below or waits for this commit. A person who has since
-            // been disabled, or is no longer the org admin they were, is not matched.
-            if (!await PersonSessionLock.LockIfAuthorizedAsync(
-                _dbContext,
-                caller.StaffUserId,
-                caller.OrganizationId,
-                requireOrgAdmin: ExerciseAdminRoles.IsOrgAdmin(caller.Role),
-                cancellationToken))
+            var (session, lost) = await RecheckCallerAsync(caller, cancellationToken);
+            if (session is null)
             {
-                return ExerciseManagementResult.Forbidden();
-            }
-
-            // A session that has switched exercise can hold another role by now; the caller then starts over.
-            // org-scope-exempt(OwnSession): the caller's own session row, by the id the accessor authenticated.
-            var session = await _dbContext.Sessions.AsNoTracking()
-                .FirstOrDefaultAsync(row => row.Id == caller.SessionId, cancellationToken);
-            if (session is null || !session.IsLive(DateTimeOffset.UtcNow) || session.Role != caller.Role)
-            {
-                return ExerciseManagementResult.Unauthenticated();
+                return lost!;
             }
 
             // Then the exercise's row, so a rename, a stage or a start is decided the same way. Matches nothing for a
@@ -153,6 +137,34 @@ public sealed partial class ExerciseManagementService
         }
 
         return ExerciseManagementResult.Deleted();
+    }
+
+    /// <summary>
+    /// Checks again, inside the transaction and before the exercise's row is held, that the caller is signed in and may still
+    /// do this. Holds the caller's own row (see <see cref="PersonSessionLock"/>): switching this session to another exercise,
+    /// or taking the caller's role away, has either committed and is seen here, or waits for this commit.
+    /// </summary>
+    private async Task<(Session? Session, ExerciseManagementResult? Refusal)> RecheckCallerAsync(
+        StaffCaller caller, CancellationToken cancellationToken)
+    {
+        // A person who has since been disabled, or is no longer the org admin they were, is not matched.
+        if (!await PersonSessionLock.LockIfAuthorizedAsync(
+            _dbContext,
+            caller.StaffUserId,
+            caller.OrganizationId,
+            requireOrgAdmin: ExerciseAdminRoles.IsOrgAdmin(caller.Role),
+            cancellationToken))
+        {
+            return (null, ExerciseManagementResult.Forbidden());
+        }
+
+        // A session that has switched exercise can hold another role by now; the caller then starts over.
+        // org-scope-exempt(OwnSession): the caller's own session row, by the id the accessor authenticated.
+        var session = await _dbContext.Sessions.AsNoTracking()
+            .FirstOrDefaultAsync(row => row.Id == caller.SessionId, cancellationToken);
+        return session is not null && session.IsLive(DateTimeOffset.UtcNow) && session.Role == caller.Role
+            ? (session, null)
+            : (null, ExerciseManagementResult.Unauthenticated());
     }
 
     private static bool NeverRan(Exercise exercise) =>

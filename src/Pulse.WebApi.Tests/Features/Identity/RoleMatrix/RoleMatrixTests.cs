@@ -240,6 +240,7 @@ public sealed class RoleMatrixTests
         Probe("POST /api/org/exercises/{exerciseId:guid}/delete", OrgAdminOrPlanner); // #581 ({} is a 400: writes nothing)
         Probe( // #76 (a name that is too long is a 400: writes nothing)
             "POST /api/org/exercises/{exerciseId:guid}/duplicate", OrgAdminOrPlanner, body: $$"""{"name":"{{new string('x', 201)}}"}""");
+        Probe("POST /api/org/exercises/{exerciseId:guid}/reset", OrgAdminOrPlanner); // #580 (a live exercise is a 409: clears nothing)
         Probe("POST /api/org/people/{personId:guid}/password-reset", OrgAdminOnly); // identity-auth-roles/21 (§3.3 admin reset)
         Probe("PATCH /api/org/people/{personId:guid}", OrgAdminOnly); // identity-auth-roles/19 (org directory: grant / disable)
         Probe("DELETE /api/org/people/{personId:guid}", OrgAdminOnly); // identity-auth-roles/30 (#885 delete; a fresh id is the bare 404)

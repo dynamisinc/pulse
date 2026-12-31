@@ -44,6 +44,10 @@ public sealed class OrgExerciseByIdIsolationTests
                 client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/delete", UriKind.Relative), new { confirmName = "Cross Tenant" }),
             [("POST", ExerciseLifecycleAdminEndpoints.DuplicateExerciseRoute)] = (client, id) =>
                 client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/duplicate", UriKind.Relative), new { name = "Cross Tenant" }),
+            [("GET", ExerciseLifecycleAdminEndpoints.ResetExerciseRoute)] = (client, id) =>
+                client.GetAsync(new Uri($"/api/org/exercises/{id}/reset", UriKind.Relative)),
+            [("POST", ExerciseLifecycleAdminEndpoints.ResetExerciseRoute)] = (client, id) =>
+                client.PostAsJsonAsync(new Uri($"/api/org/exercises/{id}/reset", UriKind.Relative), new { confirmName = "Cross Tenant" }),
         };
 
     private readonly MsSqlContainerFixture _fixture;
@@ -109,10 +113,15 @@ public sealed class OrgExerciseByIdIsolationTests
 
                 using var ownResponse = await call(client, world.OwnExercise.Id);
                 ownResponse.StatusCode.Should().Be(
-                    route.Route is ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute or ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute
-                        ? HttpStatusCode.Conflict
-                        : route.Route == ExerciseLifecycleAdminEndpoints.DuplicateExerciseRoute ? HttpStatusCode.Created : HttpStatusCode.OK,
-                    "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted, and only an archived one restored)",
+                    route switch
+                    {
+                        (_, ExerciseLifecycleAdminEndpoints.DeleteExerciseRoute or ExerciseLifecycleAdminEndpoints.UnarchiveExerciseRoute) =>
+                            HttpStatusCode.Conflict,
+                        (_, ExerciseLifecycleAdminEndpoints.DuplicateExerciseRoute) => HttpStatusCode.Created,
+                        ("POST", ExerciseLifecycleAdminEndpoints.ResetExerciseRoute) => HttpStatusCode.BadRequest,
+                        _ => HttpStatusCode.OK,
+                    },
+                    "{0} as {1} on the caller's own completed exercise (only one that never ran is deleted, only an archived one restored, and a reset repeats the exercise's own name)",
                     route,
                     role);
             }

@@ -440,6 +440,64 @@ public sealed partial class ExerciseLifecycleService
     }
 
     /// <summary>
+    /// Takes a completed or staged exercise back to <c>build</c> and runs <paramref name="clear"/> in the same transaction
+    /// (#580), so the run is gone and the state is build, or neither. Not an edge of the machine: only the org tier comes in
+    /// here, after checking the tenant, the caller's role and the typed name.
+    /// </summary>
+    /// <param name="organizationId">The caller's server-resolved organization; bounds the read.</param>
+    /// <param name="exerciseId">The exercise id.</param>
+    /// <param name="actorRole">The caller's role, for the transition event.</param>
+    /// <param name="stillAllowed">Checks the caller again inside the transaction, before the exercise's row is held.</param>
+    /// <param name="clear">Removes the run. Called with the exercise's row held; answers <c>false</c> to refuse, having changed nothing.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome; <see cref="ExerciseLifecycleOutcome.TransitionNotAllowed"/> in any other state.</returns>
+    internal async Task<ExerciseLifecycleResult> ResetTenantCheckedAsync(
+        Guid organizationId,
+        Guid exerciseId,
+        string actorRole,
+        Func<Task<bool>> stillAllowed,
+        Func<Exercise, Task<bool>> clear,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stillAllowed);
+        ArgumentNullException.ThrowIfNull(clear);
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        if (!await stillAllowed())
+        {
+            return ExerciseLifecycleResult.TransitionNotAllowed("The caller may no longer reset this exercise.");
+        }
+
+        // Holds the row until the end, before it is read: a start, a reopen or a rename has either committed and is seen
+        // below, or waits.
+        await ExerciseRowLock.LockAsync(_dbContext, exerciseId, organizationId, cancellationToken);
+        var exercise = await _dbContext.Exercises
+            .InOrganization(organizationId)
+            .FirstOrDefaultAsync(e => e.Id == exerciseId, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseLifecycleResult.NotFound();
+        }
+
+        if (!ExerciseLifecycleStates.TryParse(exercise.Status, out var state)
+            || !ExerciseLifecycleStates.CanReset(state)
+            || !await clear(exercise))
+        {
+            return ExerciseLifecycleResult.TransitionNotAllowed("Only a completed or staged exercise can be reset.");
+        }
+
+        return await CommitTransitionAsync(
+            exercise,
+            state,
+            ExerciseLifecycleStates.Build,
+            actorRole,
+            _endLock.IsLocked(exerciseId),
+            cancellationToken,
+            () => transaction.CommitAsync(cancellationToken));
+    }
+
+    /// <summary>
     /// The shared transition step: runs the machine against the loaded row and, when allowed, stages the status
     /// change and its one audit event and saves them together. Nothing is written on any refusal.
     /// </summary>

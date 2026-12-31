@@ -39,6 +39,12 @@ internal static class ExerciseRowSet
     private static readonly MethodInfo DeleteMethod =
         typeof(ExerciseRowSet).GetMethod(nameof(DeleteRowsAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
+    /// <summary>
+    /// Rows per delete statement. SQL Server trades about 5,000 row locks in one statement for a lock on the whole table,
+    /// which would stop every other exercise from posting until the caller's transaction ends.
+    /// </summary>
+    internal const int BatchSize = 2000;
+
     /// <summary>The exercise's own entity types, dependents first.</summary>
     /// <param name="model">The EF model.</param>
     /// <returns>The types in an order in which their rows can be deleted.</returns>
@@ -87,18 +93,48 @@ internal static class ExerciseRowSet
                 .Any(account => account.Id == token.AccountId && account.ExerciseId == exerciseId))
             .ExecuteDeleteAsync(cancellationToken);
 
-        foreach (var type in InDeleteOrder(dbContext.Model))
+        await DeleteAsync(dbContext, exerciseId, only: null, cancellationToken);
+    }
+
+    /// <summary>Deletes every row the exercise has in some of its tables. Runs in the caller's transaction.</summary>
+    /// <param name="dbContext">The context, inside a transaction.</param>
+    /// <param name="exerciseId">The tenant-checked exercise id.</param>
+    /// <param name="only">The tables; <c>null</c> for all of them.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    internal static async Task DeleteAsync(
+        PulseDbContext dbContext, Guid exerciseId, IReadOnlySet<Type>? only, CancellationToken cancellationToken)
+    {
+        foreach (var type in InDeleteOrder(dbContext.Model).Where(type => only?.Contains(type.ClrType) ?? true))
         {
             await (Task)DeleteMethod.MakeGenericMethod(type.ClrType).Invoke(null, [dbContext, exerciseId, cancellationToken])!;
+        }
+    }
+
+    /// <summary>Deletes the rows a few at a time (<see cref="BatchSize"/>). Not for a table that points at itself.</summary>
+    /// <typeparam name="TEntity">The entity.</typeparam>
+    /// <param name="rows">The rows to delete.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    internal static async Task DeleteInBatchesAsync<TEntity>(IQueryable<TEntity> rows, CancellationToken cancellationToken)
+        where TEntity : class
+    {
+        while (await rows.Take(BatchSize).ExecuteDeleteAsync(cancellationToken) > 0)
+        {
         }
     }
 
     // org-scope-exempt(TenantChecked): the central filter is ignored because the org tier has no resolved exercise; the one
     // exercise id every statement names was loaded inside the caller's own organization.
     private static Task DeleteRowsAsync<TEntity>(PulseDbContext dbContext, Guid exerciseId, CancellationToken cancellationToken)
-        where TEntity : class =>
-        dbContext.Set<TEntity>()
+        where TEntity : class
+    {
+        var rows = dbContext.Set<TEntity>()
             .IgnoreQueryFilters()
-            .Where(row => EF.Property<Guid?>(row, ExerciseIdProperty) == exerciseId)
-            .ExecuteDeleteAsync(cancellationToken);
+            .Where(row => EF.Property<Guid?>(row, ExerciseIdProperty) == exerciseId);
+        var type = dbContext.Model.FindEntityType(typeof(TEntity))!;
+        return type.GetForeignKeys().Any(key => key.PrincipalEntityType == type)
+            ? rows.ExecuteDeleteAsync(cancellationToken)
+            : DeleteInBatchesAsync(rows, cancellationToken);
+    }
 }

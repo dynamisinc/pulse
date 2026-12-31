@@ -86,7 +86,9 @@ import type {
   CreateExerciseResult,
   DuplicateExerciseResult,
   ExerciseCopySummary,
+  ExerciseResetSummary,
   OrgExercise,
+  ResetExerciseResult,
 } from '../types'
 
 /** The org-scoped exercise collection, relative to the shared client's `/api` base URL. */
@@ -109,6 +111,12 @@ export const NOT_ARCHIVED_REASON = 'not-archived'
 
 /** The server's 409 reason when delete is asked of an exercise that is past Build or ever ran. */
 export const NOT_DELETABLE_REASON = 'not-deletable'
+
+/** The server's 409 reason when reset is asked of an exercise that is neither staged nor completed. */
+export const NOT_RESETTABLE_REASON = 'not-resettable'
+
+/** The server's 409 reason when a reset met something being saved or published at that moment. */
+export const EXERCISE_BUSY_REASON = 'busy'
 
 /** The server's 409 reason when the caller's own session is inside the exercise being deleted. */
 export const SIGNED_IN_TO_IT_REASON = 'signed-in-to-it'
@@ -199,6 +207,25 @@ export function isNotArchivedError(error: unknown): boolean {
   return error instanceof OrgExerciseError
     && error.status === HTTP_CONFLICT
     && error.reason === NOT_ARCHIVED_REASON
+}
+
+/** True when a reset was refused because the exercise is neither staged nor completed (any more). */
+export function isNotResettableError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === NOT_RESETTABLE_REASON
+}
+
+/** True when no answer, or only a server failure, came back: the change may still have been made. */
+export function isOutcomeUnknownError(error: unknown): boolean {
+  return error instanceof OrgExerciseError && (error.status === undefined || error.status >= 500)
+}
+
+/** True when a reset changed nothing because something of the exercise was in flight. */
+export function isExerciseBusyError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === EXERCISE_BUSY_REASON
 }
 
 /** True when delete was refused because the exercise is past Build or once ran. */
@@ -455,6 +482,47 @@ const deleteMockAdapter: AxiosAdapter = config => {
     headers: {},
     config,
   })
+}
+
+/** `GET` and `POST /api/org/exercises/{id}/reset`: staged or completed only, with invented counts. */
+const resetMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+  if (!['staged', 'completed', 'complete'].includes(current.status)) {
+    return Promise.reject(mockError(
+      HTTP_CONFLICT,
+      'Conflict',
+      'The exercise cannot be reset.',
+      config,
+      { reason: NOT_RESETTABLE_REASON },
+    ))
+  }
+
+  const removed: ExerciseResetSummary = {
+    posts: 412,
+    messages: 9,
+    stories: 3,
+    files: 14,
+    repliesToFix: 1,
+    participantsKept: 50,
+  }
+  let exercise = current
+  if (config.method === 'post') {
+    const body = (typeof config.data === 'string' ? JSON.parse(config.data) : config.data) as { confirmName?: string }
+    if (body.confirmName !== current.name.trim()) {
+      return Promise.reject(mockError(
+        HTTP_BAD_REQUEST,
+        'Bad Request',
+        'Type the exercise\'s name exactly to reset it.',
+        config,
+      ))
+    }
+    exercise = { ...current, status: 'build', hasRun: current.status !== 'staged' }
+    mockExercises = mockExercises.map(e => (e.exerciseId === current.exerciseId ? exercise : e))
+  }
+  return Promise.resolve({ data: { exercise, removed }, status: 200, statusText: 'OK', headers: {}, config })
 }
 
 /** `POST /api/org/exercises/{id}/duplicate`: a new Build row, with invented counts. */
@@ -901,4 +969,59 @@ export async function duplicateOrgExercise(
     throw new OrgExerciseError('duplicateOrgExercise: response was empty or malformed.')
   }
   return { exercise: toOrgExercise(body.exercise), copied: body.copied }
+}
+
+const RESET_COUNTS = [
+  'posts', 'messages', 'stories', 'files', 'repliesToFix', 'participantsKept',
+] as const
+
+function isExerciseResetSummary(value: unknown): value is ExerciseResetSummary {
+  return typeof value === 'object' && value !== null
+    && RESET_COUNTS.every(key => typeof (value as Record<string, unknown>)[key] === 'number')
+}
+
+function toResetExerciseResult(data: unknown): ResetExerciseResult {
+  const body = (data ?? {}) as Record<string, unknown>
+  if (!isOrgExerciseBody(body.exercise) || !isExerciseResetSummary(body.removed)) {
+    throw new OrgExerciseError('reset: response was empty or malformed.')
+  }
+  return { exercise: toOrgExercise(body.exercise), removed: body.removed }
+}
+
+const resetMockConfig = () => (USE_MOCK_ORG_EXERCISES ? { adapter: resetMockAdapter } : undefined)
+
+/** Counts what a reset would remove, and changes nothing. Throws `OrgExerciseError`. */
+export async function previewOrgExerciseReset(exerciseId: string): Promise<ResetExerciseResult> {
+  let data: unknown
+  try {
+    data = (await api.get<unknown>(`${orgExerciseEndpoint(exerciseId)}/reset`, resetMockConfig())).data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not count what a reset removes.')
+  }
+  return toResetExerciseResult(data)
+}
+
+/**
+ * Takes a staged or completed exercise back to Build and removes its run, for good (#580). The server
+ * checks `confirmName` against the name it holds.
+ *
+ * @throws {OrgExerciseError} `404` outside the caller's list, {@link isNotResettableError} in any
+ * other state, `400` for another name.
+ */
+export async function resetOrgExercise(
+  exerciseId: string,
+  confirmName: string,
+): Promise<ResetExerciseResult> {
+  let data: unknown
+  try {
+    const response = await api.post<unknown>(
+      `${orgExerciseEndpoint(exerciseId)}/reset`,
+      { confirmName: confirmName.trim() },
+      resetMockConfig(),
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not reset the exercise.')
+  }
+  return toResetExerciseResult(data)
 }

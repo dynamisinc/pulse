@@ -90,6 +90,9 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>The copy route (#76): makes a new exercise from the prepared part of this one.</summary>
     public const string DuplicateExerciseRoute = "/api/org/exercises/{exerciseId:guid}/duplicate";
 
+    /// <summary><c>GET</c> counts what a reset would remove; <c>POST</c> clears the run and returns the exercise to Build (#580).</summary>
+    public const string ResetExerciseRoute = "/api/org/exercises/{exerciseId:guid}/reset";
+
     /// <summary>
     /// The EXPLICIT allow-list of org-tier ENDPOINTS that take a route parameter (story 22), keyed by
     /// (HTTP method, route template) so a new verb on an existing path is a new entry, not a free ride. Every entry
@@ -108,6 +111,8 @@ public static class ExerciseLifecycleAdminEndpoints
             ("POST", UnarchiveExerciseRoute),
             ("POST", DeleteExerciseRoute),
             ("POST", DuplicateExerciseRoute),
+            ("GET", ResetExerciseRoute),
+            ("POST", ResetExerciseRoute),
         };
 
     /// <summary>
@@ -126,6 +131,7 @@ public static class ExerciseLifecycleAdminEndpoints
         services.AddScoped<ExerciseListService>();
         services.AddScoped<OrgStaffDirectoryService>();
         services.AddScoped<ExerciseManagementService>();
+        services.TryAddSingleton<ExerciseRuntimeForgetter>();
         services.TryAddSingleton<JoinUrlBuilder>();
 
         // #581: removes the files of a deleted exercise, and retries until storage confirms it.
@@ -173,6 +179,10 @@ public static class ExerciseLifecycleAdminEndpoints
 
         // ADMIN-IDENTITY-MODEL §5.5 (signed off): a planner of the source, or an org admin.
         endpoints.MapPost(DuplicateExerciseRoute, DuplicateExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+        endpoints.MapGet(ResetExerciseRoute, PreviewResetAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+        endpoints.MapPost(ResetExerciseRoute, ResetExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
         return endpoints;
@@ -254,6 +264,23 @@ public static class ExerciseLifecycleAdminEndpoints
         CancellationToken cancellationToken) =>
         ToResult(await managementService.DuplicateAsync(exerciseId, request, cancellationToken), siteUrls);
 
+    /// <summary>Counts what a reset would remove (#580).</summary>
+    private static async Task<IResult> PreviewResetAsync(
+        Guid exerciseId,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.PreviewResetAsync(exerciseId, cancellationToken), siteUrls);
+
+    /// <summary>Clears an exercise's run (#580).</summary>
+    private static async Task<IResult> ResetExerciseAsync(
+        Guid exerciseId,
+        [FromBody] ResetExerciseRequest? request,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.ResetAsync(exerciseId, request, cancellationToken), siteUrls);
+
     private static IResult ToResult(ExerciseManagementResult result, JoinUrlBuilder siteUrls) => result.Outcome switch
     {
         ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(AddSite(exercise, siteUrls)),
@@ -271,6 +298,10 @@ public static class ExerciseLifecycleAdminEndpoints
         ExerciseManagementOutcome.Duplicated when result is { Exercise: { } copy, Copied: { } copied } => Results.Json(
             new DuplicateExerciseResponseDto { Exercise = AddSite(copy, siteUrls)!, Copied = copied },
             statusCode: StatusCodes.Status201Created),
+
+        ExerciseManagementOutcome.Reset when result is { Exercise: { } cleared, Removed: { } removed } => Results.Ok(
+            new ResetExerciseResponseDto { Exercise = AddSite(cleared, siteUrls)!, Removed = removed }),
+        ExerciseManagementOutcome.Refused => Results.Conflict(new ExerciseActionConflictDto { Reason = result.Error! }),
 
         // Unreachable: an Ok outcome always carries a row. Fail closed rather than 200 an empty body.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
