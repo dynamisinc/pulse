@@ -70,6 +70,13 @@
     starter stories in Portal set-up, then runs Test-DemoReady.ps1 again with the same -ApiHost (check 17 warns
     until then).
 
+    THE WEATHER SAMPLE STORM. Step 1 unschedules a loaded storm (a draft never goes out) and step 3 archives and
+    frees it, with or without -SkipNews, so a reset always takes it away. Its times are relative to the start it is
+    loaded with (forecast at the start, watch +2 h, warning +3 h, in scenario time, which runs with the wall clock
+    from the reset). So for a demo that shows it, load it AFTER the last reset, with Add-SampleStorm.ps1
+    (README-seed.md, The sample storm). The closing lines say so; Test-DemoReady.ps1's check 18 warns while none is
+    loaded (never a FAIL).
+
     ONE EXERCISE. Everything acts on the exercise bound to -ApiHost: each script resolves it from that host, and a
     staff session reaches no other. For a second demo exercise, pass its own -ApiHost. Add -ExerciseId to be sure:
     if the host is bound to another exercise, the run stops before it writes anything.
@@ -868,6 +875,29 @@ function Write-StarterStoriesNext {
     Write-Host 'NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news, so its Top Stories show only the demo''s news articles. Before go-live, a controller or planner opens Portal set-up and chooses Add starter stories (the first few publish, the rest are scheduled an hour apart from the clock then). Then run Test-DemoReady.ps1 again, with this run''s -ApiHost (and -AllowLiveProvider if you used it): check 17 warns until they are added.' -ForegroundColor Yellow
 }
 
+function Get-SampleStormCommand {
+    <#
+        The loader's command for this run's exercise: its -ApiHost and -StaffUsername, and on a production host the
+        arguments Add-SampleStorm.ps1 needs there (-Production, -ExerciseId and production's app), since it defaults
+        to UAT. None of them is a secret.
+    #>
+    param([string] $ApiHost, [string] $StaffUsername, [string] $ExerciseId, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    $command = "pwsh scripts/uat/Add-SampleStorm.ps1 -ApiHost $ApiHost -StaffUsername $StaffUsername"
+    if ($ApiHost -match '(^|[.-])prod([.-]|$)') {
+        $command += " -Production -ExerciseId $(if ($ExerciseId) { $ExerciseId } else { '<the demo exercise id>' })"
+        if ($Subscription) { $command += " -Subscription $Subscription" }
+        if ($ResourceGroup) { $command += " -ResourceGroup $ResourceGroup" }
+        if ($WebAppName) { $command += " -WebAppName $WebAppName" }
+    }
+    return "$command -WarningInMinutes N"
+}
+
+function Write-SampleStormNext {
+    <# After a reset that passed: the weather sample storm is gone, and how to load it (Test-DemoReady.ps1 check 18). #>
+    param([string] $Command)
+    Write-Host "NEXT: the weather sample storm, if this demo shows it. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset, for THIS exercise: $Command (add -WhatIf first: it shows each time). -WarningInMinutes N puts the warning N minutes from the load (with N of 60 or less the forecast and the watch are overdue and go out at once, and the watch raises its advisory alert). README-seed.md, The sample storm, has the worked example. Then run Test-DemoReady.ps1 again, with this run's -ApiHost: check 18 lists when the watch and the warning publish (it warns until the storm is loaded), and checks 14 and 15 let the storm's own items, alerts and post through." -ForegroundColor Yellow
+}
+
 function Get-DemoResetPlan {
     <# The steps after step 1: name, script and arguments. -WhatIf swaps in each script's own preview. #>
     param(
@@ -1056,6 +1086,7 @@ function Invoke-DemoReset {
             else {
                 Write-Host "DEMO RESET DONE — every step passed, and Test-DemoReady says READY ($readyJson)." -ForegroundColor Green
                 Write-StarterStoriesNext -SkipNews:$SkipNews
+                Write-SampleStormNext -Command (Get-SampleStormCommand -ApiHost $ApiHost -StaffUsername $StaffUsername -ExerciseId $ExerciseId -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName)
             }
             $exitCode = 0
         }

@@ -69,8 +69,13 @@
          drafts are archived too: the preview names every product, and a restore brings them back.
          Three things to know. A run-sheet item that publishes an archived product would fail if fired. SQL
          sends no live push: a page that is already open keeps showing an alert until it is refreshed. And the
-         sample storm (POST /api/weather/seed-sample-timeline) counts archived rows as already seeded: once
-         cleared, that route creates nothing in this exercise, and only a restore brings the storm back.
+         SAMPLE STORM (POST /api/weather/seed-sample-timeline: weather products with ExternalSource
+         'pulse-sample') counts an archived item as already seeded, so it is FREED the way the starter stories
+         are: every archived sample item of this exercise (this clear's, an earlier clear's, or one deleted in
+         the console) gets its source retagged 'pulse-sample@<its archive time, UTC>', in the same transaction.
+         The next load then lays out a fresh storm, timed from the scenario clock at that moment. Only archived
+         rows of this exercise and the weather channel whose source is exactly 'pulse-sample'. -WhatIf lists
+         them.
       6. ARCHIVES the exercise's DIRECT MESSAGES (DmMessages) created (wall clock) before -Before, by setting
          DmMessages.DeletedAt, as a message removal in the app does (XC-010: the row is kept, and the central
          soft-delete filter hides it from every participant and staff read). Only the messages are written:
@@ -91,7 +96,7 @@
          restore there warns and skips the notes.
       8. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
          vetoed and the items it archived, and the numbers of news articles, starter stories freed, weather
-         products, weather alerts, direct messages and evaluator notes) under
+         products, sample storm items freed, weather alerts, direct messages and evaluator notes) under
          $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
          -RestoreManifest to put everything back. A restore refuses a manifest from another database. An
          archived item whose Inject # a live item holds by then (a newer import) stays archived and is
@@ -108,9 +113,12 @@
          earlier clear or in the console) keeps its new tag. If a starter story seeded since that clear holds the
          same reference (live, or archived in the console and not yet freed by a clear), the unique index would
          refuse it: the WHOLE restore is then refused before any write, whatever the live-news guard would say,
-         and the message says what to do (restore with -KeepNews, or clear first). Weather has no such guard, because the
-         reset does not seed it again. A restored product that was scheduled publishes itself once the scenario clock passes its time;
-         the restore says how many there are. Direct messages have no guard either: a restored message goes back
+         and the message says what to do (restore with -KeepNews, or clear first). A sample storm item the restore
+         un-archives gets its source back the same way, and the same guard applies: if a storm loaded since that
+         clear holds the same item (live, or archived in the console and not yet freed by a clear), the WHOLE
+         restore is refused before any write; clear first (it archives and frees the newer storm), then restore.
+         Other weather has no such guard, because nothing seeds it again. A restored product that was scheduled
+         publishes itself once the scenario clock passes its time; the restore says how many there are. Direct messages have no guard either: a restored message goes back
          into its own conversation, at its own number, before any message sent since the clear.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The
@@ -307,6 +315,37 @@ $ArchiveWeatherAlertsSql = "UPDATE a SET DeletedAt = @stamp, Version = a.Version
 $RestoreWeatherSql = 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 OUTPUT inserted.Status WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
 $RestoreWeatherAlertsSql = 'UPDATE ChannelAlerts SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND SourceChannel = @channel AND DeletedAt = @stamp'
 
+# The weather sample storm (weather-source 15; WeatherSampleScript.cs): three weather products with ExternalSource
+# 'pulse-sample' and fixed references (scripted-storm/forecast, /watch, /warning). POST /api/weather/seed-sample-timeline
+# reads them through IncludingSoftDeleted and counts an ARCHIVED one as already seeded, and the unique index
+# (ExerciseId, ExternalSource, ExternalRef) covers archived rows. So it is freed exactly as the starter stories are: every
+# archived sample item of this exercise and the weather channel gets its source retagged 'pulse-sample@<its DeletedAt,
+# UTC, yyyyMMddTHHmmssZ>' (29 characters), and the next load lays out a fresh storm from the scenario clock then. The
+# storm's zone is reused (the clear never touches zones), and its alerts come from publishing, not from the seed's check.
+# The restore puts the source back on the rows it un-archives, after the same "a newer row holds that reference" check.
+$SampleSource = 'pulse-sample'
+$SampleSql = @'
+SELECT ExternalRef, Headline, Status, CASE WHEN DeletedAt IS NULL THEN 0 ELSE 1 END AS Archived
+FROM ContentItems
+WHERE ExerciseId = @ex AND ChannelId = @channel AND ExternalSource COLLATE Latin1_General_BIN2 = @sample
+  AND (DeletedAt IS NOT NULL OR CreatedWallClock < @before)
+ORDER BY Archived DESC, ExternalRef
+'@
+$RetagSampleSql = @'
+UPDATE ContentItems
+SET ExternalSource = CONCAT(@sample, N'@', REPLACE(REPLACE(CONVERT(nvarchar(19), SWITCHOFFSET(DeletedAt, '+00:00'), 126), N'-', N''), N':', N''), N'Z'),
+    Version = Version + 1
+WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NOT NULL AND ExternalSource COLLATE Latin1_General_BIN2 = @sample
+'@
+$SampleTakenSql = @'
+SELECT COUNT(*) FROM ContentItems AS r
+WHERE r.ExerciseId = @ex AND r.ChannelId = @channel AND r.DeletedAt = @stamp AND r.ExternalSource COLLATE Latin1_General_BIN2 = @tag
+  AND EXISTS (SELECT 1 FROM ContentItems AS o
+              WHERE o.ExerciseId = r.ExerciseId AND o.Id <> r.Id AND o.ExternalSource = @sample AND o.ExternalRef = r.ExternalRef)
+'@
+$RestoreSampleSql = 'UPDATE ContentItems SET ExternalSource = @sample WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag'
+function Get-SampleTag([DateTimeOffset] $Stamp) { "$SampleSource@$($Stamp.UtcDateTime.ToString('yyyyMMddTHHmmssZ', [cultureinfo]::InvariantCulture))" }
+
 # Direct messages (SOC-060, direct-messages story 11). Every statement keeps "this exercise". Only DmMessages is
 # ISoftDeletable (it alone has DeletedAt), so only it is written; DmConversations and DmReadStates are never read or
 # written. The app's own removal stamps DeletedAt and nothing else (DmMessage has no Version column), so this does
@@ -421,6 +460,15 @@ try {
                 throw "RESTORE REFUSED, nothing was changed: $taken Portal starter stor$(if ($taken -eq 1) { 'y' } else { 'ies' }) in this manifest share a reference with a starter story seeded since that clear (live, or archived in the console), and the unique index allows one row per reference, archived or not; deleting them in the console does not change that. To restore everything except the news, run this restore again with -KeepNews. To restore the news too, clear first (Clear-DemoContent.ps1 archives the newer set and frees its references), then restore this manifest."
             }
         }
+        # The sample storm's items this run retagged get their source back only if no row holds that reference now (a
+        # storm loaded since that clear). Read before any write, so a refusal changes nothing.
+        $sampleParameters = @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@stamp' = $archiveStamp; '@sample' = $SampleSource; '@tag' = (Get-SampleTag $archiveStamp) }
+        if ([int] $manifest.weatherArchived -gt 0) {
+            $sampleTaken = [int] (Invoke-Sql $SampleTakenSql $sampleParameters -Transaction $transaction -Scalar)
+            if ($sampleTaken -gt 0) {
+                throw "RESTORE REFUSED, nothing was changed: $sampleTaken sample storm item(s) in this manifest share a reference with a sample storm loaded since that clear (live, or archived in the console), and the unique index allows one row per reference, archived or not; deleting them in the console does not change that. Clear first (Clear-DemoContent.ps1 archives the newer storm and frees it), then restore this manifest."
+            }
+        }
         $posts = Invoke-Sql 'UPDATE Posts SET DeletedAt = NULL WHERE ExerciseId = @ex AND DeletedAt = @stamp' @{ '@ex' = $exerciseId; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
         $drafts = 0
         foreach ($draft in $manifest.vetoedDrafts) {
@@ -457,7 +505,12 @@ try {
         $weatherBack = @()
         $weatherAlertsBack = 0
         $weatherParameters = @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@stamp' = $archiveStamp }
-        if ([int] $manifest.weatherArchived -gt 0) { $weatherBack = @(Invoke-Sql $RestoreWeatherSql $weatherParameters -Transaction $transaction) }
+        $sampleBack = 0
+        if ([int] $manifest.weatherArchived -gt 0) {
+            # The source first: it finds its rows by DeletedAt = the stamp, which the weather restore then clears.
+            $sampleBack = Invoke-Sql $RestoreSampleSql $sampleParameters -Transaction $transaction -NonQuery
+            $weatherBack = @(Invoke-Sql $RestoreWeatherSql $weatherParameters -Transaction $transaction)
+        }
         if ([int] $manifest.weatherAlertsArchived -gt 0) { $weatherAlertsBack = Invoke-Sql $RestoreWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
         # A manifest written before this script archived direct messages has no count: no DM statement is run. The
         # rows are found by this exercise and the run's own stamp, so a message removed in the app stays removed.
@@ -494,6 +547,7 @@ try {
         if ([int] $manifest.weatherArchived -gt 0 -or [int] $manifest.weatherAlertsArchived -gt 0) {
             $whole = $weatherBack.Count -eq [int] $manifest.weatherArchived -and $weatherAlertsBack -eq [int] $manifest.weatherAlertsArchived
             Write-Host "  Restored $($weatherBack.Count) of $([int] $manifest.weatherArchived) weather product(s) and $weatherAlertsBack of $([int] $manifest.weatherAlertsArchived) weather alert(s)." -ForegroundColor $(if ($whole) { 'Green' } else { 'Yellow' })
+            if ($sampleBack -gt 0) { Write-Host "  $sampleBack of them are sample storm items: their source is pulse-sample again, so the sample load counts them as loaded." -ForegroundColor Green }
             $scheduledBack = @($weatherBack | Where-Object Status -eq 'scheduled').Count
             if ($scheduledBack -gt 0) { $notes.Add("$scheduledBack restored weather product(s) are SCHEDULED and publish themselves once the scenario clock passes their time: unschedule them in the console if you do not want that.") }
         }
@@ -550,6 +604,7 @@ try {
     $weatherReadParameters = @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@before' = $Before }
     $weatherRows = @(Invoke-Sql $WeatherItemsSql $weatherReadParameters)
     $weatherToArchive = @($weatherRows | Where-Object { $_.CreatedBefore -eq 1 })
+    $sampleRows = @(Invoke-Sql $SampleSql ($weatherReadParameters + @{ '@sample' = $SampleSource }))
     $weatherAlerts = @(Invoke-Sql $WeatherAlertsSql $weatherReadParameters)[0]
     $weatherAlertCount = [int] $weatherAlerts.Alerts
     $dmTableMissing = [int] (Invoke-Sql $DmTableSql -Scalar) -eq 0
@@ -589,6 +644,9 @@ try {
     }
     Write-Host "  Weather products to archive (any status, drafts too):      $($weatherToArchive.Count)   (kept, created since: $($weatherRows.Count - $weatherToArchive.Count))"
     foreach ($product in $weatherToArchive) { Write-Host "    $($product.Status): $(([string] $product.Headline) -replace '[\p{Cc}\p{Cf}]', ' ')" }
+    $sampleArchived = @($sampleRows | Where-Object Archived -eq 1).Count
+    Write-Host "  Sample storm items to free for the sample load:            $($sampleRows.Count)   (archived already: $sampleArchived; the rest are in the weather above)"
+    foreach ($item in $sampleRows) { Write-Host "    $(if ($item.Archived -eq 1) { 'archived' } else { $item.Status }): $(([string] $item.ExternalRef) -replace '[\p{Cc}\p{Cf}]', ' ')" }
     Write-Host "  Weather alerts to archive:                                 $weatherAlertCount   (not cleared yet: $([int] $weatherAlerts.NotCleared))"
     if ($dmTableMissing) { Write-Host "  Direct messages to archive:                                0   (no DmMessages table visible to this login: the DirectMessages migration may not be applied)" -ForegroundColor Yellow }
     else { Write-Host "  Direct messages to archive:                                $dmCount   (in $([int] $dmPreview.Conversations) conversation(s); kept, created since: $([int] $dmPreview.Kept))" }
@@ -596,7 +654,7 @@ try {
     else { Write-Host "  Evaluator notes to archive:                                $notesCount   (kept, created since: $([int] $notesPreview.Kept))" }
 
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
-    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $starterRows.Count -eq 0 -and $weatherToArchive.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0 -and $notesCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
+    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0 -and $starterRows.Count -eq 0 -and $weatherToArchive.Count -eq 0 -and $sampleRows.Count -eq 0 -and $weatherAlertCount -eq 0 -and $dmCount -eq 0 -and $notesCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
 
     # Microsecond-truncated so the stamp round-trips exactly through datetimeoffset(7) and the manifest.
     $stamp = [DateTimeOffset]::FromUnixTimeMilliseconds([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -621,6 +679,11 @@ try {
     $weatherAlertsArchived = 0
     if ($weatherToArchive.Count -gt 0) { $weatherArchived = Invoke-Sql $ArchiveWeatherSql $weatherParameters -Transaction $transaction -NonQuery }
     if ($weatherAlertCount -gt 0) { $weatherAlertsArchived = Invoke-Sql $ArchiveWeatherAlertsSql $weatherParameters -Transaction $transaction -NonQuery }
+    # After the archive, in its transaction: every archived sample storm item, this run's and earlier ones.
+    $sampleRetagged = 0
+    if ($sampleRows.Count -gt 0) {
+        $sampleRetagged = Invoke-Sql $RetagSampleSql @{ '@ex' = $exerciseId; '@channel' = $WeatherChannel; '@sample' = $SampleSource } -Transaction $transaction -NonQuery
+    }
     $dmArchived = 0
     if ($dmCount -gt 0) { $dmArchived = Invoke-Sql $ArchiveDmSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@before' = $Before } -Transaction $transaction -NonQuery }
     $notesArchived = 0
@@ -640,6 +703,7 @@ try {
         starterStoriesRetagged = [int] $starterRetagged
         weatherArchived       = [int] $weatherArchived
         weatherAlertsArchived = [int] $weatherAlertsArchived
+        sampleStormRetagged   = [int] $sampleRetagged
         dmMessagesArchived    = [int] $dmArchived
         evaluatorNotesArchived = [int] $notesArchived
     } | ConvertTo-Json -Depth 4 | Set-Content $manifestPath
@@ -656,6 +720,7 @@ try {
     if (-not $KeepNews) { Write-Host "Archived $newsArchived news article(s). Seed them again with Seed-DemoNews.ps1." -ForegroundColor Green }
     if ($starterRetagged -gt 0) { Write-Host "Freed $starterRetagged archived Portal starter stor$(if ($starterRetagged -eq 1) { 'y' } else { 'ies' }) (source retagged): Portal set-up's Add starter stories adds a fresh set, timed from the clock when it runs." -ForegroundColor Green }
     Write-Host "Archived $weatherArchived weather product(s) and $weatherAlertsArchived weather alert(s)." -ForegroundColor Green
+    if ($sampleRetagged -gt 0) { Write-Host "Freed $sampleRetagged archived sample storm item(s) (source retagged): the next sample load lays out a fresh storm, timed from the scenario clock when it runs." -ForegroundColor Green }
     Write-Host "Archived $dmArchived direct message(s)." -ForegroundColor Green
     if ($notesTableMissing) { Write-Host "Archived 0 evaluator notes ($NotesMissingText)." -ForegroundColor Yellow }
     else { Write-Host "Archived $notesArchived evaluator note(s)." -ForegroundColor Green }

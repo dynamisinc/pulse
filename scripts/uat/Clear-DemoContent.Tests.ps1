@@ -122,6 +122,11 @@ BeforeAll {
             WeatherActive = 0        # ... of them not cleared yet
             WeatherBack   = @()      # the restore UPDATE's OUTPUT rows { Status }
             AlertsBack    = 0
+            # The weather sample storm (weather-source 15): none by default, for the same reason.
+            Sample        = @()      # the preview's rows { ExternalRef; Headline; Status; Archived }
+            SampleRetagged = -1      # rows the retag UPDATE reports (-1: as many as the preview listed)
+            SampleTaken   = 0        # the restore's check: storm items whose reference a newer row holds
+            SampleBack    = 0        # rows the restore's source UPDATE reports
             # Direct messages (story 11): none by default, for the same reason.
             DmMessages    = 0        # live messages created before -Before (the preview's count and the archive's rows)
             DmConversations = 0      # ... in this many conversations
@@ -197,6 +202,10 @@ BeforeAll {
             '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
             '^UPDATE ContentItems SET DeletedAt = NULL, Version = Version \+ 1 WHERE' { return $fake.NewsRestored }
             '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
+            '^SELECT ExternalRef, Headline, Status, CASE WHEN DeletedAt IS NULL' { return $fake.Sample }
+            '^UPDATE ContentItems\s+SET ExternalSource = CONCAT\(@sample' { if ($fake.SampleRetagged -ge 0) { return $fake.SampleRetagged }; return @($fake.Sample).Count }
+            '(?s)^SELECT COUNT\(\*\) FROM ContentItems AS r.*@sample' { return $fake.SampleTaken }
+            '^UPDATE ContentItems SET ExternalSource = @sample' { return $fake.SampleBack }
             '^SELECT Headline, Status, CASE WHEN DeletedAt IS NULL' { return $fake.Starter }
             '^UPDATE ContentItems\s+SET ExternalSource = CONCAT' { if ($fake.StarterRetagged -ge 0) { return $fake.StarterRetagged }; return @($fake.Starter).Count }
             '^SELECT COUNT\(\*\) FROM ContentItems AS r' { return $fake.StarterTaken }
@@ -1190,6 +1199,210 @@ Describe 'Clear-DemoContent.ps1: Portal starter stories (#945)' {
             $run.Error | Should -BeNullOrEmpty
             $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
             $run.Text | Should -Not -Match 'Portal starter'
+        }
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: the weather sample storm (weather-source 15)' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        # Load, rehearse, clear: the forecast went out and the watch and warning were unscheduled by the reset's step 1
+        # (drafts now); an older clear archived a forecast before this script freed the storm.
+        $global:ClearFake.Weather = @(
+            [pscustomobject]@{ Status = 'published'; Headline = 'Partly cloudy'; CreatedBefore = 1 }
+            [pscustomobject]@{ Status = 'draft'; Headline = 'Severe Thunderstorm Watch'; CreatedBefore = 1 }
+            [pscustomobject]@{ Status = 'draft'; Headline = 'Severe Thunderstorm Warning'; CreatedBefore = 1 }
+        )
+        $global:ClearFake.Sample = @(
+            [pscustomobject]@{ ExternalRef = 'scripted-storm/forecast'; Headline = 'Partly cloudy'; Status = 'published'; Archived = 1 }
+            [pscustomobject]@{ ExternalRef = 'scripted-storm/forecast'; Headline = 'Partly cloudy'; Status = 'published'; Archived = 0 }
+            [pscustomobject]@{ ExternalRef = "scripted-storm/watch`u{202E}"; Headline = 'Severe Thunderstorm Watch'; Status = 'draft'; Archived = 0 }
+            [pscustomobject]@{ ExternalRef = 'scripted-storm/warning'; Headline = 'Severe Thunderstorm Warning'; Status = 'draft'; Archived = 0 }
+        )
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+        $script:SampleTag = 'pulse-sample@20261020T113000Z'      # New-RestoreManifest's archiveStamp, as a tag
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll {
+        Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    Context 'Clear' {
+        It '-WhatIf lists the storm items it would free (archived already, and the ones this clear archives) and writes nothing' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'Sample storm items to free for the sample load:\s+4\s+\(archived already: 1; the rest are in the weather above\)'
+            $run.Text | Should -Match 'archived: scripted-storm/forecast'
+            $run.Text | Should -Match 'published: scripted-storm/forecast'
+            $run.Text | Should -Match 'draft: scripted-storm/watch ' -Because 'control and format characters in a reference are blanked'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'begin'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+
+        It 'the preview reads only this exercise''s weather, the exact source, archived or about to be' {
+            Invoke-Clear -Arguments @{ WhatIf = $true } | Out-Null
+
+            $read = @(Get-Call '^SELECT ExternalRef, Headline, Status, CASE WHEN DeletedAt IS NULL')
+            $read.Count | Should -Be 1
+            Format-Sql $read[0].Sql | Should -BeExactly 'SELECT ExternalRef, Headline, Status, CASE WHEN DeletedAt IS NULL THEN 0 ELSE 1 END AS Archived FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND ExternalSource COLLATE Latin1_General_BIN2 = @sample AND (DeletedAt IS NOT NULL OR CreatedWallClock < @before) ORDER BY Archived DESC, ExternalRef'
+            $read[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $read[0].Parameters['@channel'] | Should -BeExactly 'weather'
+            $read[0].Parameters['@sample'] | Should -BeExactly 'pulse-sample'
+            $read[0].Parameters['@before'] | Should -Be $script:Before
+        }
+
+        It 'retags after the weather archive, in its transaction and before the commit: a pinned UPDATE on archived rows only' {
+            Invoke-Clear | Out-Null
+
+            $fake = $global:ClearFake
+            @($fake.Log | Where-Object { $_ -match '^(begin|commit|UPDATE ContentItems|UPDATE a SET)' }) | Should -Be @(
+                'begin'
+                'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+                'UPDATE ContentItems'
+                'commit'
+            )
+            $retag = @(Get-Call '^UPDATE ContentItems\s+SET ExternalSource = CONCAT')
+            $retag.Count | Should -Be 1
+            # The whole statement, pinned. Checked against a real SQL Server (LocalDB with the EF schema and a local API:
+            # load, clear, load, clear, load, restore), so a change here needs that check again.
+            Format-Sql $retag[0].Sql | Should -BeExactly "UPDATE ContentItems SET ExternalSource = CONCAT(@sample, N'@', REPLACE(REPLACE(CONVERT(nvarchar(19), SWITCHOFFSET(DeletedAt, '+00:00'), 126), N'-', N''), N':', N''), N'Z'), Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NOT NULL AND ExternalSource COLLATE Latin1_General_BIN2 = @sample"
+            $retag[0].Parameters.Count | Should -Be 3
+            $retag[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $retag[0].Parameters['@channel'] | Should -BeExactly 'weather'
+            $retag[0].Parameters['@sample'] | Should -BeExactly 'pulse-sample'
+            [object]::ReferenceEquals($retag[0].Transaction, $fake.Transaction) | Should -BeTrue
+            $retag[0].NonQuery | Should -BeTrue
+            $archive = $fake.Log.IndexOf(($fake.Log -like 'UPDATE ContentItems SET DeletedAt = @stamp*')[0])
+            $fake.Log.IndexOf('UPDATE ContentItems') | Should -BeGreaterThan $archive -Because 'it frees this clear''s rows too, so it runs after they are archived'
+        }
+
+        It 'the manifest records how many were freed, and the summary says the next load lays out a fresh storm' {
+            $run = Invoke-Clear
+
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).sampleStormRetagged | Should -Be 4
+            $run.Text | Should -Match 'Freed 4 archived sample storm item\(s\) \(source retagged\): the next sample load lays out a fresh storm, timed from the scenario clock when it runs\.'
+        }
+
+        It 'no storm item: no retag statement, the manifest records 0 and the summary says nothing of it' {
+            $global:ClearFake.Sample = @()
+
+            $run = Invoke-Clear
+
+            Get-Call 'SET ExternalSource' | Should -BeNullOrEmpty
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).sampleStormRetagged | Should -Be 0
+            $run.Text | Should -Not -Match 'Freed .*sample storm'
+        }
+
+        It 'storm items archived by an earlier clear (UAT''s case today) are enough to clear: they are freed with nothing else to archive' {
+            $global:ClearFake.OldPosts = 0
+            $global:ClearFake.Drafts = @(); $global:ClearFake.VetoedDrafts = @()
+            $global:ClearFake.ImportedItems = @(); $global:ClearFake.ArchivedItems = @()
+            $global:ClearFake.Weather = @()
+            $global:ClearFake.Sample = @([pscustomobject]@{ ExternalRef = 'scripted-storm/forecast'; Headline = 'Partly cloudy'; Status = 'published'; Archived = 1 })
+
+            $run = Invoke-Clear
+
+            $run.Text | Should -Not -Match 'Nothing to clear'
+            Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp' | Should -BeNullOrEmpty
+            @(Get-Call '^UPDATE ContentItems\s+SET ExternalSource = CONCAT\(@sample').Count | Should -Be 1
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It '-KeepNews does not keep the storm: it is weather, freed as before' {
+            $run = Invoke-Clear -Arguments @{ KeepNews = $true }
+
+            @(Get-Call '^UPDATE ContentItems\s+SET ExternalSource = CONCAT\(@sample').Count | Should -Be 1
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).sampleStormRetagged | Should -Be 4
+        }
+
+        It 'a failing retag rolls the whole clear back (the weather archive too) and leaves no manifest' {
+            $global:ClearFake.Fail = 'SET ExternalSource = CONCAT\(@sample'
+
+            $run = Invoke-Clear -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Restore' {
+        It 'puts the source back on the rows it un-archives (its own stamp and tag): after every read, before the weather restore' {
+            $global:ClearFake.WeatherBack = @([pscustomobject]@{ Status = 'published' }, [pscustomobject]@{ Status = 'draft' }, [pscustomobject]@{ Status = 'draft' })
+            $global:ClearFake.SampleBack = 3
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Weather 3 -WeatherAlerts 0) }
+
+            $back = @(Get-Call '^UPDATE ContentItems SET ExternalSource = @sample')
+            $back.Count | Should -Be 1
+            Format-Sql $back[0].Sql | Should -BeExactly 'UPDATE ContentItems SET ExternalSource = @sample WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag'
+            $back[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $back[0].Parameters['@channel'] | Should -BeExactly 'weather'
+            $back[0].Parameters['@sample'] | Should -BeExactly 'pulse-sample'
+            $back[0].Parameters['@tag'] | Should -BeExactly $script:SampleTag
+            $back[0].Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+            [object]::ReferenceEquals($back[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            $log = @($global:ClearFake.Log)
+            $firstWrite = ($log | Select-String -Pattern '^UPDATE' | Select-Object -First 1).LineNumber - 1
+            $log.IndexOf('SELECT COUNT(*) FROM ContentItems AS r') | Should -BeLessThan $firstWrite -Because 'every read comes before any write'
+            # It finds its rows by DeletedAt = the stamp, which the weather restore clears: so it must run first.
+            $log.IndexOf('UPDATE ContentItems SET ExternalSource = @sample WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp AND ExternalSource COLLATE Latin1_General_BIN2 = @tag') | Should -BeLessThan $log.IndexOf(($log -like 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 OUTPUT*')[0])
+            $run.Text | Should -Match '3 of them are sample storm items: their source is pulse-sample again'
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It 'the check for a newer storm is pinned: same exercise, any row (archived too) holding the reference under the real source' {
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Weather 3) } | Out-Null
+
+            $check = @(Get-Call '(?s)^SELECT COUNT\(\*\) FROM ContentItems AS r.*@sample')
+            $check.Count | Should -Be 1
+            Format-Sql $check[0].Sql | Should -BeExactly 'SELECT COUNT(*) FROM ContentItems AS r WHERE r.ExerciseId = @ex AND r.ChannelId = @channel AND r.DeletedAt = @stamp AND r.ExternalSource COLLATE Latin1_General_BIN2 = @tag AND EXISTS (SELECT 1 FROM ContentItems AS o WHERE o.ExerciseId = r.ExerciseId AND o.Id <> r.Id AND o.ExternalSource = @sample AND o.ExternalRef = r.ExternalRef)'
+            $check[0].Sql | Should -Not -Match 'o\.DeletedAt' -Because 'the unique index covers archived rows: an archived newer storm blocks too'
+            $check[0].Parameters['@channel'] | Should -BeExactly 'weather'
+            $check[0].Parameters['@tag'] | Should -BeExactly $script:SampleTag
+            $check[0].Scalar | Should -BeTrue
+            [object]::ReferenceEquals($check[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+        }
+
+        It 'a storm loaded since that clear holds the references: refused before any write, nothing changed' {
+            $global:ClearFake.SampleTaken = 3
+            $global:ClearFake.Restore = @{ "$script:ItemA" = 'pending' }
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Weather 3 -WeatherAlerts 1 -Items @([ordered]@{ id = "$script:ItemA"; externalRef = 'INJ-001'; status = 'pending' })) } -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            "$($run.Error)" | Should -Match 'RESTORE REFUSED, nothing was changed: 3 sample storm item\(s\) in this manifest share a reference with a sample storm loaded since that clear'
+            "$($run.Error)" | Should -Match 'Clear first .* then restore this manifest'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty -Because 'posts, drafts, run-sheet items and weather all stay as they are'
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+        }
+
+        It 'a manifest with no weather runs no storm statement' {
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) }
+
+            $run.Error | Should -BeNullOrEmpty
+            Get-Call '@sample' | Should -BeNullOrEmpty
+        }
+
+        It 'an older manifest (weather, no sampleStormRetagged) restores as before: the check finds no tagged row and the source UPDATE changes none' {
+            $global:ClearFake.WeatherBack = @([pscustomobject]@{ Status = 'published' })
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -Weather 1) }
+
+            $run.Error | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'Restored 1 of 1 weather product'
+            $run.Text | Should -Not -Match 'sample storm'
         }
     }
 }

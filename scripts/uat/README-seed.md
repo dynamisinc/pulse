@@ -61,7 +61,9 @@ It is safe to run twice in a row.
 
 When every step passes, the closing **NEXT** line says what Portal's starter stories need: step 3 archived them,
 so a controller or planner adds them again in Portal set-up (**Add starter stories**) before go-live (see
-[the set-up](#the-exercises-set-up-945)).
+[the set-up](#the-exercises-set-up-945)). A second **NEXT** line says the same of the weather sample storm: step 3
+archived and freed it, so for a demo that shows it, load it after the reset with `Add-SampleStorm.ps1`
+([the sample storm](#the-sample-storm-weather-source-15)).
 
 `-SkipNews` leaves news out: step 1e leaves the News channel as it is (and still turns Portal on), step 3 gets
 `-KeepNews`, step 5 is not run, step 6 gets `-SkipNews` (so check 12 is skipped, and check 17 too when News is off:
@@ -105,8 +107,8 @@ Portal's Top Stories are news articles and show only while News is on).
 - **Weather leftovers (step 3, check 14):** every weather product and weather alert of the exercise is archived.
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
-  would fail if fired. The API's sample storm (`POST /api/weather/seed-sample-timeline`) cannot be seeded again in
-  this exercise once it is cleared; only the undo brings it back. Alerts raised by another channel or by hand are not cleared; check 14 names them.
+  would fail if fired. The API's sample storm is archived with the rest and **freed** so it can be loaded again
+  ([below](#the-sample-storm-weather-source-15)). Alerts raised by another channel or by hand are not cleared; check 14 names them.
 - **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
   (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
@@ -122,6 +124,7 @@ Portal's Top Stories are news articles and show only while News is on).
   skips them with a warning (exit code 0), as for direct messages.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
+- **The weather sample storm (step 3, check 18):** see the next section.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
   seeds, the roster and the ops routes never set it. The reset does not change them: it stops at 1c if one has a
   handle the demo pack seeds (as `Seed-DemoContent.ps1` does on its own; `-WhatIf` does not read the personas, so before the first reset
@@ -135,6 +138,87 @@ Portal's Top Stories are news articles and show only while News is on).
   `[PASS] Official posts — auto-confirm ON`; step 2 stops the run if the server did not apply it. In the reset's own
   step 6 the pre-flight's Auto-confirm line is therefore a `PASS` that names step 2 as its evidence. The pre-flight run
   on its own shows it as a `SKIP`. A restart or a deploy after the reset turns auto-confirm off: run the reset again.
+
+### The sample storm (weather-source 15)
+
+`POST /api/weather/seed-sample-timeline` lays out a scripted storm as three weather products (`ExternalSource`
+`pulse-sample`): a **forecast** at its start, a Severe Thunderstorm **Watch** two scenario hours later (it raises an
+advisory alert and posts from the weather desk's account) and the **Warning** that replaces it an hour after that (an
+emergency alert). The load reuses the exercise's weather zone, or adds `kestrel-county` when there is none, and needs an
+enabled weather outlet (otherwise `409`).
+
+**Its times are relative, not fixed dates.** They are counted from the start the load is given
+(`startScenarioTime`), or, with no start, from the scenario clock's now at the moment of the load. After a reset the
+scenario clock runs with the wall clock, from the time of the reset, so "scenario time" during the demo is the time
+of day (shown in the exercise's time zone). Freezing the world stops it, and the storm waits with it.
+
+**The reset takes it away.** Step 1 puts a scheduled watch or warning back to draft (a draft never goes out) and step
+3 archives the storm and **frees** it: the load counts an archived item as already loaded, so the clear retags every
+archived storm item's source to `pulse-sample@<its archive time, UTC>`, in the same transaction. The next load then lays
+out a fresh storm. Only archived rows of this exercise, on the weather channel, whose source is exactly `pulse-sample`.
+`Clear-DemoContent.ps1 -WhatIf` lists them. The undo puts a restored item's source back; if a storm loaded since
+that clear holds the same item (live, or deleted in the console), the **whole** restore is refused before any write:
+clear first (it archives and frees the newer storm), then restore. A load creates nothing while a storm is in place,
+so to move a loaded storm's times, reset (or clear) and load again.
+
+**Load it with `Add-SampleStorm.ps1`** (no console button, by Tom's decision). It signs in like the other scripts
+here (`PULSE_STAFF_SECRET`, or the App Setting through your `az login`; nothing is printed or logged), runs against UAT
+by default, and refuses a production-looking host unless `-Production` and `-ExerciseId` are given. It prints the
+exercise, the scenario time now and the wall clock, then each item's scenario time and the wall-clock time it will
+publish, before it sends anything; `-WhatIf` stops there. It refuses (and says how to fix it) when the scenario clock is
+not started, and when the warning's hour would be over or have under ten minutes left (the server would leave the
+warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. A storm whose
+items are drafts or retracted (a reset that stopped after step 1, or one unscheduled in the console) is **HELD**: it
+would never go out, so the loader changes nothing, exits 1 and says to reset. A draft an earlier load created but never
+scheduled (it stopped part way) is not held: loading again schedules it, and check 18 says so (if the server still
+cannot schedule it, the loader says NOT SCHEDULED and exits 1: reset). With no start given it sends the planned
+minute, so the storm is laid out exactly as printed. If the server lays the storm out from another start than the one
+printed (a storm item deleted in the console after the reset still holds its old start), it says so in red and exits 1:
+run the reset, then load again. Give the timing one of two ways:
+
+- `-WarningInMinutes N`: the warning publishes N minutes after the load (1 to 1440). The start is then N minutes from
+  now, less three hours.
+- `-StartScenarioTime <ISO with offset>`, e.g. `2027-01-12T08:30:00-06:00`: the forecast's time; the watch is two
+  hours later and the warning three. With neither, the start is now on the scenario clock (the watch two hours away).
+
+**A start in the past is how the storm fits a one-hour demo.** Proved locally on a scratch database: items whose times
+have passed **publish at once**, on the scheduler's next tick (a few seconds). The scheduler stamps them with the
+scenario time of the load, never earlier, so the feed and the weather page show them as just issued. Each keeps its intended
+scheduled time and its effective and expiry times (the watch is valid four hours from its own time, the warning one).
+The watch raises its **advisory** alert and the weather desk posts it at once. When the warning's time comes it
+publishes, and the alert bar moves from the watch's advisory to the warning's **emergency** alert. Nothing is refused
+or left unpublished, except a warning whose hour is over or has under ten minutes left: the loader refuses that start. While the world is
+**frozen** nothing publishes, overdue or not; the loader and check 18 say so.
+
+**For 12 Jan (America/Chicago): the warning about 20 minutes into the demo.** Load it about ten minutes before the
+demo starts, after the last reset:
+
+1. Run the last reset (`Invoke-DemoReset.ps1`). It ends with the NEXT lines.
+2. Add Portal's starter stories (Portal set-up, **Add starter stories**).
+3. At about 09:50 CST for a 10:00 demo, preview, then load:
+
+   ```powershell
+   pwsh scripts/uat/Add-SampleStorm.ps1 -WarningInMinutes 30 -WhatIf
+   pwsh scripts/uat/Add-SampleStorm.ps1 -WarningInMinutes 30
+   ```
+
+   That is UAT, the loader's default. **On production** (after `scripts/prod/Invoke-DemoReset.ps1`), use the command
+   the reset's NEXT line prints: it names this run's `-ApiHost` and adds `-Production -ExerciseId <the demo exercise>`
+   and production's `-Subscription`, `-ResourceGroup` and `-WebAppName`. Without them the loader goes to UAT (and refuses
+   a production host). Pass the same `-ApiHost` to `Test-DemoReady.ps1`.
+
+   The start is 07:20 CST. The forecast (07:20) and the watch (09:20) are overdue, so they go out at once, and the
+   watch's advisory alert is up from 09:50. The warning goes out at 10:20, about 20 minutes into the demo, and its
+   emergency alert replaces the watch's. Loading later or earlier than 09:50? Keep the warning at 10:20 by changing N
+   (the -WhatIf shows the wall-clock time), or give `-StartScenarioTime 2027-01-12T07:20:00-06:00` instead.
+4. Run `Test-DemoReady.ps1` again. Check 18 lists the forecast and the watch (published) and the warning (scheduled,
+   with the scenario minutes until it publishes). Checks 14 and 15 let through exactly the storm's three items (source
+   `pulse-sample`), its own alerts and the desk's post; any other weather product, alert, post or scheduled item still
+   FAILs. Once the warning is out the storm has played out, and check 18 WARNs: a storm left from a rehearsal is not
+   ready for the demo.
+
+A freeze stops the scenario clock and the warning waits with it (it goes out that much later in wall-clock time).
+Do not reset after loading it: the reset takes the storm away, and it has to be loaded again.
 
 **A second demo exercise** gets the same reset with its own `-ApiHost` (every script resolves its exercise from the
 host). Add `-ExerciseId <guid>`: if the host is bound to another exercise, the run (and its `-WhatIf`) stops before it does
@@ -193,22 +277,24 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   ... (12: the news, see below)
   [PASS] 13. Channels — expected exactly social, news, weather, portal; got social, portal, news, weather
   [PASS] 14. Weather zones — expected at least one; got 1: Kestrel County
-  [PASS] 14. Weather products — expected none left over; got none
-  [PASS] 14. Weather alerts — expected no active alert; got none
-  [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none
-  [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17)
+  [PASS] 14. Weather products — expected none left over; got none (the sample storm's 3 item(s) are loaded on purpose: check 18)
+  [PASS] 14. Weather alerts — expected no active alert; got none (the sample storm's own 1 alert(s) are up on purpose: check 18)
+  [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none (the sample storm's own 1 post(s) are on purpose: check 18)
+  [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17; 1 sample storm item(s) scheduled on purpose: check 18)
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
   [PASS] 17. Starter stories — expected the Portal starter stories (Portal set-up, close to go-live); got 14: 4 published, 10 scheduled (the next at scenario time ...), 0 draft
+  [PASS] 18. Sample storm — expected the sample storm, for a demo that shows it (forecast, watch +2 h, warning +3 h); got forecast published at scenario time 2027-01-12 15:50 UTC, watch published at scenario time 2027-01-12 15:50 UTC, warning scheduled at scenario time 2027-01-12 16:20 UTC, publishes in 28 scenario min
   [SKIP] 4. Auto-confirm — expected on, so an official post calms the crowd; no route reports it. ...
 Signed out.
 
-READY — 33 checks, 0 warning(s), 2 skipped.
+READY — 34 checks, 0 warning(s), 2 skipped.
 ```
 
 That is the pre-flight run on its own. In the reset's step 6 the last check line reads
 `[PASS] 4. Auto-confirm — expected on, ...; got on: Invoke-DemoReset.ps1's step 2 saw the server apply it in this run ...`,
-and the summary counts one skip fewer; check 17 is a WARN there (step 3 has just archived the starter stories), so
-seed them and run the pre-flight again.
+and the summary counts one skip fewer; checks 17 and 18 are WARNs there (step 3 has just archived the starter
+stories and the sample storm), so add them, load it, and run the pre-flight again. Check 18 is never a FAIL: a demo
+need not show the storm.
 
 What the API cannot show, and how the pre-flight copes (its help has the detail):
 
@@ -229,7 +315,7 @@ What the API cannot show, and how the pre-flight copes (its help has the detail)
   Resume does to the engine): choose **Pause engine** afterwards.) The server refuses a Freeze unless the exercise is live. On a **staged** exercise the clock does not
   run until StartEx, which starts it, so there an unstarted clock is a WARN: run the pre-flight again after StartEx.
 
-Tests: `Invoke-Pester scripts/uat/Test-DemoReady.Tests.ps1, scripts/uat/Invoke-DemoReset.Tests.ps1 -Output Detailed`
+Tests: `Invoke-Pester scripts/uat/Test-DemoReady.Tests.ps1, scripts/uat/Invoke-DemoReset.Tests.ps1, scripts/uat/Add-SampleStorm.Tests.ps1 -Output Detailed`
 (no network).
 
 ## Demo week (Mon 10/19 rehearsal, Tue 10/20 demo)
