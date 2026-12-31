@@ -178,6 +178,26 @@ public sealed class ExerciseReadinessServiceTests
             : "Today's word is the only way to sign in, and no word is set for today or later.");
     }
 
+    /// <summary>Once the exercise runs, a later day's word lets nobody in today.</summary>
+    [RequiresDockerFact]
+    public async Task SignInIssued_WithOnlyTodaysWordOn_InALiveExercise_NeedsTodaysWord()
+    {
+        var exerciseId = await SeedReadyAsync();
+        await SetSignInMethodsAsync(exerciseId, ExerciseSignInMethods.DayWord);
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exerciseId).ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "live"));
+        }
+
+        await DayWordTestSupport.SeedWordAsync(
+            _fixture, exerciseId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), "Maple Harbor 42");
+
+        var item = Warning(await ReadAsync(exerciseId), "sign-in-issued");
+
+        item.Status.Should().Be(ReadinessItemStatuses.Open);
+        item.Detail.Should().EndWith("no word is set for today.");
+    }
+
     [RequiresDockerFact]
     public async Task ParticipantAccess_IsOpen_WithNoAccountAndTheViewOnlyCodeOff()
     {

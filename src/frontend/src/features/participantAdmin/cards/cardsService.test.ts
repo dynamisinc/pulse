@@ -301,6 +301,11 @@ describe('fetchRosterCards - cancellation (React Query\'s AbortSignal)', () => {
     expect(calls).toBe(1)
   })
 
+  it('tells personal links being off from links that are not set up', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(httpError(409, { error: 'personal-links-off' }))
+    await expect(fetchRosterCards([])).rejects.toMatchObject({ kind: 'linksOff', status: 409 })
+  })
+
   it('maps an axios cancellation to the cancelled kind', async () => {
     vi.spyOn(api, 'post').mockRejectedValue(new CanceledError('canceled'))
     await expect(fetchRosterCards([])).rejects.toMatchObject({ kind: 'cancelled' })

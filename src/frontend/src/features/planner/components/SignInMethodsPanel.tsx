@@ -117,7 +117,9 @@ function SignInMethodsForm({ state }: { state: SignInMethodsState }) {
                   checked={chosen[key]}
                   disabled={save.isPending}
                   onChange={event => {
-                    setEdits({ ...edits, [key]: event.target.checked })
+                    // Ticking a box back to its stored value is no change, so it is not sent.
+                    const value = event.target.checked
+                    setEdits({ ...edits, [key]: value === state[key] ? undefined : value })
                     save.reset()
                   }}
                   slotProps={{ input: { 'aria-describedby': `sign-in-method-${key}-help` } }}

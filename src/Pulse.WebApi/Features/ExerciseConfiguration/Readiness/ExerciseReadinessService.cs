@@ -221,7 +221,7 @@ public sealed class ExerciseReadinessService
             .FirstOrDefaultAsync(cancellationToken);
 
         // A link or password counts only while the exercise accepts it. With neither accepted there is nothing to issue to
-        // each person: the day word is the only way in, so a word must be set for today or a later day.
+        // each person: the day word is the only way in, so a word must be set for today (or, before the start, a later day).
         var linksOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.PersonalLink);
         var passwordsOn = exercise.SignInMethods.HasFlag(ExerciseSignInMethods.Password);
         var withoutSignIn = !linksOn && !passwordsOn
@@ -233,13 +233,14 @@ public sealed class ExerciseReadinessService
                             l => l.ExerciseId == exerciseId && l.AccountId == a.Id && l.RevokedAt == null)),
                     cancellationToken);
 
+        var started = HasStarted(ExerciseLifecycleStates.TryParse(exercise.Status, out var parsed) ? parsed : exercise.Status);
         var wordMissing = false;
         if (!linksOn && !passwordsOn && accounts is not null && exercise.SignInMethods.HasFlag(ExerciseSignInMethods.DayWord))
         {
             var today = ExerciseDay.Today(exercise.TimeZone, _timeProvider.GetUtcNow(), _dayRolloverHour);
             wordMissing = !await _dbContext.ExerciseDayWords
                 .AsNoTracking()
-                .AnyAsync(w => w.ExerciseId == exerciseId && w.ForDate >= today, cancellationToken);
+                .AnyAsync(w => w.ExerciseId == exerciseId && (w.ForDate == today || (!started && w.ForDate > today)), cancellationToken);
         }
 
         var viewOnlyCodeOn = await _dbContext.SharedCredentials
@@ -341,7 +342,9 @@ public sealed class ExerciseReadinessService
                 "Participant sign-in issued",
                 withoutSignIn == 0 && !wordMissing,
                 wordMissing
-                    ? "Today's word is the only way to sign in, and no word is set for today or later."
+                    ? started
+                        ? "Today's word is the only way to sign in, and no word is set for today."
+                        : "Today's word is the only way to sign in, and no word is set for today or later."
                     : Counted(
                         withoutSignIn,
                         "participant account has no sign-in link or password yet.",

@@ -68,9 +68,17 @@ public sealed partial class PasswordResetService
                 exercise.OrganizationId,
                 exercise.CurrentScenarioTime,
                 exercise.ParticipantName,
+                exercise.SignInMethods,
             }).FirstOrDefaultAsync(cancellationToken);
         if (target is null || target.DisabledAt is not null)
         {
+            return PasswordResetResult.Invalid(InvalidTokenError);
+        }
+
+        if (!target.SignInMethods.HasFlag(ExerciseSignInMethods.Password))
+        {
+            // The exercise no longer accepts passwords (story 22): the new one would sign nobody in, and setting it would end
+            // the person's session. Not consumed, so the link works again if passwords come back on before it expires.
             return PasswordResetResult.Invalid(InvalidTokenError);
         }
 

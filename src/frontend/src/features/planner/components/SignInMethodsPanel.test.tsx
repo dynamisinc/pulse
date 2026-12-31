@@ -59,6 +59,16 @@ describe('SignInMethodsPanel', () => {
     expect(saveButton()).toBeDisabled()
   })
 
+  it('does not send a switch that was put back as it was', async () => {
+    const user = await show()
+    mockSet.mockResolvedValue({ ...ALL_ON, dayWord: false })
+    await user.click(box('Password'))
+    await user.click(box('Password'))
+    await user.click(box('Today’s word'))
+    await user.click(saveButton())
+    expect(JSON.parse(JSON.stringify(mockSet.mock.calls[0]?.[0]))).toEqual({ dayWord: false })
+  })
+
   it('warns that links already given out stop working', async () => {
     const user = await show()
     await user.click(box('Password'))

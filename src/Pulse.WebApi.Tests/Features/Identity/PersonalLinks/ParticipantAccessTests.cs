@@ -8,6 +8,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.PersonalLinks;
@@ -27,6 +28,34 @@ public sealed class ParticipantAccessTests
     private readonly MsSqlContainerFixture _fixture;
 
     public ParticipantAccessTests(MsSqlContainerFixture fixture) => _fixture = fixture;
+
+    /// <summary>identity-auth-roles/22: a new link would not work, so the person keeps their session and their old one.</summary>
+    [RequiresDockerFact]
+    public async Task Reissue_WhilePersonalLinksAreOff_IsRefused_AndLeavesThePersonSignedIn_ButRevokeStillWorks()
+    {
+        var exercise = await PersonalLinkSeed.ExerciseAsync(_fixture);
+        var account = await PersonalLinkSeed.AccountAsync(_fixture, exercise.Id);
+        var (link, _) = await PersonalLinkSeed.LinkAsync(_fixture, account);
+        var staff = await PersonalLinkSeed.StaffAsync(_fixture, exercise.Id);
+        var session = await PersonalLinkSeed.ParticipantSessionAsync(_fixture, exercise.Id, account.Id);
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exercise.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, ExerciseSignInMethods.Password));
+        }
+
+        await using var host = await PersonalLinksTestHost.StartAsync(_fixture.ConnectionString!);
+        using var client = host.Client(exercise.Hostname, staff.RawToken);
+
+        using var refused = await PersonalLinksTestHost.ActionAsync(client, account.Id, "link/reissue");
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await PersonalLinksTestHost.JsonAsync(refused)).GetProperty("detail").GetString().Should().Contain("Personal links are off");
+        (await PersonalLinkSeed.ReadSessionAsync(_fixture, session.Id)).RevokedAt.Should().BeNull();
+        (await PersonalLinkSeed.ReadLinkAsync(_fixture, exercise.Id, account.Id))!.TokenHash.Should().Be(link.TokenHash);
+
+        using var revoked = await PersonalLinksTestHost.ActionAsync(client, account.Id, "link/revoke");
+        revoked.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 
     [RequiresDockerFact]
     public async Task Reissue_EndsEveryLiveSession_TheirRefreshFails_TheOldUrlStops_AndTheNewOneWorks()

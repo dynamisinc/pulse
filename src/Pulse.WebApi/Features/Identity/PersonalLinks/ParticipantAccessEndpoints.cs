@@ -29,7 +29,8 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// </para>
 /// <para>
 /// <b>Responses.</b> <c>200</c> <see cref="RosterActionResultDto"/> (its <c>link.joinUrl</c> is a secret, returned to
-/// staff only); <c>404</c> ProblemDetails with a readable <c>detail</c>. Every response carries
+/// staff only); <c>404</c> ProblemDetails with a readable <c>detail</c>; <c>409</c> ProblemDetails for a reissue while the
+/// exercise does not accept personal links. Every response carries
 /// <c>Cache-Control: no-store</c>.
 /// </para>
 /// <para>
@@ -127,6 +128,9 @@ public static class ParticipantAccessEndpoints
         ParticipantAccessOutcome.Ok when result.Body is { } body => Results.Ok(body),
         ParticipantAccessOutcome.NotFound => Results.Problem(detail: NotFoundDetail, statusCode: StatusCodes.Status404NotFound),
         ParticipantAccessOutcome.Unauthenticated => Results.Unauthorized(),
+        ParticipantAccessOutcome.PersonalLinksOff => Results.Problem(
+            detail: "Personal links are off for this exercise. Turn them on under Exercise Settings, Sign-in methods.",
+            statusCode: StatusCodes.Status409Conflict),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 }

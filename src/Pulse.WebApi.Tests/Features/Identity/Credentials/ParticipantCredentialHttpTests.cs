@@ -217,6 +217,37 @@ public sealed class ParticipantCredentialHttpTests
         (await read.Sessions.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == session)).RevokedAt.Should().BeNull();
     }
 
+    /// <summary>A link issued before passwords went off is refused like any dead link, and is still good once they are back on.</summary>
+    [RequiresDockerFact]
+    public async Task ParticipantReset_WhilePasswordsAreOff_IsTheUniformError_AndChangesNothing_UntilTheyAreBackOn()
+    {
+        var (org, _) = await _staff.SeedOrganizationAsync();
+        var (exercise, host) = await _world.SeedExerciseAsync(org, ExerciseSignInMethods.DayWord);
+        var controller = await SeedStaffAsync(org, exercise, "controller");
+        var account = await _world.SeedAccountAsync(exercise);
+        var session = await _world.SeedParticipantSessionAsync(exercise, account.Id);
+        var token = await _world.IssueAccountResetAsync(account.Id, org, controller.PersonId);
+
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!);
+        using var client = ParticipantCredentialTestWorld.HostClient(factory, host);
+        using (var refused = await ParticipantCredentialTestWorld.ResetAsync(client, token.RawToken, ParticipantCredentialTestWorld.NewPassword))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString().Should().Be(PasswordResetService.InvalidTokenError);
+        }
+
+        (await _world.ReadSessionAsync(session)).RevokedAt.Should().BeNull();
+
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exercise)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, ExerciseSignInMethods.All));
+        }
+
+        using var reset = await ParticipantCredentialTestWorld.ResetAsync(client, token.RawToken, ParticipantCredentialTestWorld.NewPassword);
+        reset.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
     [RequiresDockerFact]
     public async Task BothRoutes_ForAForeignExerciseOrForeignOrgAccount_AreTheSameBare404AsAMissingId_AndChangeNothing()
     {

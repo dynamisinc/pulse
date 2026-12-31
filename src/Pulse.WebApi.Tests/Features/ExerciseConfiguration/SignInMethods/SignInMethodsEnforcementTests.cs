@@ -104,7 +104,7 @@ public sealed class SignInMethodsEnforcementTests
     }
 
     [RequiresDockerFact]
-    public async Task APlannerOfAnotherCustomer_CannotChangeThisExercise_EvenFromItsOwnAddress()
+    public async Task APlannerOfAnotherCustomer_AtThisExercisesAddress_ReadsAndChangesOnlyTheirOwn()
     {
         var (org, _) = await _staff.SeedOrganizationAsync();
         var (otherOrg, _) = await _staff.SeedOrganizationAsync();
@@ -119,6 +119,11 @@ public sealed class SignInMethodsEnforcementTests
         using var response = await client.PutAsJsonAsync(
             new Uri(SignInMethodsEndpoints.StaffRoute, UriKind.Relative), new { exerciseId = exercise, password = false });
 
+        // A staff session acts on the exercise it is bound to, whatever the address or the body names: their own.
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var state = await client.GetFromJsonAsync<SignInMethodsDto>(new Uri(SignInMethodsEndpoints.StaffRoute, UriKind.Relative));
+        state!.ExerciseId.Should().Be(elsewhere.ToString());
+        state.Password.Should().BeFalse();
         await using var read = _fixture.CreateContext();
         (await read.Exercises.AsNoTracking().SingleAsync(e => e.Id == exercise)).SignInMethods.Should().Be(ExerciseSignInMethods.All);
     }

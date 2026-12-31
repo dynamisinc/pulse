@@ -945,9 +945,9 @@ The participant sign-in page then leaves out the methods that are off, and Pulse
 link, word or password were wrong. Anyone already signed in stays signed in.
 
 - With **Personal link** off, links and cards you already gave out stop working until you turn it on again.
-  **Print cards** and **Email links** are refused meanwhile.
+  **Print cards**, **Email links** and **Reissue link** are refused meanwhile. **Revoke link** still works.
 - With **Password** off, **Forgot password** sends no email, and Pulse refuses to make a reset link or
-  a temporary password.
+  a temporary password. A reset link that is already out does not work until you turn it on again.
 - With only **Today's word** on, set a word for the day (see [Setting today's word](#setting-todays-word)).
   **Readiness** warns you until one is set.
 - The **Participants** page says which methods are off.
