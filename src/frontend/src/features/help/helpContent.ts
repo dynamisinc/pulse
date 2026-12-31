@@ -120,7 +120,12 @@ export const PAGE_HELP: Readonly<Record<string, HelpText>> = {
       'Posts, takedowns, published content, alerts and fired injects, each with scenario time and the real time. ' +
       'Filter by channel, origin or time, or search the text. New rows appear by themselves.',
     terms: ['Scenario time', 'Inject'],
-    guide: 'controller-guide.md#other-staff-surfaces',
+    roleTips: {
+      evaluator:
+        'On the Timeline you can add a note to a post or to the current moment, as Strength, Improvement or ' +
+        'Observation. Only evaluators see notes, and they cannot be edited or deleted.',
+    },
+    guide: 'controller-guide.md#console-tour',
   },
   'exercise-report': {
     summary: 'A printable record of the exercise.',

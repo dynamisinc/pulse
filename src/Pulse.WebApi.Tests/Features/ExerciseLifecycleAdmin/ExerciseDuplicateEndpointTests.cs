@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Tests.Data;
@@ -43,6 +44,7 @@ public sealed class ExerciseDuplicateEndpointTests
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
         var store = new InMemoryMediaStore();
         var source = await SeedAsync(_fixture, world, store);
+        await SeedEvaluatorNotesAsync(source.Id);
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = WithStore(factory, store);
         using var client = OrgAdminTestWorld.CreateClient(host, world.Token);
@@ -111,10 +113,14 @@ public sealed class ExerciseDuplicateEndpointTests
             .Should().Equal(new { PersonId = (Guid?)world.CallerStaffUserId, Role = "planner" });
         (await db.TelemetryEvents.Select(e => e.EventType).ToListAsync()).Should().Equal(ExerciseManagementService.DuplicatedEventType);
         (await db.OrgAuditEvents.IgnoreQueryFilters().CountAsync(e => e.ExerciseId == copyId)).Should().Be(1);
+        (await db.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == copyId))
+            .Should().Be(0, "an evaluator's notes are a record of one run, left behind");
 
         // The source is only read.
         await using var before = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = source.Id });
         (await before.Posts.CountAsync()).Should().Be(4);
+        (await before.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == source.Id))
+            .Should().Be(2, "the source keeps its notes");
         (await before.Exercises.SingleAsync(e => e.Id == source.Id)).Status.Should().Be("completed");
         (await before.ContentItems.CountAsync(s => s.Status == "published")).Should().Be(4);
     }
@@ -182,6 +188,28 @@ public sealed class ExerciseDuplicateEndpointTests
             services.AddSingleton<IMediaStore>(store);
             services.AddSingleton<IMediaBlobReader>(store);
         }));
+
+    /// <summary>An evaluator's notes on the run: one on a moment, one on the source's opening post.</summary>
+    private async Task SeedEvaluatorNotesAsync(Guid exerciseId)
+    {
+        await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exerciseId });
+        var post = await db.Posts.FirstAsync(p => p.Body == "Welcome");
+        EvaluatorNote NewNote(string anchorKind, Guid? anchorPostId) => new()
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            AuthorStaffUserId = Guid.NewGuid(),
+            Category = EvaluatorNote.DefaultCategory,
+            Body = "Checked the feed.",
+            AnchorKind = anchorKind,
+            AnchorPostId = anchorPostId,
+            AnchorScenarioTime = During,
+            CreatedScenarioTime = During,
+            CreatedWallClock = During,
+        };
+        db.AddRange(NewNote(EvaluatorNotePolicy.AnchorMoment, null), NewNote(EvaluatorNotePolicy.AnchorPost, post.Id));
+        await db.SaveChangesAsync();
+    }
 
     /// <summary>A completed exercise with prepared content and a run's worth of leftovers.</summary>
     internal static async Task<Exercise> SeedAsync(

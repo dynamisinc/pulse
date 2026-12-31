@@ -19,6 +19,7 @@ using Pulse.Core.Features.Autonomy.Services;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Realtime;
@@ -58,6 +59,10 @@ public sealed class ExerciseDeleteEndpointTests
         (await read.Exercises.AnyAsync(e => e.Id == world.OwnExercise.Id)).Should().BeFalse();
         (await CountRowsAsync(world.OwnExercise.Id)).Should().Be(0);
         (await CountRowsAsync(world.OtherExercise.Id)).Should().Be(otherBefore, "another exercise is never touched");
+        (await read.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == world.OwnExercise.Id))
+            .Should().Be(0, "an evaluator's notes go with the exercise they were written in");
+        (await read.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == world.OtherExercise.Id))
+            .Should().Be(2, "another exercise's notes stay");
         (await read.StaffUsers.AnyAsync(s => s.Id == world.CallerStaffUserId)).Should().BeTrue("people are the organization's");
 
         var audit = await read.OrgAuditEvents.IgnoreQueryFilters()
@@ -323,7 +328,8 @@ public sealed class ExerciseDeleteEndpointTests
         return await read.Exercises.AnyAsync(e => e.Id == exerciseId);
     }
 
-    /// <summary>Rows that point at each other: a participant with a session and a reset link, a picture, a post and its reply.</summary>
+    /// <summary>Rows that point at each other: a participant with a session and a reset link, a picture, a post and its reply,
+    /// and an evaluator's notes (one on a moment, one on the post).</summary>
     private async Task SeedContentAsync(Guid exerciseId, Guid organizationId)
     {
         await using var write = _fixture.CreateContext(new Pulse.WebApi.Data.ExerciseContext { CurrentExerciseId = exerciseId });
@@ -381,6 +387,23 @@ public sealed class ExerciseDeleteEndpointTests
         await write.SaveChangesAsync();
         write.Add(NewPost(post.Id));
         write.Add(new PostMediaItem { Id = Guid.NewGuid(), ExerciseId = exerciseId, PostId = post.Id, MediaAssetId = asset.Id, Alt = "A" });
+
+        // An evaluator can write notes while the exercise is in build; their foreign key to the exercise is Restrict.
+        EvaluatorNote NewNote(string anchorKind, Guid? anchorPostId) => new()
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            AuthorStaffUserId = Guid.NewGuid(),
+            Category = EvaluatorNote.DefaultCategory,
+            Body = "Checked the feed.",
+            AnchorKind = anchorKind,
+            AnchorPostId = anchorPostId,
+            AnchorScenarioTime = now,
+            CreatedScenarioTime = now,
+            CreatedWallClock = now,
+        };
+        write.Add(NewNote(EvaluatorNotePolicy.AnchorMoment, null));
+        write.Add(NewNote(EvaluatorNotePolicy.AnchorPost, post.Id));
         write.Add(new CredentialToken
         {
             Id = Guid.NewGuid(),
