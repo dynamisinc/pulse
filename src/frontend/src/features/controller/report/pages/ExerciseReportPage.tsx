@@ -35,6 +35,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation, faPrint } from '@fortawesome/free-solid-svg-icons'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import { PageHelpButton } from '@/features/help/PageHelpButton'
 import { ReportFilterBar } from '../components/ReportFilterBar'
 import { ReportSheet } from '../components/ReportSheet'
 import styles from '../components/report.module.css'
@@ -122,6 +123,7 @@ export function ExerciseReportPage() {
           >
             Back to console
           </CobraSecondaryButton>
+          <PageHelpButton />
           <ReportFilterBar
             filters={filters}
             onChange={setFilters}

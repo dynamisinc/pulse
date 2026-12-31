@@ -145,7 +145,7 @@ From top to bottom, left to right:
 | **LIVE WORLD** (left column) | Every post in the exercise, newest first, with **Reply as…**, **Pin for everyone** and **Take down** |
 | **RUN SHEET** (right column) | Your scripted injects: fire, hold, skip, mark fired, edit, import |
 | **REVIEW QUEUE** (far right) | Drafts from the AI engine waiting for your decision |
-| **Toolstrip** (right edge) | **PERSONAS** (opens the persona search), **ENGINE** (engine settings), **USAGE** (AI usage), **ADMIN** (participant login triage) |
+| **Toolstrip** (right edge) | **PERSONAS** (opens the persona search), **ENGINE** (engine settings), **USAGE** (AI usage), **ADMIN** (participant login triage), **HELP** (what this page is for) |
 
 **The role label.** The line under the exercise name in the header shows the role you hold on this exercise:
 **CONTROLLER**, **LEAD CONTROLLER**, **PLANNER** or **EVALUATOR**. The title row, and **OPERATOR** in the composer,

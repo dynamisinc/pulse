@@ -25,6 +25,9 @@ import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboard
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
 import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPage'
 import { ExerciseManagementPage } from '@/features/exerciseLifecycleAdmin/pages/ExerciseManagementPage'
+import { StaffNavigationProvider } from '@/features/app-shell'
+import { PageHelpButton } from '@/features/help/PageHelpButton'
+import { STAFF_ROUTE_REGISTRY } from '@/features/staff/staffRouteRegistry'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
@@ -105,6 +108,23 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
     await userEvent.setup({ delay: null }).click(clear as HTMLElement)
     expect(await screen.findByRole('dialog', { name: 'Clear this alert?' })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it.each([false, true])('the help panel of a page (in the toolstrip: %s)', async inToolstrip => {
+    renderStaff(
+      <ThemeProvider theme={cobraTheme}>
+        <StaffNavigationProvider
+          registry={STAFF_ROUTE_REGISTRY.map(entry => ({ ...entry, path: '/staff' })).slice(0, 1)}
+          role="planner"
+        >
+          <main><PageHelpButton inToolstrip={inToolstrip} /></main>
+        </StaffNavigationProvider>
+      </ThemeProvider>,
+      'planner',
+    )
+    await userEvent.setup({ delay: null }).click(await screen.findByRole('button', { name: /^Help: / }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
