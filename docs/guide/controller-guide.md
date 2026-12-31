@@ -211,7 +211,7 @@ Walk this list before every StartEx. It takes about ten minutes.
 | ☐ | The **REVIEW QUEUE** is empty (no stale drafts from a rehearsal) | Review queue |
 | ☐ | A participant device (or **Preview as participant**) shows the opening feed in scenario time | Preview |
 | ☐ | If the exercise uses News, the starter stories are added, shortly before StartEx | **Portal Setup** ([Starter stories](#starter-stories)) |
-| ☐ | Evaluators know they are view-only and that StartEx/EndEx are controller actions | Briefing |
+| ☐ | Evaluators know they are view-only apart from their own notes, and that StartEx/EndEx are controller actions | Briefing |
 
 > **Note:** For a demo or a rehearsal, your Pulse administrator can also run a readiness check and reset the
 > demo content between runs. Ask them before the first rehearsal of the day.
