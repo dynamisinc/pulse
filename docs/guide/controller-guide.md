@@ -176,9 +176,8 @@ takedowns, published, revised and retracted content, alerts and fired injects, n
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
-hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. The
-**Exercise Report** screen is for controllers and evaluators. A planner still sees the **Exercise report** button
-in the console, but selecting it opens a **Not allowed** page. **Export posts** does work for a planner.
+hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. **Exercise report**
+and **Export posts** work for a planner too.
 
 ## 3. Before StartEx, starting and ending
 
