@@ -184,8 +184,9 @@ Controllers see the timeline without them.
   with <kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd>, and press <kbd>Enter</kbd> to save.
   <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line and <kbd>Esc</kbd> cancels.
 - The note appears on the timeline with your name, the scenario time and, for a post, who wrote it and when.
-- A saved note cannot be edited or deleted. Choosing any **origin** filter hides notes. In the channel filter
-  notes count as **SYSTEM / INJECTS**, so choosing only other channels hides them.
+- A saved note cannot be edited or deleted. Resetting the exercise removes every note for good. Choosing
+  any **origin** filter hides notes. In the channel filter notes count as **SYSTEM / INJECTS**, so choosing
+  only other channels hides them.
 
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while

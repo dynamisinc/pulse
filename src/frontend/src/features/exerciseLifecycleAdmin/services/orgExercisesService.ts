@@ -507,6 +507,7 @@ const resetMockAdapter: AxiosAdapter = config => {
     files: 14,
     repliesToFix: 1,
     participantsKept: 50,
+    evaluatorNotes: 6,
   }
   let exercise = current
   if (config.method === 'post') {
@@ -974,7 +975,7 @@ export async function duplicateOrgExercise(
 }
 
 const RESET_COUNTS = [
-  'posts', 'messages', 'stories', 'files', 'repliesToFix', 'participantsKept',
+  'posts', 'messages', 'stories', 'files', 'repliesToFix', 'participantsKept', 'evaluatorNotes',
 ] as const
 
 function isExerciseResetSummary(value: unknown): value is ExerciseResetSummary {

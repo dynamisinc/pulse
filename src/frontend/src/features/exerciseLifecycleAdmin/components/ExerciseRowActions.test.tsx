@@ -378,6 +378,7 @@ describe('the Delete dialog (#581)', () => {
 describe('the Reset dialog (#580)', () => {
   const REMOVED = {
     posts: 40, messages: 1, stories: 2, files: 5, repliesToFix: 1, participantsKept: 12,
+    evaluatorNotes: 3,
   }
 
   async function openReset(user: ReturnType<typeof userEvent.setup>) {
@@ -417,7 +418,7 @@ describe('the Reset dialog (#580)', () => {
     const dialog = await openReset(user)
     await waitFor(() => {
       expect(within(dialog).getByTestId('reset-exercise-preview'))
-        .toHaveTextContent('40 posts, 1 direct message, 2 stories and 5 participant uploads.')
+        .toHaveTextContent('40 posts, 1 direct message, 2 stories, 5 participant uploads and 3 evaluator notes.')
     })
     expect(dialog).toHaveTextContent('To keep this run, cancel and select Duplicate instead.')
 
