@@ -31,8 +31,8 @@ export const WELCOME: Readonly<Record<StaffSurfaceRole, WelcomeContent>> = {
   controller: {
     headline: 'Welcome. You run the exercise.',
     description:
-      'Before it starts, check the run sheet and post as a persona to get a feel for it. Once it is live, you fire ' +
-      'each inject when the time is right.',
+      'Before it starts, check the run sheet and find the personas you will post as. Once it is live, you fire each ' +
+      'inject when the time is right. Anything you post is real: players see it.',
     shortcuts: ['participant-admin', 'channel-content'],
   },
   evaluator: {

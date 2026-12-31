@@ -16,14 +16,15 @@ vi.mock('@/core/exerciseContext', async original => ({
   useResolvedScope: () => ({ kind: 'exercise', scope: { status: status.current } }),
 }))
 
-const show = (path: string, role: StaffSurfaceRole) => render(
+const page = (path: string, role: StaffSurfaceRole) => (
   <MemoryRouter initialEntries={[path]}>
     <StaffNavigationProvider registry={STAFF_ROUTE_REGISTRY} role={role}>
       <ThemeProvider theme={cobraTheme}><StaffWelcomeCard /></ThemeProvider>
       <div role="main" />
     </StaffNavigationProvider>
-  </MemoryRouter>,
+  </MemoryRouter>
 )
+const show = (path: string, role: StaffSurfaceRole) => render(page(path, role))
 const card = () => screen.queryByTestId('staff-welcome-card')
 
 afterEach(() => {
@@ -62,6 +63,13 @@ describe('StaffWelcomeCard', () => {
     expect(card()).toBeNull()
 
     act(showTipsAgain)
+    expect(card()).toBeInTheDocument()
+  })
+
+  it('stays put when the exercise starts, so nothing moves under the controller\'s pointer', () => {
+    const { rerender } = show('/staff/console', 'controller')
+    status.current = 'live'
+    rerender(page('/staff/console', 'controller'))
     expect(card()).toBeInTheDocument()
   })
 

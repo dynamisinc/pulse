@@ -28,6 +28,9 @@ import { listPosts } from '@/features/social'
 import { postStore } from '@/features/social/services/postStore'
 import { reviewStore } from '../services/reviewStore'
 import { staffFocusOutline } from '@/theme/focusRing'
+import { MemoryRouter } from 'react-router-dom'
+import userEvent from '@testing-library/user-event'
+import { StaffNavigationProvider } from '@/features/app-shell'
 import { ReviewQueue, type ReviewQueueEditSlotProps } from './ReviewQueue'
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
@@ -120,6 +123,30 @@ describe('ReviewQueue — card context + actions', () => {
 })
 
 describe('ReviewQueue — keyboard actions', () => {
+  it('leaves every draft alone while its help is open, and Space opens the help', async () => {
+    const user = userEvent.setup()
+    await renderQueue(
+      <MemoryRouter>
+        <StaffNavigationProvider registry={[]} role="controller"><ReviewQueue /></StaffNavigationProvider>
+      </MemoryRouter>,
+    )
+    const dispositions = () => [...document.querySelectorAll('[data-draft-id]')]
+      .map(card => card.getAttribute('data-disposition'))
+    const before = dispositions()
+    const posts = postStore.getPosts().length
+
+    screen.getByRole('button', { name: 'Help: Review queue' }).focus()
+    await user.keyboard(' ')
+    const help = await screen.findByRole('dialog', { name: 'Review queue' })
+    expect(help.contains(document.activeElement)).toBe(true)
+    for (const key of ['a', 'v', 'r', 'b', ' ']) fireEvent.keyDown(help, { key })
+
+    expect(dispositions()).toEqual(before)
+    expect(postStore.getPosts()).toHaveLength(posts)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('approves the focused burst with A, publishing it to the live feed', async () => {
     await renderQueue(<ReviewQueue />)
     const queue = screen.getByTestId('review-queue')

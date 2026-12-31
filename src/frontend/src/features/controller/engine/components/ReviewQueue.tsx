@@ -228,6 +228,8 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (editingItem) return
+      // Keys from a layer opened here (the help panel) bubble through React, though it is elsewhere on the page.
+      if (!event.currentTarget.contains(event.target as Node)) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       if (event.key === 'ArrowDown') {
@@ -243,6 +245,8 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
 
       if (!canControl) return
       const key = event.key.toLowerCase()
+      // Space on a button presses that button.
+      if (key === ' ' && (event.target as Element).closest('button')) return
       if (key === 'b') {
         event.preventDefault()
         runBatchApprove()

@@ -1,6 +1,6 @@
 /** The panel behind a help button (#961, #962). STAFF world only. */
 
-import { useId } from 'react'
+import { useId, type KeyboardEvent } from 'react'
 import { Box, Link, Popover, Stack, Typography } from '@mui/material'
 import { ThemeProvider } from '@mui/material/styles'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -37,11 +37,13 @@ export function HelpPanel({ anchor, onClose, title, help, role, opensLeft = fals
         slotProps={{
           paper: {
             role: 'dialog',
-            // The console's own keys (approve, veto) stand aside while it is open (core/a11y/modalPriority).
+            // The console's Ctrl+K stands aside while a modal layer is open (core/a11y/modalPriority).
             'aria-modal': true,
             'aria-labelledby': `${id}-title`,
             'aria-describedby': `${id}-summary`,
             tabIndex: -1,
+            // A portal still bubbles keys to the control that holds the button, where A, V and B act on drafts.
+            onKeyDown: (event: KeyboardEvent) => { if (event.key !== 'Escape') event.stopPropagation() },
             ...staffFocusScopeProps,
             sx: { width: 360, maxWidth: 'calc(100vw - 32px)', p: 2 },
           },

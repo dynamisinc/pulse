@@ -230,8 +230,8 @@ The staff header also shows:
 - **Sign out**.
 
 The first time you sign in as staff, a **welcome card** at the top of your first screen says what your role does
-and links to the screens you need. Select **Got it** to close it. A controller sees it only until the exercise
-starts.
+and links to the screens you need. Select **Got it** to close it. A controller who first
+opens the console after the exercise has started does not get one.
 
 **HELP**, in the strip on the right edge of every staff screen, says what the screen is for, what your role can
 do there, and what its terms mean. It ends with a link to the matching section of this guide. The same mark beside a busy control, such as **PAUSE TIERS** or **Today's word**, explains that control. On the

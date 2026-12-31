@@ -1,10 +1,12 @@
 /**
  * The welcome card on a staff role's own first page (#964): what the role does, and two or three places to
  * go. Shown until it is closed on this browser; "Show tips again" in the account menu brings it back.
- * The controller's card is gone once the exercise starts, when the console needs the room. STAFF world only.
+ * A controller who opens the console once the exercise has started gets no card, as the room is needed. A
+ * card already showing then stays until it is closed: taking it away would move every control under the
+ * pointer. STAFF world only.
  */
 
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -35,7 +37,8 @@ function WelcomeForRole({ registry, role }: StaffNavigationScope) {
 function BeforeStart({ children }: { children: ReactNode }) {
   const resolved = useResolvedScope()
   const status = resolved.kind === 'exercise' ? resolved.scope.status : undefined
-  return status === 'build' || status === 'staged' ? children : null
+  const [beforeStart] = useState(status === 'build' || status === 'staged')
+  return beforeStart ? children : null
 }
 
 function Card({ registry, role, tipId }: StaffNavigationScope & { tipId: string }) {

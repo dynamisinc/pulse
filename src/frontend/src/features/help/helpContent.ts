@@ -230,7 +230,8 @@ export const CONTROL_HELP = {
     summary: 'Three levels of hold, from the lightest to a full stop.',
     details:
       'Pause injects suspends bursts, and you can still fire by hand. Pause engine stops new AI drafts. Players ' +
-      'notice neither. Freeze world stops everything and the scenario clock, and players see a holding page.',
+      'notice neither. Freeze world stops injects, white noise, new AI drafts and the scenario clock, and players ' +
+      'see a holding page. Posting as a persona and approving a draft still publish.',
     terms: ['Inject', 'AI engine', 'Scenario time'],
     guide: 'controller-guide.md#the-three-tiers',
   },
@@ -241,10 +242,6 @@ export const CONTROL_HELP = {
       'Set a target on the track, and the AI engine moves the storyline toward it while the storyline is escalating ' +
       'or at its peak. It does not jump there.',
     terms: ['AI engine'],
-    roleTips: {
-      planner: 'You can see where the storyline is. Only controllers set the target.',
-      evaluator: 'You can see where the storyline is, but not set the target. This console is view only for you.',
-    },
     guide: 'controller-guide.md#steering-a-storyline',
   },
   'day-word': {
