@@ -202,6 +202,10 @@ Backend (`src/Pulse.WebApi.Tests/Features/Evaluation/`):
 - `EvaluatorNoteIsolationSqlTests.TheNotesTable_IsConfinedByTheCentralFilter_AndAnUnsetScopeSeesNone` (B6)
 - `QueryFilterModelTests.EveryExerciseScopedEntity_HasAGlobalQueryFilter(EvaluatorNote)`, `EvaluatorNotesMigrationTests.*`,
   `EvaluatorNotesSqlSchemaTests.*` (schema)
+- `ExerciseRowSetTests.EveryTableOfAnExercise_IsEitherCopiedWithIt_OrLeftBehindOnPurpose` (a copied exercise leaves its
+  notes behind, as a record of one run, #1140)
+- `ExerciseDeleteEndpointTests.Delete_AnExerciseThatNeverRan_RemovesEverythingInIt_AndNothingOfAnother` (notes written
+  in build go with the deleted exercise despite the Restrict key; another exercise's stay, #1137)
 - `EvaluatorNoteLeakageSqlTests.NoParticipantFeedThreadOrEndpoint_ShowsAnythingOfANote` (B7)
 - `EvaluatorNoteLeakageSqlTests.SavingANote_SendsNoSignalRMessage_WritesNoTelemetry_AndPostRemovedIsUnchanged` (B7)
 - `EvaluatorNoteLeakageSqlTests.TheTimeline_ShowsNoNoteToAController_AndRefusesAParticipant` (B7; also the planner's 403)
