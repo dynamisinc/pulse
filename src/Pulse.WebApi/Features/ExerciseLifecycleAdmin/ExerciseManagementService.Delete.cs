@@ -64,20 +64,18 @@ public sealed partial class ExerciseManagementService
                 return ExerciseManagementResult.Forbidden();
             }
 
+            // A session that has switched exercise can hold another role by now; the caller then starts over.
             // org-scope-exempt(OwnSession): the caller's own session row, by the id the accessor authenticated.
             var session = await _dbContext.Sessions.AsNoTracking()
                 .FirstOrDefaultAsync(row => row.Id == caller.SessionId, cancellationToken);
-            if (session is null || !session.IsLive(DateTimeOffset.UtcNow))
+            if (session is null || !session.IsLive(DateTimeOffset.UtcNow) || session.Role != caller.Role)
             {
                 return ExerciseManagementResult.Unauthenticated();
             }
 
             // Then the exercise's row, so a rename, a stage or a start is decided the same way. Matches nothing for a
             // foreign or missing id, which the read below answers with 404.
-            await _dbContext.Exercises
-                .InOrganization(caller.OrganizationId)
-                .Where(row => row.Id == exerciseId)
-                .ExecuteUpdateAsync(row => row.SetProperty(e => e.Status, e => e.Status), cancellationToken);
+            await ExerciseRowLock.LockAsync(_dbContext, exerciseId, caller.OrganizationId, cancellationToken);
 
             // Authorize the id BEFORE looking at the body, so a foreign id answers 404 whatever the body says.
             exercise = await FindInCallersOrganizationAsync(caller, exerciseId, tracked: false, cancellationToken);
@@ -137,7 +135,7 @@ public sealed partial class ExerciseManagementService
             await transaction.CommitAsync(cancellationToken);
         }
 
-        // Setting up the AI engine can start a clock while still in build.
+        // The engine's clock at once; the clean-up stops its loop.
         _clock?.Clear(exercise.Id);
         _deletedExercises?.Wake();
 

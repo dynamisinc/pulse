@@ -391,6 +391,12 @@ public sealed partial class EnrollmentService
             return stalePerson;
         }
 
+        // The exercise may have been deleted since the read above (#581).
+        if (!await ExerciseRowLock.LockAsync(_dbContext, exercise.Id, exercise.OrganizationId, cancellationToken))
+        {
+            return EnrollmentResult.NotFound();
+        }
+
         if (await LockCallerPlannerAsync(caller, exercise.Id, cancellationToken) is { } staleCaller)
         {
             return staleCaller;

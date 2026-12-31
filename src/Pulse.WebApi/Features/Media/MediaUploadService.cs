@@ -911,8 +911,7 @@ public sealed partial class MediaUploadService
 
         // The exercise can be deleted while a file streams in (#581), and no foreign key stops the row. A delete that
         // commits after this read finds the row and the file itself; one that committed before it is seen here.
-        // org-scope-exempt(ResolvedScope): the same server-resolved scope as above; existence only.
-        if (!await _dbContext.Exercises.AnyAsync(exercise => exercise.Id == exerciseId, CancellationToken.None))
+        if (await ExerciseIsGoneAsync(exerciseId))
         {
             _dbContext.MediaAssets.Remove(asset);
             await _dbContext.SaveChangesAsync(CancellationToken.None);
@@ -920,6 +919,23 @@ public sealed partial class MediaUploadService
         }
 
         return asset;
+    }
+
+    /// <summary>Whether the exercise is certainly gone. A read that fails says no: the row is saved, so its file must stay.</summary>
+    private async Task<bool> ExerciseIsGoneAsync(Guid exerciseId)
+    {
+        try
+        {
+            // org-scope-exempt(ResolvedScope): the server-resolved scope the upload was saved under; existence only.
+            return !await _dbContext.Exercises.AnyAsync(exercise => exercise.Id == exerciseId, CancellationToken.None);
+        }
+#pragma warning disable CA1031 // The upload has succeeded. If the exercise is gone after all, its clean-up removes the file.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            LogExerciseCheckFailed(exception, exerciseId);
+            return false;
+        }
     }
 
     /// <summary>
@@ -1091,6 +1107,12 @@ public sealed partial class MediaUploadService
         Level = LogLevel.Warning,
         Message = "Blob {BlobName} of a rolled-back media import in exercise {ExerciseId} could not be deleted; it is orphaned in storage.")]
     private partial void LogImportBlobNotDeleted(Exception exception, string blobName, Guid exerciseId);
+
+    [LoggerMessage(
+        EventId = 6,
+        Level = LogLevel.Warning,
+        Message = "Could not check that exercise {ExerciseId} still exists after an upload; the upload is kept.")]
+    private partial void LogExerciseCheckFailed(Exception exception, Guid exerciseId);
 
     /// <summary>Which route an upload came in on — and so which kinds it accepts.</summary>
     private enum UploadRoute

@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.BackgroundWork;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.EngineRuntime.Scenario;
 using Pulse.WebApi.Features.Media;
 
 /// <summary>Wakes the <see cref="DeletedExerciseCleaner"/> after a delete commits.</summary>
@@ -71,7 +73,6 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
-        var store = scope.ServiceProvider.GetService<IMediaStore>();
         var now = _timeProvider.GetUtcNow();
 
         var due = await dbContext.DeletedExercises.AsNoTracking()
@@ -81,14 +82,17 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
 
         foreach (var row in due)
         {
-            var mine = dbContext.DeletedExercises.Where(deleted => deleted.Id == row.Id);
+            // Only while the row is as it was read: another run may have moved it on since.
+            var mine = dbContext.DeletedExercises.Where(deleted => deleted.Id == row.Id && deleted.NextRunAt == row.NextRunAt);
             try
             {
-                await CleanAsync(dbContext, store, row, cancellationToken).ConfigureAwait(false);
+                await CleanAsync(scope.ServiceProvider, dbContext, row, cancellationToken).ConfigureAwait(false);
                 if (row.CleanedAt is null)
                 {
+                    // From now, not from when this run began: the wait is for uploads that were still coming in.
+                    var cleanedAt = _timeProvider.GetUtcNow();
                     await mine.ExecuteUpdateAsync(
-                        set => set.SetProperty(d => d.CleanedAt, now).SetProperty(d => d.NextRunAt, now + SettleTime),
+                        set => set.SetProperty(d => d.CleanedAt, cleanedAt).SetProperty(d => d.NextRunAt, cleanedAt + SettleTime),
                         cancellationToken).ConfigureAwait(false);
                 }
                 else
@@ -105,7 +109,7 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
 #pragma warning restore CA1031
             {
                 LogCleanUpFailed(exception, row.Id);
-                var retryAt = now + TimeSpan.FromTicks(
+                var retryAt = _timeProvider.GetUtcNow() + TimeSpan.FromTicks(
                     Math.Clamp((now - row.DeletedAt).Ticks, RetryAfter.Ticks, MaxRetryAfter.Ticks));
                 await mine.ExecuteUpdateAsync(set => set.SetProperty(d => d.NextRunAt, retryAt), cancellationToken)
                     .ConfigureAwait(false);
@@ -160,7 +164,7 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
     }
 
     private static async Task CleanAsync(
-        PulseDbContext dbContext, IMediaStore? store, DeletedExercise deleted, CancellationToken cancellationToken)
+        IServiceProvider services, PulseDbContext dbContext, DeletedExercise deleted, CancellationToken cancellationToken)
     {
         var exerciseId = deleted.Id;
 
@@ -171,10 +175,19 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
             throw new InvalidOperationException("The exercise still exists, so nothing of it is cleaned up.");
         }
 
+        // Setting up the AI engine starts a loop, and its clock, while the exercise is still in build. A tick under way during
+        // the first run can start the clock again and write a row; the second run clears those too.
+        if (services.GetService<ScenarioLoopStarter>() is { } loops)
+        {
+            await loops.StopAsync(exerciseId, cancellationToken).ConfigureAwait(false);
+        }
+
+        (services.GetService<IExerciseClock>() as IExerciseClockPersistence)?.Clear(exerciseId);
+
         // Rows before files: a row left without its file would be a broken picture, a file without a row is only storage.
         await ExerciseRowSet.DeleteAllAsync(dbContext, exerciseId, cancellationToken).ConfigureAwait(false);
 
-        if (store is IExerciseMediaEraser eraser)
+        if (services.GetService<IMediaStore>() is IExerciseMediaEraser eraser)
         {
             await eraser.EraseExerciseAsync(exerciseId, cancellationToken).ConfigureAwait(false);
         }

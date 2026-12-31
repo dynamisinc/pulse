@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.ExerciseLifecycleAdmin;
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -13,8 +14,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Pulse.Core.Features.Autonomy.Models;
+using Pulse.Core.Features.Autonomy.Services;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Tests.Data;
@@ -198,7 +202,22 @@ public sealed class ExerciseDeleteEndpointTests
         using var response = await DeleteAsync(client, id, world.OwnExercise.Name);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        // Setting up the AI engine leaves a loop and a clock running in build.
+        var loops = factory.Services.GetRequiredService<IReactionLoopRegistry>();
+        loops.Register(new ReactionLoopRegistration
+        {
+            ExerciseId = id,
+            ExerciseBrief = "A flood.",
+            TimeZone = "UTC",
+            TimeZoneInfo = TimeZoneInfo.Utc,
+            ScenarioStart = DateTimeOffset.UtcNow,
+            Autonomy = EngineAutonomyState.Create(id, AutonomyLevel.Suggest),
+            ControllerDeskId = Guid.NewGuid(),
+            PersonasByHandle = new Dictionary<string, EnginePersona>(),
+            Storylines = [],
+        });
         await cleaner.RunDueAsync();
+        loops.Active.Should().NotContain(loop => loop.ExerciseId == id);
         var owed = await OwedAsync(id);
         owed!.CleanedAt.Should().BeNull("storage was down");
         owed.NextRunAt.Should().BeAfter(DateTimeOffset.UtcNow);
@@ -219,7 +238,9 @@ public sealed class ExerciseDeleteEndpointTests
         store.EraseFault = null;
         await MakeDueAsync(id);
         await cleaner.RunDueAsync();
-        (await OwedAsync(id))!.CleanedAt.Should().NotBeNull();
+        owed = await OwedAsync(id);
+        owed!.CleanedAt.Should().NotBeNull();
+        owed.NextRunAt.Should().Be(owed.CleanedAt!.Value + DeletedExerciseCleaner.SettleTime);
         store.Blobs.Keys.Should().Equal(others);
 
         // An upload that was streaming during the delete lands afterwards, file and row.
