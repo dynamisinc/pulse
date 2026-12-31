@@ -148,8 +148,16 @@ BeforeAll {
         }
         # The set-up (checks 13 to 17, #945).
         $fake.Routes['GET /api/weather/zones/staff'] = @{ Status = 200; Body = [ordered]@{ canAuthor = $true; zones = @([ordered]@{ id = 'z1'; slug = 'kestrel-county'; name = 'Kestrel County'; kind = 'county' }) } }
-        $fake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 200; Body = @() }
-        $fake.Routes['GET /api/content-items?status=scheduled&limit=200'] = @{ Status = 200; Body = @() }
+        # The sample storm, loaded after the reset (weather-source 15): the forecast went out at its start, the watch and
+        # the warning wait (+2 h, +3 h). Checks 14 and 15 let it be; check 18 reports it.
+        $stormItem = { param($Ref, $Kind, $Headline, $Status, $At) [ordered]@{ id = "storm-$Ref"; channelId = 'weather'; kind = $Kind; headline = $Headline; status = $Status; externalSource = 'pulse-sample'; externalRef = "scripted-storm/$Ref"; scheduledScenarioTime = $At } }
+        $forecast = & $stormItem 'forecast' 'forecast' 'Forecast for Kestrel County' 'published' $null
+        # The watch 25 and the warning 85 scenario minutes after the fake clock's now (check 18 says when they publish).
+        $watch = & $stormItem 'watch' 'weather_product' 'Severe Thunderstorm Watch' 'scheduled' $now.AddMinutes(25).ToString('o')
+        $warning = & $stormItem 'warning' 'weather_product' 'Severe Thunderstorm Warning' 'scheduled' $now.AddMinutes(85).ToString('o')
+        $forecast['publishedScenarioTime'] = $now.AddMinutes(-95).ToString('o')
+        $fake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 200; Body = @($forecast, $watch, $warning) }
+        $fake.Routes['GET /api/content-items?status=scheduled&limit=200'] = @{ Status = 200; Body = @($watch, $warning) }
         $fake.Routes['GET /api/alerts'] = @{ Status = 200; Body = [ordered]@{ alerts = @() } }
         $fake.Routes['GET /api/outlets/staff?channel=weather'] = @{ Status = 200; Body = @([ordered]@{ id = 'w1'; slug = 'weather-desk'; enabled = $true; pairedPersonaId = 'persona-weather' }) }
         $fake.Routes['GET /api/personas?includeArchived=true'] = @{ Status = 200; Body = @(
@@ -267,11 +275,11 @@ Describe 'Test-DemoReady.ps1' {
     }
 
     Describe 'A demo-ready exercise' {
-        It 'passes every check (1 to 17), each naming its expected value, and returns 0' {
+        It 'passes every check (1 to 18), each naming its expected value, and returns 0' {
             $run = Invoke-Ready
             $run.Code | Should -Be 0
             @($run.Results | Where-Object { $_.status -ne 'PASS' -and $_.check -notin 'Noise posts in the opening feed', 'Auto-confirm' }) | Should -BeNullOrEmpty
-            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17')
+            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18')
             foreach ($result in $run.Results) { $result.detail | Should -Match 'expected' }
             $run.Text | Should -Match 'READY — '
         }
@@ -952,6 +960,157 @@ Describe 'Test-DemoReady.ps1' {
                 $result = Get-Result $run 17 'Starter stories'
                 $result.status | Should -Be 'FAIL'
                 $result.detail | Should -Match 'answered 403'
+            }
+        }
+
+        Context 'Check 18: the sample storm (weather-source 15)' {
+            BeforeEach {
+                $script:StormAt = {
+                    param([int] $Index, [string] $Field)
+                    ([DateTimeOffset] $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body[$Index][$Field]).UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
+                }
+            }
+
+            It 'loaded and on its way: a PASS listing each step, when it published or when it publishes (from check 9''s clock reading)' {
+                $run = Invoke-Ready
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'PASS'
+                $result.detail | Should -BeExactly ("expected the sample storm, for a demo that shows it (forecast, watch +2 h, warning +3 h); got forecast published at scenario time {0} UTC, watch scheduled at scenario time {1} UTC, publishes in 25 scenario min, warning scheduled at scenario time {2} UTC, publishes in 85 scenario min" -f (& $script:StormAt 0 'publishedScenarioTime'), (& $script:StormAt 1 'scheduledScenarioTime'), (& $script:StormAt 2 'scheduledScenarioTime'))
+                @($global:ReadyFake.Calls | Where-Object Path -eq '/api/clock').Count | Should -Be 1 -Because 'check 18 reuses check 9''s reading, with no second request'
+            }
+
+            It 'a step whose time has passed is due now; with no started clock (check 9 FAILs) the times are given with no wait' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                $items[1]['scheduledScenarioTime'] = ([DateTimeOffset]::UtcNow).AddMinutes(-3).ToString('o')
+                (Get-Result (Invoke-Ready) 18 'Sample storm').detail | Should -Match 'watch scheduled at scenario time [0-9: -]+ UTC, due now \(it publishes on the scheduler''s next tick\)'
+                $global:ReadyFake.Routes['GET /api/clock'].Body = [ordered]@{ started = $false; frozen = $false; scenarioTime = $null; serverTime = ([DateTimeOffset]::UtcNow).ToString('o') }
+                $result = Get-Result (Invoke-Ready) 18 'Sample storm'
+                $result.detail | Should -Match 'warning scheduled at scenario time [0-9: -]+ UTC$'
+                $result.detail | Should -Not -Match 'publishes in|due now'
+            }
+
+            It 'the exemptions match the storm''s exact identity: another source or another reference on the weather channel still FAILs 14 and 15' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body += @(
+                    [ordered]@{ id = 'x1'; channelId = 'weather'; kind = 'forecast'; headline = 'Other forecast'; status = 'published'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/other' }
+                )
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body += @(
+                    [ordered]@{ id = 'x2'; channelId = 'weather'; kind = 'weather_product'; headline = 'Other watch'; status = 'scheduled'; externalSource = 'pulse-sample-2'; externalRef = 'scripted-storm/watch'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+                    [ordered]@{ id = 'x3'; channelId = 'news'; kind = 'article'; headline = 'Not weather'; status = 'scheduled'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/watch'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+                )
+                $run = Invoke-Ready
+                $run.Code | Should -Be 1
+                (Get-Result $run 14 'Weather products').status | Should -Be 'FAIL'
+                (Get-Result $run 14 'Weather products').detail | Should -Match "participants can see 1 of 1: weather forecast 'Other forecast'.*the sample storm's 3 item\(s\) are loaded on purpose"
+                (Get-Result $run 15 'Scheduled items').status | Should -Be 'FAIL'
+                (Get-Result $run 15 'Scheduled items').detail | Should -Match "got 2: weather weather_product 'Other watch'.*; news article 'Not weather'.*2 sample storm item\(s\) scheduled on purpose"
+            }
+
+            It 'the storm''s own alert and post (the watch is out) pass check 14; another weather alert or post still FAILs' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                $items[1]['status'] = 'published'; $items[1]['pairedPostId'] = 'post-watch'
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @($items[2])
+                $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts = @([ordered]@{ id = 'a1'; severity = 'advisory'; message = 'Severe Thunderstorm Watch'; sourceChannel = 'weather'; contentId = 'storm-watch' })
+                $feed = $global:ReadyFake.Routes['GET /api/feed'].Body
+                $feed[2]['authorPersonaId'] = 'persona-weather'; $feed[2]['id'] = 'post-watch'
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                (Get-Result $run 14 'Weather alerts').status | Should -Be 'PASS'
+                (Get-Result $run 14 'Weather alerts').detail | Should -Match "got none \(the sample storm's own 1 alert\(s\) are up on purpose: check 18\)"
+                (Get-Result $run 14 'Weather posts').status | Should -Be 'PASS'
+                (Get-Result $run 14 'Weather posts').detail | Should -Match "got none \(the sample storm's own 1 post\(s\) are on purpose: check 18\)"
+
+                $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts += [ordered]@{ id = 'a2'; severity = 'warning'; message = 'Test alert'; sourceChannel = 'weather'; contentId = 'other-item' }
+                $feed[1]['authorPersonaId'] = 'persona-weather'
+                $run = Invoke-Ready
+                $run.Code | Should -Be 1
+                (Get-Result $run 14 'Weather alerts').status | Should -Be 'FAIL'
+                (Get-Result $run 14 'Weather alerts').detail | Should -Match "participants see 'Test alert' \(weather\)"
+                (Get-Result $run 14 'Weather alerts').detail | Should -Not -Match 'Severe Thunderstorm Watch'
+                (Get-Result $run 14 'Weather posts').status | Should -Be 'FAIL'
+                (Get-Result $run 14 'Weather posts').detail | Should -Match 'got 1,'
+            }
+
+            It 'an alert naming a storm item is NOT exempt when the weather list cannot be read (no identity to match)' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 500; Body = $null }
+                $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts = @([ordered]@{ id = 'a1'; severity = 'advisory'; message = 'Severe Thunderstorm Watch'; sourceChannel = 'weather'; contentId = 'storm-watch' })
+                (Get-Result (Invoke-Ready) 14 'Weather alerts').status | Should -Be 'FAIL'
+            }
+
+            It 'checks 14 and 15 let a loaded storm be, and say it is check 18''s' {
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                (Get-Result $run 14 'Weather products').status | Should -Be 'PASS' -Because 'the published forecast is the storm''s'
+                (Get-Result $run 14 'Weather products').detail | Should -Match 'got none \(the sample storm''s 3 item\(s\) are loaded on purpose: check 18\)'
+                (Get-Result $run 15 'Scheduled items').status | Should -Be 'PASS'
+                (Get-Result $run 15 'Scheduled items').detail | Should -Match 'got none \(2 sample storm item\(s\) scheduled on purpose: check 18\)'
+            }
+
+            It 'with starter stories scheduled too, check 15 names both' {
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body += [ordered]@{ id = 'f5'; channelId = 'news'; kind = 'article'; headline = 'Library extends weekend hours'; status = 'scheduled'; externalSource = 'pulse-filler-v1'; scheduledScenarioTime = '2027-01-12T19:00:00+00:00' }
+                (Get-Result (Invoke-Ready) 15 'Scheduled items').detail | Should -Match 'got none \(1 Portal starter story is scheduled on purpose: check 17; 2 sample storm item\(s\) scheduled on purpose: check 18\)'
+            }
+
+            It 'none loaded: a WARN, never a FAIL, and the exit code stays 0' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @()
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @()
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got none\. Fine for a demo that does not show it\. To show it, load it after the last reset \(README-seed\.md, The sample storm\)'
+            }
+
+            It 'a draft (the reset''s step 1 unscheduled it): a WARN that says to reset, then load again' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                $items[1]['status'] = 'draft'; $items[1]['scheduledScenarioTime'] = $null
+                $items[2]['status'] = 'draft'; $items[2]['scheduledScenarioTime'] = $null
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @()
+                $run = Invoke-Ready
+                $run.Code | Should -Be 0
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got forecast published at scenario time [0-9: -]+ UTC, watch draft, warning draft\. A draft or retracted item never goes out by itself: .*Run the reset \(it archives the storm and frees it\), then load it again'
+                (Get-Result $run 14 'Weather products').status | Should -Be 'PASS' -Because 'the storm''s drafts are check 18''s, not leftovers'
+            }
+
+            It 'a step missing (the warning''s hour had passed when it was loaded): a WARN naming it' {
+                $route = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200']
+                $route.Body = @($route.Body[0], $route.Body[1])
+                $result = Get-Result (Invoke-Ready) 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'got forecast published at scenario time [0-9: -]+ UTC, watch scheduled at scenario time [0-9: -]+ UTC, publishes in 25 scenario min, warning missing\. A step left out does not come back by itself.*Run the reset, then load it again'
+            }
+
+            It 'a look-alike source is not the storm: check 14 counts it as a leftover, check 18 finds none' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @(
+                    [ordered]@{ id = 'x1'; channelId = 'weather'; kind = 'forecast'; headline = 'Not the storm'; status = 'published'; externalSource = 'PULSE-SAMPLE'; externalRef = 'scripted-storm/forecast' }
+                )
+                $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @()
+                $run = Invoke-Ready
+                $run.Code | Should -Be 1
+                (Get-Result $run 14 'Weather products').status | Should -Be 'FAIL'
+                (Get-Result $run 18 'Sample storm').detail | Should -Match 'got none'
+            }
+
+            It 'a refused list is a WARN for check 18 (check 14 still FAILs on the same read)' {
+                $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 403; Body = $null }
+                $run = Invoke-Ready
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'answered 403, so it could not be seen'
+                (Get-Result $run 14 'Weather products').status | Should -Be 'FAIL'
+            }
+
+            It 'no answer at all (the request throws): still a WARN, never a FAIL' {
+                Mock Invoke-WebRequest {
+                    if ([string] $Uri -like '*/api/content-items?channel=weather*') { throw [System.Net.Http.HttpRequestException]::new('connection reset') }
+                    Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body
+                }
+                $run = Invoke-Ready
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'it could not be read: .*connection reset'
+                @($run.Results | Where-Object { $_.number -eq '18' }).Count | Should -Be 1
             }
         }
 

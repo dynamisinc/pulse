@@ -5,7 +5,7 @@
     Demo pre-flight: a read-only yes/no on whether Pulse UAT is ready for the show (story 26, #544).
 
 .DESCRIPTION
-    Signs in as a staff controller the way Import-Roster.ps1 does, runs seventeen checks, signs out, and prints PASS /
+    Signs in as a staff controller the way Import-Roster.ps1 does, runs eighteen checks, signs out, and prints PASS /
     WARN / FAIL (or SKIP, with the reason) per check, each with the value it expected. It exits 1 on any FAIL and 0
     otherwise. It writes nothing to Pulse: every request is a GET, apart from the sign-in and the sign-out.
 
@@ -82,12 +82,16 @@
              issued without one, and the message says how to add it. The reset does not add zones: which areas
              the demo needs is the customer's set-up;
            - no leftover product (GET /api/content-items?channel=weather): FAIL on a published one, WARN on a draft
-             or a retracted one (a scheduled one is check 15's);
-           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN;
-           - no post by the weather outlet's account in the feed: FAIL.
+             or a retracted one (a scheduled one is check 15's). The sample storm's items (ExternalSource
+             pulse-sample) are loaded on purpose: check 18 reports them, this line lets them be;
+           - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN. (The
+             storm's forecast raises none; its watch does, two scenario hours after its start, so run the last
+             pre-flight before then;)
+           - no post by the weather outlet's account in the feed: FAIL. (The same: only the watch and the warning post.)
      15. Scheduled items (GET /api/content-items?status=scheduled), every channel: FAIL on any, naming each one's
          channel, kind, headline and scheduled scenario time. It would publish itself during the demo. Portal's
          starter stories are scheduled on purpose (an hour apart), so they do not fail it: check 17 counts them.
+         Nor do the sample storm's (check 18).
      16. Customer personas (GET /api/personas?includeArchived=true): the ones staff made in the console
          (createdByStaff), with their handles. Nothing in the data tells a customer's persona from a test one that
          staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
@@ -98,6 +102,12 @@
          draft and retracted (if any). WARN when there are none (fine if they are seeded later: a reset archives them
          and frees them, so Portal set-up seeds a fresh set), when none is published or scheduled, and when any is a
          draft, which never publishes by itself.
+     18. Sample storm (GET /api/content-items?channel=weather; weather-source 15): the storm POST
+         /api/weather/seed-sample-timeline lays out (ExternalSource pulse-sample: the forecast, the watch and the
+         warning), each with its status and scheduled scenario time. A WARN at most, never a FAIL: WARN when none is
+         loaded (fine for a demo that does not show it), when one of the three is missing, and when one is a draft or
+         retracted (a draft never publishes by itself; the reset's step 1 unschedules a storm loaded before it, and
+         its step 3 archives and frees it, so load the storm after the last reset). A read that fails is a WARN too.
      Auto-confirm (listed under check 4): no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the
      server does not apply it, so when the reset runs this pre-flight as its step 6 it passes -AutoConfirmApplied
      and the line is a PASS that names the reset's step 2 as its evidence. Run on its own, the line is a SKIP. A
@@ -197,8 +207,20 @@ $script:WindowMinutes = 720
 # runtime reset. Read up to 7 times, 5 s apart (30 s at most), before the FAIL.
 $script:ClockReads = 7
 $script:ClockReadDelaySeconds = 5
+$script:ClockReading = $null
 # The demo's channels (check 13; Invoke-DemoReset.ps1's $DemoChannels, step 1e, sets the same). Press stays off.
 $script:DemoChannels = 'social', 'news', 'weather', 'portal'
+
+# The weather sample storm (WeatherSampleScript.cs): weather products carrying this ExternalSource, by these references.
+$script:SampleStormSource = 'pulse-sample'
+$script:SampleStormSteps = [ordered]@{ forecast = 'scripted-storm/forecast'; watch = 'scripted-storm/watch'; warning = 'scripted-storm/warning' }
+
+function Test-SampleStormItem {
+    <# The storm's exact identity: a weather item with source pulse-sample and one of its three references (case-sensitive). #>
+    param([AllowNull()] [object] $Item)
+    return $Item -is [System.Collections.IDictionary] -and [string] $Item['channelId'] -ceq 'weather' -and
+        [string] $Item['externalSource'] -ceq $script:SampleStormSource -and [string] $Item['externalRef'] -cin @($script:SampleStormSteps.Values)
+}
 
 # Portal's starter stories (FillerSeedService): news articles carrying this ExternalSource.
 $script:StarterStorySource = 'pulse-filler-v1'
@@ -716,6 +738,8 @@ function Read-ScenarioClock {
         if ($json['started']) {
             $at = ConvertTo-Instant $json['scenarioTime']
             if ($null -eq $at) { return @{ Ok = $false; Failure = 'GET /api/clock says the clock is started but its scenarioTime is not readable' } }
+            # Kept for check 18 (when the storm's watch and warning publish), so it needs no second read.
+            $script:ClockReading = @{ ScenarioTime = $at; Frozen = [bool] $json['frozen']; ReadAt = [DateTimeOffset]::UtcNow }
             return @{ Ok = $true; Started = $true; Frozen = [bool] $json['frozen']; ScenarioTime = $at; Waited = $waited }
         }
         if ($read -ge $Reads) { return @{ Ok = $true; Started = $false; Frozen = $false; ScenarioTime = $null; Waited = $waited } }
@@ -1077,34 +1101,50 @@ function Test-Weather {
     }
 
     $items = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=weather&limit=200' -Token $Token
+    # The storm's own alerts (by contentId) and the weather desk's posts for it (by pairedPostId) are loaded on purpose too.
+    $stormIds = @(); $stormPostIds = @()
+    if ($items.Status -eq 200) {
+        $stormRows = @(Get-JsonList $items.Json | Where-Object { Test-SampleStormItem $_ })
+        $stormIds = @($stormRows | ForEach-Object { [string] $_['id'] } | Where-Object { $_ })
+        $stormPostIds = @($stormRows | ForEach-Object { [string] $_['pairedPostId'] } | Where-Object { $_ })
+    }
     if ($items.Status -ne 200) { Add-ReadyResult 14 'Weather products' FAIL "expected none left over; GET /api/content-items?channel=weather answered $($items.Status)" }
     else {
-        # Scheduled ones are check 15's.
-        $left = @(Get-JsonList $items.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['status'] -ne 'scheduled' })
+        # Scheduled ones are check 15's; the sample storm's (its exact identity) are check 18's.
+        $products = @(Get-JsonList $items.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+        $storm = @($products | Where-Object { Test-SampleStormItem $_ })
+        $left = @($products | Where-Object { $_['status'] -ne 'scheduled' -and -not (Test-SampleStormItem $_) })
         $live = @($left | Where-Object { $_['status'] -eq 'published' })
         $list = ($left | ForEach-Object { "$(Format-ContentItem $_) ($(Get-PrintableText $_['status'] -Max 20))" }) -join '; '
-        if (-not $left.Count) { Add-ReadyResult 14 'Weather products' PASS 'expected none left over; got none' }
-        elseif ($live.Count) { Add-ReadyResult 14 'Weather products' FAIL "expected none left over; participants can see $($live.Count) of $($left.Count): $list. Run Clear-DemoContent.ps1, or retract it in the console" }
-        else { Add-ReadyResult 14 'Weather products' WARN "expected none left over; got $($left.Count) not published: $list. Fine if prepared for this demo; the next reset archives them" }
+        $aside = if ($storm.Count) { " (the sample storm's $($storm.Count) item(s) are loaded on purpose: check 18)" } else { '' }
+        if (-not $left.Count) { Add-ReadyResult 14 'Weather products' PASS "expected none left over; got none$aside" }
+        elseif ($live.Count) { Add-ReadyResult 14 'Weather products' FAIL "expected none left over; participants can see $($live.Count) of $($left.Count): $list. Run Clear-DemoContent.ps1, or retract it in the console$aside" }
+        else { Add-ReadyResult 14 'Weather products' WARN "expected none left over; got $($left.Count) not published: $list. Fine if prepared for this demo; the next reset archives them$aside" }
     }
 
     $alerts = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/alerts' -Token $Token
     if ($alerts.Status -ne 200 -or $alerts.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; GET /api/alerts answered $($alerts.Status)" }
     else {
-        $active = @(Get-JsonList $alerts.Json['alerts'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+        $all = @(Get-JsonList $alerts.Json['alerts'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+        $stormAlerts = @($all | Where-Object { $_['contentId'] -and [string] $_['contentId'] -in $stormIds })
+        $active = @($all | Where-Object { -not ($_['contentId'] -and [string] $_['contentId'] -in $stormIds) })
+        $alertAside = if ($stormAlerts.Count) { " (the sample storm's own $($stormAlerts.Count) alert(s) are up on purpose: check 18)" } else { '' }
         $list = ($active | ForEach-Object { "'$(Get-PrintableText $_['message'] -Max 80)' ($(if ($_['sourceChannel']) { Get-PrintableText $_['sourceChannel'] -Max 20 } else { 'raised by hand' }))" }) -join '; '
-        if (-not $active.Count) { Add-ReadyResult 14 'Weather alerts' PASS 'expected no active alert; got none' }
-        elseif (@($active | Where-Object { $_['sourceChannel'] -eq 'weather' }).Count) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; participants see $list. Run Clear-DemoContent.ps1, or clear it in the console" }
-        else { Add-ReadyResult 14 'Weather alerts' WARN "expected no active alert; none is from Weather, but participants see $list. The reset does not clear these: clear it in the console if it is left over" }
+        if (-not $active.Count) { Add-ReadyResult 14 'Weather alerts' PASS "expected no active alert; got none$alertAside" }
+        elseif (@($active | Where-Object { $_['sourceChannel'] -eq 'weather' }).Count) { Add-ReadyResult 14 'Weather alerts' FAIL "expected no active alert; participants see $list. Run Clear-DemoContent.ps1, or clear it in the console$alertAside" }
+        else { Add-ReadyResult 14 'Weather alerts' WARN "expected no active alert; none is from Weather, but participants see $list. The reset does not clear these: clear it in the console if it is left over$alertAside" }
     }
 
     if ($null -eq $Feed) { Add-ReadyResult 14 'Weather posts' FAIL 'expected no post by the weather outlet in the feed; the feed could not be read (GET /api/feed, above)'; return }
     $outlets = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/outlets/staff?channel=weather' -Token $Token
     if ($outlets.Status -ne 200) { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; GET /api/outlets/staff?channel=weather answered $($outlets.Status)"; return }
     $authors = @(Get-JsonList $outlets.Json | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['pairedPersonaId'] } | ForEach-Object { [string] $_['pairedPersonaId'] })
-    $posts = @($Feed | Where-Object { [string] $_['authorPersonaId'] -in $authors })
-    if (-not $posts.Count) { Add-ReadyResult 14 'Weather posts' PASS 'expected no post by the weather outlet in the feed; got none' }
-    else { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; got $($posts.Count), the newest '$(Get-PrintableText $posts[0]['text'] -Max 80)'. Run Clear-DemoContent.ps1" }
+    $byOutlet = @($Feed | Where-Object { [string] $_['authorPersonaId'] -in $authors })
+    $stormPosts = @($byOutlet | Where-Object { [string] $_['id'] -in $stormPostIds })
+    $posts = @($byOutlet | Where-Object { [string] $_['id'] -notin $stormPostIds })
+    $postAside = if ($stormPosts.Count) { " (the sample storm's own $($stormPosts.Count) post(s) are on purpose: check 18)" } else { '' }
+    if (-not $posts.Count) { Add-ReadyResult 14 'Weather posts' PASS "expected no post by the weather outlet in the feed; got none$postAside" }
+    else { Add-ReadyResult 14 'Weather posts' FAIL "expected no post by the weather outlet in the feed; got $($posts.Count), the newest '$(Get-PrintableText $posts[0]['text'] -Max 80)'. Run Clear-DemoContent.ps1$postAside" }
 }
 
 function Test-ScheduledItems {
@@ -1114,9 +1154,15 @@ function Test-ScheduledItems {
     if ($r.Status -ne 200) { Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; GET /api/content-items?status=scheduled answered $($r.Status)"; return }
     $all = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
     # Portal's starter stories are scheduled on purpose (an hour apart): check 17 reports them, this check lets them be.
+    # So is the sample storm (its watch and warning, two and three scenario hours after its start): check 18 reports it.
     $starter = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
-    $items = @($all | Where-Object { [string] $_['externalSource'] -cne $script:StarterStorySource })
-    $aside = if ($starter.Count) { " ($($starter.Count) Portal starter $(if ($starter.Count -eq 1) { 'story is' } else { 'stories are' }) scheduled on purpose: check 17)" } else { '' }
+    $storm = @($all | Where-Object { Test-SampleStormItem $_ })
+    $items = @($all | Where-Object { [string] $_['externalSource'] -cne $script:StarterStorySource -and -not (Test-SampleStormItem $_) })
+    $asides = @(
+        if ($starter.Count) { "$($starter.Count) Portal starter $(if ($starter.Count -eq 1) { 'story is' } else { 'stories are' }) scheduled on purpose: check 17" }
+        if ($storm.Count) { "$($storm.Count) sample storm item(s) scheduled on purpose: check 18" }
+    )
+    $aside = if ($asides.Count) { " ($($asides -join '; '))" } else { '' }
     if (-not $items.Count) { Add-ReadyResult 15 'Scheduled items' PASS "expected none on any channel; got none$aside"; return }
     $list = ($items | ForEach-Object {
             $at = ConvertTo-Instant $_['scheduledScenarioTime']
@@ -1150,6 +1196,49 @@ function Test-StarterStories {
     if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Add starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
     elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Add starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
     else { Add-ReadyResult 17 'Starter stories' PASS $got }
+}
+
+function Test-SampleStorm {
+    <#
+        Check 18 (weather-source 15): the sample storm (POST /api/weather/seed-sample-timeline), if loaded. A WARN at most:
+        a demo may not show it. Its times are relative to the start it was loaded with (the scenario clock's now, unless a
+        start was given): the forecast at the start, the watch two scenario hours later, the warning three.
+    #>
+    param([string] $BaseUrl, [string] $Token)
+    $expected = 'expected the sample storm, for a demo that shows it (forecast, watch +2 h, warning +3 h)'
+    # Never a FAIL, so a request that throws (no answer) is caught here, not by Invoke-ReadyStep.
+    try { $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=weather&limit=200' -Token $Token }
+    catch { Add-ReadyResult 18 'Sample storm' WARN "$expected; it could not be read: $(Get-PrintableText $_.Exception.Message -Max 200)"; return }
+    if ($r.Status -ne 200) { Add-ReadyResult 18 'Sample storm' WARN "$expected; GET /api/content-items?channel=weather answered $($r.Status), so it could not be seen"; return }
+    $storm = @(Get-JsonList $r.Json | Where-Object { Test-SampleStormItem $_ })
+    if (-not $storm.Count) { Add-ReadyResult 18 'Sample storm' WARN "$expected; got none. Fine for a demo that does not show it. To show it, load it after the last reset (README-seed.md, The sample storm)"; return }
+    # When the scheduled ones publish: check 9's reading of the scenario clock, carried forward by the time since (a
+    # frozen clock stands still). None when check 9 found no started clock: the times are then given without a wait.
+    $now = $null
+    if ($script:ClockReading) {
+        $now = $script:ClockReading.ScenarioTime
+        if (-not $script:ClockReading.Frozen) { $now += [DateTimeOffset]::UtcNow - $script:ClockReading.ReadAt }
+    }
+    $missing = [System.Collections.Generic.List[string]]::new()
+    $held = [System.Collections.Generic.List[string]]::new()
+    $parts = foreach ($step in $script:SampleStormSteps.Keys) {
+        $item = @($storm | Where-Object { [string] $_['externalRef'] -ceq $script:SampleStormSteps[$step] }) | Select-Object -First 1
+        if (-not $item) { $missing.Add($step); "$step missing"; continue }
+        $status = Get-PrintableText $item['status'] -Max 20
+        if ($status -in 'draft', 'retracted') { $held.Add("$step $status") }
+        $at = ConvertTo-Instant $item['scheduledScenarioTime']
+        $published = ConvertTo-Instant $item['publishedScenarioTime']
+        if ($status -eq 'scheduled' -and $at) {
+            $when = if (-not $now) { '' } elseif ($at -le $now) { ', due now (it publishes on the scheduler''s next tick)' } else { ", publishes in $([int] [math]::Round(($at - $now).TotalMinutes)) scenario min" }
+            "$step scheduled at scenario time $($at.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC$when"
+        }
+        elseif ($status -eq 'published' -and $published) { "$step published at scenario time $($published.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)) UTC" }
+        else { "$step $status" }
+    }
+    $got = "$expected; got $($parts -join ', ')"
+    if ($held.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A draft or retracted item never goes out by itself: the reset's step 1 unschedules a storm loaded before it. Run the reset (it archives the storm and frees it), then load it again" }
+    elseif ($missing.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A step left out does not come back by itself; the load's answer said why (the warning is left out once its hour has passed). Run the reset, then load it again with a start that leaves the whole storm ahead" }
+    else { Add-ReadyResult 18 'Sample storm' PASS $got }
 }
 
 function Test-CustomerPersonas {
@@ -1245,6 +1334,7 @@ function Invoke-DemoReadyCheck {
     )
     $ProgressPreference = 'SilentlyContinue'
     $script:ReadyResults = [System.Collections.Generic.List[object]]::new()
+    $script:ClockReading = $null
     $script:PackError = $null
     try { $resolved = Resolve-ApiHost -ApiHost $ApiHost }
     catch { Write-Host $_.Exception.Message -ForegroundColor Red; return 1 }
@@ -1301,6 +1391,7 @@ function Invoke-DemoReadyCheck {
             # With -SkipNews the starter stories still show on Portal while News is on; unread channels run the check too.
             if ($SkipNews -and $null -ne $channelsOn -and 'news' -notin @($channelsOn)) { Add-ReadyResult 17 'Starter stories' SKIP 'expected the Portal starter stories; not checked (-SkipNews, and News is off: they are news articles, and Portal shows its Top Stories only while News is on)' }
             else { Invoke-ReadyStep 17 'Starter stories' { Test-StarterStories -BaseUrl $baseUrl -Token $token } }
+            Invoke-ReadyStep 18 'Sample storm' { Test-SampleStorm -BaseUrl $baseUrl -Token $token }
             if ($AutoConfirmApplied) { Add-ReadyResult 4 'Auto-confirm' PASS 'expected on, so an official post calms the crowd; got on: Invoke-DemoReset.ps1''s step 2 saw the server apply it in this run (no route reports it, so a later pre-flight on its own shows SKIP). A restart or a deploy turns it off: then run the reset again' }
             else { Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again' }
         }

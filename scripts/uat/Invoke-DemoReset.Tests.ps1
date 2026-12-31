@@ -720,6 +720,17 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.LogText | Should -Match 'NEXT: Portal is on'
         }
 
+        It 'a reset that passes ends with the sample storm''s NEXT line too, with or without -SkipNews (step 3 frees the storm either way)' {
+            foreach ($extra in @{}, @{ SkipNews = $true }) {
+                $run = Invoke-Reset -Extra $extra
+                $run.Code | Should -Be 0
+                $run.Text | Should -Match '(?s)NEXT: Portal is on.*NEXT: the weather sample storm, if this demo shows it\. Step 1 unscheduled any loaded storm and step 3 archived and freed it, so load it after this reset'
+                $run.Text | Should -Match 'so load it after this reset with Add-SampleStorm\.ps1: -WarningInMinutes N puts the warning N minutes from the load \(the forecast and the watch, whose times have passed, go out at once, and the watch raises its advisory alert\); -WhatIf shows each time first'
+                $run.Text | Should -Match 'Then run Test-DemoReady\.ps1 again: check 18 lists when the watch and the warning publish \(it warns until the storm is loaded\), and checks 14 and 15 let the storm''s own items, alerts and post through\.'
+                $run.Text | Should -Not -Match 'check 14 fails' -Because 'the storm''s own alert is exempt from check 14'
+            }
+        }
+
         It '-SkipNews: the NEXT line says the news and the starter stories were kept, scheduled ones are drafts now, and how to get a fresh set' {
             $run = Invoke-Reset -Extra @{ SkipNews = $true }
             $run.Code | Should -Be 0
@@ -733,10 +744,12 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.Code | Should -Be 0
             $run.Text | Should -Match 'WHATIF DONE'
             $run.Text | Should -Not -Match 'NEXT: Portal'
+            $run.Text | Should -Not -Match 'NEXT: the weather sample storm'
             $global:ResetFake.Codes['Seed-DemoNews.ps1'] = 1
             $run = Invoke-Reset
             $run.Code | Should -Be 1
             $run.Text | Should -Not -Match 'NEXT: Portal'
+            $run.Text | Should -Not -Match 'NEXT: the weather sample storm'
         }
 
         It 'a planner who <What> stops the run at 1e, before anything is cleared, and says what to do' -ForEach @(
