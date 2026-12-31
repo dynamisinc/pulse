@@ -12,8 +12,8 @@ depend on Cadence. Running it: [Signing in with a work account](../../OPERATE.md
 ## Acceptance Criteria
 - [x] **Off by default.** Without settings no button shows and every route refuses. Wrong settings keep it off with an error
   in the log, and the rest of Pulse runs.
-- [x] **Existing staff only.** The work account's email must belong to a staff person who is enabled in Pulse. Nobody is
-  created, and the role is the one held in Pulse.
+- [x] **The role is the one held in Pulse.** The work account's email must belong to a person who is enabled in Pulse.
+  Somebody new gets no access either: see [33](33-waiting-for-access.md).
 - [x] **Trusted organizations only.** Microsoft accounts count when their tenant is listed and their email domain is listed for
   that tenant. Guests, personal accounts and public email domains are refused.
 - [x] **No takeover by email.** After the first sign-in the person is recognized by the provider's permanent id. A second work

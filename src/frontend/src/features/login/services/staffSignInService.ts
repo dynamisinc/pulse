@@ -121,6 +121,7 @@ export function isStaffOrgChoiceResponse(
 export interface StaffSignInErrorInit {
   readonly status?: number
   readonly serverMessage?: string
+  readonly code?: string
   /** True when the request got no answer (network failure or timeout), not a bad body. */
   readonly unreachable?: boolean
   readonly cause?: unknown
@@ -129,6 +130,8 @@ export interface StaffSignInErrorInit {
 export class StaffSignInError extends Error {
   readonly status?: number
   readonly serverMessage?: string
+  /** The server's machine-readable reason, where it gives one. */
+  readonly code?: string
   readonly unreachable: boolean
 
   constructor(message: string, init: StaffSignInErrorInit = {}) {
@@ -136,6 +139,7 @@ export class StaffSignInError extends Error {
     this.name = 'StaffSignInError'
     this.status = init.status
     this.serverMessage = init.serverMessage
+    this.code = init.code
     this.unreachable = init.unreachable ?? false
     if (init.cause !== undefined) {
       this.cause = init.cause
@@ -172,6 +176,13 @@ function extractServerMessage(data: unknown): string | undefined {
   return undefined
 }
 
+function extractCode(data: unknown): string | undefined {
+  const code = typeof data === 'object' && data !== null
+    ? (data as Record<string, unknown>).code
+    : undefined
+  return typeof code === 'string' ? code : undefined
+}
+
 /** Translates any thrown transport failure into a `StaffSignInError`. Never echoes `secret`. */
 export function toStaffSignInError(error: unknown, fallbackMessage: string): StaffSignInError {
   if (error instanceof StaffSignInError) {
@@ -183,6 +194,7 @@ export function toStaffSignInError(error: unknown, fallbackMessage: string): Sta
     return new StaffSignInError(error.message, {
       status: error.response?.status,
       serverMessage: extractServerMessage(error.response?.data),
+      code: extractCode(error.response?.data),
       unreachable: error.response === undefined,
     })
   }

@@ -15,7 +15,9 @@ import { ThemeProvider } from '@mui/material/styles'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleCheck, faCircleNotch, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import {
+  faCircleCheck, faCircleNotch, faClock, faTriangleExclamation,
+} from '@fortawesome/free-solid-svg-icons'
 import { CobraPrimaryButton } from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { STAFF_LOGIN_PATH, STAFF_WORK_ACCOUNT_PATH } from '@/features/app-shell/constants'
@@ -55,12 +57,20 @@ interface Problem {
   readonly message: string
   /** Trying the same ticket again may work. */
   readonly canRetry: boolean
+  /** Nothing went wrong: an administrator has to give them a role first. */
+  readonly isWaiting?: boolean
 }
 
 function problemOf(error: unknown): Problem {
   if (error instanceof StaffSignInError) {
     if (error.status === 401 || error.status === 400) return { message: EXPIRED, canRetry: false }
-    if (error.status === 403) return { message: error.serverMessage ?? FAILED, canRetry: false }
+    if (error.status === 403) {
+      return {
+        message: error.serverMessage ?? FAILED,
+        canRetry: false,
+        isWaiting: error.code === 'waiting-for-access',
+      }
+    }
     if (error.status === 429) {
       return {
         message: 'Too many sign-in attempts from here. Wait a minute, then try again.',
@@ -194,6 +204,25 @@ function WorkAccountBody() {
           {submitting ? <Message waiting>Signing you in…</Message> : null}
           {problem ? <Message>{problem.message}</Message> : null}
         </OrganizationChoice>
+      </>
+    )
+  }
+
+  if (problem?.isWaiting) {
+    return (
+      <>
+        <Typography variant="h5" component="h1" tabIndex={-1} ref={headingRef}>
+          Your account is waiting for access
+        </Typography>
+        <Stack direction="row" role="status" sx={{ alignItems: 'flex-start', gap: 1 }}>
+          <Box component="span" sx={{ mt: '2px' }}>
+            <FontAwesomeIcon icon={faClock} aria-hidden />
+          </Box>
+          <Typography variant="body1">
+            {problem.message} Sign in again once they have.
+          </Typography>
+        </Stack>
+        <BackToSignIn to={loginPath} />
       </>
     )
   }

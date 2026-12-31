@@ -412,8 +412,12 @@ and changes nothing.
 Staff can sign in with the account their employer gives them, next to email and password. It is off until an environment has
 the settings below. It works without Cadence, which has the same feature with its own copy of the code.
 
-- **Who gets in:** a person who is already enabled staff in Pulse under the same email address. No account is ever created, and
-  the role is the one they hold in Pulse. Nothing about roles or groups is read from the work account.
+- **Who gets in:** a person who is already enabled staff in Pulse under the same email address, with
+  the role they hold there. Nothing about roles or groups is read from the work account.
+- **Somebody new** from a listed organization gets no access, but is listed on the People page as **Waiting for access** until an
+  administrator gives them a role. They wait in the organization that has an administrator in the same email domain. If several
+  organizations do, they must start at their organization's own address (`/o/...`), and if none does they are told to ask their
+  administrator.
 - **Whose accounts:** the customer's tenant must be listed, together with the email domains it may speak for. Both must match
   exactly, and a subdomain needs its own entry. List a domain only after confirming that the customer owns it. Guests in a
   customer's tenant and personal Microsoft accounts are refused.
@@ -436,6 +440,9 @@ bash work-accounts.sh production <production subscription id> on '...'
   anything in a customer's directory. It then writes the settings below in both web apps and both repositories.
 - The registrations may live in any Microsoft directory you can register apps in, because customers sign in from their own. If
   registering is refused, ask that directory's administrator for the Application Developer role.
+- It gives each app its own name and icon (`scripts/icons/`) on Microsoft's approval screen. Microsoft shows "unverified" there
+  until the publisher is verified, which needs a verified Microsoft AI Cloud Partner account and is done in the Entra admin
+  center.
 - To add or remove a customer, run it again with the whole list. A customer finds their tenant id in the Microsoft Entra admin
   center, on the Overview page.
 - `check` shows who is trusted and when the client secrets end, `renew` replaces them (they last a year), and `off` turns it off.

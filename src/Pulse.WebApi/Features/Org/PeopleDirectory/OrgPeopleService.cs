@@ -214,8 +214,11 @@ public sealed partial class OrgPeopleService
         }
 
         var total = await people.CountAsync(cancellationToken);
+        var waitingIds = await ReadWaitingIdsAsync(tenant, cancellationToken);
         var rows = await people
-            .OrderBy(p => p.DisplayName)
+            // Whoever waits for access first: somebody has to act on them.
+            .OrderByDescending(p => waitingIds.Contains(p.Id))
+            .ThenBy(p => p.DisplayName)
             .ThenBy(p => p.Id)
             .Skip((pageNumber - 1) * size)
             .Take(size)
@@ -224,6 +227,31 @@ public sealed partial class OrgPeopleService
 
         var items = await ToDtosAsync(tenant, rows, cancellationToken);
         return OrgPeopleResult.Ok(new OrgPeoplePageDto { Items = items, Page = pageNumber, PageSize = size, Total = total });
+    }
+
+    /// <summary>The people who have signed in with a work account and hold no role yet (<see cref="OrgPersonDto.WaitingForAccess"/>).</summary>
+    private async Task<List<Guid>> ReadWaitingIdsAsync(Guid tenant, CancellationToken cancellationToken)
+    {
+        var connected = await _dbContext.People
+            .AsNoTracking()
+            .InOrganization(tenant)
+            .Where(p => p.DisabledAt == null && p.DeletedAt == null && p.OrgRole != Person.OrgAdminRole
+                && _dbContext.StaffWorkAccounts.Any(account => account.PersonId == p.Id && account.Email == p.Email))
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        if (connected.Count == 0)
+        {
+            return [];
+        }
+
+        // org-scope-exempt(TenantChecked): only the people just read .InOrganization(tenant), and only their ids come back.
+        var withRole = await _dbContext.Enrollments.IgnoreQueryFilters().Active().AsNoTracking()
+            .Where(EnrollmentRoles.IsStaffEnrollment)
+            .Where(enrollment => enrollment.PersonId != null && connected.Contains(enrollment.PersonId.Value))
+            .Select(enrollment => enrollment.PersonId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return [.. connected.Except(withRole)];
     }
 
     /// <summary>Reads one person of the caller's organization.</summary>
@@ -637,6 +665,10 @@ public sealed partial class OrgPeopleService
             ? []
             : (await InvitedPeople.In(_dbContext, tenant).Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
         var byPerson = enrollments.ToLookup(row => row.PersonId);
+        var workAccounts = await _dbContext.StaffWorkAccounts
+            .AsNoTracking()
+            .Where(account => ids.Contains(account.PersonId))
+            .ToDictionaryAsync(account => account.PersonId, account => account.Email, cancellationToken);
         var now = _timeProvider.GetUtcNow();
 
         // Guids are stringified in memory (SQL Server renders uniqueidentifier UPPERCASE inside a translated ToString()).
@@ -652,6 +684,9 @@ public sealed partial class OrgPeopleService
                 ? until.ToString("O", CultureInfo.InvariantCulture)
                 : null,
             HasPassword = row.HasPassword,
+            WaitingForAccess = row.DisabledAt is null && !Person.IsOrgAdmin(row.OrgRole)
+                && row.Email is not null && workAccounts.GetValueOrDefault(row.Id) == row.Email
+                && !byPerson[row.Id].Any(e => EnrollmentRoles.IsStaffRole(e.Role)),
             Invited = invited.Contains(row.Id),
             Enrollments = byPerson[row.Id]
                 .Select(e => new OrgPersonEnrollmentDto

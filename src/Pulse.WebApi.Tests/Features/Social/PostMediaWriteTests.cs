@@ -159,7 +159,7 @@ public class PostMediaWriteTests
         }
 
         (await CountRowsAsync(_fixture, world.Exercise)).Should().Be((0, 0, 0), "no refused case wrote a post, item or event");
-        factory.Broadcaster.Calls.Should().BeEmpty();
+        factory.Broadcaster.CallsTo(world.Exercise).Should().BeEmpty();
     }
 
     [RequiresDockerFact]
@@ -335,7 +335,7 @@ public class PostMediaWriteTests
         using var payload = JsonDocument.Parse(replyEvent.Payload!);
         payload.RootElement.GetProperty("parentPostId").GetString().Should().Be(parent.Id.ToString());
 
-        var broadcast = factory.Broadcaster.Calls.Should().ContainSingle().Subject.Post;
+        var broadcast = factory.Broadcaster.CallsTo(world.Exercise).Should().ContainSingle().Subject.Post;
         broadcast.InReplyTo.Should().Be(new PostInReplyToDto(parent.Id.ToString(), $"p_{world.StaffPersona:N}"),
             "PostReceived carries replies too, with inReplyTo");
         broadcast.Viewer.Should().BeNull("a broadcast never carries viewer state");
@@ -554,7 +554,7 @@ public class PostMediaWriteTests
         document.RootElement.GetProperty("counts").GetProperty("like").GetInt32().Should().Be(50, "the fallback keeps the baseline counts");
         document.RootElement.GetProperty("inReplyTo").GetProperty("postId").GetString().Should().Be(parent.Id.ToString());
 
-        var broadcast = factory.Broadcaster.Calls.Should().ContainSingle("the committed post is still broadcast").Subject.Post;
+        var broadcast = factory.Broadcaster.CallsTo(world.Exercise).Should().ContainSingle("the committed post is still broadcast").Subject.Post;
         broadcast.Text.Should().Be("PROJECTION-FAILS");
         broadcast.Counts.Should().Be(new ParticipantPostCounts(0, 0, 50));
         broadcast.InReplyTo.Should().Be(new PostInReplyToDto(parent.Id.ToString(), $"p_{world.ParticipantPersona:N}"),

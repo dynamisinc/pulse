@@ -30,7 +30,9 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
     private const string Site = "https://pulse.example.test";
     private static readonly string Verifier = new('v', 43);
 
-    private readonly string _email = $"alex.{Guid.NewGuid():N}@agency.gov";
+    // Its own for each test, because the domain finds the organization and the database is shared.
+    private readonly string _domain;
+    private readonly string _email;
     private readonly string _personId = Guid.NewGuid().ToString();
     private readonly FakeIdentityProvider _provider = new();
     private readonly OrgSignInTestKit _kit;
@@ -39,6 +41,8 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
 
     public WorkAccountSignInTests(MsSqlContainerFixture fixture)
     {
+        _domain = $"d{Guid.NewGuid():N}.gov";
+        _email = $"alex@{_domain}";
         _kit = new OrgSignInTestKit(fixture);
         _connectionString = fixture.ConnectionString ?? string.Empty;
     }
@@ -112,11 +116,102 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
     }
 
     [RequiresDockerFact]
-    public async Task SomeoneWhoIsNotStaff_IsToldSo_AndNobodyIsCreated()
+    public async Task SomeoneWhoseOrganizationIsUnknown_IsToldSo_AndNobodyIsCreated()
     {
-        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+        // An administrator elsewhere, one of a look-alike domain, one who is disabled, and staff who are no administrator.
+        var org = await _kit.SeedOrganizationAsync();
+        await _kit.SeedPersonAsync(org.Id, "admin@city.org", orgRole: Person.OrgAdminRole);
+        await _kit.SeedPersonAsync(org.Id, $"admin@not{_domain}", orgRole: Person.OrgAdminRole);
+        await _kit.SeedPersonAsync(org.Id, $"former@{_domain}", orgRole: Person.OrgAdminRole, configure: row => row.DisabledAt = DateTimeOffset.UtcNow);
+        await _kit.SeedPersonAsync(org.Id, $"staff@{_domain}");
 
-        // Being a participant with the address is not enough.
+        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId), orgSlug: org.Slug);
+
+        await using var db = _kit.Context();
+        (await db.People.AnyAsync(row => row.Email == _email)).Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
+    public async Task SomeoneNew_WaitsInTheirOwnOrganization_UntilAnAdministratorGivesThemARole()
+    {
+        var (admin, org) = await AdminAsync();
+        var exercise = await _kit.SeedExerciseAsync(org.Id);
+
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+
+        await using var db = _kit.Context();
+        var person = await db.People.SingleAsync(row => row.Email == _email);
+        person.OrganizationId.Should().Be(org.Id);
+        person.OrgRole.Should().BeNull();
+        person.PasswordHash.Should().BeNull();
+        (await db.Sessions.AnyAsync(row => row.StaffUserId == person.Id)).Should().BeFalse();
+        (await PeopleAsync(admin))[0].Should().Be((_email, true));
+
+        await _kit.SeedPersonAsync(org.Id, $"aaa@{_domain}");
+        (await PeopleAsync(admin))[0].Should().Be((_email, true), "whoever waits comes first");
+
+        // Seeded as the enrollment screen does it: the role and the staff facet.
+        db.StaffUsers.Add(new StaffUser
+        {
+            Id = person.Id, OrganizationId = org.Id, ExternalSubject = $"pulse|{person.Id:N}", DisplayName = "Alex", CreatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+        await _kit.SeedEnrollmentAsync(exercise, person.Id, "evaluator");
+
+        (await SignInAsync(FakeIdentityProvider.Member(_email, _personId))).GetProperty("session").GetProperty("role").GetString()
+            .Should().Be("evaluator");
+        (await PeopleAsync(admin)).Should().Contain((_email, false));
+    }
+
+    [RequiresDockerFact]
+    public async Task SomeoneWaiting_CanBeMadeAnAdministrator()
+    {
+        var (admin, _) = await AdminAsync();
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+        var person = await WaitingIdAsync();
+
+        (await admin.PatchAsJsonAsync($"/api/org/people/{person}", new { isOrgAdmin = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await SignInAsync(FakeIdentityProvider.Member(_email, _personId)))
+            .GetProperty("session").GetProperty("scope").GetString().Should().Be("org");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SomeoneWhomAnAdministratorDisabledOrDeleted_DoesNotComeBackByThemselves(bool delete)
+    {
+        var (admin, _) = await AdminAsync();
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+        var route = $"/api/org/people/{await WaitingIdAsync()}";
+
+        var response = delete ? await admin.DeleteAsync(route) : await admin.PatchAsJsonAsync(route, new { disabled = true });
+
+        response.IsSuccessStatusCode.Should().BeTrue();
+        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+        (await PeopleAsync(admin)).Should().NotContain((_email, true));
+    }
+
+    [RequiresDockerFact]
+    public async Task WithSeveralOrganizations_TheAddressSaysWhereTheyWait()
+    {
+        var (_, first) = await AdminAsync();
+        var second = await _kit.SeedOrganizationAsync();
+        await _kit.SeedPersonAsync(second.Id, $"admin2@{_domain}", orgRole: Person.OrgAdminRole);
+
+        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId), second.Slug);
+
+        await using var db = _kit.Context();
+        (await db.People.SingleAsync(row => row.Email == _email)).OrganizationId.Should().Be(second.Id).And.NotBe(first.Id);
+    }
+
+    [RequiresDockerFact]
+    public async Task SomeoneInTheDirectoryWithoutARole_IsConnected_AndNobodyElseIsUnderThatAddress()
+    {
         var org = await _kit.SeedOrganizationAsync();
         await using (var seed = _kit.Context())
         {
@@ -127,10 +222,28 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
             await seed.SaveChangesAsync();
         }
 
-        await RefusedAsync(FakeIdentityProvider.Member(_email, _personId));
+        await WaitsAsync(FakeIdentityProvider.Member(_email, _personId));
+        await RefusedAsync(FakeIdentityProvider.Member(_email, "somebody-else"));
+
         await using var db = _kit.Context();
         (await db.People.CountAsync(row => row.Email == _email)).Should().Be(1);
-        (await db.StaffWorkAccounts.AnyAsync(row => row.Subject == _personId)).Should().BeFalse();
+        (await db.StaffWorkAccounts.SingleAsync(row => row.Email == _email)).Subject.Should().Be(_personId);
+    }
+
+    [RequiresDockerFact]
+    public async Task TwoTabsOfSomeoneNew_AddThemOnce()
+    {
+        await AdminAsync();
+        var tickets = new[]
+        {
+            await TicketAsync(FakeIdentityProvider.Member(_email, _personId)), await TicketAsync(FakeIdentityProvider.Member(_email, _personId)),
+        };
+
+        var responses = await Task.WhenAll(tickets.Select(ticket => RedeemAsync(ticket)));
+
+        responses.Should().OnlyContain(response => response.StatusCode == HttpStatusCode.Forbidden);
+        await using var db = _kit.Context();
+        (await db.People.CountAsync(row => row.Email == _email)).Should().Be(1);
     }
 
     [RequiresDockerFact]
@@ -431,7 +544,7 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
                 ["Sso:Providers:microsoft:Authority"] = FakeIdentityProvider.Authority,
                 ["Sso:Providers:microsoft:ClientId"] = FakeIdentityProvider.ClientId,
                 ["Sso:Providers:microsoft:ClientSecret"] = FakeIdentityProvider.ClientSecret,
-                ["Sso:Providers:microsoft:Trusted"] = $"{FakeIdentityProvider.Tenant}=agency.gov; {OtherTenant}=city.org",
+                ["Sso:Providers:microsoft:Trusted"] = $"{FakeIdentityProvider.Tenant}=agency.gov,{_domain}; {OtherTenant}=city.org",
             }).AddInMemoryCollection(settings));
             builder.ConfigureServices(services =>
                 services.AddHttpClient(SsoFlow.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _provider));
@@ -451,12 +564,17 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
         var org = await _kit.SeedOrganizationAsync();
         var person = await _kit.SeedPersonAsync(org.Id, _email);
         await _kit.SeedEnrollmentAsync(await _kit.SeedExerciseAsync(org.Id), person);
+        return (await AdminOfAsync(org.Id), person);
+    }
+
+    private async Task<HttpClient> AdminOfAsync(Guid organizationId)
+    {
         var adminEmail = $"admin.{_email}";
-        await _kit.SeedPersonAsync(org.Id, adminEmail, orgRole: Person.OrgAdminRole);
+        await _kit.SeedPersonAsync(organizationId, adminEmail, orgRole: Person.OrgAdminRole);
         var admin = Client;
         admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", (await SignInAsync(FakeIdentityProvider.Member(adminEmail, "admin-" + _personId))).GetProperty("token").GetString());
-        return (admin, person);
+        return admin;
     }
 
     private async Task ChangeAsync(Guid person, Action<Person> change)
@@ -533,10 +651,32 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
     private async Task<Guid> PersonOfAsync(Dictionary<string, object?> claims, string? orgSlug = null, string? site = null) =>
         (await SignInAsync(claims, orgSlug, site)).GetProperty("session").GetProperty("personId").GetGuid();
 
-    private async Task RefusedAsync(Dictionary<string, object?> claims)
+    private Task RefusedAsync(Dictionary<string, object?> claims, string? orgSlug = null) =>
+        TurnedAwayAsync(claims, orgSlug, SsoEndpoints.NotStaffCode);
+
+    private Task WaitsAsync(Dictionary<string, object?> claims, string? orgSlug = null) =>
+        TurnedAwayAsync(claims, orgSlug, SsoEndpoints.WaitingCode);
+
+    private async Task TurnedAwayAsync(Dictionary<string, object?> claims, string? orgSlug, string code)
     {
-        var response = await RedeemAsync(await TicketAsync(claims));
+        var response = await RedeemAsync(await TicketAsync(claims), orgSlug);
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be(SsoEndpoints.NotStaffCode);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be(code);
     }
+
+    private async Task<(HttpClient Admin, (Guid Id, string Slug, string Name) Org)> AdminAsync()
+    {
+        var org = await _kit.SeedOrganizationAsync();
+        return (await AdminOfAsync(org.Id), org);
+    }
+
+    private async Task<Guid> WaitingIdAsync()
+    {
+        await using var db = _kit.Context();
+        return (await db.People.SingleAsync(row => row.Email == _email)).Id;
+    }
+
+    private static async Task<List<(string? Email, bool IsWaiting)>> PeopleAsync(HttpClient admin) =>
+        [.. (await admin.GetFromJsonAsync<JsonElement>("/api/org/people")).GetProperty("items").EnumerateArray()
+            .Select(row => (row.GetProperty("email").GetString(), row.GetProperty("waitingForAccess").GetBoolean()))];
 }

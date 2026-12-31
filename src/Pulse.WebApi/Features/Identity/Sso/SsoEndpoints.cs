@@ -22,6 +22,9 @@ public static partial class SsoEndpoints
     /// <summary>The <c>code</c> of the answer to somebody who proved who they are and has no way in here.</summary>
     public const string NotStaffCode = "not-staff";
 
+    /// <summary>The refusal of somebody who is listed in their organization but holds no role yet.</summary>
+    public const string WaitingCode = "waiting-for-access";
+
     private const string RateLimitPolicy = "sso";
 
     // No password can be guessed here. A whole room behind one address signs in at the same time, in three calls each.
@@ -178,7 +181,7 @@ public static partial class SsoEndpoints
         // They have proved the address is theirs, so they can be told that it has no way in.
         return result.Outcome == OrgStaffLoginOutcome.Rejected
             ? Results.Problem(
-                detail: $"There is no Pulse staff account for {identity.Email} that you can open. Ask your administrator to add you, or sign in with your password.",
+                detail: $"There is no Pulse staff account for {identity.Email} that you can open. Ask your administrator to add you, sign in at your organization's own Pulse address, or use your password.",
                 statusCode: StatusCodes.Status403Forbidden,
                 extensions: new Dictionary<string, object?> { ["code"] = NotStaffCode })
             : StaffAuthEndpoints.ToResult(result);
