@@ -280,7 +280,7 @@ export function CreateExerciseForm() {
                 : 'What your team calls this run. Participants never see it.'
             }
             slotProps={{ htmlInput: { maxLength: 200, 'data-testid': 'create-exercise-name' } }}
-            sx={{ flex: '1 1 320px', minWidth: 240 }}
+            sx={{ flex: '1 1 320px', minWidth: 'min(240px, 100%)' }}
           />
 
           <CobraTextField
@@ -295,7 +295,7 @@ export function CreateExerciseForm() {
                 : addressHelp(name, hostname, baseDomain)
             }
             slotProps={{ htmlInput: { maxLength: 120, 'data-testid': 'create-exercise-hostname' } }}
-            sx={{ flex: '1 1 320px', minWidth: 240 }}
+            sx={{ flex: '1 1 320px', minWidth: 'min(240px, 100%)' }}
           />
 
           <CobraPrimaryButton

@@ -107,6 +107,8 @@ export function OrgExerciseTable({ exercises, tableRef, onDeleted }: OrgExercise
         borderColor: 'grid.main',
         borderRadius: 1,
         overflowX: 'auto',
+        // Holds the links' hidden text, which would otherwise widen the page at 400% zoom.
+        position: 'relative',
         backgroundColor: 'background.paper',
       }}
     >

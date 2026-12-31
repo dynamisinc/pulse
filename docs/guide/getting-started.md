@@ -77,9 +77,9 @@ Every exercise moves through these states, in this order. The state appears as a
 | **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The channels the exercise has turned on. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
 | **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
-| **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |
+| **Archived** | Closed out and read-only for staff. An organization administrator can restore it. | Nothing. |
 
-An exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
+Apart from restoring an archived one, an exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
 an ended exercise cannot be reopened.
 
 Pausing is not one of these states. A controller pauses or freezes a **Live** exercise with the pause

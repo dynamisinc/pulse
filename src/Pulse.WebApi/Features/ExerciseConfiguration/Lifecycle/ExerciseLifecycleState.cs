@@ -78,7 +78,7 @@ public static class ExerciseLifecycleStates
     /// (<c>live → live</c> is not a no-op success; it is a client that thinks the world is in a state it is
     /// not), every backward move (<c>staged → build</c>, <c>live → staged</c>), every shortcut
     /// (<c>staged → completed</c>, <c>live → archived</c>), and everything out of <c>archived</c>, which is
-    /// terminal. Un-staging and abandon-without-EndEx are NOT in COR-032; if <c>exercise-build-golive</c>
+    /// terminal here: an org admin restores an archived exercise through its own route (#580), not through this table. Un-staging and abandon-without-EndEx are NOT in COR-032; if <c>exercise-build-golive</c>
     /// needs one, it is a story that widens this table deliberately — not a builder quietly adding an edge.
     /// </para>
     /// </remarks>

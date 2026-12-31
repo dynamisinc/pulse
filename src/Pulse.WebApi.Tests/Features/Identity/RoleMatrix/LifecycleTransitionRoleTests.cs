@@ -128,6 +128,12 @@ public sealed class LifecycleTransitionRoleTests
         using var archived = await planner.PostAsJsonAsync(LifecycleEndpoints.TransitionRoute, new { to = "archived" });
         archived.StatusCode.Should().Be(HttpStatusCode.OK, "a reset exercise that ran is retired by archive from build");
         (await world.ReadStatusAsync()).Should().Be("archived");
+
+        // #580: a restore goes by this record, so the route inside an exercise leaves it too.
+        await using var read = _fixture.CreateContext();
+        (await read.OrgAuditEvents.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(e => e.ExerciseId == world.ExerciseId && e.Kind == "exercise.archived"))
+            .Payload.Should().Be("""{"from":"build","to":"archived"}""");
     }
 
     [RequiresDockerFact]

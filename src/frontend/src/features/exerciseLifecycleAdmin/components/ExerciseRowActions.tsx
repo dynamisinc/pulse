@@ -10,15 +10,17 @@
  *    first" (the AC: not tooltip-only), tied to the button with
  *    `aria-describedby` so a screen reader hears it too. An ARCHIVED row has no
  *    Archive button at all: it is already archived, and its status cell says so.
- *  - **Delete** only on a row in BUILD that never ran, behind `DeleteExerciseDialog` (#581), which types the
- *    exercise's name. The row goes with it, so focus moves to the table.
+ *  - **Restore** only on an ARCHIVED row and only for an org admin, behind
+ *    `RestoreExerciseDialog` (#580).
+ *  - **Delete** only on a row in BUILD that never ran, behind `DeleteExerciseDialog` (#581), which
+ *    types the exercise's name. The row goes with it, so focus moves to the table.
  *
- * ## Focus after a successful archive
+ * ## Focus after a successful archive or restore
  * MUI returns focus to the control that opened a dialog, but a successful
  * archive REMOVES that control (the row re-reads as archived) and moves the row
  * to the end of the table, so focus would fall to `<body>` and a keyboard user
  * would lose their place. So once the dialog has closed AND the refreshed row
- * reads archived, focus goes to this row's Rename button, which survives. It
+ * reads the new status, focus goes to this row's Rename button, which survives. It
  * only moves focus that was lost (on `<body>`) or still inside this row, so a
  * person who has already moved on is never pulled back.
  *
@@ -34,7 +36,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBoxArchive, faPen, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faBoxArchive, faPen, faRotateLeft, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { usePermissions } from '@/core/auth'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
@@ -44,6 +46,7 @@ import { ArchiveExerciseDialog } from './ArchiveExerciseDialog'
 import { DeleteExerciseDialog } from './DeleteExerciseDialog'
 import { OpenConsoleButton } from './OpenConsoleButton'
 import { RenameExerciseDialog } from './RenameExerciseDialog'
+import { RestoreExerciseDialog } from './RestoreExerciseDialog'
 import { isArchivedStatus, isBuildStatus, isCompletedStatus } from './exerciseRowStatus'
 import type { OrgExercise } from '../types'
 
@@ -65,10 +68,10 @@ export interface ExerciseRowActionsProps {
 
 /** One row's actions and the dialogs they open. See the module header. */
 export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsProps) {
-  const [open, setOpen] = useState<'rename' | 'archive' | 'delete' | null>(null)
-  // Set by a successful archive; consumed once the row has re-read as archived.
-  const [focusRenameAfterArchive, setFocusRenameAfterArchive] = useState(false)
-  // Set when the delete dialog closes: a refusal re-reads the row, which can take the button with it.
+  const [open, setOpen] = useState<'rename' | 'archive' | 'restore' | 'delete' | null>(null)
+  // Set by a successful archive or restore; consumed once the row reads the status it waits for.
+  const [focusRenameOnceArchived, setFocusRenameOnceArchived] = useState<boolean | null>(null)
+  // Set when the delete or restore dialog closes: a refusal re-reads the row, which can take the button with it.
   const [checkFocus, setCheckFocus] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
   const renameRef = useRef<HTMLButtonElement>(null)
@@ -81,6 +84,7 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const manages = exercise.canManage ?? permissions.role === 'orgAdmin'
   const canRename = manages && permissions.can('renameExercise')
   const canArchive = manages && permissions.can('archiveExercise')
+  const canRestore = manages && permissions.can('unarchiveExercise')
   const canDelete = manages && permissions.can('deleteExercise')
     && isBuildStatus(exercise.status) && exercise.hasRun === false
   const archived = isArchivedStatus(exercise.status)
@@ -97,14 +101,14 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   // commit that both unmounts the dialog (MUI's own focus restore runs first) and
   // shows the row archived (its DOM move has already happened).
   useEffect(() => {
-    if (!focusRenameAfterArchive || open !== null || !archived) return
-    setFocusRenameAfterArchive(false)
+    if (focusRenameOnceArchived !== archived || open !== null) return
+    setFocusRenameOnceArchived(null)
     const active = document.activeElement
     const focusWasLost = active === null || active === document.body
     if (focusWasLost || (rowRef.current?.contains(active) ?? false)) {
       renameRef.current?.focus()
     }
-  }, [focusRenameAfterArchive, open, archived])
+  }, [focusRenameOnceArchived, open, archived])
 
   useEffect(() => {
     if (!checkFocus || open !== null) return
@@ -166,6 +170,19 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
         </>
       )}
 
+      {archived && canRestore && (
+        <CobraSecondaryButton
+          type="button"
+          size="small"
+          startIcon={<FontAwesomeIcon icon={faRotateLeft} aria-hidden="true" />}
+          onClick={() => setOpen('restore')}
+          aria-label={`Restore ${exercise.name}`}
+          sx={ACTION_BUTTON_SX}
+        >
+          Restore
+        </CobraSecondaryButton>
+      )}
+
       {/* Only before a first run: after one, archiving is the way to put an exercise away. */}
       {canDelete && (
         <CobraSecondaryButton
@@ -193,12 +210,25 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
       {open === 'rename' && (
         <RenameExerciseDialog exercise={exercise} onClose={() => setOpen(null)} />
       )}
+      {open === 'restore' && (
+        <RestoreExerciseDialog
+          exercise={exercise}
+          onClose={() => {
+            setCheckFocus(true)
+            setOpen(null)
+          }}
+          onRestored={() => {
+            setFocusRenameOnceArchived(false)
+            setOpen(null)
+          }}
+        />
+      )}
       {open === 'archive' && (
         <ArchiveExerciseDialog
           exercise={exercise}
           onClose={() => setOpen(null)}
           onArchived={() => {
-            setFocusRenameAfterArchive(true)
+            setFocusRenameOnceArchived(true)
             setOpen(null)
           }}
         />

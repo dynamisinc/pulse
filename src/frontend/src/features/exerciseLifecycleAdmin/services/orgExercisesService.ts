@@ -26,6 +26,11 @@
  *     404 -> no such exercise in the caller's organization
  *     409 -> { reason: "not-completed" } (only a completed exercise archives)
  *
+ *   POST  /api/org/exercises/{exerciseId}/unarchive             (#580, org admin only)
+ *     200 -> OrgExerciseDto (back in the state it was archived from)
+ *     404 -> no such exercise in the caller's organization
+ *     409 -> { reason: "not-archived" }
+ *
  *   GET /api/org/exercise-addresses                             (#679)
  *     200 -> { baseDomain: string | null } (org admin only, like create)
  *
@@ -92,6 +97,9 @@ const HTTP_NO_CONTENT = 204
 
 /** The server's 409 reason when archive is asked of a not-completed exercise (story 22). */
 export const NOT_COMPLETED_REASON = 'not-completed'
+
+/** The server's 409 reason when a restore is asked of an exercise that is not archived. */
+export const NOT_ARCHIVED_REASON = 'not-archived'
 
 /** The server's 409 reason when delete is asked of an exercise that is past Build or ever ran. */
 export const NOT_DELETABLE_REASON = 'not-deletable'
@@ -178,6 +186,13 @@ export function isNotCompletedError(error: unknown): boolean {
   return error instanceof OrgExerciseError
     && error.status === HTTP_CONFLICT
     && error.reason === NOT_COMPLETED_REASON
+}
+
+/** True when a restore was refused because the exercise is not archived (any more). */
+export function isNotArchivedError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === NOT_ARCHIVED_REASON
 }
 
 /** True when delete was refused because the exercise is past Build or once ran. */
@@ -371,6 +386,27 @@ const archiveMockAdapter: AxiosAdapter = config => {
   const archived: OrgExerciseBody = { ...current, status: 'archived' }
   mockExercises = mockExercises.map(e => (e.exerciseId === current.exerciseId ? archived : e))
   return mockOk(archived, config)
+}
+
+/** `POST /api/org/exercises/{id}/unarchive`: the mock only archives completed ones, so back to that. */
+const unarchiveMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+  if (current.status !== 'archived') {
+    return Promise.reject(mockError(
+      HTTP_CONFLICT,
+      'Conflict',
+      'The exercise is not archived.',
+      config,
+      { reason: NOT_ARCHIVED_REASON },
+    ))
+  }
+
+  const restored: OrgExerciseBody = { ...current, status: 'completed' }
+  mockExercises = mockExercises.map(e => (e.exerciseId === current.exerciseId ? restored : e))
+  return mockOk(restored, config)
 }
 
 /** `POST /api/org/exercises/{id}/delete`: Build only, and only with the exact name. */
@@ -739,6 +775,30 @@ export async function archiveOrgExercise(exerciseId: string): Promise<OrgExercis
 
   if (!isOrgExerciseBody(data)) {
     throw new OrgExerciseError('archiveOrgExercise: response was empty or malformed.')
+  }
+  return toOrgExercise(data)
+}
+
+/**
+ * Restores one of the caller's organization's archived exercises to the state it was archived from
+ * (#580). Org admin only. A 409 is told apart with {@link isNotArchivedError}. Throws
+ * `OrgExerciseError`.
+ */
+export async function unarchiveOrgExercise(exerciseId: string): Promise<OrgExercise> {
+  let data: unknown
+  try {
+    const response = await api.post<OrgExerciseBody>(
+      `${orgExerciseEndpoint(exerciseId)}/unarchive`,
+      undefined,
+      USE_MOCK_ORG_EXERCISES ? { adapter: unarchiveMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not restore the exercise.')
+  }
+
+  if (!isOrgExerciseBody(data)) {
+    throw new OrgExerciseError('unarchiveOrgExercise: response was empty or malformed.')
   }
   return toOrgExercise(data)
 }

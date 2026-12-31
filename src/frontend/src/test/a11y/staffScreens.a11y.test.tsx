@@ -153,6 +153,18 @@ describe('staff screens: no serious or critical axe violation', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('the dialog that restores an archived exercise', async () => {
+    const user = userEvent.setup()
+    renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')
+    const archive = (await screen.findAllByRole('button', { name: /^Archive / }))
+      .find(button => !button.hasAttribute('disabled'))
+    await user.click(archive as HTMLElement)
+    await user.click(await screen.findByTestId('archive-exercise-confirm'))
+    await user.click(await screen.findByRole('button', { name: /^Restore / }))
+    expect(await screen.findByTestId('restore-exercise-dialog')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
   it.each(['LIVE', 'TIMELINE', 'REPLAY', 'METRICS'])('evaluator dashboard: %s', async tab => {
     renderStaff(<EvaluatorDashboardRoute />, 'evaluator')
     const button = await screen.findByRole('button', { name: tab })

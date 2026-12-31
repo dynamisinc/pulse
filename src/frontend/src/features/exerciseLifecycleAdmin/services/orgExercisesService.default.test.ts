@@ -20,6 +20,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   OrgExerciseError,
   archiveOrgExercise,
+  unarchiveOrgExercise,
   createOrgExercise,
   deleteOrgExercise,
   getOrgExercises,
@@ -173,6 +174,13 @@ describe('row actions (default mock adapter, story 22)', () => {
       .catch((error: unknown) => error)
     expect(isNotDeletableError(caught)).toBe(true)
     expect((await getOrgExercises()).map(e => e.exerciseId)).toContain('ex-mock-0002')
+  })
+
+  it('RESTORE THEN LIST: an archived exercise is completed again in the next read', async () => {
+    await archiveOrgExercise('ex-mock-0004')
+    await unarchiveOrgExercise('ex-mock-0004')
+    const row = (await getOrgExercises()).find(e => e.exerciseId === 'ex-mock-0004')
+    expect(row?.status).toBe('completed')
   })
 
   it('ARCHIVE THEN LIST: a completed exercise is archived in the next read', async () => {
