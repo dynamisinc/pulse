@@ -89,6 +89,13 @@ public sealed class OrgExerciseDto
     /// </summary>
     [JsonPropertyName("canManage")]
     public required bool CanManage { get; init; }
+
+    /// <summary>
+    /// Whether the exercise has ever been live. In <c>build</c> it decides between deleting (never ran) and archiving (ran,
+    /// and was reset). Additive.
+    /// </summary>
+    [JsonPropertyName("hasRun")]
+    public required bool HasRun { get; init; }
 }
 
 /// <summary>The <c>GET /api/org/exercise-addresses</c> body: how this environment addresses new exercises (#679).</summary>
@@ -174,4 +181,12 @@ public sealed class ExerciseActionConflictDto
     /// <summary>The stable machine-readable reason.</summary>
     [JsonPropertyName("reason")]
     public required string Reason { get; init; }
+}
+
+/// <summary>The body of <c>POST /api/org/exercises/{exerciseId}/delete</c> (#581).</summary>
+public sealed class DeleteExerciseRequest
+{
+    /// <summary>The exercise's staff-facing name, typed again: anything else is a 400 and deletes nothing.</summary>
+    [JsonPropertyName("confirmName")]
+    public string? ConfirmName { get; init; }
 }

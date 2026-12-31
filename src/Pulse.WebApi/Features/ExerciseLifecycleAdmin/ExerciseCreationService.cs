@@ -266,6 +266,7 @@ public sealed class ExerciseCreationService
         Hostname = exercise.Hostname,
         CreatedAt = exercise.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
         CanManage = true,
+        HasRun = false,
     };
 
     /// <summary>

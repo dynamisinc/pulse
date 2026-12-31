@@ -42,6 +42,7 @@
  * only; MUI 9 `sx`-only system props.
  */
 
+import { useEffect, useRef, useState } from 'react'
 import { Box, Divider, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -96,6 +97,21 @@ export function ExerciseManagementPage() {
   // Story 17: create is org-admin only; planners and controllers would get a 403, so no form.
   const { can } = usePermissions()
   const canCreate = can('createExercise')
+  const tableRef = useRef<HTMLDivElement>(null)
+  const listHeadingRef = useRef<HTMLHeadingElement>(null)
+  const [deletedId, setDeletedId] = useState<string | null>(null)
+
+  // A delete takes the row, and the button that had focus, with it. Once the row has gone, focus
+  // moves to the table, or to the list's heading when it was the last one, so a keyboard user keeps
+  // their place.
+  const rows = exercises.data
+  useEffect(() => {
+    if (deletedId === null || rows?.some(row => row.exerciseId === deletedId) !== false) return
+    setDeletedId(null)
+    // Never pull back a person who has already moved on.
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    ;(tableRef.current ?? listHeadingRef.current)?.focus()
+  }, [deletedId, rows])
 
   return (
     <Box
@@ -127,6 +143,8 @@ export function ExerciseManagementPage() {
 
       <Box component="section" aria-labelledby="org-exercise-list-heading">
         <Typography
+          ref={listHeadingRef}
+          tabIndex={-1} // Takes focus only after the last exercise is deleted
           id="org-exercise-list-heading"
           variant="h6"
           component="h2"
@@ -197,7 +215,13 @@ export function ExerciseManagementPage() {
           ? (
             exercises.data.length === 0
               ? <EmptyState canCreate={canCreate} />
-              : <OrgExerciseTable exercises={exercises.data} />
+              : (
+                <OrgExerciseTable
+                  exercises={exercises.data}
+                  tableRef={tableRef}
+                  onDeleted={setDeletedId}
+                />
+              )
           )
           : null}
       </Box>

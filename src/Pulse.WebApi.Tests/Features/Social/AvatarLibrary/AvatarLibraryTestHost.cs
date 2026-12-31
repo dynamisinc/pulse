@@ -133,7 +133,7 @@ public sealed class AvatarLibraryWebApplicationFactory : WebApplicationFactory<P
 }
 
 /// <summary>An in-memory <see cref="IMediaStore"/> that also reads blobs back and enforces the ceiling while streaming.</summary>
-public sealed class InMemoryMediaStore : IMediaStore, IMediaBlobReader
+public sealed class InMemoryMediaStore : IMediaStore, IMediaBlobReader, IExerciseMediaEraser
 {
     /// <summary>The stored blobs.</summary>
     public ConcurrentDictionary<string, (string ContentType, byte[] Bytes)> Blobs { get; } = new(StringComparer.Ordinal);
@@ -181,6 +181,25 @@ public sealed class InMemoryMediaStore : IMediaStore, IMediaBlobReader
     public Task DeleteAsync(string blobName, CancellationToken cancellationToken)
     {
         Blobs.TryRemove(blobName, out _);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>When set, every erase throws it (a Blob outage).</summary>
+    public Exception? EraseFault { get; set; }
+
+    /// <inheritdoc />
+    public Task EraseExerciseAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        if (EraseFault is not null)
+        {
+            return Task.FromException(EraseFault);
+        }
+
+        foreach (var name in Blobs.Keys.Where(name => MediaBlobNames.IsUnderExercisePrefix(exerciseId, name)))
+        {
+            Blobs.TryRemove(name, out _);
+        }
+
         return Task.CompletedTask;
     }
 

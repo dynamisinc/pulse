@@ -139,7 +139,7 @@ When you are done, choose **Back to organization** from the same badge. See
 > has no **Actions** column, use **Exercise Settings > Identity & schedule > Exercise name** to rename
 > the exercise you are signed in to.
 
-1. Open **Exercise Management**. (A controller does not see **Rename** or **Archive**; an organization
+1. Open **Exercise Management**. (A controller does not see **Rename**, **Archive** or **Delete**; an organization
    administrator and a planner do.)
 2. In the exercise's row, select **Rename**.
 3. Enter the new **Exercise name** and select **Rename**.
@@ -155,7 +155,26 @@ reopened. It stays in the list, labelled **Archived**, below the others.
 2. In the exercise's row, select **Archive**.
 3. In **Archive the exercise?**, select **Archive**.
 
-> **Not yet available:** duplicating an exercise, and deleting an exercise.
+### Deleting an exercise
+
+Delete an exercise you created by mistake, before it is ever staged or run. Deleting removes the exercise with its
+accounts, personas, run sheet, posts and media, and frees its hostname. **It cannot be undone.**
+
+1. In the exercise's row, select **Delete**. The button is there only while the exercise is in **Build**, for an
+   organization administrator or a planner of that exercise.
+2. In **Delete the exercise?**, type the exercise's name exactly as shown.
+3. Select **Delete**. The row leaves the table.
+
+Pulse refuses in two cases, and says so in the dialog:
+
+- **The exercise has been live before.** Its record is kept for the after-action review. Archive it instead.
+- **You are signed in to that exercise.** Switch to another exercise first, or ask an organization administrator to
+  delete it.
+
+**Delete or archive?** Delete is for an exercise that never ran. Archive is for one that did: it stays in the list,
+and its report and exports are kept.
+
+> **Not yet available:** duplicating an exercise.
 
 ## People directory
 

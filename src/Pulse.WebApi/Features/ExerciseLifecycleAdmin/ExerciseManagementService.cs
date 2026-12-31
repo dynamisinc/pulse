@@ -6,8 +6,10 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Row actions on the org exercise list (demo-feedback story 22, DF-35): <b>rename</b>
@@ -42,7 +44,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 /// <see cref="PulseDbContext"/> unit of work.
 /// </para>
 /// </remarks>
-public sealed class ExerciseManagementService
+public sealed partial class ExerciseManagementService
 {
     /// <summary>The <c>409</c> reason when archive is asked of an exercise that is not completed.</summary>
     public const string NotCompletedReason = "not-completed";
@@ -57,6 +59,9 @@ public sealed class ExerciseManagementService
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseLifecycleService _lifecycle;
+    private readonly DeletedExerciseSignal? _deletedExercises;
+    private readonly IExerciseClockPersistence? _clock;
+    private readonly ISessionConnectionRevoker? _connections;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -65,10 +70,16 @@ public sealed class ExerciseManagementService
     /// The request-scoped COR-032 lifecycle service (same <see cref="PulseDbContext"/> instance), entered through its
     /// tenant-checked <c>TransitionTenantCheckedAsync</c>, never through the caller's active exercise scope.
     /// </param>
+    /// <param name="clock">The exercise clock; a deleted exercise's is cleared.</param>
+    /// <param name="deletedExercises">Wakes the clean-up of a deleted exercise's files.</param>
+    /// <param name="connections">Closes the live connections of a deleted exercise's sessions.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
-        ExerciseLifecycleService lifecycle)
+        ExerciseLifecycleService lifecycle,
+        IExerciseClock? clock = null,
+        DeletedExerciseSignal? deletedExercises = null,
+        ISessionConnectionRevoker? connections = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -77,6 +88,9 @@ public sealed class ExerciseManagementService
         _dbContext = dbContext;
         _staffCaller = staffCaller;
         _lifecycle = lifecycle;
+        _clock = clock as IExerciseClockPersistence;
+        _deletedExercises = deletedExercises;
+        _connections = connections;
     }
 
     /// <summary>
@@ -265,6 +279,7 @@ public sealed class ExerciseManagementService
         Hostname = exercise.Hostname,
         CreatedAt = exercise.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
         CanManage = true,
+        HasRun = exercise.FirstLiveAt is not null,
     };
 
     /// <summary>
@@ -336,6 +351,12 @@ public enum ExerciseManagementOutcome
 
     /// <summary>Archive asked of an exercise that is not completed; 409 <c>{ reason: "not-completed" }</c>.</summary>
     NotCompleted,
+
+    /// <summary>Delete is refused by the exercise's state, or because the caller is signed in to it (409).</summary>
+    NotDeletable,
+
+    /// <summary>The exercise was deleted (204).</summary>
+    Deleted,
 }
 
 /// <summary>The result of a rename or archive. Only <see cref="ExerciseManagementOutcome.Ok"/> carries a row.</summary>
@@ -391,4 +412,15 @@ public sealed class ExerciseManagementResult
     /// <returns>A not-completed result.</returns>
     public static ExerciseManagementResult NotCompleted() =>
         new(ExerciseManagementOutcome.NotCompleted, null, null);
+
+    /// <summary>Delete refused by the exercise's state (409); <paramref name="reason"/> is the stable reason literal.</summary>
+    /// <param name="reason">The reason literal.</param>
+    /// <returns>The refusal.</returns>
+    public static ExerciseManagementResult NotDeletable(string reason) =>
+        new(ExerciseManagementOutcome.NotDeletable, null, reason);
+
+    /// <summary>The exercise and everything it owned are gone (204).</summary>
+    /// <returns>The success.</returns>
+    public static ExerciseManagementResult Deleted() =>
+        new(ExerciseManagementOutcome.Deleted, null, null);
 }

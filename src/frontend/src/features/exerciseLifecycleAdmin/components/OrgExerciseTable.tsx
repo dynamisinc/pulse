@@ -33,6 +33,7 @@
  * World: STAFF (COBRA). FontAwesome only; MUI 9 `sx`-only system props.
  */
 
+import type { RefObject } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { format, parseISO } from 'date-fns'
 import { ExerciseRowActions } from './ExerciseRowActions'
@@ -44,6 +45,10 @@ import type { OrgExercise } from '../types'
 export interface OrgExerciseTableProps {
   /** The organization's exercises, in server order (archived ones are moved last here). */
   readonly exercises: readonly OrgExercise[]
+  /** The scrolling box around the table, so the page can move focus to it. */
+  readonly tableRef?: RefObject<HTMLDivElement | null>
+  /** Called with an exercise's id once it is deleted. */
+  readonly onDeleted: (exerciseId: string) => void
 }
 
 /** Cell padding/border shared by header and body cells. */
@@ -89,11 +94,11 @@ function CreatedCell({ createdAt }: { createdAt: string | undefined }) {
 }
 
 /** The organization's exercises as a real, labelled table. See the module header. */
-export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
+export function OrgExerciseTable({ exercises, tableRef, onDeleted }: OrgExerciseTableProps) {
   const rows = sortArchivedLast(exercises)
-
   return (
     <Box
+      ref={tableRef}
       role="group"
       aria-label="Exercises table"
       tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
@@ -186,7 +191,7 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
                 <CreatedCell createdAt={exercise.createdAt} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                <ExerciseRowActions exercise={exercise} />
+                <ExerciseRowActions exercise={exercise} onDeleted={onDeleted} />
               </Box>
             </Box>
           ))}

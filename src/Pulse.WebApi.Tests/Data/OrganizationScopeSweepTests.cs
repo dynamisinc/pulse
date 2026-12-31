@@ -171,7 +171,8 @@ public sealed class OrganizationScopeSweepTests
         // sweep, which drops the firing items of an ended exercise and returns nothing of it.
         // #679: +1 for JoinUrlBuilder.ReadAddress, the host name of the exercise a join link is for: the caller's session-bound
         // exercise, or the one on a link row the server already read in that scope.
-        ["ResolvedScope"] = 44,
+        // #581: +1 for MediaUploadService, whether the IExerciseContext exercise was deleted while a file streamed in.
+        ["ResolvedScope"] = 45,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and
@@ -208,7 +209,9 @@ public sealed class OrganizationScopeSweepTests
         // #679: +1 for ExerciseCreationService.AllocateHostnameAsync, "is this plain name free" before a new exercise takes it,
         // and +1 for JoinUrlBuilder.ReadAddress, "does the shared site resolve to another exercise". Both are existence probes
         // on an address, which is unique across customers; neither returns a row.
-        ["ResolutionRoot"] = 23,
+        // #581: +1 for DeletedExerciseCleaner, which checks that an exercise its organization deleted is really gone before it
+        // removes leftovers. A background service with no tenant; one yes or no by id, and nothing is returned.
+        ["ResolutionRoot"] = 24,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
@@ -227,7 +230,9 @@ public sealed class OrganizationScopeSweepTests
         // identity-auth-roles/15: -1 — StaffAssignmentService's switch now reads the target exercise .InOrganization(...).
         // #858 review S-001: +1 for PersonSessionLock.TryLockForMintAsync — an existence probe for the minting id in
         // ANOTHER organization (explicit OrganizationId comparison), whose only effect is to REFUSE the mint.
-        ["TenantChecked"] = 2,
+        // #581: +1 for ExerciseRowSet.DeleteAllAsync — the sign-in links of the deleted exercise's own accounts, matched by
+        // the exercise id its caller resolved .InOrganization(...).
+        ["TenantChecked"] = 3,
 
         // exercise-lifecycle-admin (review finding WR-008): the tenant ROOT table joined the swept set, so
         // its one existing reader — BootstrapService.ResolveDefaultOrganizationAsync, a lookup by the FIXED

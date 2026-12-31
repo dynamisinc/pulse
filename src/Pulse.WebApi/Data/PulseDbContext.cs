@@ -191,6 +191,9 @@ public class PulseDbContext : DbContext
     /// <summary>Organization-tier audit records (ADMIN-IDENTITY-MODEL §7.5). Org-scoped (<see cref="IOrganizationScoped"/>).</summary>
     public DbSet<OrgAuditEvent> OrgAuditEvents => Set<OrgAuditEvent>();
 
+    /// <summary>Deleted exercises whose files are still to be removed (#581). Unscoped: the exercise is gone; no route reads it.</summary>
+    public DbSet<DeletedExercise> DeletedExercises => Set<DeletedExercise>();
+
     /// <summary>
     /// Organization-owned images: persona template avatars (persona-management 05, #57). Org-scoped
     /// (<see cref="IOrganizationScoped"/>); never read by a participant surface.
@@ -512,6 +515,13 @@ public class PulseDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.PersonaTemplateId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DeletedExercise>(entity =>
+        {
+            // The id the exercise had, never a generated one. No foreign key: that row is gone.
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
         });
 
         modelBuilder.Entity<OrganizationMediaAsset>(entity =>

@@ -21,6 +21,7 @@ exercise. These are `/api/org/*` and span the caller's **customer tenant**:
 | `GET /api/org/staff-assignments` | `orgAdmin` **alone** | **not consumed yet** — see below |
 | `PATCH /api/org/exercises/{exerciseId}` | `planner`, `orgAdmin` or `controller` | `renameOrgExercise()` (story 22) |
 | `POST /api/org/exercises/{exerciseId}/archive` | `planner`, `orgAdmin` or `controller` | `archiveOrgExercise()` (story 22) |
+| `POST /api/org/exercises/{exerciseId}/delete` | `planner` of it or `orgAdmin` | `deleteOrgExercise()` (#581): Build and never ran only, with the typed name; `409` `not-deletable` / `signed-in-to-it` |
 | `GET`/`PUT /api/org/live-ai` | `orgAdmin` **alone** | `LiveAiPanel` from `features/liveAi` (autonomy-safety story 08) |
 
 **No org route takes an organization id, in a route, query or body.** The tenant is always the
@@ -72,10 +73,10 @@ types.ts                      OrgExercise / CreateExerciseInput / CreateExercise
 
 ## Not built here (deliberate)
 
-- **Row actions beyond rename and archive** (open settings / readiness dashboard / duplicate). Story
+- **Row actions beyond rename, archive and delete** (open settings / readiness dashboard / duplicate). Story
   22 added Rename and Archive (DF-35: archive is `completed → archived` only; other states show the
   button disabled with the visible text "End the exercise first"; archived rows sort last and read
-  "Archived"). Duplicate (story 22's Could) is not built yet.
+  "Archived"). #581 added Delete (Build rows only). Duplicate (story 22's Could) is not built yet.
 - **The org-scoped staff-assignment view** (`GET /api/org/staff-assignments`, story 03 AC2's second
   half). The endpoint exists and is the only one gated on `orgAdmin` alone; no surface consumes it
   yet. **Flagged, not forgotten** — it is what would give `orgAdmin` a second destination and light

@@ -57,7 +57,7 @@ close out by hand; see the [Controller guide](controller-guide.md#ending-the-exe
 
 **Exercise Management.** The screen that lists all of the organization's exercises. Planners, org
 admins and controllers can open it. Only an org admin can create an exercise there; org admins and
-planners can rename and archive.
+planners can rename and archive, and delete an exercise that is still in Build.
 
 **Exercise report.** A printable record of the exercise: the scenario window, an at-a-glance summary,
 activity charts, responses to injects, lookalike-account activity and every post. All times in it

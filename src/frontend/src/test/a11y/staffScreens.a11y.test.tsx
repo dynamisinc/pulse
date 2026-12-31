@@ -7,6 +7,7 @@
  */
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ThemeProvider } from '@mui/material/styles'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
@@ -23,9 +24,11 @@ import { mockReportFor, filtersFromParams } from '@/features/controller/report/s
 import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
 import { StaffSignInPage } from '@/features/login/pages/StaffSignInPage'
 import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPage'
+import { ExerciseManagementPage } from '@/features/exerciseLifecycleAdmin/pages/ExerciseManagementPage'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
 import { api } from '@/core/services/api'
+import { cobraTheme } from '@/theme/cobraTheme'
 import { seriousAxeViolations } from '../axe'
 
 // Whole-console renders plus axe are slow on a loaded box.
@@ -139,6 +142,14 @@ describe('staff screens: no serious or critical axe violation', () => {
     renderStaff(<PlannerWorkspaceRoute />, 'planner')
     // The form, not the page heading, which is there while the settings load too.
     expect(await screen.findByRole('textbox', { name: /^exercise name/i })).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('exercise management, and the dialog that deletes an exercise', async () => {
+    const user = userEvent.setup()
+    renderStaff(<ThemeProvider theme={cobraTheme}><ExerciseManagementPage /></ThemeProvider>, 'orgAdmin')
+    await user.click(await screen.findByRole('button', { name: /^Delete / }))
+    expect(await screen.findByTestId('delete-exercise-dialog')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

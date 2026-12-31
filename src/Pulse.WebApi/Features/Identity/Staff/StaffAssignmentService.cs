@@ -223,6 +223,12 @@ public sealed class StaffAssignmentService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         await PersonSessionLock.LockAsync(_dbContext, current.StaffUserId, exercise.OrganizationId, cancellationToken);
 
+        // Then the exercise's: it may have been deleted since the read above (#581).
+        if (!await ExerciseRowLock.LockAsync(_dbContext, exerciseId, exercise.OrganizationId, cancellationToken))
+        {
+            return SetActiveExerciseResult.NotFound();
+        }
+
         // Authorization: the caller must hold a STAFF enrollment in the target exercise (never one with an account,
         // so a staff session can never cross into the participant world). Rejecting an unassigned exercise is the
         // crux of this endpoint (COR-005) — it fails closed. The read is cross-exercise (the target is not the
