@@ -295,4 +295,19 @@ public sealed class EngineAutonomyStateRestoreTests
         snapshot.Stopped.Should().BeFalse();
         snapshot.DegradedReason.Should().Be("provider down");
     }
+
+    [Fact]
+    public void AConditionalPress_LeavesANewerPressInPlace_AndAppliesWhenItsOwnIsTheLatest()
+    {
+        var state = EngineAutonomyState.Create(Guid.NewGuid());
+        var first = state.EngageKillSwitch(KillSwitchMode.FullStop, "lead", 1);
+        state.RestoreFromSafety("lead", 2);
+        var newer = state.EngageKillSwitch(KillSwitchMode.FullStop, "other", 3);
+
+        state.EngageKillSwitchUnlessSuperseded(KillSwitchMode.DropToSuggest, "lead", 4, first.Stamp).Should().BeNull();
+        state.SafetyStamp.Should().Be(newer.Stamp);
+        state.IsGenerationStopped.Should().BeTrue();
+
+        state.EngageKillSwitchUnlessSuperseded(KillSwitchMode.DropToSuggest, "lead", 5, newer.Stamp).Should().NotBeNull();
+    }
 }

@@ -45,6 +45,7 @@ public sealed class InjectsCompositionRootWiringTests
         { "POST", "/api/injects/{id:guid}/unskip" },
         { "POST", "/api/injects/{id:guid}/retry" },
         { "POST", "/api/injects/{itemId:guid}/mark-fired" }, // demo-feedback DF-36
+        { "POST", "/api/injects/{itemId:guid}/reserve" }, // post-demo-feedback PDF-13
     };
 
     [Fact]

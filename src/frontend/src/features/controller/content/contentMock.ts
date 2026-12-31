@@ -18,6 +18,7 @@
  * scheduled item and an engine draft, so every status and the "Engine draft" flag are demoable.
  */
 
+import { staffAlertsMock } from '../alerts/staffAlertsService'
 import { scenarioNow } from '@/core/clock'
 import { contentPermalink, isContentChannelId, type ChannelContentDto } from '@/features/channels/contract'
 import type {
@@ -427,12 +428,13 @@ export const contentMock: ContentService = {
     item.version += 1
     return item
   }),
-  retract: id => run(() => {
+  retract: (id, clearAlerts = false) => run(() => {
     const item = find(id)
     if (item.status !== 'published') throw illegal(item, 'retract')
     item.status = 'retracted'
     item.state = 'retracted'
     item.version += 1
+    if (clearAlerts) staffAlertsMock.clearForContent(id)
     return item
   }),
   restore: id => run(() => {

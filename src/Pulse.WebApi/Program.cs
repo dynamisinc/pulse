@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Chrome;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
+using Pulse.WebApi.Features.ExerciseConfiguration.SignInMethods;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Credentials;    // #576
@@ -29,6 +30,7 @@ using Pulse.WebApi.Features.Identity.PersonalLinks;  // easy-login 03
 using Pulse.WebApi.Features.Identity.Roster;         // easy-login 02
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Identity.Sso;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Injects.Import;         // demo-feedback 03
@@ -148,6 +150,7 @@ builder.Services.AddExerciseConfiguration();
 // ExerciseConfiguration/CompositionRootWiringTests.
 builder.Services.AddComplianceChromeConfig();   // story 02 — per-exercise COR-031 chrome + the NFR-008 guard
 builder.Services.AddPracticeMode();             // story 04 — COR-033 practice flag + IEvaluationEligibility
+builder.Services.AddSignInMethods();            // identity-auth-roles 22 — per-exercise participant sign-in methods
 builder.Services.AddExerciseLifecycle();        // story 03 — COR-032 state machine + shell/overlay projections
 // ⚠ The order-independence note above stops being true one line further down: world-steering #351
 // (AddPauseParticipantOverlay, below) Replace()s the SAME IOverlayStateProjection this line does, to decorate
@@ -322,6 +325,7 @@ builder.Services.AddPostExport();               // demo-feedback 02 GET /api/sta
 builder.Services.AddExerciseReport();           // demo-feedback 29 GET /api/staff/exports/report
 builder.Services.AddEvaluation();               // evaluation-timeline 05 GET /api/evaluation/timeline
 builder.Services.AddInjectImport();             // demo-feedback 03 POST /api/injects/import
+builder.Services.AddWorkAccountSignIn(builder.Configuration); // staff sign in with their employer's account (off unless Sso__Enabled)
 builder.Services.AddCadenceLink(builder.Configuration); // #529 Cadence sends and fires injects (off unless CadenceLink__Enabled)
 builder.Services.AddPostPins();                 // demo-feedback 04 personal + exercise pins, GET /api/feed/pinned
 builder.Services.AddWhiteNoise();               // demo-feedback 05 noise pool + pacer, /api/staff/noise*
@@ -368,6 +372,7 @@ builder.Services.AddExerciseSiteCors(builder.Configuration);
 // provider's resilience handler and silently registered nothing (UAT blackout from 2026-10-19).
 // ApplicationInsightsRegistrationTests pins this call against the live provider config; keep it green.
 builder.Services.AddApplicationInsightsTelemetry();
+builder.Services.AddSingleton<Microsoft.ApplicationInsights.Extensibility.ITelemetryInitializer, Pulse.WebApi.Telemetry.SessionTokenTelemetryInitializer>();
 
 var app = builder.Build();
 
@@ -536,6 +541,7 @@ app.MapExerciseConfigurationEndpoints();
 // wave 3 only changed what backs them (the Replace()d projections).
 app.MapComplianceChromeEndpoints();     // story 02 — GET/PUT /api/staff/chrome-settings
 app.MapPracticeModeEndpoints();         // story 04 — GET/PUT /api/staff/practice-mode
+app.MapSignInMethodsEndpoints();        // identity-auth-roles 22 — GET/PUT /api/staff/sign-in-methods + the pre-auth read
 app.MapExerciseLifecycleEndpoints();    // story 03 — GET /api/staff/exercise-lifecycle, POST .../transition
 
 // E1 exercise-lifecycle-admin (COR-074/075/076) — the ORGANIZATION-tier staff surface, the endpoint half of
@@ -619,6 +625,7 @@ app.MapPostExport();          // demo-feedback 02 GET /api/staff/exports/posts.x
 app.MapExerciseReport();      // demo-feedback 29 GET /api/staff/exports/report (any assigned staff)
 app.MapEvaluation();          // evaluation-timeline 05 GET /api/evaluation/timeline (evaluator, controller)
 app.MapInjectImport();        // demo-feedback 03 POST /api/injects/import (controller)
+app.MapWorkAccountSignIn();   // /api/auth/sso/* (pre-auth)
 app.MapCadenceLink();         // #529 /api/staff/cadence-link (controller); /api/integrations/cadence* (Cadence's key)
 app.MapPostPins();            // demo-feedback 04 GET /api/feed/pinned; PUT/DELETE /api/staff/posts/{id}/pin (controller)
 app.MapWhiteNoise();          // demo-feedback 05 GET /api/staff/noise (any staff); PUT noise + noise/pool (controller)

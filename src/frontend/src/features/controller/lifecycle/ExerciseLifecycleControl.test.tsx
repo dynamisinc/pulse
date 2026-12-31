@@ -69,6 +69,21 @@ describe('ExerciseLifecycleControl -- offers only what the state machine allows 
     },
   )
 
+  it('BUILD says who stages the exercise, because there is no Start button yet', async () => {
+    renderControl({ status: 'build', withHeader: true })
+    await scopeResolved()
+
+    expect(screen.getByTestId('lifecycle-not-staged'))
+      .toHaveTextContent('A planner stages it in Exercise Settings, under Readiness.')
+  })
+
+  it.each(['staged', 'live', 'completed'] as const)('%s does not say it still needs staging', async status => {
+    renderControl({ status, withHeader: true })
+    await scopeResolved()
+
+    expect(screen.queryByTestId('lifecycle-not-staged')).not.toBeInTheDocument()
+  })
+
   it('reads a legacy stored status through the COR-032 mapping (active = live, scheduled = build)', async () => {
     const view = renderControl({ status: 'active', withHeader: true })
     await scopeResolved()

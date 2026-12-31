@@ -166,8 +166,14 @@ public sealed class AnonymousAccessRegressionTests
         // negotiate route). People open it days before they have a sign-in. It reads no exercise or account; the POST echoes a
         // value under a per-IP limiter and the login body limit, and the hub joins no group, caps open connections and cuts
         // each one after 30 seconds.
+        // 25 -> 29 for /api/auth/sso/* — staff sign-in with a work account, off by default. methods, start and callback read no
+        // account and make no session; callback believes only a state this server encrypted, and complete needs an encrypted
+        // ticket plus the value kept by the browser that began. Own per-IP limiter, a body limit, no-store.
+        // identity-auth-roles/22 (#577): 29 -> 30 for GET /api/auth/participant/methods — which of the three participant sign-in
+        // forms the host's exercise allows. Three booleans the sign-in page shows anyway; no exercise name or id; an unknown
+        // host is a bare 404, as for /api/exercise-context; no-store.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            25,
+            30,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 

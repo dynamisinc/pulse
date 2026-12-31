@@ -20,11 +20,14 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   OrgExerciseError,
   archiveOrgExercise,
+  unarchiveOrgExercise,
   createOrgExercise,
+  deleteOrgExercise,
   getOrgExercises,
   isExerciseNotFoundError,
   isHostnameTakenError,
   isNotCompletedError,
+  isNotDeletableError,
   renameOrgExercise,
   resetOrgExerciseMocks,
 } from './orgExercisesService'
@@ -156,6 +159,28 @@ describe('row actions (default mock adapter, story 22)', () => {
   it('404s an id the organization does not own', async () => {
     const caught = await renameOrgExercise('ex-elsewhere', 'X').catch((error: unknown) => error)
     expect(isExerciseNotFoundError(caught)).toBe(true)
+  })
+
+  it('DELETE THEN LIST: a Build exercise is gone from the next read, once its name matches', async () => {
+    const wrong = await deleteOrgExercise('ex-mock-0003', 'Harbor').catch((error: unknown) => error)
+    expect((wrong as OrgExerciseError).status).toBe(400)
+
+    await deleteOrgExercise('ex-mock-0003', ' Harbor Freeze Tabletop ')
+    expect((await getOrgExercises()).map(e => e.exerciseId)).not.toContain('ex-mock-0003')
+  })
+
+  it('409s not-deletable past Build, and changes nothing', async () => {
+    const caught = await deleteOrgExercise('ex-mock-0002', 'Ridgeline Wildfire TTX')
+      .catch((error: unknown) => error)
+    expect(isNotDeletableError(caught)).toBe(true)
+    expect((await getOrgExercises()).map(e => e.exerciseId)).toContain('ex-mock-0002')
+  })
+
+  it('RESTORE THEN LIST: an archived exercise is completed again in the next read', async () => {
+    await archiveOrgExercise('ex-mock-0004')
+    await unarchiveOrgExercise('ex-mock-0004')
+    const row = (await getOrgExercises()).find(e => e.exerciseId === 'ex-mock-0004')
+    expect(row?.status).toBe('completed')
   })
 
   it('ARCHIVE THEN LIST: a completed exercise is archived in the next read', async () => {

@@ -9,7 +9,7 @@ using Pulse.WebApi.Features.Injects;
 
 /// <summary>
 /// The alert source's DI and routes (channels-foundation story 10, FC-4): <c>GET /api/alerts/history</c> for the
-/// participant (PRT-012), and the staff <c>POST /api/alerts</c> / <c>POST /api/alerts/{id}/clear</c>.
+/// participant (PRT-012), the staff read <c>GET /api/alerts/staff</c> (#1101), and the staff <c>POST /api/alerts</c> / <c>POST /api/alerts/{id}/clear</c>.
 /// <c>GET /api/alerts</c> itself stays on <c>MapParticipantShellEndpoints</c>, whose
 /// <c>ParticipantShellConfigService.GetAlertsAsync</c> delegates to <see cref="AlertReader.GetActiveAsync"/>.
 /// </summary>
@@ -67,7 +67,7 @@ public static class AlertEndpoints
         return services;
     }
 
-    /// <summary>Maps the history read and the two staff mutations.</summary>
+    /// <summary>Maps the history read, the staff read and the two staff mutations.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same route builder, for chaining.</returns>
     public static IEndpointRouteBuilder MapChannelAlerts(this IEndpointRouteBuilder endpoints)
@@ -76,9 +76,15 @@ public static class AlertEndpoints
 
         endpoints.MapGet("/api/alerts/history", GetHistoryAsync);
 
-        var controllerOnly = endpoints
+        var staff = endpoints
             .MapGroup(string.Empty)
-            .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>()
+            .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>();
+
+        // Any assigned staff role may see what is on the bar and who put it there; only a controller changes it.
+        staff.MapGet("/api/alerts/staff", GetActiveForStaffAsync);
+
+        var controllerOnly = staff
+            .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
 
         controllerOnly.MapPost("/api/alerts", RaiseAsync)
@@ -102,6 +108,12 @@ public static class AlertEndpoints
             _ => Results.Problem(detail: read.Error, statusCode: StatusCodes.Status400BadRequest),
         };
     }
+
+    private static async Task<IResult> GetActiveForStaffAsync(
+        [FromServices] AlertReader reader, CancellationToken cancellationToken) =>
+        await reader.GetActiveForStaffAsync(cancellationToken) is { } active
+            ? Results.Ok(active)
+            : Results.Unauthorized();
 
     private static async Task<IResult> RaiseAsync(
         StaffAlertRaiseRequest? request,

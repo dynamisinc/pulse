@@ -88,6 +88,7 @@ import { DeviceCheckPage } from '@/features/deviceCheck/DeviceCheckPage'
 import { GuestJoinPage } from '@/features/login/pages/GuestJoinPage'
 import { JoinPage } from '@/features/login/pages/JoinPage'
 import { StaffCadenceSignOnPage } from '@/features/login/pages/StaffCadenceSignOnPage'
+import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPage'
 import {
   StaffInvitePage,
   StaffSetPasswordPage,
@@ -108,6 +109,7 @@ import {
   STAFF_ORG_LOGIN_PATH,
   STAFF_RESET_PATH,
   STAFF_SIGN_ON_PATH,
+  STAFF_WORK_ACCOUNT_PATH,
 } from './constants'
 
 /**
@@ -127,6 +129,7 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
     },
     { path: STAFF_ORG_LOGIN_PATH, element: <StaffSignInPage /> }, // #835 org address (/o/{slug})
     { path: STAFF_SIGN_ON_PATH, element: <StaffCadenceSignOnPage /> }, // opened from Cadence
+    { path: STAFF_WORK_ACCOUNT_PATH, element: <StaffWorkAccountPage /> }, // back from Microsoft
     { path: STAFF_RESET_PATH, element: <StaffSetPasswordPage /> }, // #576 pre-auth set-password
     { path: STAFF_INVITE_PATH, element: <StaffInvitePage /> }, // #575b pre-auth invite
     { path: STAFF_FORGOT_PATH, element: <StaffForgotPasswordPage /> }, // #576 staff forgot password

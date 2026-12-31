@@ -142,8 +142,12 @@ param additionalSiteOrigins array = []
 @description('#322: the API answers CORS itself and allows every provisioned exercise site. Empties the App Service CORS list, which otherwise overrides the app, and sets Cors:AppOwned. False by default: the App Service list allows frontendUrl only. Turn on only after the API build that reads Cors:AppOwned is deployed (SECOND-EXERCISE-ADDRESS-RUNBOOK.md).')
 param appOwnsCors bool = false
 
-@description('ExerciseAddresses:BaseDomain (#322, #679): with a base domain set, <label>.<base domain> is the address of the exercise stored under that bare label. Bare host name, one per environment. Empty by default: only full stored names match.')
+@description('The domain exercise addresses sit under (#322, #679): <name>.<domain> opens the exercise stored under that name. Bare host name, one per environment. exerciseSitesStage decides how much of it is in use.')
 param exerciseBaseDomain string = ''
+
+@allowed(['off', 'prepare', 'serve', 'live'])
+@description('How far the automatic exercise addresses are switched on (#679). off: nothing. prepare: create the site app, key vault and DNS zone (about $1 a month). serve: also answer *.<exerciseBaseDomain>; needs the DNS records and a first certificate. live: new exercises get such an address, and join links use it (sets ExerciseAddresses:BaseDomain, restarts the API). One step at a time: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.')
+param exerciseSitesStage string = 'off'
 
 @description('Authentication:EasyLogin:GroupLinkEnabled (easy-login 15): lets staff create a group join link, by which a guest makes their own participant account. An exception to COR-011, approved by Tom on 2026-12-26 for the 12 Jan demo. False by default. True alone opens nothing: no link exists until staff create one in an exercise.')
 param groupLinkEnabled bool = false
@@ -162,6 +166,18 @@ param cadenceSignOnPublicKey string = ''
 
 @description('CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced.')
 param cadenceSignOnSecondPublicKey string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off.')
+param ssoMicrosoftClientId string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:ClientSecret. The secret of that registration.')
+param ssoMicrosoftClientSecret string = ''
+
+@secure()
+@description('Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains.')
+param ssoMicrosoftTrusted string = ''
 
 // ============================================================================
 // Size and naming, per environment (defaults are UAT's)
@@ -252,6 +268,8 @@ param staffIdentityAccountsJson string = ''
 //   acs-pulse-{env}        (communication services)
 //   email-pulse-{env}      (email service)
 //   aif-pulse-{env}        (ai foundry / cognitive services)
+//   app-pulse-sites-{env}  (web app for exercise addresses)
+//   kv-pulse-{env}         (key vault for their certificate)
 // ============================================================================
 
 var resourceSuffix = '${appName}-${environment}'
@@ -280,6 +298,15 @@ var tags = {
 // Derived hosting flags — backend sub-resources require deployBackend = true.
 var deployWebApp = deployBackend && (hostingModel == 'webapi' || hostingModel == 'both')
 var deployFunctions = deployBackend && (hostingModel == 'functions' || hostingModel == 'both')
+
+// Automatic exercise addresses (#679). A half-made choice stops the deployment before it changes anything.
+var exerciseSitesOn = exerciseSitesStage == 'off'
+  ? false
+  : empty(exerciseBaseDomain) || !deployWebApp || !appOwnsCors
+      ? fail('exerciseSitesStage needs exerciseBaseDomain, the API on App Service, and appOwnsCors = true.')
+      : true
+var exerciseSitesServed = exerciseSitesOn && exerciseSitesStage != 'prepare'
+var exerciseSitesLive = exerciseSitesOn && exerciseSitesStage == 'live'
 
 // ============================================================================
 // E8 engine generation (Generation:*) — engine-runtime/05, NFR-005 / ADP-025
@@ -365,7 +392,11 @@ module storage 'modules/storage.bicep' = if (deployStorage) {
     postMediaContainerName: blobStorageContainerName
     #disable-next-line BCP318
     backendPrincipalId: deployWebApp ? webApp.outputs.principalId! : ''
-    corsAllowedOrigins: concat(empty(frontendUrl) ? [] : [frontendUrl], additionalSiteOrigins)
+    corsAllowedOrigins: concat(
+      empty(frontendUrl) ? [] : [frontendUrl],
+      additionalSiteOrigins,
+      exerciseSitesServed ? ['https://*.${exerciseBaseDomain}'] : []
+    )
     tags: tags
   }
 }
@@ -454,6 +485,23 @@ module appServicePlan 'modules/appserviceplan.bicep' = if (deployWebApp) {
   }
 }
 
+// https://<name>.<exerciseBaseDomain> for every exercise (#679). Names carry the tenant suffix because they are unique across Azure.
+module exerciseSiteHosting 'modules/exercise-sites.bicep' = if (exerciseSitesOn) {
+  name: 'exerciseSitesDeploy'
+  params: {
+    location: location
+    domain: exerciseBaseDomain
+    siteAppName: 'app-${appName}-sites-${environment}-dynamis'
+    #disable-next-line BCP318
+    appServicePlanId: appServicePlan.outputs.id!
+    keyVaultName: 'kv-${resourceSuffix}-dynamis'
+    certificateIdentityName: 'id-${appName}-certificates-${environment}'
+    githubEnvironment: 'exercise-sites-${environment}'
+    bindHostName: exerciseSitesServed
+    tags: tags
+  }
+}
+
 module signalR 'modules/signalr.bicep' = if (deploySignalR) {
   name: 'signalRDeploy'
   params: {
@@ -497,13 +545,16 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     frontendUrl: frontendUrl
     exerciseSites: exerciseSites
     appOwnsCors: appOwnsCors
-    exerciseBaseDomain: exerciseBaseDomain
+    exerciseBaseDomain: exerciseSitesLive ? exerciseBaseDomain : ''
     endLockedExerciseIds: endLockedExerciseIds
     groupLinkEnabled: groupLinkEnabled
     cadenceLinkEnabled: cadenceLinkEnabled
     cadenceSignOnEnabled: cadenceSignOnEnabled
     cadenceSignOnPublicKey: cadenceSignOnPublicKey
     cadenceSignOnSecondPublicKey: cadenceSignOnSecondPublicKey
+    ssoMicrosoftClientId: ssoMicrosoftClientId
+    ssoMicrosoftClientSecret: ssoMicrosoftClientSecret
+    ssoMicrosoftTrusted: ssoMicrosoftTrusted
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string
     // exists anywhere. The send right is granted by module communicationSenderRole below, which is what

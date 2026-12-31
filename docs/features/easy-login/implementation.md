@@ -72,6 +72,7 @@ Staff routes need a live **staff** session assigned to the active exercise, hold
 | `POST /api/staff/roster/{id}/link/revoke` | none | 200 `RosterActionResultDto` | 404 | 03 |
 | `POST /api/staff/roster/{id}/disable` | none | 200 `RosterActionResultDto` | 404 | 03 |
 | `POST /api/staff/roster/{id}/enable` | none | 200 `RosterActionResultDto` | 404 | 03 |
+| `PUT /api/staff/roster/{id}/persona` *(added 2026-12-30, #1099)* | `{ personaHandle }` **or** `{ ownCitizen: true }`, exactly one | 200 `{ participantId, persona, sessionsMoved, warnings? }`; open sessions carry the new persona, none ends | 400 (neither or both, unknown or archived persona) · 404 · 409 (handle race) | #1099 |
 | `POST /api/staff/roster/cards` *(amended 2026-10-13, was GET with repeated `?id=`)* | `{ participantIds: string[] }` (1–500, de-duplicated) **or** `{ all: true }`; exactly one of the two; unknown properties, an empty array, both or neither → 400. Body limit 64 KiB | 200 `RosterCardsDto` | 400 · 409 (join base not configured) | 04 |
 | `GET /api/staff/day-word` | none | 200 `DayWordStatusDto` | | 05 |
 | `PUT /api/staff/day-word` | `DayWordPutBody` | 200 `DayWordSetResultDto` | 400 | 05 |

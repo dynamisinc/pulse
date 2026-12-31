@@ -87,6 +87,7 @@ import {
   faTriangleExclamation,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons'
+import { ControlHelpButton } from '@/features/help/ControlHelpButton'
 import {
   useEngineSettings,
   type AutonomyDefaultLevel,
@@ -421,12 +422,15 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
           <>
             {/* Autonomy default — the two-position control. */}
             <Stack sx={{ gap: 0.75 }}>
-              <Typography
-                component="h3"
-                sx={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.1em', color: chrome.inkMuted }}
-              >
-                AUTONOMY DEFAULT
-              </Typography>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+                <Typography
+                  component="h3"
+                  sx={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.1em', color: chrome.inkMuted }}
+                >
+                  AUTONOMY DEFAULT
+                </Typography>
+                <ControlHelpButton control="autonomy" color={chrome.inkMuted} />
+              </Stack>
               {canControl && <Stack
                 direction="row"
                 role="group"

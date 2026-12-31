@@ -38,65 +38,27 @@ afterEach(() => {
   engineControlStore.resetForTests()
 })
 
-describe('refreshPauseTierFromServer: leaving the engine tier (story 11 L-B)', () => {
-  it('stops the engine when the server enters the engine tier, and restores it when it leaves', async () => {
-    engineControlStore.adoptServerMode(EXERCISE, 'suggest-only')
+describe('refreshPauseTierFromServer: a tier read never moves the engine (#1103)', () => {
+  // The pause read says nothing about the kill switch. Its position comes from the engine
+  // settings (`useEngineModeSync`), so an engine stopped by hand is never
+  // shown, or started, as live.
+  it.each(['live', 'suggest-only', 'stop'] as const)(
+    'leaves the engine on %s while the server enters and leaves the engine tier',
+    async mode => {
+      engineControlStore.adoptServerMode(EXERCISE, mode)
+      for (const tier of ['engine', 'freeze', 'running', 'injects'] as const) {
+        serverSays(tier)
+        await refreshPauseTierFromServer(EXERCISE)
+        expect(engineMode()).toBe(mode)
+      }
+    },
+  )
 
-    serverSays('engine')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('stop')
-
-    serverSays('running')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('suggest-only')
-  })
-
-  it('restores live when the console never saw the displaced position (opened mid-pause)', async () => {
-    serverSays('engine')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('stop')
-
-    serverSays('injects')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('live')
-  })
-
-  it('clears the remembered position, so a later engine tier remembers afresh', async () => {
-    engineControlStore.adoptServerMode(EXERCISE, 'suggest-only')
+  it('claims no engine position when the console opened in the middle of a pause', async () => {
     serverSays('engine')
     await refreshPauseTierFromServer(EXERCISE)
     serverSays('running')
     await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('suggest-only')
-
-    // The controllers move the engine to live, then pause it again and resume.
-    engineControlStore.adoptServerMode(EXERCISE, 'live')
-    serverSays('engine')
-    await refreshPauseTierFromServer(EXERCISE)
-    serverSays('running')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('live')
-  })
-
-  it('keeps the engine stopped when the server goes from engine to freeze', async () => {
-    serverSays('engine')
-    await refreshPauseTierFromServer(EXERCISE)
-    serverSays('freeze')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('stop')
-
-    // ...and the debt carries to the eventual resume.
-    serverSays('running')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('live')
-  })
-
-  it('leaves the engine alone on a change that never involved the engine tier', async () => {
-    engineControlStore.adoptServerMode(EXERCISE, 'suggest-only')
-    serverSays('injects')
-    await refreshPauseTierFromServer(EXERCISE)
-    serverSays('running')
-    await refreshPauseTierFromServer(EXERCISE)
-    expect(engineMode()).toBe('suggest-only')
+    expect(engineControlStore.getSnapshot(EXERCISE).modeKnown).toBe(false)
   })
 })

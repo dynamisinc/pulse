@@ -22,22 +22,27 @@
  * `initialItemId` (`?item={id}`) opens that item in its editor on arrival. It is read BY ID, not
  * from the filtered, capped list; a read-only role gets the preview instead, and an id the server
  * does not have in this exercise (404) shows "not found" and no content (XC-001).
+ * `initialNewDraft` (`?new={kind}&at={ISO}`, `newDraftLink.ts`) opens a new draft of that kind
+ * whose first Schedule offers `at`, and which starts on `zone` when the editor lists it. A
+ * read-only role gets the list; a bad link gets the list and a note.
  * KEYBOARD. `N` moves focus to the first "New" button (hint shown); every control is a real button.
  * An outcome line (`role="status"`) says what the last action did, including any side effect that
  * failed without blocking a publish.
  */
 
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faKeyboard, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useCanControl } from '../access'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useInjectAssignees } from '../runSheet/useInjectAssignees'
 import { ContentButton } from './ContentButton'
 import { ContentEditorView } from './ContentEditorView'
 import { ContentList } from './ContentList'
 import { ContentPreviewPane } from './ContentPreviewPane'
 import { KIND_LABELS, isContentKindOffered } from './contentVocabulary'
+import type { NewDraftLink } from './newDraftLink'
 import {
   contentKindEditorsVersion,
   hasContentKindEditor,
@@ -53,6 +58,8 @@ export interface ContentAuthoringShellProps {
   readonly initialPreviewId?: string | null
   /** Opens this item in its editor on arrival (`?item={id}`). */
   readonly initialItemId?: string | null
+  /** Opens a new draft on arrival (`?new={kind}&at={ISO}&zone={slug}`); `?item=` wins over it. */
+  readonly initialNewDraft?: NewDraftLink
 }
 
 type View =
@@ -61,6 +68,10 @@ type View =
     readonly name: 'editor'
     readonly kind: ContentKind
     readonly item: ChannelContentStaffDto | null
+    /** New drafts from a `?new=` link only. */
+    readonly firstScheduleTime?: string
+    /** New drafts from a `?new=` link only. Untrusted (`newDraftLink.ts`). */
+    readonly startingZone?: string
   }
 
 const isNotFound = (error: unknown): boolean =>
@@ -75,18 +86,38 @@ const KEY_SX = { fontSize: 11, border: '1px solid', borderColor: 'divider', bord
 export function ContentAuthoringShell({
   initialPreviewId = null,
   initialItemId = null,
+  initialNewDraft = null,
 }: ContentAuthoringShellProps) {
   const canControl = useCanControl()
   const [filters, setFilters] = useState<ContentListFilters>(EMPTY_FILTERS)
-  const [view, setView] = useState<View>({ name: 'list' })
+  const [view, setView] = useState<View>(() => (
+    canControl && !initialItemId && initialNewDraft !== null && initialNewDraft !== 'invalid'
+      ? {
+        name: 'editor',
+        kind: initialNewDraft.kind,
+        item: null,
+        firstScheduleTime: initialNewDraft.at,
+        startingZone: initialNewDraft.zone,
+      }
+      : { name: 'list' }
+  ))
   const [previewId, setPreviewId] = useState<string | null>(initialPreviewId)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(() => (
+    canControl && initialNewDraft === 'invalid'
+      ? 'That new item link could not be used. Choose a New button instead.'
+      : ''
+  ))
   // The `?item=` id still to be opened; cleared once opened, or once the user opens something else.
   const [linkedId, setLinkedId] = useState<string | null>(initialItemId || null)
   const linked = useContentItem(linkedId, { retry: retryLinkedRead })
   const list = useContentList(filters)
   const outlets = useContentOutlets()
   const { me, nameOf } = useInjectAssignees()
+  const { alerts } = useStaffAlerts()
+  const alertItemIds = useMemo(
+    () => new Set(alerts.flatMap(alert => alert.contentId === null ? [] : [alert.contentId])),
+    [alerts],
+  )
 
   // Re-render when a channel registers its editor after the shell mounted.
   useSyncExternalStore(
@@ -190,6 +221,8 @@ export function ContentAuthoringShell({
           key={view.item?.id ?? `new-${view.kind}`}
           kind={view.kind}
           initialItem={view.item}
+          firstScheduleTime={view.firstScheduleTime}
+          startingZone={view.startingZone}
           outlets={outlets.data ?? []}
           canControl={canControl}
           onBack={() => setView({ name: 'list' })}
@@ -247,6 +280,7 @@ export function ContentAuthoringShell({
             loading={list.isPending}
             failed={list.isError}
             limit={CONTENT_LIST_LIMIT}
+            alertItemIds={alertItemIds}
           />
         </>
       )}

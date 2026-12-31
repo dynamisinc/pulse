@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.LinkEmail;
 using Pulse.WebApi.Tests.Data;
@@ -299,6 +300,27 @@ public sealed class LinkEmailServiceTests
 
         result.Outcome.Should().Be(LinkEmailOutcome.NotConfigured);
         result.Message.Should().Be("Email delivery is not configured");
+        mailer.Messages.Should().BeEmpty();
+        (await _world.EmailEventsAsync(exercise)).Should().BeEmpty();
+    }
+
+    [RequiresDockerFact]
+    public async Task PersonalLinksOff_IsRefused_AndNothingIsSent()
+    {
+        var exercise = await _world.SeedExerciseAsync();
+        var staff = await _world.SeedStaffAsync((exercise, "controller"));
+        await _world.SeedParticipantAsync(exercise, "Ann Active");
+        await using (var context = _world.Fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exercise)
+                .ExecuteUpdateAsync(set => set.SetProperty(
+                    e => e.SignInMethods, ExerciseSignInMethods.DayWord | ExerciseSignInMethods.Password));
+        }
+
+        var mailer = new FakeParticipantLinkMailer();
+        var result = await _world.SendAsync(exercise, staff, mailer);
+
+        result.Outcome.Should().Be(LinkEmailOutcome.PersonalLinksOff);
         mailer.Messages.Should().BeEmpty();
         (await _world.EmailEventsAsync(exercise)).Should().BeEmpty();
     }

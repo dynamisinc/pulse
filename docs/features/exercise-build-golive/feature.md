@@ -25,9 +25,9 @@ and the exercise clock (COR-050).
 | 03 | Go-live readiness dashboard | COR-042 | Not Started | #73 |
 | 04 | Gated go-live: Staged, then StartEx→Live | COR-043 | Partially built (roles/transition/telemetry via identity 16/17); clock start by engine-runtime/09; holding the clock and content while staged blocked on engine-runtime dependency | #74 |
 | 05 | Content lock at go-live | COR-044 | Not Started | #75 |
-| 06 | Exercise duplication | COR-045 | Not Started | #76 |
+| 06 | Exercise duplication | COR-045 | Built, except the participant roster | #76 |
 | 07 | Reset, reopen, unstage, unarchive (A3, Tier-2) | COR-043, COR-032 | Not Started | #580 |
-| 08 | Delete an exercise that never ran (A3, Tier-2) | COR-032, COR-074 | Not Started | #581 |
+| 08 | Delete an exercise that never ran (A3, Tier-2) | COR-032, COR-074 | In Review | #581 |
 | 09 | Participant-facing exercise name, no fallback (#180/#376) (A3, Tier-2) | COR-032, COR-053, SOC-001 | Not Started | #376 |
 | 10 | Lifecycle gate for the hub and reaction loop (#375) (A5) | COR-032, COR-043, CTL-023 | Not Started | #375 |
 | 11 | Refuse participant writes in Freeze/pause (#379) (A5) | CTL-023, COR-032, SOC-001 | Not Started | #379 |

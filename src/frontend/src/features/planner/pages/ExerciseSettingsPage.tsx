@@ -227,6 +227,7 @@ import {
   faIdBadge,
   faLock,
   faPenToSquare,
+  faRightToBracket,
   faRobot,
   faShieldHalved,
   faTriangleExclamation,
@@ -247,6 +248,7 @@ import { ComplianceChromePanel } from '../components/ComplianceChromePanel'
 import { LiveAiPanel, ScenarioPanel } from '@/features/liveAi'
 import { ReadyScenariosPanel } from '@/features/readyScenarios'
 import { PracticeModePanel } from '../components/PracticeModePanel'
+import { SignInMethodsPanel } from '../components/SignInMethodsPanel'
 import { AccountImport } from '../components/AccountImport'
 import { ReadinessPanel } from '../components/ReadinessPanel'
 import { StageExerciseControl } from '../components/StageExerciseControl'
@@ -266,6 +268,7 @@ type ExerciseConfigSectionId =
   | 'practice'
   | 'live-ai'
   | 'ready-scenarios'
+  | 'sign-in-methods'
   | 'accounts'
   | 'personas'
   | 'staff'
@@ -359,6 +362,13 @@ const SECTIONS: readonly ExerciseConfigSection[] = [
     label: 'Ready-made scenarios',
     icon: faBoxOpen,
     content: { kind: 'panel', panel: <ReadyScenariosPanel /> },
+  },
+  {
+    // How participants may sign in (identity-auth-roles story 22, #577).
+    id: 'sign-in-methods',
+    label: 'Sign-in methods',
+    icon: faRightToBracket,
+    content: { kind: 'panel', panel: <SignInMethodsPanel /> },
   },
   {
     // Label matches `AccountImport`'s own `h2` verbatim (same precedent as

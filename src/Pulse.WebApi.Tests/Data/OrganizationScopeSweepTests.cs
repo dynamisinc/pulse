@@ -169,7 +169,11 @@ public sealed class OrganizationScopeSweepTests
         // ScenarioLoopStarter (that request's id, the lifecycle transition's row, or the server's own scenario rows).
         // #640: +2 for "has it ended": ExerciseStatusReader (every caller passes its resolved scope), and InjectBurstRunner's
         // sweep, which drops the firing items of an ended exercise and returns nothing of it.
-        ["ResolvedScope"] = 43,
+        // #679: +1 for JoinUrlBuilder.ReadAddress, the host name of the exercise a join link is for: the caller's session-bound
+        // exercise, or the one on a link row the server already read in that scope.
+        // #581: +1 for MediaUploadService, whether the IExerciseContext exercise was deleted while a file streamed in.
+        // identity-auth-roles/22: +2 for SignInMethodsService, the IExerciseContext exercise read and its one write.
+        ["ResolvedScope"] = 47,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and
@@ -201,7 +205,14 @@ public sealed class OrganizationScopeSweepTests
         // preflight, before any tenant is known, reads host names only and tells the caller one yes or no.
         // #322: +1 for ExerciseAddressConflicts, the "is this address taken" check before an exercise is created. Addresses
         // are unique across customers because resolution precedes the tenant; the caller learns one yes or no.
-        ["ResolutionRoot"] = 20,
+        // Work accounts: +1 for OrgStaffLoginService.LoginWithWorkAccountAsync, the email-first candidate read again, by email or
+        // connected account, after the identity provider proved who the person is.
+        // #679: +1 for ExerciseCreationService.AllocateHostnameAsync, "is this plain name free" before a new exercise takes it,
+        // and +1 for JoinUrlBuilder.ReadAddress, "does the shared site resolve to another exercise". Both are existence probes
+        // on an address, which is unique across customers; neither returns a row.
+        // #581: +1 for DeletedExerciseCleaner, which checks that an exercise its organization deleted is really gone before it
+        // removes leftovers. A background service with no tenant; one yes or no by id, and nothing is returned.
+        ["ResolutionRoot"] = 24,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
@@ -220,7 +231,9 @@ public sealed class OrganizationScopeSweepTests
         // identity-auth-roles/15: -1 — StaffAssignmentService's switch now reads the target exercise .InOrganization(...).
         // #858 review S-001: +1 for PersonSessionLock.TryLockForMintAsync — an existence probe for the minting id in
         // ANOTHER organization (explicit OrganizationId comparison), whose only effect is to REFUSE the mint.
-        ["TenantChecked"] = 2,
+        // #581: +1 for ExerciseRowSet.DeleteAllAsync — the sign-in links of the deleted exercise's own accounts, matched by
+        // the exercise id its caller resolved .InOrganization(...).
+        ["TenantChecked"] = 3,
 
         // exercise-lifecycle-admin (review finding WR-008): the tenant ROOT table joined the swept set, so
         // its one existing reader — BootstrapService.ResolveDefaultOrganizationAsync, a lookup by the FIXED
@@ -441,7 +454,9 @@ public sealed class OrganizationScopeSweepTests
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own
         // active participant/PIO enrollments name (never cast), confined to the exercise the seed request host-resolved.
-        ["ResolvedScope"] = 2,
+        // #1099: +2 — ParticipantSessionBinding's row lock and its read of what the enrollment holds, each confined to one
+        // server-resolved exercise and to the enrollment of one account inside it (sign-in has no exercise context yet).
+        ["ResolvedScope"] = 4,
 
         // SessionService.IsLeadAsync: the caller's own enrollment, by the person + exercise on their own session row.
         ["OwnIdentity"] = 1,

@@ -147,6 +147,46 @@ public sealed class CadenceLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task Sending_CarriesReserve_AndAnOlderCadenceMovesNothing()
+    {
+        await using var scene = await SceneAsync();
+        var inject = scene.Inject() with { IsReserve = true };
+
+        (await scene.PushAsync(inject)).Should().Equal(("created", null));
+        (await scene.PushAsync(inject with { IsReserve = null })).Should().Equal(("unchanged", null));
+        (await scene.ItemsAsync()).Single().IsReserve.Should().BeTrue();
+
+        (await scene.PushAsync(inject with { IsReserve = false })).Should().Equal(("updated", "changed: reserve"));
+        (await scene.ItemsAsync()).Single().IsReserve.Should().BeFalse();
+
+        (await scene.FireAsync(inject)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var fired = (await scene.ItemsAsync()).Single();
+        (fired.IsReserve, fired.Status).Should().Be((true, InjectStatuses.Fired));
+        (await scene.PostCountAsync()).Should().Be(1);
+    }
+
+    [RequiresDockerFact]
+    public async Task Sending_LeavesAnInjectThatDoesNotSayReserve_WhereItIs_AndRecordsTheOneThatMoves()
+    {
+        await using var scene = await SceneAsync();
+        var silent = scene.Inject() with { IsReserve = true };
+        var moving = scene.Inject() with { IsReserve = true };
+        await scene.PushAsync(silent, moving);
+
+        (await scene.PushAsync(silent with { IsReserve = null }, moving with { IsReserve = false }))
+            .Should().Equal(("unchanged", null), ("updated", "changed: reserve"));
+
+        var items = await scene.ItemsAsync();
+        items.Single(item => item.ExternalRef == CadencePushService.ExternalRefFor(silent.InjectId)).IsReserve.Should().BeTrue();
+        var moved = items.Single(item => item.ExternalRef == CadencePushService.ExternalRefFor(moving.InjectId));
+        moved.IsReserve.Should().BeFalse();
+
+        await using var db = scene.Db();
+        var recorded = await db.TelemetryEvents.Where(evt => evt.EventType == InjectTelemetry.ReserveChangedEventType).ToListAsync();
+        recorded.Should().ContainSingle().Which.InjectId.Should().Be(moved.Id.ToString());
+    }
+
+    [RequiresDockerFact]
     public async Task Sending_KeepsTheAttachmentsAControllerAdded()
     {
         await using var scene = await SceneAsync();
@@ -800,5 +840,5 @@ public sealed class CadenceLinkTests
         }
     }
 
-    private sealed record SentInject(Guid InjectId, string Title, string Text, string Source, int? PlannedMinute);
+    private sealed record SentInject(Guid InjectId, string Title, string Text, string Source, int? PlannedMinute, bool? IsReserve = null);
 }

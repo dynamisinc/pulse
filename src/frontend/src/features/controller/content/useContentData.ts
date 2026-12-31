@@ -100,7 +100,7 @@ export interface ContentActions {
   publish(id: string, options: PublishOptions | null): Promise<ContentPublishResponse>
   schedule(id: string, body: ContentScheduleBody): Promise<ChannelContentStaffDto>
   unschedule(id: string): Promise<ChannelContentStaffDto>
-  retract(id: string): Promise<ChannelContentStaffDto>
+  retract(id: string, clearAlerts?: boolean): Promise<ChannelContentStaffDto>
   restore(id: string): Promise<ChannelContentStaffDto>
   revise(id: string, body: ContentReviseBody): Promise<ChannelContentStaffDto>
   feature(id: string, rank: number | null): Promise<ChannelContentStaffDto>
@@ -127,7 +127,7 @@ export function useContentActions(): ContentActions {
       publish: (id, options) => settle(() => getContentService().publish(id, options)),
       schedule: (id, body) => settle(() => getContentService().schedule(id, body)),
       unschedule: id => settle(() => getContentService().unschedule(id)),
-      retract: id => settle(() => getContentService().retract(id)),
+      retract: (id, clearAlerts) => settle(() => getContentService().retract(id, clearAlerts)),
       restore: id => settle(() => getContentService().restore(id)),
       revise: (id, body) => settle(() => getContentService().revise(id, body)),
       feature: (id, rank) => settle(() => getContentService().feature(id, rank)),

@@ -211,8 +211,14 @@ says exactly what is approved. Allow a day before the rehearsal, because the tur
    ```
 2. **Sign** (done 2026-12-30). Fill in amendment 3 and, in the same pull request, set its four values to `true` in `prod.bicepparam`.
 3. **Add the `PULSE_ALERT_OWNER_EMAIL` secret** to the `production` environment. The deployment fails without it.
-4. **Run Deploy Infrastructure** with `prod`, **what_if** first. Expect three changed app settings (`Generation__Provider` and
-   the two attestations) and the new alert rules. Stop if it shows anything else.
+4. **Run Deploy Infrastructure** with `prod`, **what_if** first. For the first turn-on, expect:
+   - AI: `Generation__Provider`, the two attestations and the new alert rules.
+   - Exercises: `Lifecycle__EndLockedExerciseIds`, `Authentication__ExerciseSites`, and the `pulse.cobrasoftware.com` domain, which
+     is already connected.
+   - Work accounts: five new `Sso__` settings, with `Sso__Enabled` at `false` unless their secrets exist.
+   - `CadenceSignOn__` settings: no change if `scripts/open-in-pulse.sh` has already run.
+
+   Look into anything else before you deploy, and stop if it deletes something.
 5. **Send a test alert** (Azure portal, **Monitor**, **Alerts**, **Action groups**, **Test**) and check that the email arrives.
 6. **Allow live AI in the organization** ([#1050](https://github.com/dynamisinc/pulse/pull/1050)). Sign in as `orgadmin1`.
    You start in the exercise, as a planner: check that **Exercise Settings > Live AI** is on. Then select the exercise badge in

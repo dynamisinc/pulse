@@ -6,6 +6,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Features.BackgroundWork;
+using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 
 /// <summary>
 /// The HTTP surface of the exercise-lifecycle-administration slice — organization-tier staff endpoints that
@@ -59,6 +63,9 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>The org-scoped exercise collection route — <c>POST</c> creates (COR-074), <c>GET</c> lists (COR-075).</summary>
     public const string ExercisesRoute = "/api/org/exercises";
 
+    /// <summary>How this environment addresses new exercises (#679): the base domain, for the create form to show.</summary>
+    public const string ExerciseAddressesRoute = "/api/org/exercise-addresses";
+
     /// <summary>The org-scoped staff-assignment read route (COR-076) — org-admin only.</summary>
     public const string StaffAssignmentsRoute = "/api/org/staff-assignments";
 
@@ -70,6 +77,18 @@ public static class ExerciseLifecycleAdminEndpoints
 
     /// <summary>Archives one of the caller's organization's exercises (<c>completed → archived</c> only; story 22).</summary>
     public const string ArchiveExerciseRoute = "/api/org/exercises/{exerciseId:guid}/archive";
+
+    /// <summary>Takes one of the caller's organization's archived exercises back to its earlier state; org admin only (#580).</summary>
+    public const string UnarchiveExerciseRoute = "/api/org/exercises/{exerciseId:guid}/unarchive";
+
+    /// <summary>
+    /// <c>POST</c>: deletes an exercise that never ran, and everything in it (#581). A POST with a body rather than a
+    /// DELETE, because the caller must repeat the exercise's name.
+    /// </summary>
+    public const string DeleteExerciseRoute = "/api/org/exercises/{exerciseId:guid}/delete";
+
+    /// <summary>The copy route (#76): makes a new exercise from the prepared part of this one.</summary>
+    public const string DuplicateExerciseRoute = "/api/org/exercises/{exerciseId:guid}/duplicate";
 
     /// <summary>
     /// The EXPLICIT allow-list of org-tier ENDPOINTS that take a route parameter (story 22), keyed by
@@ -86,6 +105,9 @@ public static class ExerciseLifecycleAdminEndpoints
         {
             ("PATCH", ExerciseByIdRoute),
             ("POST", ArchiveExerciseRoute),
+            ("POST", UnarchiveExerciseRoute),
+            ("POST", DeleteExerciseRoute),
+            ("POST", DuplicateExerciseRoute),
         };
 
     /// <summary>
@@ -104,6 +126,12 @@ public static class ExerciseLifecycleAdminEndpoints
         services.AddScoped<ExerciseListService>();
         services.AddScoped<OrgStaffDirectoryService>();
         services.AddScoped<ExerciseManagementService>();
+        services.TryAddSingleton<JoinUrlBuilder>();
+
+        // #581: removes the files of a deleted exercise, and retries until storage confirms it.
+        services.AddWakeSignal<DeletedExerciseSignal>(wakeOnClockChange: false);
+        services.AddSingleton<DeletedExerciseCleaner>();
+        services.AddHostedService(provider => provider.GetRequiredService<DeletedExerciseCleaner>());
 
         return services;
     }
@@ -122,6 +150,9 @@ public static class ExerciseLifecycleAdminEndpoints
         endpoints.MapGet(ExercisesRoute, ListExercisesAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseAdministrators);
 
+        endpoints.MapGet(ExerciseAddressesRoute, GetExerciseAddresses)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
+
         endpoints.MapGet(StaffAssignmentsRoute, ListStaffAssignmentsAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
@@ -134,6 +165,16 @@ public static class ExerciseLifecycleAdminEndpoints
         endpoints.MapPost(ArchiveExerciseRoute, ArchiveExerciseAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
 
+        endpoints.MapPost(UnarchiveExerciseRoute, UnarchiveExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
+
+        endpoints.MapPost(DeleteExerciseRoute, DeleteExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+
+        // ADMIN-IDENTITY-MODEL §5.5 (signed off): a planner of the source, or an org admin.
+        endpoints.MapPost(DuplicateExerciseRoute, DuplicateExerciseAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.ExerciseManagers);
+
         return endpoints;
     }
 
@@ -144,9 +185,11 @@ public static class ExerciseLifecycleAdminEndpoints
     private static async Task<IResult> CreateExerciseAsync(
         [FromBody] CreateExerciseRequest? request,
         [FromServices] ExerciseCreationService creationService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken)
     {
         var result = await creationService.CreateAsync(request, cancellationToken);
+        AddSite(result.Response?.Exercise, siteUrls);
 
         return result.Outcome switch
         {
@@ -170,29 +213,64 @@ public static class ExerciseLifecycleAdminEndpoints
         Guid exerciseId,
         [FromBody] RenameExerciseRequest? request,
         [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken) =>
-        ToResult(await managementService.RenameAsync(exerciseId, request, cancellationToken));
+        ToResult(await managementService.RenameAsync(exerciseId, request, cancellationToken), siteUrls);
 
     /// <summary>Archives one of the caller's organization's exercises (story 22; completed only).</summary>
     private static async Task<IResult> ArchiveExerciseAsync(
         Guid exerciseId,
         [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken) =>
-        ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken));
+        ToResult(await managementService.ArchiveAsync(exerciseId, cancellationToken), siteUrls);
+
+    /// <summary>Restores one of the caller's organization's archived exercises (#580).</summary>
+    private static async Task<IResult> UnarchiveExerciseAsync(
+        Guid exerciseId,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.UnarchiveAsync(exerciseId, cancellationToken), siteUrls);
+
+    /// <summary>Deletes one of the caller's organization's exercises that never ran (#581).</summary>
+    private static async Task<IResult> DeleteExerciseAsync(
+        Guid exerciseId,
+        [FromBody] DeleteExerciseRequest? request,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.DeleteAsync(exerciseId, request, cancellationToken), siteUrls);
 
     /// <summary>
     /// Maps a row-action result to a status. <c>NotFound</c> is a BARE 404 with no body, the same for another
     /// customer's exercise as for an id that never existed, so the response discloses nothing about either.
     /// </summary>
-    private static IResult ToResult(ExerciseManagementResult result) => result.Outcome switch
+    private static async Task<IResult> DuplicateExerciseAsync(
+        Guid exerciseId,
+        [FromBody] DuplicateExerciseRequest? request,
+        [FromServices] ExerciseManagementService managementService,
+        [FromServices] JoinUrlBuilder siteUrls,
+        CancellationToken cancellationToken) =>
+        ToResult(await managementService.DuplicateAsync(exerciseId, request, cancellationToken), siteUrls);
+
+    private static IResult ToResult(ExerciseManagementResult result, JoinUrlBuilder siteUrls) => result.Outcome switch
     {
-        ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(exercise),
+        ExerciseManagementOutcome.Ok when result.Exercise is { } exercise => Results.Ok(AddSite(exercise, siteUrls)),
         ExerciseManagementOutcome.Invalid => Results.BadRequest(result.Error),
         ExerciseManagementOutcome.Unauthenticated => Results.Unauthorized(),
         ExerciseManagementOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
         ExerciseManagementOutcome.NotFound => Results.NotFound(),
         ExerciseManagementOutcome.NotCompleted => Results.Conflict(
             new ExerciseActionConflictDto { Reason = ExerciseManagementService.NotCompletedReason }),
+        ExerciseManagementOutcome.NotArchived => Results.Conflict(
+            new ExerciseActionConflictDto { Reason = ExerciseManagementService.NotArchivedReason }),
+        ExerciseManagementOutcome.NotDeletable => Results.Conflict(
+            new ExerciseActionConflictDto { Reason = result.Error! }),
+        ExerciseManagementOutcome.Deleted => Results.NoContent(),
+        ExerciseManagementOutcome.Duplicated when result is { Exercise: { } copy, Copied: { } copied } => Results.Json(
+            new DuplicateExerciseResponseDto { Exercise = AddSite(copy, siteUrls)!, Copied = copied },
+            statusCode: StatusCodes.Status201Created),
 
         // Unreachable: an Ok outcome always carries a row. Fail closed rather than 200 an empty body.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
@@ -201,11 +279,32 @@ public static class ExerciseLifecycleAdminEndpoints
     /// <summary>Lists the caller's organization's exercises (COR-075). A <c>null</c> result fails closed to 401.</summary>
     private static async Task<IResult> ListExercisesAsync(
         [FromServices] ExerciseListService listService,
+        [FromServices] JoinUrlBuilder siteUrls,
         CancellationToken cancellationToken)
     {
         var exercises = await listService.ListAsync(cancellationToken);
 
+        foreach (var exercise in exercises ?? [])
+        {
+            AddSite(exercise, siteUrls);
+        }
+
         return exercises is null ? Results.Unauthorized() : Results.Ok(exercises);
+    }
+
+    /// <summary>The base domain new exercises get a name under. It is part of every exercise's public address, so no secret.</summary>
+    private static IResult GetExerciseAddresses([FromServices] ExerciseBaseDomain baseDomain) =>
+        Results.Ok(new ExerciseAddressSettingsDto { BaseDomain = baseDomain.Domain });
+
+    /// <summary>Fills in the site the exercise's participants open, by the same rule its join links use.</summary>
+    private static OrgExerciseDto? AddSite(OrgExerciseDto? exercise, JoinUrlBuilder siteUrls)
+    {
+        if (exercise is not null && Guid.TryParse(exercise.ExerciseId, out var exerciseId))
+        {
+            exercise.SiteUrl = siteUrls.OwnSiteOf(exerciseId, exercise.Hostname);
+        }
+
+        return exercise;
     }
 
     /// <summary>Lists the caller's organization's staff assignments (COR-076). A <c>null</c> result fails closed to 401.</summary>

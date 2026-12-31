@@ -114,6 +114,15 @@ export interface ReportInjectResponse {
   respondedAsHandle: string | null
 }
 
+/** #681: a back-pocket inject. Fired ones in the window, plus every unused one. */
+export interface ReportReserveInject {
+  /** The MSEL number only; null when the inject has none. */
+  ref: string | null
+  title: string
+  /** "yyyy-MM-dd HH:mm" in the exercise zone; null = never used. */
+  firedAt: string | null
+}
+
 export interface ReportSummary {
   participants: number
   posts: number
@@ -160,6 +169,8 @@ export interface ExerciseReport {
     injectMarkers: ReportInjectMarker[]
   }
   injectResponses: ReportInjectResponse[]
+  /** Absent from an older API. */
+  reserveInjects?: ReportReserveInject[]
   lookalikes: ReportLookalikePair[]
   posts: ReportPost[]
   /** Noise posts left out by the source filter; 0 when `noise` is selected. */

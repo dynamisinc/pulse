@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * The ORG EXERCISE LIST (feature: exercise-lifecycle-admin, story 02 AC2 —
  * COR-075, NFR-001). Four columns, which is exactly what the AC asks for and
- * exactly what the endpoint serves: name, lifecycle status, hostname, created
+ * exactly what the endpoint serves: name, lifecycle status, web address, created
  * date — "enough to distinguish exercises without opening each one".
  *
  * ## A REAL table
@@ -33,16 +33,22 @@
  * World: STAFF (COBRA). FontAwesome only; MUI 9 `sx`-only system props.
  */
 
+import type { RefObject } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { format, parseISO } from 'date-fns'
 import { ExerciseRowActions } from './ExerciseRowActions'
 import { sortArchivedLast } from './exerciseRowStatus'
+import { ExerciseSiteLink } from './ExerciseSiteLink'
 import { ExerciseStatusBadge } from './ExerciseStatusBadge'
 import type { OrgExercise } from '../types'
 
 export interface OrgExerciseTableProps {
   /** The organization's exercises, in server order (archived ones are moved last here). */
   readonly exercises: readonly OrgExercise[]
+  /** The scrolling box around the table, so the page can move focus to it. */
+  readonly tableRef?: RefObject<HTMLDivElement | null>
+  /** Called with an exercise's id once it is deleted. */
+  readonly onDeleted: (exerciseId: string) => void
 }
 
 /** Cell padding/border shared by header and body cells. */
@@ -88,11 +94,11 @@ function CreatedCell({ createdAt }: { createdAt: string | undefined }) {
 }
 
 /** The organization's exercises as a real, labelled table. See the module header. */
-export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
+export function OrgExerciseTable({ exercises, tableRef, onDeleted }: OrgExerciseTableProps) {
   const rows = sortArchivedLast(exercises)
-
   return (
     <Box
+      ref={tableRef}
       role="group"
       aria-label="Exercises table"
       tabIndex={0} // Scrolls sideways on a narrow screen, so the keyboard must reach it
@@ -101,6 +107,8 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
         borderColor: 'grid.main',
         borderRadius: 1,
         overflowX: 'auto',
+        // Holds the links' hidden text, which would otherwise widen the page at 400% zoom.
+        position: 'relative',
         backgroundColor: 'background.paper',
       }}
     >
@@ -129,7 +137,7 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
               Status
             </Box>
             <Box component="th" scope="col" sx={{ ...CELL_SX, fontSize: 12, fontWeight: 700 }}>
-              Hostname
+              Web address
             </Box>
             <Box component="th" scope="col" sx={{ ...CELL_SX, fontSize: 12, fontWeight: 700 }}>
               Created
@@ -164,26 +172,28 @@ export function OrgExerciseTable({ exercises }: OrgExerciseTableProps) {
                 <ExerciseStatusBadge status={exercise.status} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                {exercise.hostname !== undefined
-                  ? (
-                    <Typography
-                      variant="body2"
-                      sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
-                    >
-                      {exercise.hostname}
-                    </Typography>
-                  )
-                  : (
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                      Not set
-                    </Typography>
-                  )}
+                {exercise.siteUrl !== undefined
+                  ? <ExerciseSiteLink siteUrl={exercise.siteUrl} exerciseName={exercise.name} />
+                  : exercise.hostname !== undefined
+                    ? (
+                      <Typography
+                        variant="body2"
+                        sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
+                      >
+                        {exercise.hostname}
+                      </Typography>
+                    )
+                    : (
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Not set
+                      </Typography>
+                    )}
               </Box>
               <Box component="td" sx={CELL_SX}>
                 <CreatedCell createdAt={exercise.createdAt} />
               </Box>
               <Box component="td" sx={CELL_SX}>
-                <ExerciseRowActions exercise={exercise} />
+                <ExerciseRowActions exercise={exercise} onDeleted={onDeleted} />
               </Box>
             </Box>
           ))}

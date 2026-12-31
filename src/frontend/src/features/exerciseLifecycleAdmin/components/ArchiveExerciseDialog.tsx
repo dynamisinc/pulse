@@ -4,10 +4,9 @@
  * The ARCHIVE row action's confirm step (demo-feedback story 22, DF-35):
  * `POST /api/org/exercises/{exerciseId}/archive`.
  *
- * Archive is `completed → archived` in the COR-032 lifecycle, and archived is
- * terminal: nothing moves an exercise out of it. So the action sits behind a
- * confirm that names the exercise (as text, never HTML) and says it cannot be
- * undone. The row only offers this dialog for a completed exercise; if the
+ * Archive is `completed → archived` in the COR-032 lifecycle, and only an org
+ * admin can take it back (`RestoreExerciseDialog`). So the action sits behind a
+ * confirm that names the exercise (as text, never HTML) and says so. The row only offers this dialog for a completed exercise; if the
  * server still refuses (another tab moved it, `409 not-completed`), the dialog
  * stays open and says why in words (`role="alert"`).
  *
@@ -88,7 +87,8 @@ export function ArchiveExerciseDialog({
       <DialogContent>
         <Typography id={bodyId} component="div" sx={{ fontSize: 13, lineHeight: 1.5 }}>
           <strong data-testid="archive-exercise-name">{exercise.name}</strong> moves to Archived.
-          Archived is final: it cannot be reopened. It stays in this list, labelled Archived.
+          Nobody can open it until an organization admin restores it. It stays in this list,
+          labelled Archived.
         </Typography>
         {errorText !== undefined && (
           <Typography
@@ -109,7 +109,7 @@ export function ArchiveExerciseDialog({
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        {/* Focus starts on Cancel: the safe choice on a step that cannot be undone. */}
+        {/* Focus starts on Cancel: the safe choice on a step a planner cannot undo. */}
         <CobraLinkButton onClick={close} aria-disabled={pending} sx={PENDING_SX} autoFocus>
           Cancel
         </CobraLinkButton>

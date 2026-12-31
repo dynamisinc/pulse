@@ -176,7 +176,7 @@ function toReadinessError(error: unknown): ReadinessError {
 // Mock seam (DEMO CONFIG - deleted when every environment has the backend)
 // ---------------------------------------------------------------------------
 
-/** A realistic mix: some done, some open, and the two not-yet-evaluable items. */
+/** A realistic mix: done and open items. */
 const MOCK_READINESS: ExerciseReadiness = {
   ready: false,
   lifecycleState: 'build',
@@ -198,8 +198,8 @@ const MOCK_READINESS: ExerciseReadiness = {
     {
       id: 'sign-in-methods',
       label: 'A participant sign-in method is on',
-      status: 'notChecked',
-      detail: 'Not checked yet - needs identity-auth-roles 22',
+      status: 'ok',
+      detail: null,
     },
     { id: 'schedule-set', label: 'Time zone and scenario start time are set', status: 'ok', detail: null },
     { id: 'chrome-valid', label: 'Compliance chrome and watermark are valid', status: 'ok', detail: null },

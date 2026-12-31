@@ -14,6 +14,7 @@ using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.Channels;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
+using Pulse.WebApi.Features.ExerciseConfiguration.SignInMethods;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.ParticipantShell;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
@@ -99,6 +100,7 @@ public sealed class PracticeModeTestHost : IAsyncDisposable
         builder.Services.AddExerciseConfiguration();
         builder.Services.AddChannels(); // channels-foundation 10: GET /api/alerts delegates to the alert source
         builder.Services.AddPracticeMode();
+        builder.Services.AddSignInMethods(); // the same planner-setting shape, tested on this host too
 
         // The server-authoritative request scope (fixed per host; null = the fail-closed case).
         builder.Services.RemoveAll<IExerciseContext>();
@@ -107,6 +109,7 @@ public sealed class PracticeModeTestHost : IAsyncDisposable
         var app = builder.Build();
         app.MapParticipantShellEndpoints();
         app.MapPracticeModeEndpoints();
+        app.MapSignInMethodsEndpoints();
         await app.StartAsync();
 
         return new PracticeModeTestHost(app, staffUserId);

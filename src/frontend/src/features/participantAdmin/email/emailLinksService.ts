@@ -57,6 +57,7 @@ const STATUSES: readonly RosterEmailStatus[] = ['sent', 'skipped', 'failed']
  * What went wrong, in the terms the button needs to choose its message.
  *   notConfigured  503: email delivery, or the personal links themselves (no site address),
  *                  is not configured on this server.
+ *   linksOff       409: the exercise does not accept personal links.
  *   forbidden      403: signed in as staff, but not allowed to email links.
  *   unauthorized   401: no staff session.
  *   badRequest     400/413: the server refused the request, or nothing usable was given.
@@ -66,6 +67,7 @@ const STATUSES: readonly RosterEmailStatus[] = ['sent', 'skipped', 'failed']
  */
 export type EmailLinksErrorKind =
   | 'notConfigured'
+  | 'linksOff'
   | 'forbidden'
   | 'unauthorized'
   | 'badRequest'
@@ -75,6 +77,7 @@ export type EmailLinksErrorKind =
 
 const ERROR_MESSAGES: Readonly<Record<EmailLinksErrorKind, string>> = {
   notConfigured: 'Email delivery or personal links are not configured on this server.',
+  linksOff: 'Personal links are off for this exercise, so nothing was sent. A planner can turn them on under Exercise Settings, Sign-in methods.',
   forbidden: 'This account is not allowed to email sign-in links.',
   unauthorized: 'The staff session has ended. Sign in again.',
   badRequest: 'The server could not accept the email request.',
@@ -103,6 +106,7 @@ function kindForStatus(status: number | undefined): EmailLinksErrorKind {
     case 413: return 'badRequest'
     case 401: return 'unauthorized'
     case 403: return 'forbidden'
+    case 409: return 'linksOff'
     case 503: return 'notConfigured'
     default: return 'unavailable'
   }

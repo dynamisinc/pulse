@@ -9,6 +9,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Social;
 
 /// <summary>
@@ -55,6 +56,9 @@ public sealed class ExerciseCreationService
     /// <summary>Maximum length of the slug portion of a server-generated hostname label.</summary>
     private const int MaxGeneratedSlugLength = 40;
 
+    /// <summary>A shorter slug ("a", "x1") says too little to be an address people recognize, so it gets a suffix.</summary>
+    private const int MinPlainSlugLength = 3;
+
     private const string CreatedEventType = "exercise.created";
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
@@ -69,15 +73,21 @@ public sealed class ExerciseCreationService
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
     private readonly ExerciseBaseDomain _baseDomain;
+    private readonly IExerciseSiteDirectory? _sites;
+    private readonly JoinUrlBuilder? _joinUrls;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seam.</summary>
     /// <param name="dbContext">The persistence context every row is written through in one unit of work.</param>
     /// <param name="staffCaller">Resolves the caller's identity, role and tenant from the server-issued session.</param>
-    /// <param name="baseDomain">The base domain rule the address-conflict check uses.</param>
+    /// <param name="baseDomain">The base domain new addresses sit under, and the address-conflict check uses.</param>
+    /// <param name="sites">The held list of exercise sites, when this host answers CORS itself.</param>
+    /// <param name="joinUrls">Holds addresses for join links.</param>
     public ExerciseCreationService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
-        ExerciseBaseDomain baseDomain)
+        ExerciseBaseDomain baseDomain,
+        IExerciseSiteDirectory? sites = null,
+        JoinUrlBuilder? joinUrls = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -85,6 +95,8 @@ public sealed class ExerciseCreationService
         _dbContext = dbContext;
         _staffCaller = staffCaller;
         _baseDomain = baseDomain ?? throw new ArgumentNullException(nameof(baseDomain));
+        _sites = sites;
+        _joinUrls = joinUrls;
     }
 
     /// <summary>
@@ -129,7 +141,7 @@ public sealed class ExerciseCreationService
         string hostname;
         if (string.IsNullOrWhiteSpace(request.Hostname))
         {
-            hostname = GenerateHostname(name);
+            hostname = await AllocateHostnameAsync(name, cancellationToken);
         }
         else if (!ExerciseHostName.TryNormalize(request.Hostname, out hostname))
         {
@@ -137,6 +149,10 @@ public sealed class ExerciseCreationService
             // this endpoint accepts is exactly one that middleware could later resolve.
             return CreateExerciseResult.Invalid(
                 "hostname must be a valid DNS hostname (lower-case letters, digits, hyphens and dots).");
+        }
+        else if (!TryFitBaseDomain(hostname, out hostname, out var hostnameError))
+        {
+            return CreateExerciseResult.Invalid(hostnameError);
         }
 
         // #322: the unique index below cannot see another exercise's BrandedDomain, or a label under the base domain. An
@@ -226,6 +242,8 @@ public sealed class ExerciseCreationService
             return CreateExerciseResult.HostnameTaken(hostname);
         }
 
+        ForgetSites();
+
         return CreateExerciseResult.Created(
             new CreateExerciseResponseDto
             {
@@ -238,6 +256,13 @@ public sealed class ExerciseCreationService
     /// Projects a freshly created exercise onto the shared org-admin row shape. Creation is org-admin only, and an org
     /// admin manages every exercise of their organization, so <see cref="OrgExerciseDto.CanManage"/> is <c>true</c>.
     /// </summary>
+    /// <summary>A new site's pages may call the API at once, so "Open site" works straight after creating.</summary>
+    internal void ForgetSites()
+    {
+        _sites?.Invalidate();
+        _joinUrls?.Invalidate();
+    }
+
     private static OrgExerciseDto ToDto(Exercise exercise) => new()
     {
         ExerciseId = exercise.Id.ToString(),
@@ -246,6 +271,7 @@ public sealed class ExerciseCreationService
         Hostname = exercise.Hostname,
         CreatedAt = exercise.CreatedAt?.ToString("O", CultureInfo.InvariantCulture),
         CanManage = true,
+        HasRun = false,
     };
 
     /// <summary>
@@ -279,6 +305,64 @@ public sealed class ExerciseCreationService
         name = sanitized;
         error = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// With a base domain set, a new exercise's address is always ONE name directly under it (#679), stored as the bare
+    /// label. Any other name could never be reached (no DNS record or certificate covers it), and would let an org admin add
+    /// an outside site to the ones a browser may call this API from. Without a base domain nothing changes.
+    /// </summary>
+    private bool TryFitBaseDomain(string proposed, out string hostname, out string error)
+    {
+        hostname = proposed;
+        error = string.Empty;
+        if (!_baseDomain.IsSet)
+        {
+            return true;
+        }
+
+        hostname = _baseDomain.LabelOf(proposed) ?? proposed;
+        if (hostname.Contains('.', StringComparison.Ordinal))
+        {
+            error = $"hostname must be a single name under {_baseDomain.Domain}: letters, digits and hyphens, no dots.";
+            return false;
+        }
+
+        if (!ExerciseBaseDomain.IsAssignable(hostname))
+        {
+            error = $"hostname '{hostname}' is reserved. Choose another.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The address for an exercise whose creator proposed none. With a base domain set people read, type and say this
+    /// address, so it is the plain slug of the name when that is free (<c>flood-2027.pulse.example.com</c>), and the slug
+    /// plus a random suffix when it is reserved or taken. Without one it is only a unique key, as before.
+    /// </summary>
+    /// <remarks>
+    /// The suffix is random, not a count: "-2" would tell one customer that another has an exercise of that name. Two
+    /// creations at the same instant can still pick the same slug; the unique index then refuses the second with a 409, and
+    /// trying again gives it a suffix.
+    /// </remarks>
+    internal async Task<string> AllocateHostnameAsync(string name, CancellationToken cancellationToken)
+    {
+        var slug = Slugify(name);
+        if (_baseDomain.IsSet && slug.Length >= MinPlainSlugLength && ExerciseBaseDomain.IsAssignable(slug))
+        {
+            // org-scope-exempt(ResolutionRoot): addresses are unique across ALL customers. The answer only picks the form of
+            // the caller's own new address.
+            var isTaken = await _dbContext.Exercises.AnyAsync(e => e.Hostname == slug, cancellationToken)
+                || await _dbContext.IsAddressTakenAsync(_baseDomain, slug, cancellationToken);
+            if (!isTaken)
+            {
+                return slug;
+            }
+        }
+
+        return GenerateHostname(name);
     }
 
     /// <summary>
@@ -340,7 +424,7 @@ public sealed class ExerciseCreationService
     /// Whether a failed save was a SQL Server unique-index / unique-constraint violation, rather than some
     /// other database error that must NOT be reported to the caller as a hostname conflict.
     /// </summary>
-    private static bool IsUniqueKeyViolation(DbUpdateException exception) =>
+    internal static bool IsUniqueKeyViolation(DbUpdateException exception) =>
         exception.InnerException is SqlException
         {
             Number: DuplicateKeyErrorNumber or UniqueConstraintErrorNumber,

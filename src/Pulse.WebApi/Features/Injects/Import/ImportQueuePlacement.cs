@@ -60,7 +60,7 @@ public static class ImportQueuePlacement
         foreach (var item in created)
         {
             var anchor = minuteOf(item) is { } minute
-                ? order.FindIndex(candidate => candidate.Status == InjectStatuses.Pending && minuteOf(candidate) > minute)
+                ? order.FindIndex(candidate => candidate.Status == InjectStatuses.Pending && !candidate.IsReserve && minuteOf(candidate) > minute)
                 : -1;
 
             if (anchor < 0)

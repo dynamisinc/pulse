@@ -105,6 +105,7 @@ public static class InjectEndpoints
         runSheetEdit.MapPut("/api/injects/{id:guid}", UpdateAsync);
         runSheetEdit.MapDelete("/api/injects/{id:guid}", DeleteAsync);
         runSheetEdit.MapPost("/api/injects/reorder", ReorderAsync);
+        runSheetEdit.MapPost("/api/injects/{itemId:guid}/reserve", SetReserveAsync); // PDF-13: publishes nothing
         controllerOnly.MapPost("/api/injects/{id:guid}/fire", FireAsync)
             .RequireRateLimiting(InjectFireRateLimiterPolicy.PolicyName);
         controllerOnly.MapPost("/api/injects/{id:guid}/hold", HoldAsync);
@@ -175,6 +176,13 @@ public static class InjectEndpoints
         InjectQueueService service,
         CancellationToken cancellationToken) =>
         ToResult(await service.MarkFiredAsync(itemId, request?.ExpectedVersion, cancellationToken));
+
+    private static async Task<IResult> SetReserveAsync(
+        Guid itemId,
+        InjectReserveRequest? request,
+        InjectQueueService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.SetReserveAsync(itemId, request, cancellationToken));
 
     /// <summary>Maps a service result onto exactly one status — fail closed, never a default/empty <c>200</c>.</summary>
     private static IResult ToResult<TValue>(InjectResult<TValue> result)

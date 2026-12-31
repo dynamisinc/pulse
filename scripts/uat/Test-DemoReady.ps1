@@ -5,7 +5,7 @@
     Demo pre-flight: a read-only yes/no on whether Pulse UAT is ready for the show (story 26, #544).
 
 .DESCRIPTION
-    Signs in as a staff controller the way Import-Roster.ps1 does, runs sixteen checks, signs out, and prints PASS /
+    Signs in as a staff controller the way Import-Roster.ps1 does, runs seventeen checks, signs out, and prints PASS /
     WARN / FAIL (or SKIP, with the reason) per check, each with the value it expected. It exits 1 on any FAIL and 0
     otherwise. It writes nothing to Pulse: every request is a GET, apart from the sign-in and the sign-out.
 
@@ -78,13 +78,21 @@
            - no active alert from Weather on the alert bar (GET /api/alerts): FAIL. Another channel's: WARN;
            - no post by the weather outlet's account in the feed: FAIL.
      15. Scheduled items (GET /api/content-items?status=scheduled), every channel: FAIL on any, naming each one's
-         channel, kind, headline and scheduled scenario time. It would publish itself during the demo.
+         channel, kind, headline and scheduled scenario time. It would publish itself during the demo. Portal's
+         starter stories are scheduled on purpose (an hour apart), so they do not fail it: check 17 counts them.
      16. Customer personas (GET /api/personas?includeArchived=true): the ones staff made in the console
          (createdByStaff), with their handles. Nothing in the data tells a customer's persona from a test one that
          staff also made, so READ THE LIST. WARN when there are none, when one is archived, and when the AI may post
          as one (castable).
-     Auto-confirm is a SKIP: no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not
-     apply it; a restart or a deploy after the reset turns it off, along with the engine.
+     17. Starter stories (GET /api/content-items?channel=news; skipped with -SkipNews): Portal set-up's starter stories (news articles,
+         ExternalSource pulse-filler-v1), with how many are published, scheduled (and the next one's scenario time),
+         draft and retracted (if any). WARN when there are none (fine if they are seeded later: a reset archives them
+         and frees them, so Portal set-up seeds a fresh set), when none is published or scheduled, and when any is a
+         draft, which never publishes by itself.
+     Auto-confirm (listed under check 4): no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the
+     server does not apply it, so when the reset runs this pre-flight as its step 6 it passes -AutoConfirmApplied
+     and the line is a PASS that names the reset's step 2 as its evidence. Run on its own, the line is a SKIP. A
+     restart or a deploy after the reset turns auto-confirm off, along with the engine.
 
     SECRETS. The staff secret comes from $env:PULSE_STAFF_SECRET if set, otherwise from the API's App Service
     settings through YOUR az login (as Import-Roster.ps1 and Copy-StaffSecret.ps1 do). The secret and the session
@@ -112,7 +120,8 @@
     The news pack check 12 compares against. Default: docs/demo/pack/news-pack.json.
 
 .PARAMETER SkipNews
-    Skip check 12, for a demo that does not use the news channel; check 13 then accepts News on or off.
+    Skip checks 12 and 17 (the Portal starter stories are news articles), for a demo that does not use the news
+    channel; check 13 then accepts News on or off.
 
 .PARAMETER Json
     Also write the results as JSON for the run-of-show log: to -JsonPath, or by default to
@@ -124,6 +133,11 @@
 .PARAMETER AllowLiveProvider
     Check 4 accepts a live generation provider (AzureOpenAI or ClaudeFoundry) as well as Fake. Use it when the demo runs the live
     AI on purpose instead of DF-38's Fake provider; without it a live provider FAILS check 4.
+
+.PARAMETER AutoConfirmApplied
+    For Invoke-DemoReset.ps1 only: its step 2 saw the server apply auto-confirm earlier in the same run. The
+    Auto-confirm line is then a PASS that says so; without it, a SKIP. Do not pass it by hand: no route lets this
+    script see auto-confirm, so the switch is the reset's word, not a check.
 
 .EXAMPLE
     pwsh scripts/uat/Test-DemoReady.ps1
@@ -152,6 +166,7 @@ param(
     [switch] $Json,
     [string] $JsonPath,
     [switch] $AllowLiveProvider,
+    [Parameter(DontShow)] [switch] $AutoConfirmApplied,
     [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b',
     [string] $ResourceGroup = 'rg-pulse-uat-centralus',
     [string] $WebAppName = 'app-pulse-api-uat-dynamis'
@@ -168,6 +183,8 @@ $script:ArmableStatuses = @('pending', 'held')
 $script:SpentStatuses = @('fired', 'skipped', 'failed')
 # The pack's window after its anchor, in scenario minutes: Trending counts the last 12 hours.
 $script:WindowMinutes = 720
+# Portal's starter stories (FillerSeedService): news articles carrying this ExternalSource.
+$script:StarterStorySource = 'pulse-filler-v1'
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 # Results
@@ -1017,13 +1034,44 @@ function Test-ScheduledItems {
     param([string] $BaseUrl, [string] $Token)
     $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?status=scheduled&limit=200' -Token $Token
     if ($r.Status -ne 200) { Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; GET /api/content-items?status=scheduled answered $($r.Status)"; return }
-    $items = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
-    if (-not $items.Count) { Add-ReadyResult 15 'Scheduled items' PASS 'expected none on any channel; got none'; return }
+    $all = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    # Portal's starter stories are scheduled on purpose (an hour apart): check 17 reports them, this check lets them be.
+    $starter = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
+    $items = @($all | Where-Object { [string] $_['externalSource'] -cne $script:StarterStorySource })
+    $aside = if ($starter.Count) { " ($($starter.Count) Portal starter $(if ($starter.Count -eq 1) { 'story is' } else { 'stories are' }) scheduled on purpose: check 17)" } else { '' }
+    if (-not $items.Count) { Add-ReadyResult 15 'Scheduled items' PASS "expected none on any channel; got none$aside"; return }
     $list = ($items | ForEach-Object {
             $at = ConvertTo-Instant $_['scheduledScenarioTime']
             "$(Format-ContentItem $_) at scenario time $(if ($at) { $at.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC' } else { 'unknown' })"
         }) -join '; '
-    Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; got $($items.Count)$(if ($items.Count -ge 200) { ' or more' }): $list. Each would publish itself during the demo: run Invoke-DemoReset.ps1, or unschedule it in the console"
+    Add-ReadyResult 15 'Scheduled items' FAIL "expected none on any channel; got $($items.Count)$(if ($all.Count -ge 200) { ' or more' }): $list. Each would publish itself during the demo: run Invoke-DemoReset.ps1, or unschedule it in the console$aside"
+}
+
+function Test-StarterStories {
+    <#
+        Check 17 (#945): Portal's starter stories (seeded in Portal set-up, ExternalSource pulse-filler-v1): news articles,
+        the first ones published, the rest scheduled an hour apart. A reset archives them and frees them for the next
+        seed (Clear-DemoContent.ps1), so after a reset there are none until Portal set-up seeds them again.
+    #>
+    param([string] $BaseUrl, [string] $Token)
+    $expected = 'expected the Portal starter stories (Portal set-up, close to go-live)'
+    $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=news&limit=200' -Token $Token
+    if ($r.Status -ne 200) { Add-ReadyResult 17 'Starter stories' FAIL "$expected; GET /api/content-items?channel=news answered $($r.Status)"; return }
+    $all = @(Get-JsonList $r.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $stories = @($all | Where-Object { [string] $_['externalSource'] -ceq $script:StarterStorySource })
+    $more = if ($all.Count -ge 200) { ' (the list holds 200 news items: there may be more)' } else { '' }
+    if (-not $stories.Count) {
+        Add-ReadyResult 17 'Starter stories' WARN "$expected; got none$more. Fine if they are seeded later: after a reset, run Portal set-up's Seed starter stories again"
+        return
+    }
+    $count = { param([string] $Status) @($stories | Where-Object { $_['status'] -eq $Status }).Count }
+    $next = @($stories | Where-Object { $_['status'] -eq 'scheduled' } | ForEach-Object { ConvertTo-Instant $_['scheduledScenarioTime'] } | Where-Object { $_ } | Sort-Object) | Select-Object -First 1
+    $retracted = & $count 'retracted'
+    $got = "$expected; got $($stories.Count)$more`: $(& $count 'published') published, $(& $count 'scheduled') scheduled$(if ($next) { ' (the next at scenario time ' + $next.UtcDateTime.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC)' }), $(& $count 'draft') draft$(if ($retracted) { ", $retracted retracted" })"
+    $drafts = & $count 'draft'
+    if (-not ((& $count 'published') + (& $count 'scheduled'))) { Add-ReadyResult 17 'Starter stories' WARN "$got. None is published or scheduled, so Portal shows none. Seed starter stories skips a story that is still here (a changed draft, a retracted one): run the reset without -SkipNews (it archives and frees them), then seed again" }
+    elseif ($drafts) { Add-ReadyResult 17 'Starter stories' WARN "$got. A draft starter story never publishes by itself. A reset with -SkipNews leaves the ones it unscheduled as drafts; if Seed starter stories leaves one a draft, run the reset without -SkipNews, then seed again" }
+    else { Add-ReadyResult 17 'Starter stories' PASS $got }
 }
 
 function Test-CustomerPersonas {
@@ -1112,6 +1160,7 @@ function Invoke-DemoReadyCheck {
         [switch] $Json,
         [string] $JsonPath,
         [switch] $AllowLiveProvider,
+        [switch] $AutoConfirmApplied,
         [string] $Subscription,
         [string] $ResourceGroup,
         [string] $WebAppName
@@ -1171,7 +1220,10 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 14 'Weather' { Test-Weather -BaseUrl $baseUrl -Token $token -Feed $(if ($feedRead) { , $feed } else { $null }) }
             Invoke-ReadyStep 15 'Scheduled items' { Test-ScheduledItems -BaseUrl $baseUrl -Token $token }
             Invoke-ReadyStep 16 'Customer personas' { Test-CustomerPersonas -BaseUrl $baseUrl -Token $token }
-            Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again'
+            if ($SkipNews) { Add-ReadyResult 17 'Starter stories' SKIP 'expected the Portal starter stories; not checked (-SkipNews: they are news articles)' }
+            else { Invoke-ReadyStep 17 'Starter stories' { Test-StarterStories -BaseUrl $baseUrl -Token $token } }
+            if ($AutoConfirmApplied) { Add-ReadyResult 4 'Auto-confirm' PASS 'expected on, so an official post calms the crowd; got on: Invoke-DemoReset.ps1''s step 2 saw the server apply it in this run (no route reports it, so a later pre-flight on its own shows SKIP). A restart or a deploy turns it off: then run the reset again' }
+            else { Add-ReadyResult 4 'Auto-confirm' SKIP 'expected on, so an official post calms the crowd; no route reports it. Invoke-DemoReset.ps1 turns it on and stops if the server does not apply it. If the API restarted since (a deploy does that), run the reset again' }
         }
     }
     catch { Add-ReadyResult 0 'Sign-in' FAIL $_.Exception.Message }
@@ -1200,7 +1252,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 $runArguments = @{
     ExerciseId = $ExerciseId; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; PackPath = $PackPath
     NewsPackPath = $NewsPackPath; SkipNews = $SkipNews
-    Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider
+    Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider; AutoConfirmApplied = $AutoConfirmApplied
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
 }
 $exitCode = Invoke-DemoReadyCheck @runArguments | Select-Object -Last 1

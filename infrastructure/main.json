@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "3706799338453380703"
+      "templateHash": "7597143904594313067"
     }
   },
   "parameters": {
@@ -279,7 +279,20 @@
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "ExerciseAddresses:BaseDomain (#322, #679): with a base domain set, <label>.<base domain> is the address of the exercise stored under that bare label. Bare host name, one per environment. Empty by default: only full stored names match."
+        "description": "The domain exercise addresses sit under (#322, #679): <name>.<domain> opens the exercise stored under that name. Bare host name, one per environment. exerciseSitesStage decides how much of it is in use."
+      }
+    },
+    "exerciseSitesStage": {
+      "type": "string",
+      "defaultValue": "off",
+      "allowedValues": [
+        "off",
+        "prepare",
+        "serve",
+        "live"
+      ],
+      "metadata": {
+        "description": "How far the automatic exercise addresses are switched on (#679). off: nothing. prepare: create the site app, key vault and DNS zone (about $1 a month). serve: also answer *.<exerciseBaseDomain>; needs the DNS records and a first certificate. live: new exercises get such an address, and join links use it (sets ExerciseAddresses:BaseDomain, restarts the API). One step at a time: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md."
       }
     },
     "groupLinkEnabled": {
@@ -322,6 +335,27 @@
       "defaultValue": "",
       "metadata": {
         "description": "CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced."
+      }
+    },
+    "ssoMicrosoftClientId": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off."
+      }
+    },
+    "ssoMicrosoftClientSecret": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:ClientSecret. The secret of that registration."
+      }
+    },
+    "ssoMicrosoftTrusted": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains."
       }
     },
     "globalNameSuffix": {
@@ -472,6 +506,9 @@
     },
     "deployWebApp": "[and(parameters('deployBackend'), or(equals(parameters('hostingModel'), 'webapi'), equals(parameters('hostingModel'), 'both')))]",
     "deployFunctions": "[and(parameters('deployBackend'), or(equals(parameters('hostingModel'), 'functions'), equals(parameters('hostingModel'), 'both')))]",
+    "exerciseSitesOn": "[if(equals(parameters('exerciseSitesStage'), 'off'), false(), if(or(or(empty(parameters('exerciseBaseDomain')), not(variables('deployWebApp'))), not(parameters('appOwnsCors'))), fail('exerciseSitesStage needs exerciseBaseDomain, the API on App Service, and appOwnsCors = true.'), true()))]",
+    "exerciseSitesServed": "[and(variables('exerciseSitesOn'), not(equals(parameters('exerciseSitesStage'), 'prepare')))]",
+    "exerciseSitesLive": "[and(variables('exerciseSitesOn'), equals(parameters('exerciseSitesStage'), 'live'))]",
     "generationEndpoint": "[format('https://{0}.cognitiveservices.azure.com/', variables('aiFoundryName'))]",
     "generationStandardModelName": "gpt-5.4",
     "generationAmbientDeploymentName": "ambient",
@@ -508,7 +545,7 @@
           },
           "backendPrincipalId": "[if(variables('deployWebApp'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'webAppDeploy'), '2025-04-01').outputs.principalId.value), createObject('value', ''))]",
           "corsAllowedOrigins": {
-            "value": "[concat(if(empty(parameters('frontendUrl')), createArray(), createArray(parameters('frontendUrl'))), parameters('additionalSiteOrigins'))]"
+            "value": "[concat(if(empty(parameters('frontendUrl')), createArray(), createArray(parameters('frontendUrl'))), parameters('additionalSiteOrigins'), if(variables('exerciseSitesServed'), createArray(format('https://*.{0}', parameters('exerciseBaseDomain'))), createArray()))]"
           },
           "tags": {
             "value": "[variables('tags')]"
@@ -1443,6 +1480,297 @@
       }
     },
     {
+      "condition": "[variables('exerciseSitesOn')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "exerciseSitesDeploy",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "domain": {
+            "value": "[parameters('exerciseBaseDomain')]"
+          },
+          "siteAppName": {
+            "value": "[format('app-{0}-sites-{1}-dynamis', parameters('appName'), parameters('environment'))]"
+          },
+          "appServicePlanId": {
+            "value": "[reference(resourceId('Microsoft.Resources/deployments', 'appServicePlanDeploy'), '2025-04-01').outputs.id.value]"
+          },
+          "keyVaultName": {
+            "value": "[format('kv-{0}-dynamis', variables('resourceSuffix'))]"
+          },
+          "certificateIdentityName": {
+            "value": "[format('id-{0}-certificates-{1}', parameters('appName'), parameters('environment'))]"
+          },
+          "githubEnvironment": {
+            "value": "[format('exercise-sites-{0}', parameters('environment'))]"
+          },
+          "bindHostName": {
+            "value": "[variables('exerciseSitesServed')]"
+          },
+          "tags": {
+            "value": "[variables('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.48.1.52935",
+              "templateHash": "10026388795323941505"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "domain": {
+              "type": "string",
+              "metadata": {
+                "description": "The domain exercise addresses sit under, e.g. pulse-uat.cobrasoftware.com."
+              }
+            },
+            "siteAppName": {
+              "type": "string",
+              "metadata": {
+                "description": "Site app name; globally unique."
+              }
+            },
+            "appServicePlanId": {
+              "type": "string",
+              "metadata": {
+                "description": "The plan the API runs on."
+              }
+            },
+            "keyVaultName": {
+              "type": "string",
+              "metadata": {
+                "description": "Key Vault name; globally unique, at most 24 characters."
+              }
+            },
+            "certificateIdentityName": {
+              "type": "string",
+              "metadata": {
+                "description": "Account the renewal workflow signs in with."
+              }
+            },
+            "githubEnvironment": {
+              "type": "string",
+              "metadata": {
+                "description": "GitHub environment the renewal workflow runs in. Only main may use it (scripts/exercise-sites.sh sets that)."
+              }
+            },
+            "githubRepositories": {
+              "type": "array",
+              "defaultValue": [
+                "dynamisinc/pulse",
+                "dynamisinc@16882272/pulse@1297683758"
+              ],
+              "metadata": {
+                "description": "The repository as GitHub names it when it signs in: plain, and with ids. It uses one or the other, depending on the repository's settings."
+              }
+            },
+            "bindHostName": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Also bind the wildcard host name and its certificate. False until both the DNS records and the first certificate exist."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "defaultValue": {}
+            }
+          },
+          "variables": {
+            "dnsZoneContributorRoleId": "befefa01-2a29-4197-83a8-272ff33ce314",
+            "keyVaultCertificatesOfficerRoleId": "a4417e6f-fecd-4de8-b567-7b0420556985"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "[parameters('siteAppName')]",
+              "location": "[parameters('location')]",
+              "kind": "app,linux",
+              "properties": {
+                "serverFarmId": "[parameters('appServicePlanId')]",
+                "reserved": true,
+                "httpsOnly": true,
+                "clientAffinityEnabled": false,
+                "siteConfig": {
+                  "linuxFxVersion": "DOTNETCORE|10.0",
+                  "appCommandLine": "dotnet Pulse.SiteHost.dll",
+                  "alwaysOn": true,
+                  "minTlsVersion": "1.2",
+                  "ftpsState": "Disabled",
+                  "http20Enabled": true
+                }
+              },
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0}/{1}', parameters('siteAppName'), 'scm')]",
+              "properties": {
+                "allow": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', parameters('siteAppName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0}/{1}', parameters('siteAppName'), 'ftp')]",
+              "properties": {
+                "allow": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', parameters('siteAppName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/dnsZones",
+              "apiVersion": "2018-05-01",
+              "name": "[format('_acme-challenge.{0}', parameters('domain'))]",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults",
+              "apiVersion": "2023-07-01",
+              "name": "[parameters('keyVaultName')]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "tenantId": "[subscription().tenantId]",
+                "sku": {
+                  "family": "A",
+                  "name": "standard"
+                },
+                "enableRbacAuthorization": true,
+                "enableSoftDelete": true
+              },
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "[parameters('certificateIdentityName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "copy": {
+                "name": "githubTrust",
+                "count": "[length(parameters('githubRepositories'))]",
+                "mode": "serial",
+                "batchSize": 1
+              },
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+              "apiVersion": "2023-01-31",
+              "name": "[format('{0}/{1}', parameters('certificateIdentityName'), format('github-{0}', copyIndex()))]",
+              "properties": {
+                "issuer": "https://token.actions.githubusercontent.com",
+                "subject": "[format('repo:{0}:environment:{1}', parameters('githubRepositories')[copyIndex()], parameters('githubEnvironment'))]",
+                "audiences": [
+                  "api://AzureADTokenExchange"
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Network/dnsZones', format('_acme-challenge.{0}', parameters('domain')))]",
+              "name": "[guid(resourceId('Microsoft.Network/dnsZones', format('_acme-challenge.{0}', parameters('domain'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName')), variables('dnsZoneContributorRoleId'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('dnsZoneContributorRoleId'))]",
+                "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName')), '2023-01-31').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName'))]",
+                "[resourceId('Microsoft.Network/dnsZones', format('_acme-challenge.{0}', parameters('domain')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName')), variables('keyVaultCertificatesOfficerRoleId'))]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('keyVaultCertificatesOfficerRoleId'))]",
+                "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName')), '2023-01-31').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('certificateIdentityName'))]",
+                "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('bindHostName')]",
+              "type": "Microsoft.Web/certificates",
+              "apiVersion": "2023-12-01",
+              "name": "exercise-sites",
+              "location": "[parameters('location')]",
+              "properties": {
+                "serverFarmId": "[parameters('appServicePlanId')]",
+                "keyVaultId": "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]",
+                "keyVaultSecretName": "exercise-sites"
+              },
+              "tags": "[parameters('tags')]",
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('bindHostName')]",
+              "type": "Microsoft.Web/sites/hostNameBindings",
+              "apiVersion": "2023-12-01",
+              "name": "[format('{0}/{1}', parameters('siteAppName'), format('*.{0}', parameters('domain')))]",
+              "properties": {
+                "siteName": "[parameters('siteAppName')]",
+                "hostNameType": "Verified",
+                "customHostNameDnsRecordType": "CName",
+                "sslState": "SniEnabled",
+                "thumbprint": "[reference(resourceId('Microsoft.Web/certificates', 'exercise-sites'), '2023-12-01').thumbprint]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/certificates', 'exercise-sites')]",
+                "[resourceId('Microsoft.Web/sites', parameters('siteAppName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "siteAppName": {
+              "type": "string",
+              "value": "[parameters('siteAppName')]"
+            },
+            "siteAppHostname": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Web/sites', parameters('siteAppName')), '2023-12-01').defaultHostName]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', 'appServicePlanDeploy')]"
+      ]
+    },
+    {
       "condition": "[parameters('deploySignalR')]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
@@ -1600,9 +1928,7 @@
           "appOwnsCors": {
             "value": "[parameters('appOwnsCors')]"
           },
-          "exerciseBaseDomain": {
-            "value": "[parameters('exerciseBaseDomain')]"
-          },
+          "exerciseBaseDomain": "[if(variables('exerciseSitesLive'), createObject('value', parameters('exerciseBaseDomain')), createObject('value', ''))]",
           "endLockedExerciseIds": {
             "value": "[parameters('endLockedExerciseIds')]"
           },
@@ -1620,6 +1946,15 @@
           },
           "cadenceSignOnSecondPublicKey": {
             "value": "[parameters('cadenceSignOnSecondPublicKey')]"
+          },
+          "ssoMicrosoftClientId": {
+            "value": "[parameters('ssoMicrosoftClientId')]"
+          },
+          "ssoMicrosoftClientSecret": {
+            "value": "[parameters('ssoMicrosoftClientSecret')]"
+          },
+          "ssoMicrosoftTrusted": {
+            "value": "[parameters('ssoMicrosoftTrusted')]"
           },
           "emailEndpoint": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.emailEndpoint.value), createObject('value', ''))]",
           "emailSenderAddress": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.managedDomainSenderAddress.value), createObject('value', parameters('emailSenderAddress')))]",
@@ -1664,7 +1999,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "7550704007651105840"
+              "templateHash": "9022579207738541066"
             }
           },
           "parameters": {
@@ -1759,6 +2094,27 @@
               "defaultValue": "",
               "metadata": {
                 "description": "CadenceSignOn:PublicKeys:1 (#529): a second public key, only while the key is being replaced."
+              }
+            },
+            "ssoMicrosoftClientId": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:ClientId. The registration that lets staff sign in with a Microsoft work account. Empty keeps that off."
+              }
+            },
+            "ssoMicrosoftClientSecret": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:ClientSecret. The secret of that registration."
+              }
+            },
+            "ssoMicrosoftTrusted": {
+              "type": "securestring",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Sso:Providers:microsoft:Trusted. Whose accounts: tenant-id=agency.gov,sub.agency.gov; other-tenant-id=city.org. Whoever can change this can sign in as any staff member in those domains."
               }
             },
             "blobStorageProvider": {
@@ -2025,7 +2381,7 @@
                   "http20Enabled": false,
                   "webSocketsEnabled": true,
                   "cors": "[if(parameters('appOwnsCors'), createObject('allowedOrigins', createArray(), 'supportCredentials', false()), if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null()))]",
-                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__EasyLogin__GroupLinkEnabled', 'value', if(parameters('groupLinkEnabled'), 'true', 'false')), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'CadenceLink__Enabled', 'value', if(parameters('cadenceLinkEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__Enabled', 'value', if(parameters('cadenceSignOnEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__PublicKeys__0', 'value', parameters('cadenceSignOnPublicKey')), createObject('name', 'CadenceSignOn__PublicKeys__1', 'value', parameters('cadenceSignOnSecondPublicKey')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
+                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__EasyLogin__GroupLinkEnabled', 'value', if(parameters('groupLinkEnabled'), 'true', 'false')), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__ExerciseSites', 'value', parameters('exerciseSites')), createObject('name', 'Cors__AppOwned', 'value', if(parameters('appOwnsCors'), 'true', 'false')), createObject('name', 'ExerciseAddresses__BaseDomain', 'value', parameters('exerciseBaseDomain')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'CadenceLink__Enabled', 'value', if(parameters('cadenceLinkEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__Enabled', 'value', if(parameters('cadenceSignOnEnabled'), 'true', 'false')), createObject('name', 'CadenceSignOn__PublicKeys__0', 'value', parameters('cadenceSignOnPublicKey')), createObject('name', 'CadenceSignOn__PublicKeys__1', 'value', parameters('cadenceSignOnSecondPublicKey')), createObject('name', 'Sso__Enabled', 'value', if(empty(parameters('ssoMicrosoftClientId')), 'false', 'true')), createObject('name', 'Sso__CallbackUrl', 'value', format('https://{0}.azurewebsites.net/api/auth/sso/callback', parameters('webAppName'))), createObject('name', 'Sso__Providers__microsoft__ClientId', 'value', parameters('ssoMicrosoftClientId')), createObject('name', 'Sso__Providers__microsoft__ClientSecret', 'value', parameters('ssoMicrosoftClientSecret')), createObject('name', 'Sso__Providers__microsoft__Trusted', 'value', parameters('ssoMicrosoftTrusted')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
                 }
               },
               "tags": "[parameters('tags')]"

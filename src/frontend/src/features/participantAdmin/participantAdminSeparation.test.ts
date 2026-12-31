@@ -165,6 +165,7 @@ describe('participantAdmin (staff roster) — source guards', () => {
   it('only the query/mutation hooks read the exercise id, and only to key the cache', () => {
     const readers = offenders((_p, s) => /useExerciseContext\(\)/.test(code(s)))
     expect(readers.sort()).toEqual([
+      './hooks/useExerciseSignInMethods.ts',
       './hooks/useRoster.ts',
       './hooks/useRosterMutations.ts',
       './pages/RosterPage.tsx',

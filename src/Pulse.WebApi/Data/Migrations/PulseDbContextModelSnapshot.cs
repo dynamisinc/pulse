@@ -36,6 +36,9 @@ namespace Pulse.WebApi.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
+                    b.Property<Guid?>("CitizenPersonaId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -564,6 +567,28 @@ namespace Pulse.WebApi.Data.Migrations
 
                             t.HasCheckConstraint("CK_CredentialTokens_Purpose", "[Purpose] IN ('invite', 'reset')");
                         });
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.DeletedExercise", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CleanedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("HadFiles")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("NextRunAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DeletedExercises");
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.DmConversation", b =>
@@ -1268,6 +1293,11 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<DateTimeOffset?>("FiredScenarioTime")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("IsReserve")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1442,6 +1472,10 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SignInMethod")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -2771,6 +2805,40 @@ namespace Pulse.WebApi.Data.Migrations
                     b.ToTable("StaffUsers");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.StaffWorkAccount", b =>
+                {
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(255)")
+                        .UseCollation("Latin1_General_BIN2");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(255)")
+                        .UseCollation("Latin1_General_BIN2");
+
+                    b.HasKey("PersonId");
+
+                    b.HasIndex("Issuer", "Subject");
+
+                    b.ToTable("StaffWorkAccounts");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.TelemetryEvent", b =>
                 {
                     b.Property<string>("EventId")
@@ -3262,6 +3330,15 @@ namespace Pulse.WebApi.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Person");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.StaffWorkAccount", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.Person", null)
+                        .WithOne()
+                        .HasForeignKey("Pulse.WebApi.Data.Entities.StaffWorkAccount", "PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.TelemetryEvent", b =>

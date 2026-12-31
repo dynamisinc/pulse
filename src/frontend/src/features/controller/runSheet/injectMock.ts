@@ -180,6 +180,10 @@ const p = (handle: string, text: string): InjectPostWrite => ({
 })
 
 /** A small Fairhaven demo script so `npm run dev` shows a believable run sheet. */
+/** The server's `InjectTransitions.SetReserve` refusal. */
+const RESERVE_AFTER_FIRE_MESSAGE =
+  'This item has already been fired, so it cannot move between the timeline and Reserve.'
+
 export const MOCK_DEMO_SEED: InjectItemWrite[] = [
   {
     kind: 'post',
@@ -729,6 +733,9 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
     return undefined
   }
 
+  const hasStarted = (item: InjectItemDto): boolean =>
+    item.firedByHumanId !== undefined || item.status === 'fired' || item.status === 'firing'
+
   const doCreate = (write: InjectItemWrite, actorId: string): InjectItemDto => {
     parseWrite(write)
     checkReferences(write)
@@ -740,6 +747,7 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
       ...(write.notes ? { notes: write.notes } : {}),
       ...(write.plannedMinute !== undefined ? { plannedMinute: write.plannedMinute } : {}),
       assigneeId: write.assigneeId ?? null,
+      isReserve: write.isReserve ?? false,
       ...(write.kind === 'burst' ? { burstWindowSeconds: write.burstWindowSeconds ?? 90 } : {}),
       order: items.length + 1,
       status: 'pending',
@@ -770,6 +778,10 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
     checkReferences(write, item)
     const history = whyEditWouldRewriteHistory(item, write)
     if (history) throw conflict(history, item)
+    const moves = write.isReserve !== undefined && write.isReserve !== (item.isReserve ?? false)
+    if (moves && hasStarted(item)) {
+      throw conflict(RESERVE_AFTER_FIRE_MESSAGE, item)
+    }
     // Build the children BEFORE touching the item, so a refusal changes nothing.
     const posts = buildPosts(write.posts, item.posts)
     item.kind = write.kind
@@ -779,6 +791,7 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
     if (write.plannedMinute !== undefined) item.plannedMinute = write.plannedMinute
     else delete item.plannedMinute
     item.assigneeId = write.assigneeId ?? null
+    if (write.isReserve !== undefined) item.isReserve = write.isReserve
     if (write.kind === 'burst') item.burstWindowSeconds = write.burstWindowSeconds ?? 90
     else delete item.burstWindowSeconds
     item.posts = posts
@@ -786,6 +799,17 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
       post.sequence = index + 1
     })
     recount(item)
+    touch(item)
+    return view(item)
+  }
+
+  /** #681: to Reserve or back. Stale version 409, then released 409; already there = no change. */
+  const doSetReserve = (id: string, isReserve: boolean, version: number): InjectItemDto => {
+    const item = findItem(id)
+    if (item.version !== version) throw conflict(STALE_MESSAGE, item)
+    if ((item.isReserve ?? false) === isReserve) return view(item)
+    if (hasStarted(item)) throw conflict(RESERVE_AFTER_FIRE_MESSAGE, item)
+    item.isReserve = isReserve
     touch(item)
     return view(item)
   }
@@ -845,6 +869,8 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
     unskip: id => via(() => doUnskip(id)),
     retry: id => via(() => doRetry(id, actorId)),
     markFired: (id, expectedVersion) => via(() => doMarkFired(id, expectedVersion, actorId)),
+    setReserve: (id, isReserve, expectedVersion) =>
+      via(() => doSetReserve(id, isReserve, expectedVersion)),
   })
 
   const dispose = (): void => {
@@ -889,6 +915,8 @@ export function createInjectMock(initial: InjectMockOptions = {}): InjectMock {
     unskip: id => self().unskip(id),
     retry: id => self().retry(id),
     markFired: (id, expectedVersion) => self().markFired(id, expectedVersion),
+    setReserve: (id, isReserve, expectedVersion) =>
+      self().setReserve(id, isReserve, expectedVersion),
     reset,
     setPauseTier(tier) {
       pauseTier = tier

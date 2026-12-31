@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Staff;
@@ -294,7 +295,7 @@ public sealed class PostExportService
             .Select(item => new { item.Id, item.Title, item.ExternalRef })
             .ToDictionaryAsync(
                 item => item.Id,
-                item => string.IsNullOrWhiteSpace(item.ExternalRef) ? item.Title : item.ExternalRef,
+                item => CadencePushService.InjectNumberOf(item.ExternalRef) ?? item.Title,
                 cancellationToken);
 
         return new ExportLookups(personas, humans, staffRoles, injects);

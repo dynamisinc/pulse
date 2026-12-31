@@ -21,12 +21,16 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
+import { toast } from 'react-toastify'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { ExerciseManagementPage } from '../pages/ExerciseManagementPage'
 import {
   OrgExerciseError,
   archiveOrgExercise,
+  unarchiveOrgExercise,
+  deleteOrgExercise,
+  duplicateOrgExercise,
   getOrgExercises,
   renameOrgExercise,
 } from '../services/orgExercisesService'
@@ -48,6 +52,9 @@ vi.mock('../services/orgExercisesService', async importOriginal => {
     createOrgExercise: vi.fn(),
     renameOrgExercise: vi.fn(),
     archiveOrgExercise: vi.fn(),
+    unarchiveOrgExercise: vi.fn(),
+    deleteOrgExercise: vi.fn(),
+    duplicateOrgExercise: vi.fn(),
   }
 })
 
@@ -76,11 +83,16 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 const mockList = vi.mocked(getOrgExercises)
 const mockRename = vi.mocked(renameOrgExercise)
 const mockArchive = vi.mocked(archiveOrgExercise)
+const mockRestore = vi.mocked(unarchiveOrgExercise)
+const mockDuplicate = vi.mocked(duplicateOrgExercise)
+const mockDelete = vi.mocked(deleteOrgExercise)
 
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
 const COMPLETED: OrgExercise = { exerciseId: 'ex-c', name: 'Coastal Surge', status: 'completed' }
 const LIVE: OrgExercise = { exerciseId: 'ex-l', name: 'Harbor Live', status: 'live' }
-const BUILD: OrgExercise = { exerciseId: 'ex-b', name: 'Zulu Build', status: 'build' }
+const BUILD: OrgExercise = {
+  exerciseId: 'ex-b', name: 'Zulu Build', status: 'build', hasRun: false,
+}
 
 /** Server order (by name): the archived row first, so "sorted last" is the client's doing. */
 const PORTFOLIO: OrgExercise[] = [ARCHIVED, COMPLETED, LIVE, BUILD]
@@ -219,6 +231,221 @@ describe('row actions per state', () => {
   })
 })
 
+describe('the Delete dialog (#581)', () => {
+  async function openDelete(user: ReturnType<typeof userEvent.setup>) {
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    await user.click(screen.getByRole('button', { name: `Delete ${BUILD.name}` }))
+    return screen.findByTestId('delete-exercise-dialog')
+  }
+
+  it('is offered on a Build row only, to an org admin and a planner who manages it', async () => {
+    const mine: OrgExercise = { ...BUILD, canManage: true }
+    const theirs: OrgExercise = { ...BUILD, exerciseId: 'ex-t', name: 'Theirs', canManage: false }
+    mockList.mockResolvedValue([ARCHIVED, COMPLETED, LIVE, mine, theirs])
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    expect(screen.getAllByRole('button', { name: /^Delete / }).map(b => b.getAttribute('aria-label')))
+      .toEqual([`Delete ${BUILD.name}`])
+  })
+
+  it('is absent for a controller', async () => {
+    mockList.mockResolvedValue([{ ...BUILD, canManage: true }])
+    setStubSession({ role: 'controller', isLead: true })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+  })
+
+  it('needs the exact name, then deletes, drops the row and moves focus to the table', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockResolvedValue(undefined)
+    const dialog = await openDelete(user)
+    const confirm = within(dialog).getByTestId('delete-exercise-confirm')
+    const input = within(dialog).getByTestId('delete-exercise-input')
+
+    expect(confirm).toBeDisabled()
+    await user.type(input, 'zulu build')
+    expect(confirm).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, BUILD.name)
+
+    mockList.mockResolvedValue([ARCHIVED, COMPLETED, LIVE])
+    await user.click(confirm)
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('delete-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(mockDelete).toHaveBeenCalledWith(BUILD.exerciseId, BUILD.name)
+    expect(screen.queryByTestId(`org-exercise-row-${BUILD.exerciseId}`)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
+    })
+  })
+
+  it('deleting the only exercise, by keyboard, moves focus to the list heading', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockResolvedValue(undefined)
+    mockList.mockResolvedValue([BUILD])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    screen.getByRole('button', { name: `Delete ${BUILD.name}` }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByTestId('delete-exercise-dialog')
+    mockList.mockResolvedValue([])
+    await user.keyboard(`${BUILD.name}{Enter}`)
+
+    expect(await screen.findByTestId('org-exercises-empty')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /exercises$/, level: 2 })).toHaveFocus()
+    })
+  })
+
+  it('says so on the page when someone else deleted it first', async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
+    mockDelete.mockRejectedValue(new OrgExerciseError('Not found', { status: 404 }))
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    mockList.mockResolvedValue([LIVE])
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('delete-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('It is already gone, or you are no longer its planner'))
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
+    })
+  })
+
+  it('keeps focus in the row when a refusal takes the Delete button away', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockRejectedValue(
+      new OrgExerciseError('Conflict', { status: 409, reason: 'not-deletable' }),
+    )
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    mockList.mockResolvedValue([{ ...BUILD, status: 'staged' }])
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+    await within(dialog).findByRole('alert')
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${BUILD.name}` })).toHaveFocus()
+    })
+  })
+
+  it('is not offered when an older server does not say whether it ran', async () => {
+    mockList.mockResolvedValue([{ exerciseId: 'ex-o', name: 'Older', status: 'build' }])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+  })
+
+  it('a Build exercise that has run is archived, not deleted', async () => {
+    mockList.mockResolvedValue([{ ...BUILD, hasRun: true }])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Archive ${BUILD.name}` })).toBeEnabled()
+  })
+
+  it.each([
+    ['not-deletable', 'archive it instead'],
+    ['signed-in-to-it', 'Switch to another exercise first'],
+  ])('a 409 %s keeps the dialog open and says what to do', async (reason, words) => {
+    const user = userEvent.setup()
+    mockDelete.mockRejectedValue(new OrgExerciseError('Conflict', { status: 409, reason }))
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('The exercise was not deleted.')
+    expect(alert).toHaveTextContent(words)
+  })
+})
+
+describe('the Duplicate dialog (#76)', () => {
+  const COPY: OrgExercise = { exerciseId: 'ex-n', name: 'Spring run', status: 'build' }
+  const COPIED = {
+    personas: 12, posts: 1, stories: 3, runSheetItems: 20, runSheetItemsLeftOut: 0, repliesToFix: 0, filesMissing: 0,
+  }
+
+  async function openDuplicate(user: ReturnType<typeof userEvent.setup>) {
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    await user.click(screen.getByRole('button', { name: `Duplicate ${COMPLETED.name}` }))
+    return screen.findByTestId('duplicate-exercise-dialog')
+  }
+
+  it('is offered in every state, and not to a controller', async () => {
+    const { unmount } = renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.getAllByRole('button', { name: /^Duplicate / })).toHaveLength(PORTFOLIO.length)
+    unmount()
+
+    mockList.mockResolvedValue(PORTFOLIO.map(row => ({ ...row, canManage: true })))
+    setStubSession({ role: 'controller', isLead: true })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Duplicate / })).not.toBeInTheDocument()
+  })
+
+  it('suggests a name, copies, lists the new row and says what the copy holds', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockResolvedValue({ exercise: COPY, copied: COPIED })
+    const dialog = await openDuplicate(user)
+    const input = within(dialog).getByRole('textbox', { name: /Name of the new exercise/ })
+    expect(input).toHaveValue(`Copy of ${COMPLETED.name}`)
+    await user.clear(input)
+    expect(within(dialog).getByTestId('duplicate-exercise-confirm')).toBeDisabled()
+    await user.type(input, ' Spring run ')
+
+    mockList.mockResolvedValue([...PORTFOLIO, COPY])
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    const done = await within(dialog).findByTestId('duplicate-exercise-done')
+    expect(mockDuplicate).toHaveBeenCalledWith(COMPLETED.exerciseId, 'Spring run')
+    expect(done).toHaveTextContent('12 personas, 1 opening post, 3 stories and 20 run sheet items')
+    expect(within(dialog).queryByRole('list')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
+    expect(await screen.findByTestId('org-exercise-row-ex-n')).toBeInTheDocument()
+  })
+
+  it('lists what has to be checked in the copy', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockResolvedValue({
+      exercise: COPY,
+      copied: { ...COPIED, runSheetItemsLeftOut: 1, repliesToFix: 2, filesMissing: 3 },
+    })
+    const dialog = await openDuplicate(user)
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    const lines = (await within(dialog).findAllByRole('listitem')).map(line => line.textContent)
+    expect(lines).toEqual([
+      expect.stringContaining('1 run sheet item was left out'),
+      expect.stringContaining('2 run sheet replies'),
+      expect.stringContaining('3 pictures or files could not be copied'),
+    ])
+  })
+
+  it('keeps the name and says so when the copy is refused, and re-reads the list', async () => {
+    const user = userEvent.setup()
+    mockDuplicate.mockRejectedValue(new OrgExerciseError('Failed'))
+    const dialog = await openDuplicate(user)
+    const reads = mockList.mock.calls.length
+    await user.click(within(dialog).getByTestId('duplicate-exercise-confirm'))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The exercise was not duplicated.')
+    expect(within(dialog).getByTestId('duplicate-exercise-input')).toHaveValue(`Copy of ${COMPLETED.name}`)
+    expect(mockList.mock.calls.length).toBeGreaterThan(reads)
+  })
+})
+
 describe('the Rename dialog', () => {
   it('opens on the current name, submits the trimmed new one, closes, and the table re-reads', async () => {
     const user = userEvent.setup()
@@ -331,6 +558,65 @@ describe('the Rename dialog', () => {
   })
 })
 
+describe('Restore', () => {
+  it('restores an archived row, and focus lands on Rename once the row reads its old state', async () => {
+    const user = userEvent.setup()
+    mockRestore.mockResolvedValue({ ...ARCHIVED, status: 'completed' })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    await user.click(screen.getByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+    const dialog = await screen.findByTestId('restore-exercise-dialog')
+    expect(dialog).toHaveTextContent('It does not start running.')
+    mockList.mockResolvedValue([{ ...ARCHIVED, status: 'completed' }, COMPLETED, LIVE, BUILD])
+    await user.click(within(dialog).getByTestId('restore-exercise-confirm'))
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('restore-exercise-dialog')).not.toBeInTheDocument()
+    })
+    expect(mockRestore).toHaveBeenCalledWith(ARCHIVED.exerciseId)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${ARCHIVED.name}` })).toHaveFocus()
+    })
+    expect(screen.queryByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+      .not.toBeInTheDocument()
+  })
+
+  it('says why when somebody else already restored it, and the table re-reads', async () => {
+    const user = userEvent.setup()
+    mockRestore.mockRejectedValue(new OrgExerciseError('Conflict', { status: 409, reason: 'not-archived' }))
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+
+    await user.click(screen.getByRole('button', { name: `Restore ${ARCHIVED.name}` }))
+    mockList.mockResolvedValue([{ ...ARCHIVED, status: 'completed' }])
+    await user.click(await screen.findByTestId('restore-exercise-confirm'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('It is not archived any more.')
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
+
+    // The re-read takes the Restore button away, so closing hands focus to one that is still there.
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${ARCHIVED.name}` })).toHaveFocus()
+    })
+  })
+
+  it('is offered only to an org admin, and only on an archived row', async () => {
+    setStubSession({ role: 'planner', isLead: false })
+    mockList.mockResolvedValue(PORTFOLIO.map(row => ({ ...row, canManage: true })))
+    const { unmount } = renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument()
+    unmount()
+
+    setStubSession({ role: 'orgAdmin', isLead: false })
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.getAllByRole('button', { name: /^Restore/ })).toHaveLength(1)
+  })
+})
+
 describe('the Archive confirm', () => {
   it('names the exercise, archives on confirm, and the table re-reads', async () => {
     const user = userEvent.setup()
@@ -341,7 +627,7 @@ describe('the Archive confirm', () => {
     await user.click(screen.getByRole('button', { name: `Archive ${COMPLETED.name}` }))
     const dialog = await screen.findByTestId('archive-exercise-dialog')
     expect(within(dialog).getByTestId('archive-exercise-name')).toHaveTextContent(COMPLETED.name)
-    expect(within(dialog).getByText(/cannot be reopened/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/until an organization admin restores it/)).toBeInTheDocument()
 
     mockList.mockResolvedValue([ARCHIVED, { ...COMPLETED, status: 'archived' }, LIVE, BUILD])
     await user.click(within(dialog).getByTestId('archive-exercise-confirm'))

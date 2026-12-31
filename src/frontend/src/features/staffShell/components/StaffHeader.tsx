@@ -92,6 +92,7 @@ import { Box, Popover, Stack, Tooltip, Typography, useMediaQuery } from '@mui/ma
 import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faCircleQuestion,
   faEllipsis,
   faEye,
   faEyeSlash,
@@ -110,9 +111,11 @@ import {
   STAFF_TOUCH_TARGET_PX,
   staffShellTokens,
 } from '../staffShellTokens'
+import { USER_GUIDE_URL } from '../userGuide'
 import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
 import { STAFF_CLASSIFICATION, useStaffMarking } from '../chromeSettings/useStaffMarking'
-import { STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
+import { pauseStatePillConfig, STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
+import { useHeaderPauseLabel } from './useHeaderPauseTier'
 import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
 import { useSwitchUnconfirmedNotice } from '@/features/staff/hooks/useSwitchUnconfirmedNotice'
@@ -157,14 +160,14 @@ export interface StaffHeaderProps {
   /**
    * Overrides the exercise-state pill's config (label + navy-safe accent), e.g.
    * the world-steering tiered-pause state (INJECTS PAUSED / ENGINE PAUSED /
-   * WORLD FROZEN, D5-014/1.3 / D7-010). Left undefined, the pill shows the
-   * lifecycle status (LIVE / STAGED / ENDEX / ARCHIVED). Passed in — this shared
-   * header stays free of any surface-specific hook (a participant-role surface
-   * mounting it must never pull in the controller identity/pause seam). The
-   * `/console` route computes it from `usePauseState()` via
-   * {@link pauseStatePillConfig}.
+   * WORLD FROZEN, D5-014/1.3 / D7-010). The `/console` route computes it from
+   * `usePauseState()` via {@link pauseStatePillConfig}, so its pill moves with the
+   * pause control; `null` means "this page knows the tier and none is active".
+   * Left undefined, the header reads the tier from the server itself (#1103), so
+   * every staff page names the same state, and falls back to the lifecycle status
+   * (LIVE / STAGED / ENDEX / ARCHIVED).
    */
-  stateOverride?: StatePillConfig
+  stateOverride?: StatePillConfig | null
   /**
    * OVERRIDE for the staff surface launcher's registry (feature:
    * staff-navigation, story 02; COR-071), forwarded verbatim to
@@ -281,9 +284,11 @@ export function StaffHeader({
 
   // The steering pause tier (when active) overrides the lifecycle status pill
   // (D7-010); otherwise the lifecycle status drives it (LIVE / STAGED / ...).
+  const pauseLabel = useHeaderPauseLabel(stateOverride === undefined)
+  const pausePill = stateOverride ?? (pauseLabel === null ? null : pauseStatePillConfig(pauseLabel))
   const statePill: StatePillConfig | null = exerciseScope === null
     ? null
-    : stateOverride ?? STATE_PILL_CONFIG[exerciseScope.status]
+    : pausePill ?? STATE_PILL_CONFIG[exerciseScope.status]
   const scenarioTimeText = formatClock(scenarioInstant, timeZone, TIME_WITH_SECONDS)
   const wallTimeText = formatClock(wallInstant, undefined, TIME_ONLY)
   const wallDateText = formatClock(wallInstant, undefined, DAY_MONTH).toUpperCase()
@@ -714,6 +719,27 @@ export function StaffHeader({
               </Stack>
             )}
             {previewButton}
+            <Box
+              component="a"
+              href={USER_GUIDE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="staff-header-help"
+              onClick={closeMore}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                minHeight: 24,
+                fontSize: 12,
+                fontWeight: 600,
+                color: 'inherit',
+                ...headerButtonTouchSx,
+              }}
+            >
+              <FontAwesomeIcon icon={faCircleQuestion} size="sm" aria-hidden="true" />
+              Help: user guide (opens in a new tab)
+            </Box>
             <Typography sx={{ fontSize: 11, color: staffShellTokens.header.textMuted }}>
               Training use only — all content simulated
             </Typography>

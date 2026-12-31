@@ -134,8 +134,22 @@ describe('InjectItemEditor — post mode', () => {
       notes: 'Opening beat',
       plannedMinute: 15,
       assigneeId: ME,
+      isReserve: false,
       posts: [{ personaId: PERSONA, text: 'A boil-water advisory is in effect.' }],
     })
+  })
+
+  it('Keep in Reserve (#681) is a labelled checkbox that marks the item Reserve', async () => {
+    const { onSubmit } = renderEditor()
+    fillSingle()
+    const box = screen.getByRole('checkbox', { name: 'Keep in Reserve' })
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(/no planned time/)
+    fireEvent.click(box)
+    expect(box).toHaveAccessibleDescription(/T\+N is not used/)
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(submitted(onSubmit).isReserve).toBe(true)
   })
 
   it('the assignee select lists the assignees from the data, plus Unassigned', async () => {
@@ -374,6 +388,19 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
     expect(labels.some(text => text.includes(archived.handle) && text.includes('Archived'))).toBe(true)
     // A different archived persona is not offered to pick.
     expect(labels.filter(text => text.includes('Archived'))).toHaveLength(1)
+  })
+
+  it('lists participants\' accounts apart from the cast, and under words that say so (#1102)', () => {
+    const [first, ...rest] = SEEDED_PERSONAS
+    if (!first) throw new Error('the seed cast needs a persona')
+    renderEditor({ personas: [{ ...first, heldByParticipant: true }, ...rest] })
+    const held = within(field(/^Persona/))
+      .getByRole('group', { name: 'Participants\' accounts (real people)' })
+    expect(within(held).getAllByRole('option').map(o => o.getAttribute('value'))).toEqual([first.id])
+    expect(field(/^Persona/).lastElementChild).toBe(held)
+    // The closed field shows the option's own words, not the group's.
+    expect(within(held).getByRole('option')).toHaveTextContent('- PARTICIPANT')
+    expect(within(field(/^Persona/)).getAllByText(/PARTICIPANT/)).toHaveLength(1)
   })
 
   it('shows no such hint when the roster loaded', () => {

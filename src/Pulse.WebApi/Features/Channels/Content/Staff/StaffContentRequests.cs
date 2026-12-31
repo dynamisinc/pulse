@@ -18,6 +18,17 @@ public sealed record ContentScheduleRequest
     public PublishOptions? Options { get; init; }
 }
 
+/// <summary><c>POST /api/content-items/{id}/retract</c>; the body is optional.</summary>
+public sealed record ContentRetractRequest
+{
+    /// <summary>
+    /// Also clear every alert this item raised that is still on the bar. Default false, so a caller that sends no body
+    /// changes only the item; the console asks, and offers yes.
+    /// </summary>
+    [JsonPropertyName("clearAlerts")]
+    public bool ClearAlerts { get; init; }
+}
+
 /// <summary><c>POST /api/content-items/{id}/revise</c>.</summary>
 public sealed record ContentReviseRequest
 {

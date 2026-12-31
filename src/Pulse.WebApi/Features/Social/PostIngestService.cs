@@ -295,6 +295,14 @@ public sealed partial class PostIngestService
             return PostIngestResult.Invalid(ExerciseEndedError);
         }
 
+        // ADMIN-IDENTITY-MODEL §5.4: what staff write by hand while building is opening content, so a copy keeps it.
+        if (prepared.Post!.Origin == ControllerAsPersonaOrigin
+            && ExerciseLifecycleStates.IsBuild(
+                await _dbContext.ReadStatusAsync(_exerciseContext.CurrentExerciseId!.Value, cancellationToken)))
+        {
+            prepared.Post.IsSetupContent = true;
+        }
+
         // Add the post, its media items AND its telemetry event, then persist ONCE — one unit of work.
         Stage(prepared);
         await _dbContext.SaveChangesAsync(cancellationToken);

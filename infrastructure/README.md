@@ -57,6 +57,7 @@ below and [`docs/features/engine-runtime/PROVIDER-GOVERNANCE.md`](../docs/featur
 | Communication Svc | `acs-pulse-uat` |
 | Email Service | `email-pulse-uat` |
 | AI Foundry | `aif-pulse-uat` |
+| Site for the exercise addresses (off; `exerciseSitesStage`, #679) | `app-pulse-sites-uat-dynamis`, `kv-pulse-uat-dynamis` |
 
 ## Deploy (manual, from repo root)
 

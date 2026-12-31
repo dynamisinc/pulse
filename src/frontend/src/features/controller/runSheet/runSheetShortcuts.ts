@@ -14,8 +14,8 @@ export interface RunSheetShortcut {
 
 export const RUN_SHEET_SHORTCUTS: readonly RunSheetShortcut[] = [
   { keys: '↑ / ↓', action: 'Select the previous / next item' },
-  { keys: 'F', action: 'Fire the selected item' },
-  { keys: 'N', action: 'Fire next: the first pending item in this view (held items are skipped)' },
+  { keys: 'F', action: 'Fire the selected item (a Reserve item asks first)' },
+  { keys: 'N', action: 'Fire next: the first pending item in this view (held and Reserve items are skipped)' },
   { keys: 'H', action: 'Hold / release the selected item' },
   { keys: 'S', action: 'Skip / unskip the selected item' },
   { keys: 'E', action: 'Edit the selected item (read-only once it has fired)' },

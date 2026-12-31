@@ -68,6 +68,13 @@ public sealed class OrgExerciseDto
     public string? Hostname { get; init; }
 
     /// <summary>
+    /// The site this exercise's participants open, <c>https://…</c> (#679), or <c>null</c> when it has none of its own.
+    /// Filled in by the endpoint from <see cref="Hostname"/> and the environment's settings.
+    /// </summary>
+    [JsonPropertyName("siteUrl")]
+    public string? SiteUrl { get; set; }
+
+    /// <summary>
     /// The server wall-clock instant the exercise was created (ISO-8601 round-trip), or <c>null</c> when it
     /// is genuinely unknown — a row that predates the column. Never a fabricated stand-in date.
     /// </summary>
@@ -82,6 +89,23 @@ public sealed class OrgExerciseDto
     /// </summary>
     [JsonPropertyName("canManage")]
     public required bool CanManage { get; init; }
+
+    /// <summary>
+    /// Whether the exercise has ever been live. In <c>build</c> it decides between deleting (never ran) and archiving (ran,
+    /// and was reset). Additive.
+    /// </summary>
+    [JsonPropertyName("hasRun")]
+    public required bool HasRun { get; init; }
+}
+
+/// <summary>The <c>GET /api/org/exercise-addresses</c> body: how this environment addresses new exercises (#679).</summary>
+public sealed class ExerciseAddressSettingsDto
+{
+    /// <summary>
+    /// The domain new exercises get a name under, or <c>null</c> when this environment gives them no address of their own.
+    /// </summary>
+    [JsonPropertyName("baseDomain")]
+    public required string? BaseDomain { get; init; }
 }
 
 /// <summary>The <c>POST /api/org/exercises</c> success body (COR-074): the new exercise plus the assignment it minted for its creator.</summary>
@@ -157,4 +181,32 @@ public sealed class ExerciseActionConflictDto
     /// <summary>The stable machine-readable reason.</summary>
     [JsonPropertyName("reason")]
     public required string Reason { get; init; }
+}
+
+/// <summary>The body of <c>POST /api/org/exercises/{exerciseId}/delete</c> (#581).</summary>
+public sealed class DeleteExerciseRequest
+{
+    /// <summary>The exercise's staff-facing name, typed again: anything else is a 400 and deletes nothing.</summary>
+    [JsonPropertyName("confirmName")]
+    public string? ConfirmName { get; init; }
+}
+
+/// <summary>Body of <c>POST /api/org/exercises/{exerciseId}/duplicate</c> (#76).</summary>
+public sealed class DuplicateExerciseRequest
+{
+    /// <summary>The new exercise's name; "Copy of" the source when left out.</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+}
+
+/// <summary>201 body of a copy: the new exercise and what it holds.</summary>
+public sealed class DuplicateExerciseResponseDto
+{
+    /// <summary>The new exercise, in Build.</summary>
+    [JsonPropertyName("exercise")]
+    public required OrgExerciseDto Exercise { get; init; }
+
+    /// <summary>What was copied, and what could not be.</summary>
+    [JsonPropertyName("copied")]
+    public required ExerciseCopySummary Copied { get; init; }
 }

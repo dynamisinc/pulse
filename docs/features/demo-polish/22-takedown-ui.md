@@ -43,6 +43,11 @@ a refresh.
 - [x] **Open threads (added 2026-12-29, #462).** A thread that is open drops the post at once: a reply becomes
       the tombstone, a post above it goes, and the thread's own post makes the thread unavailable.
 
+- [x] **On another channel (added 2026-12-30, #462).** A post taken down while the participant is on News,
+      Weather or any other channel, with a good connection, does not come back, or flash up, when they return
+      to Social: their own posts and profiles, which are kept in memory, included. A post shown in an open news
+      story, and one on a read-only observer's feed, leaves at once.
+
 ## Out of Scope
 Restore/undo, Director notification, an incident report view, bulk takedown, participant self-delete, AAR/replay
 filtering.
@@ -56,6 +61,8 @@ filtering.
 - Mock mode: `takedownService` removes from `postStore` and notifies the same `removedPosts` store, so the full
   beat is demonstrable on `npm run dev`.
 
+- `PostRemoved` is listened to for the life of the page, not only while a Social screen streams posts
+  (`subscribeRemoved` in `realtimeFeed.ts`).
 - After an outage: `social/services/removalCatchUp.ts` reads `GET /api/feed?includeReplies=true` around the
   posts the tab holds (`heldPosts`) and records the missing ones in `removedPosts`. A new surface that shows
   posts registers with `hooks/useHeldPosts` and filters by `removedPosts`.
@@ -71,3 +78,4 @@ a post down from the console, the open participant feed drops it.
   and buffered posts and moves focus; regression of the existing feed/pill tests.
 - After an outage: `removalCatchUp.test.ts` (rules), `removalCatchUp.surfaces.test.tsx` (each surface),
   `src/test/removedDuringOutage.test.tsx` (wiring).
+- On another channel: `src/test/takedownOutsideSocial.test.tsx`.

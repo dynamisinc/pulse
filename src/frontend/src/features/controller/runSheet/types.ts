@@ -40,6 +40,7 @@ export interface InjectItemWrite {
   notes?: string                                          // <= 500
   plannedMinute?: number                                  // integer >= 0; display + sort hint only
   assigneeId?: string | null                              // a staff user assigned to this exercise
+  isReserve?: boolean                                     // a back-pocket item (#681): off the timeline, fired when needed
   burstWindowSeconds?: number                             // burst only; 30..600; default 90
   posts: InjectPostWrite[]                                // post: exactly 1; burst: 2..20
 }

@@ -114,7 +114,10 @@ import {
   runningAutonomy,
   type EffectiveAutonomy,
 } from '../models/reviewContracts'
-import { setMode as liveSetMode } from '../services/liveEngineControlActions'
+import {
+  setMode as liveSetMode,
+  type EngineStopReceipt,
+} from '../services/liveEngineControlActions'
 
 /** The kill switch's three positions (ADP-042, D5 §2). */
 export type EngineMode = 'live' | 'suggest-only' | 'stop'
@@ -128,6 +131,12 @@ const DEFAULT_MODE: EngineMode = 'live'
 
 interface EngineControlState {
   readonly mode: EngineMode
+  /**
+   * Whether `mode` is a FACT (this console's own press, or read from the server) rather than the
+   * default this runtime starts from. A console that just loaded does not know the position, and
+   * nothing may treat its default as one (#1103).
+   */
+  readonly modeKnown: boolean
   readonly degraded: boolean
   readonly degradedReason: string | null
   /**
@@ -139,6 +148,7 @@ interface EngineControlState {
 
 const DEFAULT_STATE: EngineControlState = {
   mode: DEFAULT_MODE,
+  modeKnown: false,
   degraded: false,
   degradedReason: null,
   modeSettledCount: 0,
@@ -146,6 +156,24 @@ const DEFAULT_STATE: EngineControlState = {
 
 /** `exerciseId -> state`. Absent = the default (healthy, Live). */
 const stateByExercise = new Map<string, EngineControlState>()
+
+/** Kill-switch/restore POSTs of this console that the server has not answered yet, per exercise. */
+const pendingModePosts = new Map<string, number>()
+
+/**
+ * Moves on when this console presses the switch and again when the server answers. A settings read
+ * that began before either may describe the engine as it was before the press.
+ */
+const modeRevisions = new Map<string, number>()
+
+function modeRevision(exerciseId: string): number {
+  return modeRevisions.get(exerciseId) ?? 0
+}
+
+function trackModePost(exerciseId: string, change: 1 | -1): void {
+  modeRevisions.set(exerciseId, modeRevision(exerciseId) + 1)
+  pendingModePosts.set(exerciseId, Math.max(0, (pendingModePosts.get(exerciseId) ?? 0) + change))
+}
 
 /** Active change listeners; notified on every mutation. */
 const listeners = new Set<() => void>()
@@ -173,6 +201,8 @@ function subscribe(listener: () => void): () => void {
 /** Clears every exercise's state + listeners. Test-only. */
 function resetForTests(): void {
   stateByExercise.clear()
+  pendingModePosts.clear()
+  modeRevisions.clear()
   listeners.clear()
 }
 
@@ -183,6 +213,7 @@ function resetForTests(): void {
  * listeners - a still-mounted subscriber re-reads the default.
  */
 function resetForSession(): void {
+  pendingModePosts.clear()
   if (stateByExercise.size === 0) return
   stateByExercise.clear()
   notify()
@@ -202,15 +233,35 @@ registerSessionReset(resetForSession, import.meta.hot)
  */
 function adoptServerMode(exerciseId: string, mode: EngineMode): void {
   const current = getSnapshot(exerciseId)
-  if (current.mode === mode) return
-  setFor(exerciseId, { ...current, mode })
+  if (current.mode === mode && current.modeKnown) return
+  setFor(exerciseId, { ...current, mode, modeKnown: true })
+}
+
+/**
+ * Follows the position a settings read reported (#1103), so an engine stopped by hand is still
+ * known after a page reload, and another controller's press reaches this console. Ignored while
+ * this console's own press is unanswered, and when the read began before the latest press or its
+ * answer (`readAt`, the {@link modeRevision} at that moment): it may be older than the press, and
+ * the settle triggers a fresh one.
+ */
+function followServerMode(exerciseId: string, mode: EngineMode, readAt?: number): void {
+  if (readAt !== undefined && readAt !== modeRevision(exerciseId)) return
+  if ((pendingModePosts.get(exerciseId) ?? 0) > 0) return
+  adoptServerMode(exerciseId, mode)
 }
 
 /**
  * The module-singleton engine-control store. Exposed for the test-only reset and
  * the silent server adopt.
  */
-export const engineControlStore = { getSnapshot, subscribe, resetForTests, adoptServerMode }
+export const engineControlStore = {
+  getSnapshot,
+  subscribe,
+  resetForTests,
+  adoptServerMode,
+  followServerMode,
+  modeRevision,
+}
 
 // ---------------------------------------------------------------------------
 // effective autonomy derivation
@@ -236,6 +287,13 @@ function deriveEffective(state: EngineControlState): EffectiveAutonomy {
 /** Options a composing caller can pass to `setMode`. */
 export interface SetEngineModeOptions {
   /**
+   * Invoked (live mode only) when the server applied the change, with its receipt for a
+   * kill-switch press: another controller may have moved the engine since this console last read it.
+   */
+  readonly onApplied?: (receipt: EngineStopReceipt | undefined) => void
+  /** Lift only this kill-switch press, never a newer one. */
+  readonly ifStamp?: string
+  /**
    * Invoked (live mode only) after a rejected kill-switch/restore POST has been
    * reverted, so a caller with COUPLED state can undo it too — see the module
    * header. Never called in mock mode, and never called for a no-op.
@@ -247,6 +305,8 @@ export interface SetEngineModeOptions {
 export interface UseEngineControlResult {
   /** The kill switch's current position. Defaults `'live'`. */
   readonly mode: EngineMode
+  /** `false` until this console has pressed the switch or read its position from the server. */
+  readonly modeKnown: boolean
   /** The resolved autonomy the review/timer pipeline should route on. */
   readonly effective: EffectiveAutonomy
   /** Whether the automatic provider-degraded clamp is currently active. Default healthy. */
@@ -305,7 +365,7 @@ export function useEngineControl(): UseEngineControlResult {
     (mode: EngineMode, options?: SetEngineModeOptions) => {
       const current = getSnapshot(exerciseId)
       if (current.mode === mode) return
-      const next: EngineControlState = { ...current, mode }
+      const next: EngineControlState = { ...current, mode, modeKnown: true }
       // Optimistic in BOTH modes — the console must flip instantly either way.
       setFor(exerciseId, next)
 
@@ -328,16 +388,26 @@ export function useEngineControl(): UseEngineControlResult {
       // exercise resumes at its Suggest base — safe (more restrained than
       // shown), but not reconciled. Reconciling needs the frontend/backend
       // autonomy-model alignment tracked separately.
-      liveSetMode(mode, { actingHumanId: identity.actingHumanId, timeZone })
-        .then(() => {
+      trackModePost(exerciseId, 1)
+      const fromStop = mode === 'suggest-only' && current.mode === 'stop'
+      liveSetMode(mode, {
+        actingHumanId: identity.actingHumanId,
+        timeZone,
+        ...(fromStop ? { fromStop } : {}),
+        ...(options?.ifStamp === undefined ? {} : { ifStamp: options.ifStamp }),
+      })
+        .then(receipt => {
+          trackModePost(exerciseId, -1)
           // Settled successfully. Bump the settle signal (autonomy-safety
           // story 06) so `<EngineControlBar>`'s engine-settings refetch fires
           // AFTER the POST has actually concluded, not on this function's
           // earlier synchronous optimistic flip.
           const settled = getSnapshot(exerciseId)
           setFor(exerciseId, { ...settled, modeSettledCount: settled.modeSettledCount + 1 })
+          options?.onApplied?.(receipt)
         })
         .catch((reason: unknown) => {
+          trackModePost(exerciseId, -1)
           // Revert ONLY the mode, and only if OUR optimistic mode is still the
           // live one — a newer setMode supersedes us and owns the mode, so a
           // stale rejection must not clobber it (rapid re-toggle safety). Merge
@@ -352,6 +422,7 @@ export function useEngineControl(): UseEngineControlResult {
           setFor(exerciseId, {
             ...live,
             mode: revertedMode,
+            modeKnown: live.mode === next.mode ? current.modeKnown : live.modeKnown,
             modeSettledCount: live.modeSettledCount + 1,
           })
 
@@ -396,6 +467,7 @@ export function useEngineControl(): UseEngineControlResult {
 
   return {
     mode: state.mode,
+    modeKnown: state.modeKnown || USE_MOCK_DATA, // no server to differ from under mock
     effective: deriveEffective(state),
     degraded: state.degraded,
     degradedReason: state.degradedReason,

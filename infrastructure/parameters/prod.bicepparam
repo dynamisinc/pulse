@@ -65,7 +65,7 @@ param additionalSiteOrigins = [
 param staticWebAppSku = 'Standard' // three site addresses; Free allows two
 
 // --- Exercises --------------------------------------------------------------------
-// The 12 January demo, so a stray End cannot close it (#941). Changing this restarts the API.
+// The demo exercise, so a stray End cannot close it (#941). Changing this restarts the API.
 param endLockedExerciseIds = '93de0105-d41e-45d5-be1a-027bab195e21'
 // Each rehearsal's join links must open its own address: '<exercise id>=https://rehearsal.pulse.cobrasoftware.com', separated by
 // commas. Exercises that are not listed use frontendUrl. Changing this restarts the API.
@@ -76,6 +76,11 @@ param cadenceLinkEnabled = true
 // scripts/open-in-pulse.sh makes, together with the private half in the Cadence repository. See docs/OPERATE.md.
 param cadenceSignOnEnabled = !empty(readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', ''))
 param cadenceSignOnPublicKey = readEnvironmentVariable('CADENCE_SIGN_ON_PUBLIC_KEY', '')
+
+// Signing in with a work account. Off until the GitHub environment has these three secrets. See docs/OPERATE.md.
+param ssoMicrosoftClientId = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_ID', '')
+param ssoMicrosoftClientSecret = readEnvironmentVariable('SSO_MICROSOFT_CLIENT_SECRET', '')
+param ssoMicrosoftTrusted = readEnvironmentVariable('SSO_MICROSOFT_TRUSTED', '')
 
 // --- SQL --------------------------------------------------------------------------
 param sqlAdminLogin = 'sqladmin'
@@ -95,3 +100,8 @@ param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUN
 // Group join link (easy-login 15), approved by Tom on 2026-12-26 for the 12 Jan demo. Staff still have to create a link.
 // Changing this restarts the API: deploy it at a quiet time.
 param groupLinkEnabled = true
+
+// #679: an address for every exercise, <name>.pulse.cobrasoftware.com. Off: UAT first, then the owner's separate yes for production.
+// The stages and their steps: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
+param exerciseBaseDomain = 'pulse.cobrasoftware.com'
+param exerciseSitesStage = 'off'

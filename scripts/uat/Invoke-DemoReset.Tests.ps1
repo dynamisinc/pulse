@@ -14,11 +14,13 @@
       - stop at the first failure (a non-zero exit or a throw), naming the failed step and the steps not run;
       - the fallback when POST /api/steering/runtime-state/reset answers 404 (story 18 not deployed): mark the old
         process, Reset-DemoState -Restart, poll until the new process serves; its failures;
-      - -WhatIf: no request at all, each script's own preview (-CheckOnly / -WhatIf), Test-DemoReady not run;
+      - -WhatIf: no write; its only requests are the sign-in, the list of scheduled items it names, and the
+        sign-out; each script's own preview (-CheckOnly / -WhatIf), Test-DemoReady not run;
       - the transcript in the log folder; no secret or token in it, in any output stream or in any argument;
       - the set-up (#945): channels exactly Social, News and Weather with every other setting kept, scheduled items
-        unscheduled on every channel, customer personas compared before and after, auto-confirm on by default, a
-        second run in a row, and -ExerciseId refusing another exercise before any write;
+        unscheduled on every channel (and listed, untouched, by -WhatIf; another exercise's never touched),
+        customer personas compared before and after, auto-confirm on by default and passed to the pre-flight as
+        -AutoConfirmApplied, a second run in a row, and -ExerciseId refusing another exercise before any write;
       - .gitignore lists scripts/uat/logs/, and Reset-DemoState -Restart's help says what a restart no longer clears.
 
 .EXAMPLE
@@ -65,6 +67,8 @@ BeforeAll {
             Throws      = @{}                     # script name -> message it throws
             PlannerToken = 'PLANNER-' + [guid]::NewGuid().ToString('N')
             PlannerLogin = 200
+            StaffLogin  = 200                     # what the controller's sign-in answers
+            ListThrows  = $false                  # GET /api/content-items gets no answer (a timeout)
             SettingsPut = 200
             # The whole settings block, as the server answers it: schedule instants, accents and nulls included.
             Settings    = [ordered]@{
@@ -76,6 +80,10 @@ BeforeAll {
             }
             LosesOnPut  = $null                   # a setting the fake server drops on a PUT
             Scheduled   = [System.Collections.Generic.List[object]]::new()   # content items with status scheduled
+            # Another exercise's scheduled items: only a session signed in to OtherExerciseId (OtherToken) reaches them.
+            OtherExerciseId = '0be70000-aaaa-4bbb-8ccc-ddddeeeeffff'
+            OtherToken  = 'OTHER-' + [guid]::NewGuid().ToString('N')
+            OtherScheduled = [System.Collections.Generic.List[object]]::new()
             Drafts      = [System.Collections.Generic.List[string]]::new()   # ids put back to draft
             Unschedule  = @{}                     # item id -> the status POST unschedule answers instead of 200
             Personas    = @((New-FakePersona 'SampleAgency' $true), (New-FakePersona 'SampleOutlet' $true), (New-FakePersona 'tbrandt41' $false))
@@ -106,15 +114,22 @@ BeforeAll {
         $reply = { param([int] $Status, $Json) [pscustomobject]@{ StatusCode = $Status; Content = $(if ($null -ne $Json) { ConvertTo-Json -InputObject $Json -Compress -Depth 8 } else { '' }); Headers = @{} } }
         $isPlanner = $h['Authorization'] -ceq "Bearer $($fake.PlannerToken)"
         $authorized = $isPlanner -or $h['Authorization'] -ceq "Bearer $($fake.Token)"
+        $isOther = $h['Authorization'] -ceq "Bearer $($fake.OtherToken)"
+        # Exercise scoping, as the server does it: a session reads and writes only its own exercise's items.
+        $store = $fake.Scheduled     # assigned, not from an if-expression, which would unroll the list into a copy
+        if ($isOther) { $store = $fake.OtherScheduled }
         if ($Method -eq 'POST' -and $u.AbsolutePath -match '^/api/content-items/([^/]+)/unschedule$') {
-            if (-not $authorized) { return & $reply 401 $null }
+            if (-not ($authorized -or $isOther)) { return & $reply 401 $null }
             $id = $Matches[1]
             if ($fake.Unschedule[$id]) { return & $reply $fake.Unschedule[$id] $null }
-            $item = $fake.Scheduled | Where-Object { $_.id -eq $id }
+            $item = $store | Where-Object { $_.id -eq $id }
             if (-not $item) { return & $reply 404 $null }
-            [void] $fake.Scheduled.Remove($item); $fake.Drafts.Add($id)
+            [void] $store.Remove($item)
+            if (-not $isOther) { $fake.Drafts.Add($id) }
             return & $reply 200 ([ordered]@{ id = $id; status = 'draft' })
         }
+        if ($fake.ListThrows -and "$Method $($u.AbsolutePath)" -eq 'GET /api/content-items') { throw [System.Net.Http.HttpRequestException]::new('The request was canceled due to the configured HttpClient.Timeout of 90 seconds elapsing.') }
+        if ($isOther -and "$Method $($u.AbsolutePath)" -eq 'GET /api/content-items') { return & $reply 200 @($fake.OtherScheduled | Select-Object -First 200) }
         switch ("$Method $($u.AbsolutePath)") {
             'GET /api/exercise-context' { return & $reply 200 ([ordered]@{ exerciseId = $fake.ExerciseId; exerciseName = 'Kestrel Demo' }) }
             'GET /api/personas' { if (-not $authorized) { return & $reply 401 $null }; return & $reply 200 @($fake.Personas) }
@@ -137,6 +152,9 @@ BeforeAll {
                     if ($fake.PlannerLogin -ne 200) { return & $reply $fake.PlannerLogin $null }
                     return & $reply 200 ([ordered]@{ token = $fake.PlannerToken; session = [ordered]@{ actingHumanId = 'human-2' } })
                 }
+                if ($fake.StaffLogin -ne 200) { return & $reply $fake.StaffLogin $null }
+                # A sign-in to the other exercise gets a session that reaches only that exercise.
+                if (($text | ConvertFrom-Json).exerciseId -eq $fake.OtherExerciseId) { return & $reply 200 ([ordered]@{ token = $fake.OtherToken; session = [ordered]@{ actingHumanId = 'human-1' } }) }
                 return & $reply 200 ([ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1' } })
             }
             'POST /api/auth/logout' { return & $reply 204 $null }
@@ -425,7 +443,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $global:ResetFake = New-ResetFake
             $global:ResetFake.Codes['Clear-DemoContent.ps1'] = 1
             Invoke-Reset -Extra @{ WhatIf = $true } | Out-Null
-            $global:ResetFake.Calls | Should -BeNullOrEmpty
+            @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/steering/pause-tier' }) | Should -BeNullOrEmpty
         }
     }
 
@@ -485,7 +503,7 @@ Describe 'Invoke-DemoReset.ps1' {
         It '-WhatIf only describes it' {
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Text | Should -Match 'WhatIf: would then PUT /api/staff/noise'
-            $global:ResetFake.Calls | Should -BeNullOrEmpty
+            @($global:ResetFake.Calls | Where-Object { $_.Path -like '/api/staff/noise*' }) | Should -BeNullOrEmpty
         }
     }
 
@@ -602,10 +620,11 @@ Describe 'Invoke-DemoReset.ps1' {
     }
 
     Describe '-WhatIf' {
-        It 'sends no request, runs each script''s own preview, does not run the pre-flight, and exits 0' {
+        It 'writes nothing (only the sign-in, the scheduled list and the sign-out), runs each script''s own preview, does not run the pre-flight, and exits 0' {
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Code | Should -Be 0
-            $global:ResetFake.Calls | Should -BeNullOrEmpty
+            @($global:ResetFake.Log | Where-Object { $_ -notlike 'script *' }) | Should -Be @('GET /health', 'GET /health/ready', 'GET /api/exercise-context', 'POST /api/auth/staff/login', 'GET /api/content-items', 'POST /api/auth/logout')
+            ($global:ResetFake.Calls | Where-Object Path -eq '/api/content-items').Query | Should -Be '?status=scheduled&limit=200'
             Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
             $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
             $byName['Seed-DemoNews.ps1']['WhatIf'] | Should -BeTrue
@@ -871,9 +890,11 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.Text | Should -Match "\[FAIL\] 1\. Runtime reset — -ExerciseId is $Value, but https://api\.fake\.test is bound to exercise $($global:ResetFake.ExerciseId)\. Nothing was changed"
         }
 
-        It '-WhatIf with -ExerciseId sends one anonymous GET: <Case>' -ForEach @(@{ Case = 'the wrong exercise stops it before any preview'; Right = $false }, @{ Case = 'the right one goes on'; Right = $true }) {
+        It '-WhatIf with -ExerciseId checks it with one anonymous GET first: <Case>' -ForEach @(@{ Case = 'the wrong exercise stops it before any sign-in or preview'; Right = $false }, @{ Case = 'the right one goes on to the read-only listing'; Right = $true }) {
             $run = Invoke-Reset -Extra @{ WhatIf = $true; ExerciseId = $(if ($Right) { $global:ResetFake.ExerciseId } else { '11111111-2222-4333-8444-555555555555' }) }
-            @($global:ResetFake.Log | Where-Object { $_ -notlike 'script *' }) | Should -Be 'GET /api/exercise-context'
+            $expected = if ($Right) { @('GET /health', 'GET /health/ready', 'GET /api/exercise-context', 'GET /api/exercise-context', 'POST /api/auth/staff/login', 'GET /api/content-items', 'POST /api/auth/logout') } else { @('GET /health', 'GET /health/ready', 'GET /api/exercise-context') }
+            @($global:ResetFake.Log | Where-Object { $_ -notlike 'script *' }) | Should -Be $expected
+            $global:ResetFake.Calls[2].Headers.ContainsKey('Authorization') | Should -BeFalse -Because 'the -ExerciseId check is anonymous'
             $run.Code | Should -Be $(if ($Right) { 0 } else { 1 })
             @($global:ResetFake.Scripts).Count | Should -Be $(if ($Right) { 4 } else { 0 })
         }
@@ -884,18 +905,130 @@ Describe 'Invoke-DemoReset.ps1' {
             (Invoke-Reset).Text | Should -Match 'Check -PlannerUsername and PULSE_PLANNER_SECRET'
         }
 
+        It 'with auto-confirm on (the default) the pre-flight gets -AutoConfirmApplied; not under -WhatIf' {
+            Invoke-Reset | Out-Null
+            ($global:ResetFake.Scripts | Where-Object Name -eq 'Reset-DemoState.ps1').Arguments['AutoConfirmResponses'] | Should -BeTrue
+            ($global:ResetFake.Scripts | Where-Object Name -eq 'Test-DemoReady.ps1').Arguments['AutoConfirmApplied'] | Should -BeTrue
+            $plan = @(Get-DemoResetPlan -ApiHost 'api.fake.test' -AutoConfirmResponses -WhatIf)
+            ($plan | Where-Object Number -eq 6).Arguments.ContainsKey('AutoConfirmApplied') | Should -BeFalse
+        }
+
+        It 'step 6 is never reached when step 2 fails, so -AutoConfirmApplied never stands for a failed auto-confirm' {
+            $global:ResetFake.Codes['Reset-DemoState.ps1'] = 1
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            @($global:ResetFake.Scripts | Where-Object Name -eq 'Test-DemoReady.ps1') | Should -BeNullOrEmpty
+        }
+
         It '-AutoConfirmResponses:$false turns auto-confirm off; the script''s own default is on' {
             Invoke-Reset -Extra @{ AutoConfirmResponses = $false } | Out-Null
             ($global:ResetFake.Scripts | Where-Object Name -eq 'Reset-DemoState.ps1').Arguments.ContainsKey('AutoConfirmResponses') | Should -BeFalse
+            ($global:ResetFake.Scripts | Where-Object Name -eq 'Test-DemoReady.ps1').Arguments.ContainsKey('AutoConfirmApplied') | Should -BeFalse
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptFile, [ref] $null, [ref] $null)
             ($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'AutoConfirmResponses' }).DefaultValue.Extent.Text | Should -Be '$true'
         }
 
-        It '-WhatIf describes the set-up and sends nothing' {
+        It '-WhatIf describes the set-up and writes nothing' {
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
-            $global:ResetFake.Calls | Should -BeNullOrEmpty
+            Get-Writes | Should -BeNullOrEmpty
             $run.Text | Should -Match 'WhatIf: would unschedule every content item still scheduled'
+            $run.Text | Should -Match '\[PASS\] 1\. Scheduled items \(preview\) — none scheduled on any channel: step 1 would unschedule nothing'
             $run.Text | Should -Match 'WhatIf: would then set the channels to exactly Social, News and Weather, as planner1'
+        }
+
+        It '-WhatIf lists a leftover in each channel, with channel, kind, headline and scheduled scenario time, and changes nothing' {
+            # The content channels' real kinds; Portal has no items of its own (its setup's filler articles are news).
+            $ids = @(
+                Add-Scheduled 'news' 'article' 'Bridge reopens'
+                Add-Scheduled 'weather' 'weather_product' 'Flood warning'
+                Add-Scheduled 'press' 'release' 'Sample release'
+                Add-Scheduled 'news' 'article' 'Library extends weekend hours'
+            )
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 0
+            @($global:ResetFake.Scheduled | ForEach-Object { $_.id }) | Should -Be $ids -Because '-WhatIf changes nothing'
+            $global:ResetFake.Drafts | Should -BeNullOrEmpty
+            Get-Writes | Should -BeNullOrEmpty
+            @($global:ResetFake.Calls | Where-Object { $_.Path -like '*/unschedule' }) | Should -BeNullOrEmpty
+            foreach ($line in "news article 'Bridge reopens'", "weather weather_product 'Flood warning'", "press release 'Sample release'", "news article 'Library extends weekend hours'") {
+                $run.Text | Should -Match "WhatIf: would unschedule \(back to draft\): $line for 2027-01-12 19:30 UTC \(scenario time\)"
+            }
+            $run.Text | Should -Match '\[PASS\] 1\. Scheduled items \(preview\) — 4 scheduled: step 1 would put each back to draft'
+            $run.Text | Should -Match 'WHATIF DONE'
+            $run.LogText | Should -Match "would unschedule \(back to draft\): weather weather_product 'Flood warning'" -Because 'the transcript keeps the list'
+        }
+
+        It '-WhatIf whose list request gets no answer: a failed preview, the other previews still run, it signs out, exit 1' {
+            $global:ResetFake.ListThrows = $true
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 1
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
+            Get-Writes | Should -BeNullOrEmpty
+            $global:ResetFake.Log | Should -Contain 'POST /api/auth/logout'
+            $run.Text | Should -Match '\[FAIL\] 1\. Scheduled items \(preview\) — the scheduled items could not be listed: No answer from the API to GET /api/content-items'
+            $run.Text | Should -Match 'WHATIF — 1 preview\(s\) failed: 1\. Scheduled items \(preview\)'
+        }
+
+        It '-WhatIf waits for serverless SQL to wake, and if it does not, fails the listing without signing in; the other previews still run' {
+            1..12 | ForEach-Object { $global:ResetFake.ReadyCodes.Enqueue(503) }
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 1
+            @($global:ResetFake.Calls | Where-Object Path -eq '/health/ready').Count | Should -Be 12
+            @($global:ResetFake.Calls | Where-Object Path -eq '/api/auth/staff/login') | Should -BeNullOrEmpty
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
+            $run.Text | Should -Match '/health/ready -> 503 after 2 min: serverless SQL has not woken'
+            $run.Text | Should -Match '\[FAIL\] 1\. Scheduled items \(preview\) — the scheduled items could not be listed: the API is not answering'
+        }
+
+        It '-WhatIf -ExerciseId with the API asleep: stops, saying the exercise could not be checked; no sign-in, no preview' {
+            1..12 | ForEach-Object { $global:ResetFake.ReadyCodes.Enqueue(503) }
+            $run = Invoke-Reset -Extra @{ WhatIf = $true; ExerciseId = $global:ResetFake.ExerciseId }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match '\[FAIL\] 1\. Runtime reset — could not check -ExerciseId: the API is not answering'
+            $run.Text | Should -Match 'WHATIF STOPPED: no preview was run\.'
+            @($global:ResetFake.Calls | Where-Object Path -in '/api/exercise-context', '/api/auth/staff/login') | Should -BeNullOrEmpty
+            Get-ScriptNames | Should -BeNullOrEmpty
+        }
+
+        It '-WhatIf waits through a slow wake and then lists' {
+            1..3 | ForEach-Object { $global:ResetFake.ReadyCodes.Enqueue(503) }
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match '\[PASS\] 1\. Scheduled items \(preview\)'
+        }
+
+        It '-WhatIf whose sign-in is refused: a failed preview, the other previews still run, nothing is written, exit 1' {
+            Add-Scheduled 'weather' 'weather_product' 'Flood warning' | Out-Null
+            $global:ResetFake.StaffLogin = 401
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 1
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
+            Get-Writes | Should -BeNullOrEmpty
+            $global:ResetFake.Scheduled.Count | Should -Be 1
+            $run.Text | Should -Match '\[FAIL\] 1\. Scheduled items \(preview\) — the scheduled items could not be listed: Sign-in was refused \(401\)'
+            $run.Text | Should -Match 'WHATIF — 1 preview\(s\) failed: 1\. Scheduled items \(preview\)'
+        }
+
+        It 'every sign-in (live and -WhatIf, with and without -ExerciseId) is to the host''s exercise, so another exercise''s items are never reached' {
+            Add-Scheduled 'weather' 'weather_product' 'Ours' | Out-Null
+            # The other exercise's items, one per channel: only a session signed in to that exercise reaches them,
+            # as the server's exercise scoping does.
+            $others = @(foreach ($c in 'news', 'weather', 'press') {
+                    $item = [ordered]@{ id = [guid]::NewGuid().ToString(); channelId = $c; kind = 'k'; headline = "Theirs $c"; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+                    $global:ResetFake.OtherScheduled.Add($item); $item.id
+                })
+            # The other exercise's store stands in for the server's scoping; what the script itself must get right is
+            # the sign-in, which is asserted last.
+            foreach ($extra in @{ WhatIf = $true }, @{ WhatIf = $true; ExerciseId = $global:ResetFake.ExerciseId }, @{ ExerciseId = $global:ResetFake.ExerciseId }, @{}) {
+                $run = Invoke-Reset -Extra $extra
+                $run.Code | Should -Be 0
+                $run.Text | Should -Not -Match 'Theirs'
+            }
+            $global:ResetFake.Drafts.Count | Should -Be 1
+            @($global:ResetFake.OtherScheduled | ForEach-Object { $_.id }) | Should -Be $others -Because 'the other exercise keeps every scheduled item'
+            @($global:ResetFake.Calls | Where-Object { $_.Headers['Authorization'] -ceq "Bearer $($global:ResetFake.OtherToken)" }) | Should -BeNullOrEmpty
+            $logins = @($global:ResetFake.Calls | Where-Object Path -eq '/api/auth/staff/login' | ForEach-Object { ($_.Body | ConvertFrom-Json).exerciseId } | Select-Object -Unique)
+            $logins | Should -Be $global:ResetFake.ExerciseId -Because 'every sign-in is to the exercise bound to -ApiHost'
         }
     }
 

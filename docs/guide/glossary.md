@@ -12,10 +12,12 @@ from the Controller Console. The engine bar shows **ENGINE Â· LIVE**, **ENGINE Â
 
 **Alert bar.** A band across the top of every player screen, standing in for an emergency alert
 system. Alerts can be info, advisory or emergency, and they are always shown with words, not colour
-alone. *Controllers cannot publish alerts to it yet.*
+alone. Controllers raise one when they publish a news article or a weather product, and clear it from
+the Controller Console.
 
-**Archived.** The final [exercise state](getting-started.md#exercise-states). An archived exercise
-is closed out, read-only for staff, and cannot be reopened.
+**Archived.** The last [exercise state](getting-started.md#exercise-states). An archived exercise
+is closed out and read-only for staff. An organization administrator can restore it to the state it
+was archived from.
 
 **Autonomy.** How much the AI engine may do without a person. With **Suggest**, every draft waits for
 a controller. With **Delayed-auto**, each draft carries a countdown. If nobody acts before it runs
@@ -56,7 +58,7 @@ close out by hand; see the [Controller guide](controller-guide.md#ending-the-exe
 
 **Exercise Management.** The screen that lists all of the organization's exercises. Planners, org
 admins and controllers can open it. Only an org admin can create an exercise there; org admins and
-planners can rename and archive.
+planners can rename and archive, and delete an exercise that is still in Build.
 
 **Exercise report.** A printable record of the exercise: the scenario window, an at-a-glance summary,
 activity charts, responses to injects, lookalike-account activity and every post. All times in it
@@ -79,8 +81,6 @@ practice content and uses no live AI service. It is used for demonstrations and 
 **Holding page.** The page that replaces the feed on every player screen while the world is frozen.
 In fiction it reads "We'll be right back". Out of fiction it reads "EXERCISE PAUSED". It clears by
 itself when the controller resumes.
-
-**Hostname.** The web address an exercise answers on. Each hostname is unique across Pulse.
 
 **Inject.** A planned piece of scenario content. In Pulse, an inject is a post, or a burst of posts,
 on the *run sheet*. Each has a planned scenario time, but a controller fires it by hand: nothing
@@ -194,3 +194,6 @@ does not stand out too much. Controllers set it to **Off**, **Low**, **Medium** 
 
 **World name.** The place name players see, for example "Metro Atlanta". Set it under **Exercise
 Settings > Identity & schedule**. It does not hide the exercise name, which players can also see.
+
+**Web address.** The address players open for one exercise, also called its hostname. Each is unique
+across Pulse.

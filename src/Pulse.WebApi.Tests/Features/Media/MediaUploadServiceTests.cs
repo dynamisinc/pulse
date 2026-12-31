@@ -88,6 +88,20 @@ public sealed class MediaUploadServiceTests
     }
 
     [Fact]
+    public async Task AnUploadIntoAnExerciseThatWasDeletedMeanwhile_LeavesNoRowAndNoFile()
+    {
+        using var harness = new UploadHarness();
+        harness.Db.Exercises.Remove(harness.Db.Exercises.Single(exercise => exercise.Id == harness.ExerciseId));
+        await harness.Db.SaveChangesAsync();
+
+        var upload = () => harness.UploadAsync(MediaTestFiles.Form(MediaTestFiles.Png(), "late.png", "image/png"));
+
+        await upload.Should().ThrowAsync<InvalidOperationException>();
+        harness.AllAssets().Should().BeEmpty();
+        harness.Recording.Blobs.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task EmptyFile_Is415()
     {
         using var harness = new UploadHarness();

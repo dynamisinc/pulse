@@ -79,7 +79,20 @@ public sealed record EngineKillSwitchFired(
     Guid ExerciseId,
     KillSwitchMode Mode,
     string Actor,
-    int ScenarioMinute) : IAutonomyEvent;
+    int ScenarioMinute) : IAutonomyEvent
+{
+    /// <summary>Whether generation was already fully stopped, read in the same step as this change.</summary>
+    public bool WasStopped { get; init; }
+
+    /// <summary>Whether any safety clamp was already active, read in the same step as this change.</summary>
+    public bool WasClamped { get; init; }
+
+    /// <summary>
+    /// Names this press. A restore that carries it lifts this press only, never a later one
+    /// (<see cref="Services.EngineAutonomyState.SafetyStamp"/>).
+    /// </summary>
+    public string Stamp { get; init; } = "";
+}
 
 /// <summary>
 /// The lead-controller-gated "swamped mode" toggle changed (engine-review-cockpit #36). Swamped mode is

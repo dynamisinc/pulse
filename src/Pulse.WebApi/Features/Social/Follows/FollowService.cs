@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
 /// The write + read seam of the REAL follow graph (SOC-051): creates/removes <see cref="Follow"/> edges for
@@ -298,6 +299,9 @@ public sealed class FollowService
                 FolloweePersonaId = followeePersonaId,
                 CreatedScenarioTime = scenarioTime,
                 CreatedWallClock = now,
+
+                // ADMIN-IDENTITY-MODEL §5.4: a follow made while building is part of the set-up, so a copy keeps it.
+                IsSetupContent = ExerciseLifecycleStates.IsBuild(exercise?.Status),
             };
 
             edgeId = edge.Id;

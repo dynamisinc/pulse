@@ -656,11 +656,13 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
               {persona.castable === undefined ? null : (
                 <Box data-testid="persona-edit-cast">
                   <PersonaCastToggle persona={persona} />
-                  <Typography variant="body2" sx={{ color: MUTED_TEXT, fontSize: 12, mt: 0.25 }}>
-                    When on, the AI posts as this persona in storylines (and in ambient chatter
-                    for a resident or helper on the ambient allow-list) from the next engine
-                    tick. This applies at once and is not part of Save.
-                  </Typography>
+                  {persona.heldByParticipant === true && persona.castable === false ? null : (
+                    <Typography variant="body2" sx={{ color: MUTED_TEXT, fontSize: 12, mt: 0.25 }}>
+                      When on, the AI posts as this persona in storylines (and in ambient chatter
+                      for a resident or helper on the ambient allow-list) from the next engine
+                      tick. This applies at once and is not part of Save.
+                    </Typography>
+                  )}
                 </Box>
               )}
 

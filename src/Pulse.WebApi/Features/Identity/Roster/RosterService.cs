@@ -42,7 +42,7 @@ using Pulse.WebApi.Features.Social.PersonaAdmin;
 /// that would have written are reported failed (a 409 for a single add), never a 500.
 /// </para>
 /// </remarks>
-public sealed class RosterService
+public sealed partial class RosterService
 {
     /// <summary>The 409 reason when a single add matches someone already on the roster.</summary>
     public const string AlreadyOnRosterMessage = "That person is already on the roster.";
@@ -422,6 +422,11 @@ public sealed class RosterService
             {
                 account.Enrollment.PersonaId = persona.Id;
             }
+
+            if (participant.PersonaCreated)
+            {
+                account.CitizenPersonaId = participant.Persona?.Id;
+            }
         }
 
         // #971: each castable org persona a row bound leaves the AI cast, with its audit record, in this unit of work.
@@ -466,6 +471,7 @@ public sealed class RosterService
         CredentialHash = null,
         CreatedAt = now,
         PersonaAutoCreated = participant.PersonaAutoCreated,
+        CitizenPersonaId = participant.PersonaAutoCreated ? participant.Persona?.Id : null,
 
         // identity-auth-roles/16: the participant-role enrollment carries the role and the persona.
         Enrollment = new Enrollment
@@ -560,6 +566,9 @@ public enum RosterOutcome
 
     /// <summary>A staff caller without the controller or planner role here: 403.</summary>
     Forbidden,
+
+    /// <summary>No participant with that id is on this exercise's roster.</summary>
+    NotFound,
 }
 
 /// <summary>The result of <see cref="RosterService.ImportAsync"/>.</summary>

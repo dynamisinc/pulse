@@ -42,6 +42,8 @@ export interface OrgExercise {
   readonly status: string
   /** The provisioned host (COR-008), or `undefined` for an exercise with none. */
   readonly hostname?: string
+  /** The site its participants open (`https://…`, #679), or `undefined` when it has none of its own. */
+  readonly siteUrl?: string
   /** ISO-8601 creation instant, or `undefined` for a row that predates the column. */
   readonly createdAt?: string
   /**
@@ -50,6 +52,11 @@ export interface OrgExercise {
    * backend that predates the field; when absent the row actions fall back to "org admin only".
    */
   readonly canManage?: boolean
+  /**
+   * Whether it has ever been live. In Build it decides the action: one that never ran is deleted,
+   * one that ran (and was reset) is archived. Absent from an older backend.
+   */
+  readonly hasRun?: boolean
 }
 
 /**
@@ -77,4 +84,23 @@ export interface CreateExerciseInput {
   readonly name: string
   /** An optional proposed host. Omitted/blank → the server allocates one. */
   readonly hostname?: string
+}
+
+/** What a duplicate holds, and what the planner has to look at (`ExerciseCopySummary`, #76). */
+export interface ExerciseCopySummary {
+  readonly personas: number
+  readonly posts: number
+  readonly stories: number
+  readonly runSheetItems: number
+  /** Items that needed something that is not copied: a participant's own account, a deleted story. */
+  readonly runSheetItemsLeftOut: number
+  /** Replies to a post of the earlier run, now ordinary posts. */
+  readonly repliesToFix: number
+  readonly filesMissing: number
+}
+
+/** The `POST /api/org/exercises/{id}/duplicate` success body. */
+export interface DuplicateExerciseResult {
+  readonly exercise: OrgExercise
+  readonly copied: ExerciseCopySummary
 }
