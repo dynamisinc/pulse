@@ -45,7 +45,7 @@ SIMULATED"). Staff: `UNCLASSIFIED // FOUO`. One config token per deployment, per
 - **Anatomy:** severity chip (icon + LABEL text) · message · scenario timestamp · "Details →" (routes to alerts history).
 - **Palettes:** info `#edf3f9/#3d6a96` · advisory `#fff3dd/#b97a00` (D1/D2 exact) · emergency `#b3261e` solid, white text.
 - **Collapse:** band info/advisory collapse on scroll to a one-line compact strip; tap re-expands. **Emergency never collapses and always escapes the ticker to the full band.** Alerts are in-fiction (simulated) — anything real-world is ONLY the break-fiction overlay, never the alert bar. Never user-dismissable.
-- **Multi-alert:** ticker auto-rotates through active alerts (~3.5s, severity tab swaps per message); band/compact show highest severity + "+N more" chip that expands the stack in place.
+- **Multi-alert:** ticker shows only the highest active severity (#1110); several of that severity auto-rotate (~3.5s), a new one is shown at once, and "1 of N" links to `/alerts`; band/compact show highest severity + "+N more" chip that expands the stack in place.
 - **A11y:** `role="status"`; severity carried by chip text; live-region announce on state change.
 - Three visual treatments remain in the mockup as an exploration tweak — **ticker is the decided default** (D7-002, user decision); band/compact retained for comparison only. The scroll-collapse compact state applies to band; the ticker is already one-line and does not collapse.
 

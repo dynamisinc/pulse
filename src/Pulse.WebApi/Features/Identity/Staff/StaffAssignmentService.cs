@@ -134,7 +134,7 @@ public sealed class StaffAssignmentService
             where a.PersonId == current.StaffUserId
             join e in _dbContext.Exercises.AsNoTracking().InOrganization(callerOrganizationId) on a.ExerciseId equals e.Id
             orderby e.Name
-            select new { a.ExerciseId, ExerciseName = e.Name, a.Role, a.IsLead }).ToListAsync(cancellationToken);
+            select new { a.ExerciseId, ExerciseName = e.Name, e.Status, a.Role, a.IsLead }).ToListAsync(cancellationToken);
 
         // A session opened from Cadence cannot switch, so it lists only the exercise it is in.
         if (await FindFixedExerciseAsync(current.SessionId, cancellationToken) is { } fixedExerciseId)
@@ -148,6 +148,7 @@ public sealed class StaffAssignmentService
             {
                 ExerciseId = r.ExerciseId.ToString(),
                 ExerciseName = r.ExerciseName,
+                Status = r.Status,
                 Role = r.Role,
                 PersonId = personId,
                 IsLead = r.IsLead,
@@ -328,6 +329,7 @@ public sealed class StaffAssignmentService
         {
             ExerciseId = exerciseId.ToString(),
             ExerciseName = exercise.Name,
+            Status = exercise.Status,
             Role = assignment.Role,
             PersonId = current.StaffUserId.ToString(),
             IsLead = assignment.IsLead,

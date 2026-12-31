@@ -302,16 +302,16 @@ describe('AlertBar — multi-alert ticker rotation (AC3, ~3.5s)', () => {
     vi.useFakeTimers()
   })
 
-  it('rotates the ticker through all active alerts every ~3.5s, wrapping back to the first', () => {
+  it('rotates the ticker through alerts of the same severity every ~3.5s, wrapping back to the first', () => {
     mockUseAlerts.mockReturnValue([
-      makeAlert({ id: 'a1', severity: 'info', message: 'First alert message.' }),
+      makeAlert({ id: 'a1', severity: 'advisory', message: 'First alert message.' }),
       makeAlert({ id: 'a2', severity: 'advisory', message: 'Second alert message.' }),
     ])
 
     render(<AlertBar />)
 
     expect(screen.getByTestId('pulse-alert-bar-message')).toHaveTextContent('First alert message.')
-    expect(screen.getByTestId('pulse-alert-bar-chip')).toHaveTextContent('INFO')
+    expect(screen.getByTestId('pulse-alert-bar-chip')).toHaveTextContent('ADVISORY')
 
     act(() => {
       vi.advanceTimersByTime(3500)

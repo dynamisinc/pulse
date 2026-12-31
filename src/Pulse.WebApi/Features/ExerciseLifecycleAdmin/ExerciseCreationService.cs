@@ -145,6 +145,11 @@ public sealed class ExerciseCreationService
             return CreateExerciseResult.Invalid(participantNameError);
         }
 
+        if (await _dbContext.IsExerciseNameTakenAsync(caller.OrganizationId, name, exceptExerciseId: null, cancellationToken))
+        {
+            return CreateExerciseResult.Invalid(ExerciseNames.TakenMessage(name));
+        }
+
         string hostname;
         if (string.IsNullOrWhiteSpace(request.Hostname))
         {

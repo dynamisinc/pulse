@@ -573,6 +573,7 @@ describe('the Rename dialog', () => {
     const dialog = await screen.findByTestId('rename-exercise-dialog')
     const input = within(dialog).getByTestId('rename-exercise-input')
     expect(input).toHaveValue(LIVE.name)
+    expect(within(dialog).getByTestId('rename-exercise-which')).toHaveTextContent(`Live${LIVE.hostname ?? ''}`)
     expect(within(dialog).getByTestId('rename-exercise-confirm')).toBeDisabled()
 
     mockList.mockResolvedValue([ARCHIVED, COMPLETED, { ...LIVE, name: 'Harbor Live Two' }, BUILD])

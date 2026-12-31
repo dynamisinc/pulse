@@ -37,6 +37,8 @@ export interface Enrollment {
   readonly exerciseId: string
   readonly exerciseName: string
   readonly role: ExerciseRole
+  /** The exercise's lifecycle state. Absent from an older backend. */
+  readonly status?: string
   /** The enrolled person (for a staff enrollment: the caller's own id). */
   readonly personId: string
   /** Whether this enrollment is the exercise's lead controller (read live server-side). */

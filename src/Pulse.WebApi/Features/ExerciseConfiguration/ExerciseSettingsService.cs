@@ -640,6 +640,14 @@ public sealed class ExerciseSettingsService
             return ExerciseSettingsResult.NotFound();
         }
 
+        // Only a new name is checked: a duplicate from before the rule must not block saving everything else (#1119).
+        if (!string.Equals(validated.Name, exercise.Name, StringComparison.Ordinal)
+            && await _dbContext.IsExerciseNameTakenAsync(
+                exercise.OrganizationId, validated.Name, exercise.Id, cancellationToken))
+        {
+            return ExerciseSettingsResult.Invalid(ExerciseNames.TakenMessage(validated.Name));
+        }
+
         // Only a new logo is checked: one whose file has since been lost must not block saving everything else.
         if (validated.BrandLogoMediaId is { } logo
             && logo != exercise.BrandLogoMediaId

@@ -166,7 +166,12 @@ describe('AlertBar (live) — two active alerts: a warning forces the band, the 
   })
 })
 
-describe('AlertBar (live) — five active alerts rotate in severity-then-recency order', () => {
+/** Newer than every alert in the set below. */
+const WATCH_NOW = wireAlert({
+  id: 'a-now', severity: 'advisory', message: 'Advisory now.', scenarioTime: '2026-12-02T15:00:00Z',
+})
+
+describe('AlertBar (live) — only the highest severity rotates, newest first (#1110)', () => {
   const FIVE = [
     wireAlert({ id: 'i-old', severity: 'info', message: 'Info old.', scenarioTime: '2026-12-02T10:00:00Z' }),
     wireAlert({ id: 'a-old', severity: 'advisory', message: 'Advisory old.', scenarioTime: '2026-12-02T11:00:00Z' }),
@@ -174,9 +179,11 @@ describe('AlertBar (live) — five active alerts rotate in severity-then-recency
     wireAlert({ id: 'a-new', severity: 'advisory', message: 'Advisory new.', scenarioTime: '2026-12-02T13:00:00Z' }),
     wireAlert({ id: 'i-mid', severity: 'info', message: 'Info mid.', scenarioTime: '2026-12-02T12:00:00Z' }),
   ]
-  const ORDER = ['Advisory new.', 'Advisory old.', 'Info new.', 'Info mid.', 'Info old.']
+  const ORDER = ['Advisory new.', 'Advisory old.']
+  const HIGHEST = FIVE.filter(alert => alert.severity === 'advisory')
+  const LOWER = FIVE.filter(alert => alert.severity === 'info')
 
-  it('visits every alert once per cycle, most severe then newest first', async () => {
+  it('visits every advisory once per cycle and no info alert', async () => {
     fakeIntervals()
     await renderLiveBar(FIVE)
 
@@ -186,6 +193,55 @@ describe('AlertBar (live) — five active alerts rotate in severity-then-recency
       seen.push(shownMessage())
     }
     expect(seen).toEqual([...ORDER, ORDER[0]])
+  })
+
+  it('shows the lower ones once the higher ones have cleared', async () => {
+    fakeIntervals()
+    await renderLiveBar(FIVE)
+
+    await push(LOWER)
+    const seen = [shownMessage()]
+    for (let step = 1; step < 3; step += 1) {
+      act(() => { vi.advanceTimersByTime(3500) })
+      seen.push(shownMessage())
+    }
+    expect(seen).toEqual(['Info new.', 'Info mid.', 'Info old.'])
+  })
+
+  it('shows a new alert at once, mid-rotation, and gives it a full turn', async () => {
+    fakeIntervals()
+    await renderLiveBar(HIGHEST)
+    act(() => { vi.advanceTimersByTime(3500 + 3000) })
+    expect(shownMessage()).toBe('Advisory old.')
+
+    await push([...HIGHEST, WATCH_NOW])
+    expect(shownMessage()).toBe(WATCH_NOW.message)
+    act(() => { vi.advanceTimersByTime(3000) })
+    expect(shownMessage()).toBe(WATCH_NOW.message)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(shownMessage()).toBe('Advisory new.')
+  })
+
+  it('stays on the shown alert when another one clears or a lower one arrives', async () => {
+    fakeIntervals()
+    await renderLiveBar([...HIGHEST, WATCH_NOW])
+    act(() => { vi.advanceTimersByTime(3500) })
+    expect(shownMessage()).toBe('Advisory new.')
+
+    await push(FIVE)
+    expect(shownMessage()).toBe('Advisory new.')
+  })
+
+  it('says how many are active and links to the alerts page', async () => {
+    fakeIntervals()
+    await renderLiveBar(FIVE)
+    const position = screen.getByRole('link', { name: '1 of 5 active alerts, see all' })
+    expect(position).toHaveAttribute('href', '/alerts')
+    act(() => { vi.advanceTimersByTime(3500) })
+    expect(position).toHaveTextContent('2 of 5')
+
+    await push(HIGHEST.slice(0, 1))
+    expect(screen.queryByTestId('pulse-alert-bar-position')).toBeNull()
   })
 
   it('pauses rotation while hovered or while focus is inside, and resumes after', async () => {
@@ -207,7 +263,7 @@ describe('AlertBar (live) — five active alerts rotate in severity-then-recency
     expect(shownMessage()).toBe(ORDER[1])
     act(() => { screen.getByTestId('pulse-alert-bar-details').blur() })
     act(() => { vi.advanceTimersByTime(3500) })
-    expect(shownMessage()).toBe(ORDER[2])
+    expect(shownMessage()).toBe(ORDER[0])
   })
 
   it('does not pause on a touch "hover" (a tap has no reliable leave)', async () => {
@@ -261,7 +317,7 @@ describe('AlertBar (live) — five active alerts rotate in severity-then-recency
   it('every rotated alert carries its severity as icon + text', async () => {
     fakeIntervals()
     await renderLiveBar(FIVE)
-    for (const expected of ['ADVISORY', 'ADVISORY', 'INFO', 'INFO', 'INFO']) {
+    for (const expected of ['ADVISORY', 'ADVISORY']) {
       const chip = screen.getByTestId('pulse-alert-bar-chip')
       expect(chip).toHaveTextContent(expected)
       expect(chip.querySelector('svg')).not.toBeNull()
@@ -301,21 +357,34 @@ describe('AlertBar (live) — announcements', () => {
 
     await push([info])
 
-    expect(live()).toHaveTextContent('')
+    // The bar goes back to the info alert, so that is what is announced.
+    expect(live()).toHaveTextContent('INFO alert: Cooling centers open.')
     expect(live().textContent).not.toContain(WARNING.message)
+    await push([])
+
+    expect(live()).toHaveTextContent('')
     expect(live()).toHaveAttribute('aria-live', 'polite')
   })
 
   it('falls silent when one of several alerts announced together clears', async () => {
-    const info = wireAlert({ id: 'info', severity: 'info', message: 'Cooling centers open.' })
-    await renderLiveBar([info])
-    await push([info, WARNING, WATCH])
-    expect(live()).toHaveTextContent(WARNING.message)
+    const second = wireAlert({ id: 'second', severity: 'advisory', message: 'Cooling centers open.' })
+    await renderLiveBar([second, WATCH])
+    expect(live()).toHaveTextContent(second.message)
     expect(live()).toHaveTextContent(WATCH.message)
 
-    await push([info, WATCH])
+    await push([WATCH])
 
     expect(live()).toHaveTextContent('')
+  })
+
+  it('names the alert the bar shows, and the number active, when a lower one arrives', async () => {
+    const info = wireAlert({ id: 'info', severity: 'info', message: 'Cooling centers open.' })
+    await renderLiveBar([WARNING])
+    await push([WARNING, info])
+
+    expect(live()).toHaveTextContent(`EMERGENCY alert: ${WARNING.message} 2 alerts are active.`)
+    expect(live()).toHaveAttribute('aria-live', 'polite')
+    expect(live().textContent).not.toContain(info.message)
   })
 
   it('announces nothing for a push that changes nothing', async () => {
@@ -328,9 +397,9 @@ describe('AlertBar (live) — announcements', () => {
   })
 
   it('announces nothing as the ticker rotates', async () => {
-    const info = wireAlert({ id: 'info', severity: 'info', message: 'Cooling centers open.' })
+    const second = wireAlert({ id: 'second', severity: 'advisory', message: 'Cooling centers open.' })
     fakeIntervals()
-    await renderLiveBar([info, WATCH])
+    await renderLiveBar([second, WATCH])
     const before = live().textContent
     const shownBefore = shownMessage()
 

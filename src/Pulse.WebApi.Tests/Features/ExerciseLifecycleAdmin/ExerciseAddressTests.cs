@@ -64,12 +64,12 @@ public sealed class ExerciseAddressTests
     }
 
     [RequiresDockerFact]
-    public async Task ASecondExerciseOfTheSameName_GetsItsOwnAddress_WithARandomEnding()
+    public async Task ANameThatGivesTheSameAddress_GetsItsOwnOne_WithARandomEnding()
     {
         await using var app = await StartAsync();
         var name = Unique("Twin");
         var first = (await CreateAsync(app.Client, new { name })).GetProperty("hostname").GetString();
-        var second = (await CreateAsync(app.Client, new { name })).GetProperty("hostname").GetString();
+        var second = (await CreateAsync(app.Client, new { name = name + "!" })).GetProperty("hostname").GetString();
 
         second.Should().MatchRegex($"^{first}-[0-9a-f]{{8}}$");
     }
