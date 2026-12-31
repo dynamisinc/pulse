@@ -1,13 +1,10 @@
 namespace Pulse.WebApi.Tests.Telemetry;
 
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
-using Microsoft.ApplicationInsights.Channel;
 using Microsoft.ApplicationInsights.DataContracts;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -36,50 +33,47 @@ public sealed class SessionTokenTelemetryInitializerTests
     [InlineData("access%5Ftoken")]
     public async Task HubRequest_ThroughTheRealHost_IsRecordedWithoutItsToken(string parameter)
     {
-        var channel = new RecordingChannel();
+        var recorder = new RequestRecorder();
         using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting(
                 "ApplicationInsights:ConnectionString",
                 "InstrumentationKey=00000000-0000-0000-0000-000000000001;IngestionEndpoint=https://localhost:1/");
             builder.UseSetting("ApplicationInsights:EnableAdaptiveSampling", "false");
-            builder.ConfigureTestServices(services => services.AddSingleton<ITelemetryChannel>(channel));
+            builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter>(recorder));
         });
         using var client = host.CreateClient();
 
         using var response = await client.GetAsync(new Uri($"/hubs/exercise?{parameter}=hub-secret", UriKind.Relative));
 
-        // The SDK records a request just after the response has gone out.
-        var recorded = channel.HubRequests();
-        for (var waited = 0; recorded.Count == 0 && waited < 50; waited++)
+        // The SDK finishes the record just after the response has gone out.
+        recorder.Recorded.Should().NotBeNull("the SDK records every request");
+        for (var waited = 0; !UrlOf(recorder).Contains("=REDACTED", StringComparison.Ordinal) && waited < 50; waited++)
         {
             await Task.Delay(100);
-            recorded = channel.HubRequests();
         }
 
-        recorded.Should().ContainSingle().Which.Url.OriginalString.Should().Contain("=REDACTED");
-        recorded.Single().Url.OriginalString.Should().NotContain("hub-secret");
+        UrlOf(recorder).Should().Contain("=REDACTED").And.NotContain("hub-secret");
     }
 
-    private sealed class RecordingChannel : ITelemetryChannel
+    private static string UrlOf(RequestRecorder recorder) => recorder.Recorded?.Url?.OriginalString ?? string.Empty;
+
+    /// <summary>
+    /// Keeps the record the SDK made for the request, from the request itself. The SDK listens process-wide: with a second
+    /// application still running from another test, either one may make the record and send it through its own channel.
+    /// </summary>
+    private sealed class RequestRecorder : IStartupFilter
     {
-        public ConcurrentQueue<ITelemetry> Sent { get; } = new();
+        public RequestTelemetry? Recorded { get; private set; }
 
-        public bool? DeveloperMode { get; set; } = true;
-
-        public string EndpointAddress { get; set; } = "https://localhost:1/";
-
-        public List<RequestTelemetry> HubRequests() =>
-            Sent.OfType<RequestTelemetry>().Where(r => r.Url?.AbsolutePath == "/hubs/exercise").ToList();
-
-        public void Send(ITelemetry item) => Sent.Enqueue(item);
-
-        public void Flush()
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
-        }
-
-        public void Dispose()
-        {
-        }
+            app.Use((context, following) =>
+            {
+                Recorded = context.Features.Get<RequestTelemetry>();
+                return following(context);
+            });
+            next(app);
+        };
     }
 }
