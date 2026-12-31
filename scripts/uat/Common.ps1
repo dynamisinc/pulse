@@ -26,3 +26,15 @@ function Invoke-Az {
     }
     return ($stdout -join "`n")
 }
+
+function Test-SampleStormStranded {
+    <#
+        A sample storm item an earlier load created but never got to schedule: a draft with no scheduled time, still at
+        its creation version (1). The server's own rule (WeatherSampleSeedService.IsStranded; the staff list hides
+        archived items): it schedules such a draft when the load runs again. A draft at a later version was unscheduled
+        by someone (the reset's step 1, or the console) and is not scheduled again.
+    #>
+    param([AllowNull()] [object] $Item)
+    return $Item -is [System.Collections.IDictionary] -and [string] $Item['status'] -eq 'draft' -and
+        [string]::IsNullOrEmpty([string] $Item['scheduledScenarioTime']) -and $Item['version'] -is [ValueType] -and [int] $Item['version'] -eq 1
+}
