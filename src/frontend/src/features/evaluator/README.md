@@ -14,6 +14,8 @@
 | `services/timelineMock.ts` | Mock-build adapter: `mockData.ts` events in the server's row shape, plus `mock` extras |
 | `hooks/useTimelineEvents.ts` | React Query: 10 s poll (not while hidden), `loadEarlier`, keyed by exercise id |
 | `components/TimelineExplorer.tsx`, `components/timeline/` | Filters, rows, "N new" holding, states |
+| `services/notesService.ts` | Evaluator notes (evaluator-tools 02): wire mapping both ways, categories, limit, who may |
+| `components/AnnotationCapture.tsx`, `timeline/NoteCapture.tsx` | The capture popover and the live timeline's one write |
 
 Real rows show scenario time through `formatScenarioTime`; never use `scenarioClock` for them.
 ### Known limits

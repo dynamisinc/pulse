@@ -8,16 +8,21 @@
  *  - Retracted / taken down / edited: word + icon + colour, never colour alone (NFR-001); the
  *    original text stays visible.
  *  - A `takedown` row with a server record names its category in words (story 07).
+ *  - A `note` row (evaluator-tools story 02) shows NOTE, the category word, the author, the body
+ *    with its line breaks and, for a post anchor, "About: <post author> · <time>".
+ *  - With `onAddNote`, post / reply / takedown rows carry an "Add note" control, and B with focus
+ *    anywhere in such a row does the same (never app-wide: WCAG 2.1.4).
  *  - All text is rendered as React text, never as HTML (NFR-004).
  */
 
-import { memo, type ReactNode } from 'react'
-import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material'
+import { memo, type KeyboardEvent, type ReactNode } from 'react'
+import { Box, Chip, IconButton, Stack, Tooltip, Typography } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBan,
+  faFlag,
   faHourglassStart,
   faKeyboard,
   faPaperclip,
@@ -35,6 +40,7 @@ import type {
   TimelineRowChannel,
   TimelineRowKind,
 } from '../../services/timelineService'
+import { NOTE_CATEGORIES } from '../../services/notesService'
 import { actorLabel } from './actorLabel'
 import { CHANNEL_CHIP_WORD } from './timelineFilterState'
 
@@ -57,6 +63,7 @@ const KIND_WORD: Record<TimelineRowKind, string> = {
   alert_cleared: 'ALERT CLEARED',
   alert_expired: 'ALERT EXPIRED',
   inject_fired: 'INJECT FIRED',
+  note: 'NOTE',
 }
 
 const DANGER = '#b3261e'
@@ -98,17 +105,26 @@ function Label({ icon, word, color, hint, note }: {
   )
 }
 
+/** Only a post can anchor a note: its own row, a reply's, or the takedown of one. */
+function canAnchorNote(row: TimelineRow): boolean {
+  return (row.kind === 'post' || row.kind === 'reply' || row.kind === 'takedown')
+    && row.target.type === 'post'
+}
+
 export interface TimelineRowItemProps {
   row: TimelineRow
   timeZone: string
   /** Mock builds only: the D6 row actions (bookmark, View in situ). */
   actions?: ReactNode
+  /** Evaluators only. Must be stable, or every row re-renders. `opener` gets focus back. */
+  onAddNote?: (row: TimelineRow, opener: HTMLElement) => void
 }
 
 export const TimelineRowItem = memo(function TimelineRowItem({
   row,
   timeZone,
   actions,
+  onAddNote,
 }: TimelineRowItemProps) {
   const palette = CHANNEL_PALETTE[row.channel] ?? CHANNEL_PALETTE.system
   const { flags } = row
@@ -119,9 +135,24 @@ export const TimelineRowItem = memo(function TimelineRowItem({
     ? TAKEDOWN_CATEGORIES.find(option => option.value === row.takedownCategory)?.label
     : undefined
 
+  const isNote = row.kind === 'note'
+  const noteCategory = NOTE_CATEGORIES.find(option => option.value === row.note?.category)?.label
+  const about = row.note?.anchor?.kind === 'post' ? row.note.anchor : undefined
+  const addNote = onAddNote && canAnchorNote(row) ? onAddNote : undefined
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
+    if (!addNote || e.key.toLowerCase() !== 'b' || e.ctrlKey || e.metaKey || e.altKey) return
+    const target = e.target as HTMLElement
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+    e.preventDefault()
+    e.stopPropagation()
+    addNote(row, target)
+  }
+
   return (
     <Box
       component="li"
+      onKeyDown={handleKeyDown}
       data-testid={`timeline-row-${row.id}`}
       sx={{
         display: 'grid',
@@ -156,7 +187,7 @@ export const TimelineRowItem = memo(function TimelineRowItem({
       </Stack>
       <Box>
         <Chip
-          label={CHANNEL_CHIP_WORD[row.channel] ?? String(row.channel).toUpperCase()}
+          label={isNote ? 'NOTE' : CHANNEL_CHIP_WORD[row.channel] ?? String(row.channel).toUpperCase()}
           size="small"
           sx={{
             fontWeight: 800,
@@ -170,9 +201,14 @@ export const TimelineRowItem = memo(function TimelineRowItem({
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-          <Typography sx={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: NEUTRAL }}>
-            {row.mock?.tag ?? KIND_WORD[row.kind] ?? String(row.kind).toUpperCase()}
-          </Typography>
+          {/* A note's chip already says NOTE; its category leads instead. */}
+          {(!isNote || noteCategory !== undefined) && (
+            <Typography sx={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: NEUTRAL }}>
+              {isNote
+                ? noteCategory
+                : row.mock?.tag ?? KIND_WORD[row.kind] ?? String(row.kind).toUpperCase()}
+            </Typography>
+          )}
           <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{actorLabel(row)}</Typography>
           {handle && (
             <Typography sx={{ fontSize: 11, color: cobraTheme.palette.text.muted }}>
@@ -209,14 +245,17 @@ export const TimelineRowItem = memo(function TimelineRowItem({
               hint="Response made outside Pulse"
             />
           )}
-          <Typography
-            sx={{
-              font: '600 9.5px ui-monospace,Menlo,monospace',
-              color: cobraTheme.palette.text.muted,
-            }}
-          >
-            {String(row.origin).toUpperCase()}
-          </Typography>
+          {/* Not on a note: notes are not filterable by origin. */}
+          {!isNote && (
+            <Typography
+              sx={{
+                font: '600 9.5px ui-monospace,Menlo,monospace',
+                color: cobraTheme.palette.text.muted,
+              }}
+            >
+              {String(row.origin).toUpperCase()}
+            </Typography>
+          )}
           {flags.preStart && (
             <Label
               icon={faHourglassStart}
@@ -281,6 +320,14 @@ export const TimelineRowItem = memo(function TimelineRowItem({
         >
           {row.text}
         </Typography>
+        {about && (
+          <Typography
+            sx={{ fontSize: 11, fontWeight: 700, color: NEUTRAL, mt: 0.25, overflowWrap: 'anywhere' }}
+          >
+            {`About: ${about.authorHandle ? `@${about.authorHandle}` : 'Unknown account'}`}
+            {about.scenarioTime && ` · ${formatScenarioTime(about.scenarioTime, timeZone)}`}
+          </Typography>
+        )}
         {categoryLabel !== undefined && (
           <Typography sx={{ fontSize: 11, fontWeight: 700, color: NEUTRAL, mt: 0.25 }}>
             {`Category: ${categoryLabel}`}
@@ -293,7 +340,23 @@ export const TimelineRowItem = memo(function TimelineRowItem({
           </Typography>
         )}
       </Box>
-      <Box>{actions}</Box>
+      <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
+        {addNote && (
+          <Tooltip title="Add note (B)" describeChild>
+            <IconButton
+              size="small"
+              aria-label={`Add note: ${KIND_WORD[row.kind].toLowerCase()} by ${actorLabel(row)}, ${
+                formatScenarioTime(row.scenarioTime, timeZone)}, “${row.text.slice(0, 40)}”`}
+              aria-keyshortcuts="B"
+              onClick={e => addNote(row, e.currentTarget)}
+              sx={{ border: '1px solid #c4c4c4', borderRadius: '6px' }}
+            >
+              <FontAwesomeIcon icon={faFlag} size="2xs" />
+            </IconButton>
+          </Tooltip>
+        )}
+        {actions}
+      </Stack>
     </Box>
   )
 })
