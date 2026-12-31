@@ -100,7 +100,7 @@ param staffIdentityAccountsJson = readEnvironmentVariable('STAFF_IDENTITY_ACCOUN
 // Changing this restarts the API: deploy it at a quiet time.
 param groupLinkEnabled = true
 
-// #679: an address for every exercise, <name>.pulse.cobrasoftware.com. Off: UAT first, then the owner's separate yes for production.
+// #679: an address for every exercise, <name>.pulse.cobrasoftware.com. Approved by the owner on 2026-12-31, after UAT.
 // The stages and their steps: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
 param exerciseBaseDomain = 'pulse.cobrasoftware.com'
-param exerciseSitesStage = 'off'
+param exerciseSitesStage = 'prepare'

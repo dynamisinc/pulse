@@ -1,6 +1,6 @@
 # Runbook: a web address for every exercise, by itself
 
-**Issue:** #679. **Status:** on for UAT since 31 December 2026, off in production.
+**Issue:** #679. **Status:** on for UAT since 31 December 2026. Approved for production, at stage `prepare`, to go on with the update of 4 to 5 January 2027.
 **Why this design:** [`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md)
 
 When this is on, an exercise named "Harbor Flood 2027" opens at `https://harbor-flood-2027.<domain>` the moment it is
@@ -56,6 +56,16 @@ For production, write `production <subscription id>` in place of `uat`.
 
 - `appOwnsCors = true`. Both environments have it. The API keeps allowing its own site when this goes on.
 - The server and site builds include #679.
+- The subscription has the key vault and DNS services turned on. The deployment account cannot do this itself, and production
+  was set up before they were needed. Both must say `Registered`:
+
+  ```bash
+  for s in KeyVault Network; do az provider register --subscription <subscription id> --namespace Microsoft.$s --wait; az provider show --subscription <subscription id> --namespace Microsoft.$s --query "[namespace, registrationState]" -o tsv; done
+  ```
+
+**One restart fewer.** After UAT proved the stages, `serve` can be skipped: run the SQL check first, set `live` straight from
+`prepare` once the certificate is stored, and do step 7 last. Until `https://certificate-check.<domain>` opens, nobody may create
+an exercise there. If it does not open, set `prepare` again.
 
 **SQL check for step 8.** A bare name and a full name that would become the same address take each other offline:
 
@@ -97,7 +107,7 @@ script itself got from Let's Encrypt's test server. An exercise was created with
 at once, its join link signed a player in with the live feed running, and an address nobody has showed no exercise. Renewal was
 run with no certificate, a fresh one, one with 20 days left, and an unreachable vault.
 
-On UAT, 31 December 2026: steps 1 to 6 worked first time. The certificate came from Let's Encrypt itself, and an address nobody
+On UAT, 31 December 2026: all ten steps, except using a join link on UAT itself. Steps 1 to 6 worked first time. The certificate came from Let's Encrypt itself, and an address nobody
 has opened with it and showed "Session unavailable".
 
 **Not tried yet:** App Service taking a *renewed* certificate by itself (the first renewal is due about 1 March 2027), and

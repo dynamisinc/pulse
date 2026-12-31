@@ -13,7 +13,7 @@ SHARED_SANDBOX='2a127d53-c9bf-471a-8196-3155eae6cb1b' # UAT's
 LOCATION='centralus'
 PULSE='dynamisinc/pulse'
 CADENCE='dynamisinc/cadence'
-SERVICES=(Web Sql Storage OperationalInsights Insights AlertsManagement Communication CognitiveServices ManagedIdentity)
+SERVICES=(Web Sql Storage OperationalInsights Insights AlertsManagement Communication CognitiveServices ManagedIdentity KeyVault Network)
 TODO=()
 
 say()  { printf '\n== %s\n' "$*"; }
