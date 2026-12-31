@@ -98,8 +98,19 @@ public sealed partial class ExerciseManagementService
                     summary = await resetter.PlanAsync(cancellationToken);
                     await resetter.ApplyAsync(now, cancellationToken);
 
-                    // Before the transition's own event, so the next run is counted from here.
-                    var payload = JsonSerializer.Serialize(summary, JsonSerializerOptions.Web);
+                    // Before the transition's own event, so the next run is counted from here. Evaluator notes stay out of
+                    // telemetry (Tom's XC-004 exception, 30 Dec 2026; story evaluator-tools 02 B7): every count but theirs.
+                    var payload = JsonSerializer.Serialize(
+                        new
+                        {
+                            summary.Posts,
+                            summary.Messages,
+                            summary.Stories,
+                            summary.Files,
+                            summary.RepliesToFix,
+                            summary.ParticipantsKept,
+                        },
+                        JsonSerializerOptions.Web);
                     _dbContext.TelemetryEvents.Add(BuildTelemetry(held, caller, ExerciseRunStart.ResetEventType, payload, now));
                     _dbContext.OrgAuditEvents.Add(new OrgAuditEvent
                     {

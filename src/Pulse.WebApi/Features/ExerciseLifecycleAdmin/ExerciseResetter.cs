@@ -21,8 +21,12 @@ using Pulse.WebApi.Features.Injects;
 /// <param name="Files">Pictures and files participants uploaded that nothing kept still shows.</param>
 /// <param name="RepliesToFix">Run-sheet posts that answered a post of the run, now ordinary posts.</param>
 /// <param name="ParticipantsKept">Participant accounts that stay, with their sign-ins.</param>
+/// <param name="EvaluatorNotes">
+/// Evaluators' notes on the run (evaluator-tools 02), counted as evaluators see them: notes a demo reset archived go too,
+/// unseen. Only a number: the people who can open a reset (org admins and planners) never read a note's text or author.
+/// </param>
 public sealed record ExerciseResetSummary(
-    int Posts, int Messages, int Stories, int Files, int RepliesToFix, int ParticipantsKept);
+    int Posts, int Messages, int Stories, int Files, int RepliesToFix, int ParticipantsKept, int EvaluatorNotes);
 
 /// <summary>
 /// Clears one exercise's run and keeps what was prepared (exercise-build-golive/07, #580; ADMIN-IDENTITY-MODEL §5.2 to
@@ -112,7 +116,8 @@ internal sealed class ExerciseResetter
                 .Count(target => !_keptPosts.Contains(target)),
             await Rows<Account>().CountAsync(
                 account => account.Enrollment.Role == EnrollmentRoles.Participant || account.Enrollment.Role == EnrollmentRoles.Pio,
-                cancellationToken));
+                cancellationToken),
+            await Rows<EvaluatorNote>().CountAsync(note => note.DeletedAt == null, cancellationToken));
     }
 
     /// <summary>
