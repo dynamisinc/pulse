@@ -33,6 +33,13 @@ public sealed class CreateExerciseRequest
     /// </summary>
     [JsonPropertyName("hostname")]
     public string? Hostname { get; init; }
+
+    /// <summary>
+    /// The OPTIONAL name participants see (exercise-build-golive/09), the same value and rules as in the exercise's
+    /// settings. Absent or blank leaves it unset; it is never filled from <see cref="Name"/>, which can give away the scenario.
+    /// </summary>
+    [JsonPropertyName("participantName")]
+    public string? ParticipantName { get; init; }
 }
 
 /// <summary>

@@ -25,7 +25,7 @@
  * everything. Handling it as a toast would be actively hostile: the toast
  * evaporates, and the natural implementations of "show a toast" clear the form
  * on settle. Instead:
- *  - both fields KEEP what the user typed;
+ *  - every field KEEPS what the user typed;
  *  - the error is attached to the HOSTNAME field (`error` + `helperText`, which
  *    MUI wires to `aria-describedby` and `aria-invalid`), because that is the
  *    field they have to change;
@@ -77,6 +77,7 @@ import { OpenConsoleButton } from './OpenConsoleButton'
 /** Where a failure belongs on screen: on a field the user can fix, or on the form. */
 interface FormErrors {
   readonly name?: string
+  readonly participantName?: string
   readonly hostname?: string
   readonly form?: string
 }
@@ -108,6 +109,11 @@ function toFormErrors(error: OrgExerciseError): FormErrors {
   if (error.status === 400 && error.serverMessage?.startsWith('hostname ')) {
     // The server names the field it refused; the screen calls that field "web address".
     return { hostname: error.serverMessage.replace(/^hostname/, 'The web address') }
+  }
+  if (error.status === 400 && error.serverMessage?.startsWith('participantName ')) {
+    return {
+      participantName: error.serverMessage.replace(/^participantName/, 'The name participants see'),
+    }
   }
   if (error.status === 400) {
     return {
@@ -173,11 +179,13 @@ function FieldProblem({ message }: { message: string }) {
 export function CreateExerciseForm() {
   const headingId = useId()
   const [name, setName] = useState('')
+  const [participantName, setParticipantName] = useState('')
   const [hostname, setHostname] = useState('')
   const [errors, setErrors] = useState<FormErrors>({})
   const [created, setCreated] = useState<CreatedNotice | null>(null)
   const hostnameRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  const participantNameRef = useRef<HTMLInputElement>(null)
 
   const createExercise = useCreateExercise()
   const baseDomain = useExerciseBaseDomain()
@@ -201,7 +209,11 @@ export function CreateExerciseForm() {
     setErrors({})
     const typedName = baseDomain !== null ? toAddressName(hostname, baseDomain) : hostname.trim()
     createExercise.mutate(
-      { name: trimmedName, hostname: typedName },
+      {
+        name: trimmedName,
+        hostname: typedName,
+        ...(participantName.trim().length > 0 ? { participantName: participantName.trim() } : {}),
+      },
       {
         onSuccess: result => {
           setCreated({
@@ -220,6 +232,7 @@ export function CreateExerciseForm() {
             assignedRole: result.assignedRole,
           })
           setName('')
+          setParticipantName('')
           setHostname('')
         },
         onError: error => {
@@ -229,6 +242,7 @@ export function CreateExerciseForm() {
           // Put the user on the field they have to change. Nothing they typed
           // is cleared — see the module header.
           if (mapped.hostname !== undefined) hostnameRef.current?.focus()
+          else if (mapped.participantName !== undefined) participantNameRef.current?.focus()
           else if (mapped.name !== undefined) nameRef.current?.focus()
         },
       },
@@ -280,6 +294,24 @@ export function CreateExerciseForm() {
                 : 'What your team calls this run. Participants never see it.'
             }
             slotProps={{ htmlInput: { maxLength: 200, 'data-testid': 'create-exercise-name' } }}
+            sx={{ flex: '1 1 320px', minWidth: 'min(240px, 100%)' }}
+          />
+
+          <CobraTextField
+            inputRef={participantNameRef}
+            label="Name participants see (optional)"
+            value={participantName}
+            onChange={event => setParticipantName(event.target.value)}
+            error={errors.participantName !== undefined}
+            helperText={
+              errors.participantName !== undefined
+                ? <FieldProblem message={errors.participantName} />
+                : 'Shown on the sign-in page, so do not give away the scenario. You can set it later '
+                  + 'in the exercise settings; staging needs it.'
+            }
+            slotProps={{
+              htmlInput: { maxLength: 80, 'data-testid': 'create-exercise-participant-name' },
+            }}
             sx={{ flex: '1 1 320px', minWidth: 'min(240px, 100%)' }}
           />
 

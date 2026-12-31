@@ -15,6 +15,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.Evaluation;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Social.AvatarLibrary;
@@ -43,6 +44,8 @@ public sealed class ExerciseResetEndpointTests
         var exercise = await ExerciseDuplicateEndpointTests.SeedAsync(_fixture, world, store);
         var run = await SeedRunAsync(exercise.Id);
         var neighbour = await SeedNeighbourAsync(world);
+        await SeedEvaluatorNotesAsync(exercise.Id, archivedToo: true);
+        await SeedEvaluatorNotesAsync(neighbour, archivedToo: false);
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = ExerciseDuplicateEndpointTests.WithStore(factory, store);
         using var client = OrgAdminTestWorld.CreateClient(host, world.Token);
@@ -81,6 +84,8 @@ public sealed class ExerciseResetEndpointTests
         (await db.PostEdits.AnyAsync()).Should().BeFalse();
         (await db.DmConversations.IgnoreQueryFilters().AnyAsync(c => c.ExerciseId == exercise.Id)).Should().BeFalse();
         (await db.ContentItemRevisions.IgnoreQueryFilters().AnyAsync(r => r.ExerciseId == exercise.Id)).Should().BeFalse();
+        (await db.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == exercise.Id))
+            .Should().Be(0, "evaluator notes are records of the run, archived ones included (Tom, 31 Dec)");
         (await db.Follows.Select(f => f.IsSetupContent).ToListAsync()).Should().Equal(true);
         (await db.TelemetryEvents.Select(e => e.EventType).ToListAsync())
             .Should().BeEquivalentTo("exercise.reset", "exercise.lifecycle.transitioned");
@@ -121,6 +126,8 @@ public sealed class ExerciseResetEndpointTests
 
         await using var other = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = neighbour });
         (await other.Posts.CountAsync()).Should().Be(1, "another exercise of the same customer is untouched");
+        (await other.EvaluatorNotes.IgnoreQueryFilters().CountAsync(n => n.ExerciseId == neighbour))
+            .Should().Be(2, "another exercise keeps its evaluator notes");
     }
 
     [RequiresDockerFact]
@@ -383,6 +390,34 @@ public sealed class ExerciseResetEndpointTests
         IssuedAt = DateTimeOffset.UtcNow,
         ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
     };
+
+    /// <summary>An evaluator's notes on the run: one on a moment, one on a post, and optionally one archived.</summary>
+    private async Task SeedEvaluatorNotesAsync(Guid exerciseId, bool archivedToo)
+    {
+        await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exerciseId });
+        var post = await db.Posts.FirstAsync();
+        EvaluatorNote NewNote(string anchorKind, Guid? anchorPostId, DateTimeOffset? deletedAt = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            AuthorStaffUserId = Guid.NewGuid(),
+            Category = EvaluatorNote.DefaultCategory,
+            Body = "Checked the feed.",
+            AnchorKind = anchorKind,
+            AnchorPostId = anchorPostId,
+            AnchorScenarioTime = During,
+            CreatedScenarioTime = During,
+            CreatedWallClock = During,
+            DeletedAt = deletedAt,
+        };
+        db.AddRange(NewNote(EvaluatorNotePolicy.AnchorMoment, null), NewNote(EvaluatorNotePolicy.AnchorPost, post.Id));
+        if (archivedToo)
+        {
+            db.Add(NewNote(EvaluatorNotePolicy.AnchorMoment, null, deletedAt: During));
+        }
+
+        await db.SaveChangesAsync();
+    }
 
     private async Task<Guid> SeedNeighbourAsync(OrgAdminTestWorld.SeededWorld world)
     {
