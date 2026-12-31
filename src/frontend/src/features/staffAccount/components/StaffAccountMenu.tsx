@@ -5,7 +5,7 @@
  * staff surface, beside "Sign out". A menu button shows the signed-in person's name (icon only in
  * tablet portrait, where the row has no room; the accessible name always carries the name) and
  * opens a menu with "Edit my name", which opens {@link EditMyNameDialog}, and "Help", which opens
- * the user guide in a new tab (#963).
+ * the user guide in a new tab (#963). "Show tips again" brings back the closed welcome cards (#964).
  *
  * - Renders nothing without a real staff-world session (the participant-world dev mock, a
  *   participant, a shared read-only view): the route refuses those, so there is nothing to edit.
@@ -27,6 +27,7 @@ import {
   faChevronDown,
   faCircleQuestion,
   faCircleUser,
+  faLightbulb,
   faPen,
 } from '@fortawesome/free-solid-svg-icons'
 import { useOptionalSession } from '@/core/auth/session'
@@ -35,6 +36,7 @@ import {
   STAFF_TOUCH_TARGET_PX,
   staffShellTokens,
 } from '@/features/staffShell/staffShellTokens'
+import { showTipsAgain } from '@/features/help/dismissedTips'
 import { USER_GUIDE_URL } from '@/features/staffShell/userGuide'
 import { isStaffSession, useStaffProfile } from '../hooks/useStaffProfile'
 import { EditMyNameDialog } from './EditMyNameDialog'
@@ -84,6 +86,14 @@ function StaffAccountMenuInner({ iconOnly }: { readonly iconOnly: boolean }) {
     setAnchor(null)
     setAnnouncement('')
     setEditing(true)
+  }
+
+  const bringTipsBack = () => {
+    setAnchor(null)
+    setAnnouncement('')
+    showTipsAgain()
+    // Once the menu has closed: while it is open this page is hidden from a screen reader.
+    requestAnimationFrame(() => setAnnouncement('The welcome tips will show again on your first page.'))
   }
 
   const closeEditor = () => {
@@ -181,6 +191,10 @@ function StaffAccountMenuInner({ iconOnly }: { readonly iconOnly: boolean }) {
           Help
           <FontAwesomeIcon icon={faArrowUpRightFromSquare} size="xs" aria-hidden="true" />
           <span style={VISUALLY_HIDDEN}>(user guide, opens in a new tab)</span>
+        </MenuItem>
+        <MenuItem data-testid="staff-account-show-tips" onClick={bringTipsBack} sx={{ fontSize: 13, gap: 1.25 }}>
+          <FontAwesomeIcon icon={faLightbulb} size="sm" aria-hidden="true" />
+          Show tips again
         </MenuItem>
       </Menu>
 

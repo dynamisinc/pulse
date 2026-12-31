@@ -27,6 +27,7 @@ import { StaffWorkAccountPage } from '@/features/login/pages/StaffWorkAccountPag
 import { ExerciseManagementPage } from '@/features/exerciseLifecycleAdmin/pages/ExerciseManagementPage'
 import { StaffNavigationProvider } from '@/features/app-shell'
 import { PageHelpButton } from '@/features/help/PageHelpButton'
+import { StaffWelcomeCard } from '@/features/help/StaffWelcomeCard'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff/staffRouteRegistry'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { postStore } from '@/features/social/services/postStore'
@@ -125,6 +126,22 @@ describe('staff screens: no serious or critical axe violation', () => {
     )
     await userEvent.setup({ delay: null }).click(await screen.findByRole('button', { name: /^Help: / }))
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('the welcome card of a first visit', async () => {
+    renderStaff(
+      <ThemeProvider theme={cobraTheme}>
+        <StaffNavigationProvider
+          registry={STAFF_ROUTE_REGISTRY.map(entry => ({ ...entry, path: '/staff' })).slice(0, 1)}
+          role="planner"
+        >
+          <StaffWelcomeCard />
+        </StaffNavigationProvider>
+      </ThemeProvider>,
+      'planner',
+    )
+    expect(await screen.findByTestId('staff-welcome-card')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

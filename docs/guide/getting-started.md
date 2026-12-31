@@ -225,8 +225,13 @@ The staff header also shows:
 - **Preview as participant**, which shows the real player feed read-only inside your staff screen
   (select **Exit preview** to return);
 - your **name**, on the account button: select it, then **Edit my name** to correct your display name
-  (see [Changing your own name](planner-guide.md#changing-your-own-name)), or **Help** to open this guide in a new tab;
+  (see [Changing your own name](planner-guide.md#changing-your-own-name)), **Help** to open
+  this guide in a new tab, or **Show tips again** to bring back the welcome card;
 - **Sign out**.
+
+The first time you sign in as staff, a **welcome card** at the top of your first screen says what your role does
+and links to the screens you need. Select **Got it** to close it. A controller sees it only until the exercise
+starts.
 
 **HELP**, in the strip on the right edge of every staff screen, says what the screen is for, what your role can
 do there, and what its terms mean. It ends with a link to the matching section of this guide. On the

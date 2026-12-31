@@ -51,6 +51,7 @@ import {
   staffFocusRingSx,
   staffFocusScopeProps,
 } from '@/theme/focusRing'
+import { StaffWelcomeCard } from '@/features/help/StaffWelcomeCard'
 import { SignedOutNotice } from './components/SignedOutNotice'
 import { useOptionalPreview } from './previewContext'
 import {
@@ -173,6 +174,8 @@ export function StaffShellFrame({
             position: 'relative',
             display: 'grid',
             gridTemplateColumns: `minmax(0, 1fr) ${STAFF_TOOLSTRIP_WIDTH_PX}px`,
+            // Row 1 holds the welcome card on a first visit (#964) and is empty otherwise.
+            gridTemplateRows: 'auto minmax(0, 1fr)',
             minHeight: 0,
             minWidth: 0,
             [STAFF_TABLET_MEDIA]: {
@@ -188,12 +191,15 @@ export function StaffShellFrame({
             },
           }}
         >
+          <Box sx={{ gridArea: '1 / 1', minWidth: 0 }}>{!previewStaged && <StaffWelcomeCard />}</Box>
+
           <Box
             // One element type for both states: swapping `main` for `div` would REMOUNT the work
             // area and lose a surface kept mounted behind the preview (exercise-portal story 24).
             role={previewStaged ? undefined : 'main'}
             data-testid="staff-shell-work-area"
             sx={{
+              gridArea: '2 / 1',
               minHeight: 0,
               overflow: 'auto',
               bgcolor: staffShellTokens.workArea.background,
@@ -207,6 +213,7 @@ export function StaffShellFrame({
             aria-label="Staff toolstrip"
             data-testid="staff-shell-toolstrip"
             sx={{
+              gridArea: '1 / 2 / -1',
               width: STAFF_TOOLSTRIP_WIDTH_PX,
               [STAFF_TABLET_MEDIA]: { width: STAFF_TOOLSTRIP_WIDTH_TABLET_PX },
               minHeight: 0,
