@@ -114,6 +114,20 @@ const SCREENS: readonly Screen[] = [
     ready: page => expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible(),
   },
   {
+    name: 'restoring an archived exercise',
+    role: 'orgAdmin',
+    path: '/staff/exercises',
+    ready: async page => {
+      await page.getByRole('button', { name: /^Archive /, disabled: false }).first().click()
+      await page.getByTestId('archive-exercise-confirm').click()
+      await button(page, /^Restore /)
+      await expect(page.getByTestId('restore-exercise-dialog')).toBeVisible()
+      // Contrast is measured on the finished dialog, not half way through its fade.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => null))))
+    },
+  },
+  {
     name: 'participants',
     role: 'controller',
     path: '/staff/participant-admin',

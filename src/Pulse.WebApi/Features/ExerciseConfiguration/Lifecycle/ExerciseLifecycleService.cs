@@ -186,8 +186,6 @@ public sealed partial class ExerciseLifecycleService
 {
     /// <summary>The audit event of one transition. Server-written only (<c>ServerOwnedTelemetryEventTypes</c>).</summary>
     internal const string TransitionedEventType = "exercise.lifecycle.transitioned";
-
-    private const string StaffSessionKind = "staff";
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
 
@@ -371,12 +369,14 @@ public sealed partial class ExerciseLifecycleService
     /// </summary>
     /// <param name="organizationId">The caller's server-resolved organization; bounds the read.</param>
     /// <param name="exerciseId">The exercise id.</param>
+    /// <param name="backTo">The state it was archived from: <c>completed</c> or <c>build</c>.</param>
     /// <param name="actorRole">The caller's role, for the transition event.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome; <see cref="ExerciseLifecycleOutcome.TransitionNotAllowed"/> when it is not archived.</returns>
     internal async Task<ExerciseLifecycleResult> UnarchiveTenantCheckedAsync(
         Guid organizationId,
         Guid exerciseId,
+        string backTo,
         string actorRole,
         CancellationToken cancellationToken = default)
     {
@@ -398,71 +398,8 @@ public sealed partial class ExerciseLifecycleService
             return ExerciseLifecycleResult.TransitionNotAllowed("The exercise is not archived.");
         }
 
-        var target = await ReadArchivedFromAsync(exercise.Id, cancellationToken);
         return await CommitTransitionAsync(
-            exercise, state, target, actorRole, _endLock.IsLocked(exerciseId), cancellationToken);
-    }
-
-    /// <summary>
-    /// The state the last archive left, from its own transition event. Without one that says <c>build</c> the answer is
-    /// <c>completed</c>: the ordinary case, and the one where nothing can be edited or run.
-    /// </summary>
-    /// <remarks>
-    /// The event type is refused at the HTTP telemetry route, but rows written before it was could have come from any
-    /// session. The server has always stamped the session on them, so only one from a staff session is believed.
-    /// </remarks>
-    private async Task<string> ReadArchivedFromAsync(Guid exerciseId, CancellationToken cancellationToken)
-    {
-        // org-scope-exempt(TenantChecked): the exercise was loaded inside the caller's own organization just above.
-        var moves = await _dbContext.TelemetryEvents
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType)
-            .OrderByDescending(e => e.WallClockTime)
-            .Select(e => new { e.Payload, e.Actor.SessionId })
-            .ToListAsync(cancellationToken);
-
-        foreach (var move in moves)
-        {
-            var (from, to) = ReadMove(move.Payload);
-            if (to == ExerciseLifecycleStates.Archived
-                && Guid.TryParse(move.SessionId, out var sessionId)
-                && await _dbContext.Sessions.AnyAsync(s => s.Id == sessionId && s.Kind == StaffSessionKind, cancellationToken))
-            {
-                return from == ExerciseLifecycleStates.Build
-                    ? ExerciseLifecycleStates.Build
-                    : ExerciseLifecycleStates.Completed;
-            }
-        }
-
-        return ExerciseLifecycleStates.Completed;
-    }
-
-    /// <summary>
-    /// The two states of a stored transition. Read leniently: older payloads carry fewer fields, and history that cannot be
-    /// read must not stop a restore.
-    /// </summary>
-    private static (string? From, string? To) ReadMove(string? payload)
-    {
-        if (string.IsNullOrEmpty(payload))
-        {
-            return default;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(payload);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                ? (Text(document.RootElement, "from"), Text(document.RootElement, "to"))
-                : default;
-        }
-        catch (JsonException)
-        {
-            return default;
-        }
-
-        static string? Text(JsonElement move, string name) =>
-            move.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            exercise, state, backTo, actorRole, _endLock.IsLocked(exerciseId), cancellationToken);
     }
 
     /// <summary>

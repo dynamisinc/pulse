@@ -187,6 +187,7 @@ public sealed partial class ExerciseManagementService
             ArchivedEventType,
             JsonSerializer.Serialize(new ArchivedPayload { From = state }),
             now));
+        _dbContext.OrgAuditEvents.Add(BuildAudit(exercise, caller, ArchivedEventType, new ArchivedPayload { From = state }, now));
 
         // The existing lifecycle service (resolved from DI, sharing this request's PulseDbContext), entered through
         // its tenant-checked entry point: it re-reads the exercise bounded by the caller's server-resolved tenant,
@@ -239,13 +240,16 @@ public sealed partial class ExerciseManagementService
             return ExerciseManagementResult.NotFound();
         }
 
-        _dbContext.TelemetryEvents.Add(BuildTelemetry(exercise, caller, UnarchivedEventType, "{}", DateTimeOffset.UtcNow));
+        var backTo = await ReadArchivedFromAsync(exercise, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        _dbContext.TelemetryEvents.Add(BuildTelemetry(exercise, caller, UnarchivedEventType, "{}", now));
+        _dbContext.OrgAuditEvents.Add(BuildAudit(exercise, caller, UnarchivedEventType, new { to = backTo }, now));
 
         var transition = await _lifecycle.UnarchiveTenantCheckedAsync(
-            caller.OrganizationId, exercise.Id, caller.Role, cancellationToken);
+            caller.OrganizationId, exercise.Id, backTo, caller.Role, cancellationToken);
         if (transition.Outcome != ExerciseLifecycleOutcome.Ok)
         {
-            // Nothing was saved; drop the staged event so the request's unit of work is left clean.
+            // Nothing was saved; drop the staged records so the request's unit of work is left clean.
             _dbContext.ChangeTracker.Clear();
             return transition.Outcome == ExerciseLifecycleOutcome.NotFound
                 ? ExerciseManagementResult.NotFound()
@@ -255,6 +259,42 @@ public sealed partial class ExerciseManagementService
         exercise.Status = transition.Snapshot!.State;
         return ExerciseManagementResult.Ok(ToDto(exercise));
     }
+
+    /// <summary>
+    /// The state an archived exercise goes back to: <c>build</c> when the organization's audit record of this archive says
+    /// so, otherwise <c>completed</c>, the ordinary case and the one where nothing can be edited or run. The audit table is
+    /// written by the server alone; telemetry is not, so it is not asked. A restore in between means the record found is of
+    /// an older archive.
+    /// </summary>
+    private async Task<string> ReadArchivedFromAsync(Exercise exercise, CancellationToken cancellationToken)
+    {
+        var last = await _dbContext.OrgAuditEvents
+            .AsNoTracking()
+            .InOrganization(exercise.OrganizationId)
+            .Where(e => e.ExerciseId == exercise.Id && (e.Kind == ArchivedEventType || e.Kind == UnarchivedEventType))
+            .OrderByDescending(e => e.OccurredAt)
+            .Select(e => new { e.Kind, e.Payload })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return last?.Kind == ArchivedEventType
+            && JsonSerializer.Deserialize<ArchivedPayload>(last.Payload)?.From == ExerciseLifecycleStates.Build
+                ? ExerciseLifecycleStates.Build
+                : ExerciseLifecycleStates.Completed;
+    }
+
+    /// <summary>The organization's own record of an action on one of its exercises (ADMIN-IDENTITY-MODEL §7.5).</summary>
+    private static OrgAuditEvent BuildAudit(
+        Exercise exercise, StaffCaller caller, string kind, object payload, DateTimeOffset now) => new()
+    {
+        Id = Guid.NewGuid(),
+        OrganizationId = caller.OrganizationId,
+        Kind = kind,
+        Outcome = "success",
+        ActorPersonId = caller.StaffUserId,
+        ExerciseId = exercise.Id,
+        Payload = JsonSerializer.Serialize(payload),
+        OccurredAt = now,
+    };
 
     /// <summary>
     /// The ONE way this class turns a route id into an exercise: bounded by the caller's server-resolved tenant.

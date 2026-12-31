@@ -88,7 +88,7 @@ public static partial class ServerOwnedTelemetryEventTypes
         // Social moderation: the takedown record the evaluator timeline names the human from (evaluation-timeline 07).
         PostTakedownService.TakenDownEventType,
 
-        // The exercise's own history. Restoring an archived exercise reads back the state it was archived from.
+        // The exercise's own state history (COR-032): only ExerciseLifecycleService emits it.
         ExerciseLifecycleService.TransitionedEventType,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
