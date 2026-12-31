@@ -39,7 +39,7 @@ account. It is named after them, for example `@jane_smith`. The roster marks it 
 
 **Completed.** The exercise state after **EndEx**. Players see a read-only view with a banner saying
 the exercise has ended. They can still sign in and read, but nothing new can be posted. A page that
-was already open switches to this view by itself. A completed exercise cannot be reopened.
+was already open switches to this view by itself. A controller can reopen it if it was ended by mistake.
 
 **Compliance chrome.** The exercise markings on every player screen: the top and bottom banners and
 the in-content **EXERCISE** watermark. At least one of them must be on. Set them under
@@ -51,8 +51,8 @@ the in-content **EXERCISE** watermark. At least one of them must be on. Set them
 **Day word.** See *Today's word*.
 
 **EndEx.** The end of the exercise. A controller selects **End exercise** and types END to confirm.
-The exercise moves to **Completed** and this cannot be undone: no screen reopens an ended exercise,
-and resetting a demo exercise does not bring it back. EndEx closes the exercise to players, who keep
+The exercise moves to **Completed**. A controller can [reopen
+it](controller-guide.md#reopening-an-ended-exercise) until it is archived. EndEx closes the exercise to players, who keep
 a read-only view. It does not stop the scenario clock, injects or the AI engine, so controllers
 close out by hand; see the [Controller guide](controller-guide.md#ending-the-exercise-endex).
 
@@ -170,7 +170,7 @@ same as their public persona handle.
 
 **Staged.** The exercise state in which players can sign in and the background world can run, but
 the scenario has not started. A planner stages the exercise under **Exercise Settings > Readiness**
-with **Stage exercise**. Staging cannot be undone.
+with **Stage exercise**. A planner can **Unstage** it, back to Build.
 
 **StartEx.** The start of the exercise. A controller selects **Start exercise** and the exercise goes
 **Live**. Start also runs the scenario clock, if it is not already running; see

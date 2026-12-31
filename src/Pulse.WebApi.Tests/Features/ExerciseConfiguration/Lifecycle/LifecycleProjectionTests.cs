@@ -161,12 +161,12 @@ public sealed class LifecycleProjectionTests
     [InlineData("completed", true)]
     [InlineData("complete", true)]
     [InlineData("Completed", true)]
-    [InlineData("archived", false)]
+    [InlineData("archived", true)]
     [InlineData("active", false)]
     [InlineData("scheduled", false)]
     [InlineData("running", false)]
     [InlineData("", false)]
-    public async Task OverlayProjection_SetsEnded_OnlyInCompleted(string status, bool ended)
+    public async Task OverlayProjection_SetsEnded_OnlyOnceTheExerciseHasEnded(string status, bool ended)
     {
         LifecycleOverlayComposer.IsEnded(status).Should().Be(ended);
         LifecycleOverlayComposer.IsEnded(null).Should().BeFalse("a missing status has not ended (fail closed)");

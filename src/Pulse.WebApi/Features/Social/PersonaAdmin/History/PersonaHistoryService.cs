@@ -128,12 +128,14 @@ public sealed partial class PersonaHistoryService
     /// <param name="personaId">The persona (route).</param>
     /// <param name="items">The parsed items (1..50).</param>
     /// <param name="staffUserId">The acting staff user (server-resolved; COR-018).</param>
+    /// <param name="confirmParticipantAccount">The staff user means to write as a participant's own account (#1102).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome the endpoint maps to a status.</returns>
     public async Task<PersonaHistoryAddResult> AddAsync(
         Guid personaId,
         IReadOnlyList<PersonaHistoryItem> items,
         Guid staffUserId,
+        bool confirmParticipantAccount,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -146,6 +148,13 @@ public sealed partial class PersonaHistoryService
         if (gate.Outcome != PersonaHistoryOutcome.Ok)
         {
             return new PersonaHistoryAddResult(gate.Outcome, Error: gate.Error);
+        }
+
+        if (!confirmParticipantAccount
+            && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, gate.ExerciseId, personaId, cancellationToken))
+        {
+            return new PersonaHistoryAddResult(
+                PersonaHistoryOutcome.Conflict, Error: PostAttributionResolver.ConfirmParticipantAccountMessage);
         }
 
         var requests = new List<CreatePostRequest>(items.Count);

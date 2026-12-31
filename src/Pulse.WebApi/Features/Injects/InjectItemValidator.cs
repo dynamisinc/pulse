@@ -462,7 +462,8 @@ public static class InjectItemValidator
             replyToSequence,
             baseline?.Like,
             baseline?.Repost,
-            baseline?.Reply), null);
+            baseline?.Reply,
+            post.ConfirmParticipantAccount == true), null);
     }
 
     private static bool OutOfRange(int? value) => value is < 0 or > MaxBaseline;
@@ -528,6 +529,7 @@ public sealed record InjectItemDraft(
 /// <param name="BaselineLike">Seeded likes, or <c>null</c>.</param>
 /// <param name="BaselineRepost">Seeded reposts, or <c>null</c>.</param>
 /// <param name="BaselineReply">Seeded replies, or <c>null</c>.</param>
+/// <param name="ConfirmedParticipantAccount">The author confirmed posting as a participant's own account (#1102).</param>
 public sealed record InjectPostDraft(
     Guid? Id,
     Guid PersonaId,
@@ -538,7 +540,8 @@ public sealed record InjectPostDraft(
     int? ReplyToSequence,
     int? BaselineLike,
     int? BaselineRepost,
-    int? BaselineReply);
+    int? BaselineReply,
+    bool ConfirmedParticipantAccount = false);
 
 /// <summary>A validated media reference.</summary>
 /// <param name="AssetId">The library asset id.</param>

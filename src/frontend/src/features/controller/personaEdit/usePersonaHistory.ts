@@ -43,6 +43,7 @@ import {
   type HistoryItemInput,
   type HistoryPost,
 } from '../services/personaHistoryService'
+import { invalidatePersonas } from '@/features/personas/personaService'
 import { isBuildOrStaged } from '@/features/planner/seedFromCast'
 import { toPersonaEditError } from './personaEditService'
 
@@ -75,7 +76,16 @@ export interface UsePersonaHistoryResult {
   readonly generating: boolean
 }
 
-export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
+/** For a participant's own account (#1102): who it is, and whether the author ticked "post as". */
+export interface ParticipantAccountGate {
+  readonly displayName: string
+  readonly confirmed: boolean
+}
+
+export function usePersonaHistory(
+  personaId: string,
+  participantAccount?: ParticipantAccountGate,
+): UsePersonaHistoryResult {
   const scope = useOptionalExerciseContext()
   const session = useOptionalSession()
   const displayName = useStaffDisplayName()
@@ -165,23 +175,32 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
         setError(PERSONA_HISTORY_TEXT.noContext)
         return false
       }
+      if (participantAccount !== undefined && !participantAccount.confirmed) {
+        setError(`Confirm that you mean to post as ${participantAccount.displayName}.`)
+        return false
+      }
       addingRef.current = true
       setBusy(true)
       setError(undefined)
       try {
-        const created = await addPersonaHistory(personaId, items, context)
+        const created = await addPersonaHistory(
+          personaId, items, context, participantAccount !== undefined,
+        )
         emitSteering({ action: 'persona_history_add', count: created.length, generated })
         refresh()
         return true
       } catch (failure) {
-        setError(toPersonaEditError(failure).message)
+        const refusal = toPersonaEditError(failure)
+        setError(refusal.message)
+        // A participant may have been given this persona since the list was read.
+        if (refusal.status === 409) invalidatePersonas()
         return false
       } finally {
         addingRef.current = false
         setBusy(false)
       }
     },
-    [personaId, context, emitSteering, refresh],
+    [personaId, context, emitSteering, refresh, participantAccount],
   )
 
   const generate = useCallback(

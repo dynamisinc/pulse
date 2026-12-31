@@ -307,6 +307,37 @@ public class PostWriteEndpointTests
     }
 
     [RequiresDockerFact]
+    public async Task StaffSession_PostingAsAParticipantsOwnAccount_NeedsTheConfirmation()
+    {
+        // #1102: a post in a real person's name goes out only when the controller has said they mean it.
+        var world = await SeedWorldAsync();
+        await using (var seed = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.Exercise }))
+        {
+            seed.Enrollments.Add(new Enrollment
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = world.Exercise,
+                Role = "participant",
+                PersonaId = world.OtherPersona,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClientFor(world.Host, world.StaffToken);
+        var body = ValidRequestBody(world.OtherPersona, "controller-as-persona");
+
+        var refused = await client.PostAsync(PostsUri, JsonContent(body));
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("a participant's own account");
+        (await CountPostsInAsync(world.Exercise)).Should().Be(0, "a refused write persists nothing");
+
+        body["confirmParticipantAccount"] = true;
+        (await client.PostAsync(PostsUri, JsonContent(body))).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [RequiresDockerFact]
     public async Task StaffSession_WithNoActingHumanIdInTheBody_StillAttributesTheStaffIdentity()
     {
         // DELIBERATE CHANGE OF EXPECTATION (identity-auth-roles/12). This case previously asserted 400: with the

@@ -69,29 +69,31 @@ public sealed class ExerciseLifecycleStateMachineTests
     [InlineData("paused", "live")]
     [InlineData("paused", "completed")]
     [InlineData("completed", "archived")]
+    [InlineData("staged", "build")] // unstage (#580)
+    [InlineData("completed", "live")] // reopen (#580)
     public void IsTransitionAllowed_AllowsTheCor032Chain(string from, string to) =>
         ExerciseLifecycleStates.IsTransitionAllowed(from, to).Should().BeTrue(
-            "'{0}' -> '{1}' is on COR-032's Build->Staged->Live->Paused->Completed->Archived chain", from, to);
+            "'{0}' -> '{1}' is an edge of the lifecycle table", from, to);
 
     /// <summary>AC2: everything off the chain is refused (the endpoint maps this to 409).</summary>
     [Theory]
     [InlineData("build", "live")]
     [InlineData("build", "completed")]
     [InlineData("build", "archived")]
-    [InlineData("staged", "build")]
     [InlineData("staged", "paused")]
     [InlineData("staged", "completed")]
     [InlineData("live", "staged")]
     [InlineData("live", "archived")]
     [InlineData("paused", "staged")]
-    [InlineData("completed", "live")]
+    [InlineData("completed", "build")]
+    [InlineData("completed", "staged")]
     [InlineData("completed", "paused")]
     [InlineData("archived", "completed")]
     [InlineData("archived", "live")]
     [InlineData("archived", "build")]
     public void IsTransitionAllowed_RefusesEverythingOffTheChain(string from, string to) =>
         ExerciseLifecycleStates.IsTransitionAllowed(from, to).Should().BeFalse(
-            "un-staging, shortcuts and reopening a closed run are not COR-032 transitions");
+            "shortcuts, resets and leaving archived are not transitions of this table");
 
     /// <summary>AC2: a self-transition is not a silent no-op success — it is a 409.</summary>
     [Theory]

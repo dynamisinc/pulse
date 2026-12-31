@@ -403,6 +403,44 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
     expect(within(field(/^Persona/)).getAllByText(/PARTICIPANT/)).toHaveLength(1)
   })
 
+  it('scripts a post as a participant only once the author confirms the name (#1102)', async () => {
+    const [first, second, ...rest] = SEEDED_PERSONAS
+    if (!first || !second) throw new Error('the seed cast needs two personas')
+    const personas = [{ ...first, heldByParticipant: true }, second, ...rest]
+    const { onSubmit } = renderEditor({ personas })
+    fillSingle()
+    change(/^Persona/, first.id)
+    const box = () => screen.getByRole('checkbox', { name: `Post as ${first.displayName}` })
+    expect(box()).toHaveAccessibleDescription(/is a real participant/)
+    save()
+    expect(await screen.findByText(/Confirm below that you mean to post/)).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // Changing the persona drops the tick.
+    fireEvent.click(box())
+    change(/^Persona/, second.id)
+    expect(screen.queryByTestId('participant-account-confirm')).toBeNull()
+    change(/^Persona/, first.id)
+    expect(box()).not.toBeChecked()
+
+    fireEvent.click(box())
+    save()
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(submitted(onSubmit).posts[0]).toMatchObject({
+      personaId: first.id, confirmParticipantAccount: true,
+    })
+  })
+
+  it('does not ask again for a post that already had this participant', () => {
+    const [first, ...rest] = SEEDED_PERSONAS
+    if (!first) throw new Error('the seed cast needs a persona')
+    const item = makeItem({ id: 'inj-held', posts: [makePost({ personaId: first.id })] })
+    renderEditor({
+      mode: 'edit', item, items: [item], personas: [{ ...first, heldByParticipant: true }, ...rest],
+    })
+    expect(screen.queryByTestId('participant-account-confirm')).toBeNull()
+  })
+
   it('shows no such hint when the roster loaded', () => {
     renderEditor()
     expect(screen.queryByTestId('assignee-roster-unavailable')).toBeNull()
