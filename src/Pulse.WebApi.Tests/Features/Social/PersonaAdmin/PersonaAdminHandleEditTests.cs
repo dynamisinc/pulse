@@ -137,6 +137,70 @@ public sealed class PersonaAdminHandleEditTests
             "CK_Enrollments_DeletedAt_StaffOnly", "the pin must fail for the constraint it names, not an unrelated reason");
     }
 
+    /// <summary>#1122: a wrong type or audience size can be put right on any persona nobody has used yet.</summary>
+    [RequiresDockerFact]
+    public async Task UnusedPersona_TypeAndAudience_CanChange_AndDeriveKindAndMagnitude()
+    {
+        var exercise = await _seed.SeedExerciseAsync();
+        var personaId = await _seed.SeedPersonaAsync(exercise.Id, handle: "WrongType");
+        var controller = await _seed.SeedControllerSessionAsync(exercise.Id);
+
+        await using var factory = _seed.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, controller);
+
+        (await ReadObjectAsync(await client.GetAsync(new Uri($"/api/staff/personas/{personaId}/used", UriKind.Relative))))
+            .GetProperty("used").GetBoolean().Should().BeFalse();
+        var response = await PatchAsync(client, personaId, new { personaType = "influencer", audienceBand = "micro" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var row = await _seed.ReadPersonaAsync(personaId);
+        row.PersonaType.Should().Be("influencer");
+        row.Kind.Should().Be("human", "the kind follows the type");
+        row.AudienceBand.Should().Be("micro");
+        row.AudienceMagnitude.Should().Be(PersonaCastSeeder.DeriveAudienceMagnitude("micro", "WrongType"));
+    }
+
+    [RequiresDockerFact]
+    public async Task UsedPersona_TypeAndAudience_Return409_ButResendingThemIsNoChange()
+    {
+        var exercise = await _seed.SeedExerciseAsync();
+        var personaId = await _seed.SeedPersonaAsync(exercise.Id, handle: "UsedType");
+        await _seed.SeedPostAsync(exercise.Id, personaId);
+        var before = await _seed.ReadPersonaAsync(personaId);
+        var controller = await _seed.SeedControllerSessionAsync(exercise.Id);
+
+        await using var factory = _seed.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, controller);
+
+        (await ReadObjectAsync(await client.GetAsync(new Uri($"/api/staff/personas/{personaId}/used", UriKind.Relative))))
+            .GetProperty("used").GetBoolean().Should().BeTrue();
+        foreach (var change in new object[] { new { personaType = "influencer" }, new { audienceBand = "nano" } })
+        {
+            var refused = await PatchAsync(client, personaId, change);
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await ReadMessageAsync(refused)).Should().Be(PersonaAdminMessages.TypeLocked);
+        }
+
+        var same = await PatchAsync(client, personaId, new { personaType = before.PersonaType, audienceBand = before.AudienceBand });
+        same.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _seed.ReadPersonaAsync(personaId)).AudienceMagnitude.Should().Be(before.AudienceMagnitude);
+    }
+
+    [RequiresDockerFact]
+    public async Task Used_ForAnotherExercisesPersona_Is404()
+    {
+        var mine = await _seed.SeedExerciseAsync();
+        var other = await _seed.SeedExerciseAsync();
+        var foreign = await _seed.SeedPersonaAsync(other.Id);
+        var controller = await _seed.SeedControllerSessionAsync(mine.Id);
+
+        await using var factory = _seed.CreateFactory();
+        using var client = factory.CreateClientFor(mine.Host, controller);
+
+        (await client.GetAsync(new Uri($"/api/staff/personas/{foreign}/used", UriKind.Relative)))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     private async Task SeedReferenceAsync(Guid exerciseId, Guid personaId, string referenceKind)
     {
         var scenario = new DateTimeOffset(2033, 9, 4, 13, 0, 0, TimeSpan.Zero);

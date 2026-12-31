@@ -200,7 +200,7 @@ public static class PersonaCreateRequestParser
         return null;
     }
 
-    private static string? ParsePersonaType(JsonElement value, out string? personaType)
+    internal static string? ParsePersonaType(JsonElement value, out string? personaType)
     {
         personaType = null;
         switch (value.ValueKind)
@@ -221,7 +221,7 @@ public static class PersonaCreateRequestParser
         }
     }
 
-    private static string? ParseAudienceBand(JsonElement value, out string? audienceBand)
+    internal static string? ParseAudienceBand(JsonElement value, out string? audienceBand)
     {
         audienceBand = null;
         switch (value.ValueKind)

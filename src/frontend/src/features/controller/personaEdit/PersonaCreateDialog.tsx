@@ -277,8 +277,8 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 <FontAwesomeIcon icon={faCircleInfo} aria-hidden />
               </Box>
               <Typography variant="body2">
-                The persona exists for participants as soon as you create it. It is never voiced
-                by the AI — only you post as it.
+                The persona exists for participants as soon as you create it. Only staff post as
+                it, unless someone turns on <strong>Include in AI cast</strong> for it.
               </Typography>
             </Stack>
 
@@ -514,7 +514,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
               helperText={
                 problems.voiceNotes !== undefined
                   ? <Problem message={problems.voiceNotes} />
-                  : `How this account sounds, so every controller writes in the same voice (${countedLength(draft.voiceNotes)}/${VOICE_NOTES_MAX}).`
+                  : `How this account sounds, so every controller writes in the same voice. Needed before you can save the persona to the library (${countedLength(draft.voiceNotes)}/${VOICE_NOTES_MAX}).`
               }
               slotProps={{ input: readOnly, htmlInput: { ref: voiceRef, 'data-testid': 'persona-create-voice-notes' } }}
             />

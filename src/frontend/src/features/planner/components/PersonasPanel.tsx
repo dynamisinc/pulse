@@ -191,7 +191,7 @@ export function PersonasPanel() {
       </Stack>
       <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
         The accounts participants see in this exercise. A new persona appears for participants as
-        soon as you create it and is never voiced by the AI.
+        soon as you create it. The AI posts as it only if you turn on Include in AI cast.
       </Typography>
 
       <Stack direction="row" sx={{ gap: 1.5, mt: 2, alignItems: 'center', flexWrap: 'wrap' }}>

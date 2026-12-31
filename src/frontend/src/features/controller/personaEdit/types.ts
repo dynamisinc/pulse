@@ -19,14 +19,16 @@
  *     ever sent and the whole persona is never echoed back (the server answers an
  *     `id` / `avatarUrl` / `handle` in the body with a 400).
  *
- * `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
- * purpose (and `handle` is, but only for an unused staff-created persona): they are immutable
+ * `kind` and `exerciseId` are NOT in `PersonaPatch` on purpose (`handle` is, but only for an
+ * unused staff-created persona; `personaType` and `audienceBand` only while unused, #1122): they are immutable
  * (the engine matches on handles, plan §9) and the
  * type makes it impossible to build a patch naming one.
  */
 
+import type { AudienceBand, PersonaType } from '@/features/personas'
+
 /**
- * The wire names of the six editable fields — also the vocabulary of the
+ * The wire names of the editable fields — also the vocabulary of the
  * `fields` array on the `persona_edit` telemetry event (names only, never
  * values: implementation.md §1.8).
  */
@@ -41,6 +43,8 @@ export type PersonaEditField =
   | 'imitatesPersonaId'
   | 'voiceNotes'
   | 'backstory'
+  | 'personaType'
+  | 'audienceBand'
 
 /**
  * The JSON merge-patch body. Every member is optional; an absent member is
@@ -66,6 +70,9 @@ export interface PersonaPatch {
    */
   readonly voiceNotes?: string | null
   readonly backstory?: string | null
+  /** #1122: only until the persona is first used (409 after that); `kind` follows the type. */
+  readonly personaType?: PersonaType
+  readonly audienceBand?: AudienceBand
 }
 
 /**
@@ -94,6 +101,8 @@ export interface PersonaEditDraft {
   /** Persona-templates story (#53): voice notes (COR-020) and backstory, as typed. */
   readonly voiceNotes: string
   readonly backstory: string
+  readonly personaType: PersonaType
+  readonly audienceBand: AudienceBand
   readonly avatar: ImageChoice
   readonly banner: ImageChoice
 }

@@ -48,7 +48,7 @@ import axios from 'axios'
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { isPersonaType, type StaffPersona } from '@/features/personas'
-import { personaPatchMockAdapter } from './personaEditMock'
+import { personaPatchMockAdapter, personaUsedMockAdapter } from './personaEditMock'
 import type { PersonaPatch } from './types'
 
 /**
@@ -375,4 +375,16 @@ export async function patchPersona(
     })
   }
   return updated
+}
+
+/** Whether the persona has been used, which fixes its type and audience size (#1122). */
+export async function getPersonaUsed(personaId: string): Promise<boolean> {
+  const { data } = await api.get<unknown>(
+    `/staff/personas/${encodeURIComponent(personaId)}/used`,
+    USE_MOCK_DATA ? { adapter: personaUsedMockAdapter } : {},
+  )
+  if (!isRecord(data) || typeof data.used !== 'boolean') {
+    throw new PersonaEditError('malformed', PERSONA_EDIT_ERROR_TEXT.malformed)
+  }
+  return data.used
 }

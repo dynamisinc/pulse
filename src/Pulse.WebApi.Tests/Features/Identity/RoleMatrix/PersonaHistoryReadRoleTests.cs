@@ -33,25 +33,29 @@ public sealed class PersonaHistoryReadRoleTests
     [InlineData(MatrixRole.Pio, false)]
     [InlineData(MatrixRole.ReadOnly, false)]
     [InlineData(MatrixRole.Anonymous, false)]
-    public async Task HistoryList_AnswersEachRoleAsTheMatrixSays(MatrixRole role, bool allowed)
+    public async Task PersonaReads_AnswerEachRoleAsTheMatrixSays(MatrixRole role, bool allowed)
     {
         var world = await RoleMatrixWorld.SeedAsync(_fixture, status: "build");
         using var host = new RoleMatrixHost(_fixture.ConnectionString!);
         using var client = world.Client(host, await world.TokenForAsync(role));
 
-        using var response = await client.GetAsync(
-            new Uri($"/api/staff/personas/{world.PersonaId}/history", UriKind.Relative));
+        foreach (var read in new[] { "history", "used" })
+        {
+            using var response = await client.GetAsync(
+                new Uri($"/api/staff/personas/{world.PersonaId}/{read}", UriKind.Relative));
 
-        if (allowed)
-        {
-            response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} may read the persona's setup history", role);
-        }
-        else
-        {
-            response.StatusCode.Should().BeOneOf(
-                [HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden],
-                "{0} must be refused the staff history read before any handler work",
-                role);
+            if (allowed)
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} may read the persona's {1}", role, read);
+            }
+            else
+            {
+                response.StatusCode.Should().BeOneOf(
+                    [HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden],
+                    "{0} must be refused the staff {1} read before any handler work",
+                    role,
+                    read);
+            }
         }
     }
 }

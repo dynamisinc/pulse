@@ -95,8 +95,18 @@ public sealed class PersonaProfilePatchParserTests
     }
 
     [Theory]
+    [InlineData("""{ "personaType": null }""")]
+    [InlineData("""{ "personaType": "wizard" }""")]
+    [InlineData("""{ "audienceBand": null }""")]
+    [InlineData("""{ "audienceBand": 3 }""")]
+    public void TypeAndAudience_TakeOnlyTheClosedValues(string body)
+    {
+        ParseInvalid(body).Should().BeOneOf(
+            PersonaAdminMessages.PersonaTypeRequired, PersonaAdminMessages.PersonaTypeInvalid, PersonaAdminMessages.AudienceBandInvalid);
+    }
+
+    [Theory]
     [InlineData("kind", "kind")]
-    [InlineData("personaType", "personaType")]
     [InlineData("exerciseId", "exerciseId")]
     [InlineData("Kind", "kind")]
     [InlineData("EXERCISEID", "exerciseId")]
@@ -121,7 +131,6 @@ public sealed class PersonaProfilePatchParserTests
     [InlineData("DisplayName")]
     [InlineData("id")]
     [InlineData("castable")]
-    [InlineData("audienceBand")]
     [InlineData("followerCount")]
     [InlineData("whatever")]
     public void UnknownField_IsRefused_NamingTheEditableFields(string field)
@@ -130,7 +139,7 @@ public sealed class PersonaProfilePatchParserTests
 
         message.Should().Be(PersonaAdminMessages.UnknownField(field));
         message.Should().Be(
-            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.");
+            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory, personaType, audienceBand.");
     }
 
     [Fact]

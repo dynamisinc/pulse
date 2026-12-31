@@ -140,8 +140,16 @@ public sealed partial class PersonaProfileEditService
             return PersonaProfileEditResult.Conflict(handleConflict);
         }
 
+        // 5b. The type and audience size decide how the account reads, so they are fixed once it has been seen (#1122).
+        if (ChangesType(persona, patch)
+            && await PersonaAdminQueries.IsPersonaUsedAsync(_dbContext, exerciseId, persona.Id, cancellationToken))
+        {
+            return PersonaProfileEditResult.Conflict(PersonaAdminMessages.TypeLocked);
+        }
+
         // 6. Apply the present fields and persist them in one unit of work. An empty patch writes nothing.
         var previousHandle = persona.Handle;
+        var previousType = persona.PersonaType;
         patch.ApplyTo(persona);
         try
         {
@@ -162,7 +170,10 @@ public sealed partial class PersonaProfileEditService
         // persona-management 07 (#971): the live cast is keyed by handle, so a castable persona whose handle changed is
         // re-admitted under the new one (after the commit). Only an unused persona can change its handle, so it is
         // never participant-bound here.
-        if (persona.Castable && !string.Equals(previousHandle, persona.Handle, StringComparison.Ordinal))
+        // The type steers which chatter it joins, so a changed type is re-admitted too (#1122).
+        if (persona.Castable
+            && (!string.Equals(previousHandle, persona.Handle, StringComparison.Ordinal)
+                || !string.Equals(previousType, persona.PersonaType, StringComparison.Ordinal)))
         {
             _castSwitch.ApplyLive(persona);
         }
@@ -172,6 +183,29 @@ public sealed partial class PersonaProfileEditService
         var updated = await _personaReadService.GetStaffPersonaAsync(personaId, cancellationToken);
         return updated is null ? PersonaProfileEditResult.NotFound() : PersonaProfileEditResult.Updated(updated);
     }
+
+    /// <summary>
+    /// Whether <paramref name="personaId"/> has been used in the caller's exercise, so the edit dialog can show the type
+    /// and audience size read-only (#1122).
+    /// </summary>
+    /// <param name="personaId">The persona. Resolved only through the exercise-scoped persona set.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>null</c> when no such persona is in scope (or the scope is unresolved).</returns>
+    public async Task<bool?> IsUsedAsync(Guid personaId, CancellationToken cancellationToken = default)
+    {
+        if (_exerciseContext.CurrentExerciseId is not { } exerciseId || exerciseId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return await _dbContext.Personas.AnyAsync(p => p.Id == personaId && p.ExerciseId == exerciseId, cancellationToken)
+            ? await PersonaAdminQueries.IsPersonaUsedAsync(_dbContext, exerciseId, personaId, cancellationToken)
+            : null;
+    }
+
+    private static bool ChangesType(Persona persona, PersonaProfilePatch patch) =>
+        (patch.PersonaType.IsPresent && !string.Equals(patch.PersonaType.Value, persona.PersonaType, StringComparison.Ordinal))
+        || (patch.AudienceBand.IsPresent && !string.Equals(patch.AudienceBand.Value, persona.AudienceBand, StringComparison.Ordinal));
 
     /// <summary>
     /// Checks that each media id the patch SETS names an image asset in <paramref name="exerciseId"/>. A present

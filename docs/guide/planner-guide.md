@@ -608,7 +608,8 @@ Create the agencies, outlets and people that your MSEL names, so that its handle
 4. Optional: tick **Verified** and add an avatar: **Avatar library** (ready-made portraits and organization marks,
    with your persona's type shown first), **Choose from library** (the exercise's media) or **Upload image**. A
    library avatar is copied into the exercise's media, so it behaves like any uploaded image.
-5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**.
+5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**. A persona needs voice
+   notes before you can save it to the library.
 6. Select **Create persona**.
 
 To save typing, start from a template instead: use **Start from a template** at the top of the dialog, search
@@ -619,6 +620,10 @@ editing the template later never changes a persona that already exists.
 The persona appears in the list and in the console's persona search straight away. It starts **Not in AI
 cast**, so only controllers post as it until you switch it on (see
 [To include a persona in the AI cast](#to-include-a-persona-in-the-ai-cast)).
+
+Picked the wrong **Persona type** or **Audience size**? Select **Edit** on the persona and change it. You can do
+this until the persona is first used, for example in a post, a run sheet item or a participant's account. After
+that both are shown read-only.
 
 **Tips for a believable persona:**
 

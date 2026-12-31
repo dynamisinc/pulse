@@ -100,7 +100,7 @@ describe('the dialog and its validation', () => {
     await renderInConsole(<PersonaCreateButton />)
     const dialog = await openDialog(user)
     expect(screen.getByLabelText(/display name/i)).toHaveFocus()
-    expect(dialog).toHaveTextContent(/never voiced by the AI/i)
+    expect(dialog).toHaveTextContent(/unless someone turns on Include in AI cast/i)
     expect(within(dialog).queryByText(/is required/i)).not.toBeInTheDocument()
   })
 

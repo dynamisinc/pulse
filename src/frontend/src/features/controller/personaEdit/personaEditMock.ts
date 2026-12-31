@@ -27,7 +27,8 @@
  *   handle                (persona create story, #55) a staff-created persona only; 409 for a
  *                         seeded one
  *                         ("This handle can no longer change: ...") or a taken handle
- *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
+ *   personaType, audienceBand   a known value (the mock cannot see "used", so it never 409s)
+ *   kind, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
  *   body > 65536 bytes    400
  *   unknown persona       404 with an empty body
@@ -78,9 +79,16 @@
 
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { getMockMediaAsset } from '@/core/media'
-import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
+import {
+  SEEDED_PERSONAS,
+  isPersonaType,
+  type AudienceBand,
+  type PersonaType,
+  type StaffPersona,
+} from '@/features/personas'
 import { BIO_ALLOWS_LAYOUT_WHITESPACE } from './personaEditForm'
 import { handleProblem, normalizeHandle } from './handleRule'
+import { AUDIENCE_BAND_OPTIONS, typeOption } from './personaCreateForm'
 import { sanitizeText } from '@/features/social/services/sanitize'
 import {
   hasBidiOverride,
@@ -142,16 +150,19 @@ export const PERSONA_ADMIN_MESSAGES = {
     'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @.',
   /** 409 — a seeded persona, or a staff-created one that has already been used. */
   handleLocked: 'This handle can no longer change: the persona has already been used.',
+  personaTypeInvalid: 'personaType must be one of the known persona types.',
+  audienceBandInvalid: 'audienceBand must be one of the known audience sizes.',
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
-    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
+    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory, '
+    + 'personaType, audienceBand.',
 } as const
 
 const MAX_BODY_BYTES = 65536
 /** Raw text longer than this many times a field's bound is refused before sanitizing. */
 const RAW_LENGTH_FACTOR = 4
-const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'personaType', 'exerciseId']
+const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'exerciseId']
 const EDITABLE_FIELDS: readonly string[] = [
   'handle',
   'displayName',
@@ -163,6 +174,8 @@ const EDITABLE_FIELDS: readonly string[] = [
   'imitatesPersonaId',
   'voiceNotes',
   'backstory',
+  'personaType',
+  'audienceBand',
 ]
 
 // ---------------------------------------------------------------------------
@@ -248,6 +261,8 @@ interface ParsedPatch {
   readonly imitatesPersonaId?: string | null
   readonly voiceNotes?: string | null
   readonly backstory?: string | null
+  readonly personaType?: PersonaType
+  readonly audienceBand?: AudienceBand
 }
 
 function fail(message: string): MockPatchFailure {
@@ -394,6 +409,15 @@ function parseBody(
     if (!parsed.ok) return parsed
     patch[field] = parsed.value
   }
+  if ('personaType' in record) {
+    if (!isPersonaType(record.personaType)) return fail(PERSONA_ADMIN_MESSAGES.personaTypeInvalid)
+    patch.personaType = record.personaType
+  }
+  if ('audienceBand' in record) {
+    const band = AUDIENCE_BAND_OPTIONS.find(option => option.value === record.audienceBand)
+    if (band === undefined) return fail(PERSONA_ADMIN_MESSAGES.audienceBandInvalid)
+    patch.audienceBand = band.value
+  }
   if ('verified' in record) {
     const value = record.verified
     if (value === null) return fail(PERSONA_ADMIN_MESSAGES.verifiedNull)
@@ -511,6 +535,9 @@ function applyPatch(
         ? initialsForDisplayName(patch.displayName)
         : current.initials,
     verified: patch.verified ?? current.verified,
+    personaType: patch.personaType ?? current.personaType,
+    kind: typeOption(patch.personaType ?? '')?.kind ?? current.kind,
+    audienceBand: patch.audienceBand ?? current.audienceBand,
     ...(nextImitates !== undefined ? { imitatesPersonaId: nextImitates } : {}),
     ...(nextBio !== undefined ? { bio: nextBio } : {}),
     ...(nextLocation !== undefined ? { location: nextLocation } : {}),
@@ -520,6 +547,10 @@ function applyPatch(
     ...(nextBannerUrl !== undefined ? { bannerUrl: nextBannerUrl } : {}),
   }
 }
+
+/** `GET /staff/personas/{id}/used`: in the mock nothing counts as used. */
+export const personaUsedMockAdapter: AxiosAdapter = async config =>
+  ({ data: { used: false }, status: 200, statusText: 'OK', headers: {}, config })
 
 /**
  * `PATCH /staff/personas/{id}` against the mock directory. See the module header.

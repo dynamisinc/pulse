@@ -10,12 +10,13 @@
  * with what a participant sees.
  *
  * Fields (everything else about a persona is out of scope here — create/delete,
- * kind/archetype/audience-band and voice notes are not editable from this dialog):
+ * kind):
  *   - HANDLE        read-only, always shown. The engine matches on handles
  *                   (plan §9), so they are immutable — EXCEPT for a persona a staff member
  *                   created (`createdByStaff`, persona-create story #55), whose handle is an
  *                   editable field (same rule as create) until the persona is first used; the
  *                   server answers 409 after that and the sentence is shown verbatim;
+ *   - TYPE, AUDIENCE SIZE  until the persona is first used, then read-only (`PersonaTypeFields`, #1122);
  *   - DISPLAY NAME  required, 1..100;
  *   - BIO           <= 512, with a character counter;
  *   - LOCATION      <= 100;
@@ -113,6 +114,7 @@ import { DiscardChangesDialog } from './DiscardChangesDialog'
 import { ImageChooser } from './ImageChooser'
 import { PersonaCastToggle } from './PersonaCastToggle'
 import { PersonaHistoryButton } from './PersonaHistoryButton'
+import { PersonaTypeFields } from './PersonaTypeFields'
 import { withCurrentHolder } from '../withCurrentHolder'
 import { VerifiedConfirmDialog } from './VerifiedConfirmDialog'
 import {
@@ -458,6 +460,13 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                 }}
               />
 
+              <PersonaTypeFields
+                persona={persona}
+                draft={draft}
+                disabled={saving}
+                onChange={change => setDraft(previous => ({ ...previous, ...change }))}
+              />
+
               <CobraTextField
                 label="Bio"
                 size="small"
@@ -502,7 +511,8 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                       inheritedNotes !== undefined && draft.voiceNotes === inheritedNotes
                         ? 'Inherited from the seed cast; saving keeps them as this persona\'s own.'
                         : 'How this account sounds: tone, vocabulary, habits, what it would never '
-                          + 'say. Controllers and the AI write in this voice.'
+                          + 'say. Controllers and the AI write in this voice. Needed before you can save '
+                          + 'the persona to the library.'
                     }
                     length={countedLength(draft.voiceNotes)}
                     max={VOICE_NOTES_MAX}
