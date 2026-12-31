@@ -31,6 +31,7 @@ const ROLE_ONLY: ReadonlyArray<readonly [StaffAction, readonly SessionRole[]]> =
   ['unarchiveExercise', ['orgAdmin']],
   ['deleteExercise', ['orgAdmin', 'planner']],
   ['duplicateExercise', ['orgAdmin', 'planner']],
+  ['resetExercise', ['orgAdmin', 'planner']],
   ['manageOrgPeople', ['orgAdmin']],
   ['stageExercise', ['planner']],
   ['unstageExercise', ['planner']],

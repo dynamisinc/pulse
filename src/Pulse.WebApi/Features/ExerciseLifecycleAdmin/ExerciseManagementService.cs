@@ -70,6 +70,7 @@ public sealed partial class ExerciseManagementService
     private readonly ExerciseCreationService? _creation;
     private readonly IMediaStore? _mediaStore;
     private readonly IMediaBlobReader? _mediaReader;
+    private readonly ExerciseRuntimeForgetter? _runtime;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -84,6 +85,7 @@ public sealed partial class ExerciseManagementService
     /// <param name="creation">Creates the new exercise of a copy.</param>
     /// <param name="mediaStore">Stores the copy's files.</param>
     /// <param name="mediaReader">Reads the files being copied.</param>
+    /// <param name="runtime">Clears what the server remembers of a run when the exercise is reset.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
@@ -93,7 +95,8 @@ public sealed partial class ExerciseManagementService
         ISessionConnectionRevoker? connections = null,
         ExerciseCreationService? creation = null,
         IMediaStore? mediaStore = null,
-        IMediaBlobReader? mediaReader = null)
+        IMediaBlobReader? mediaReader = null,
+        ExerciseRuntimeForgetter? runtime = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -108,6 +111,7 @@ public sealed partial class ExerciseManagementService
         _creation = creation;
         _mediaStore = mediaStore;
         _mediaReader = mediaReader;
+        _runtime = runtime;
     }
 
     /// <summary>
@@ -424,6 +428,12 @@ public enum ExerciseManagementOutcome
 
     /// <summary>A new exercise was made from this one (201).</summary>
     Duplicated,
+
+    /// <summary>The run was cleared, or would be (200).</summary>
+    Reset,
+
+    /// <summary>The exercise's state does not allow it; 409 with the reason.</summary>
+    Refused,
 }
 
 /// <summary>The result of a rename or archive. Only <see cref="ExerciseManagementOutcome.Ok"/> carries a row.</summary>
@@ -447,6 +457,9 @@ public sealed class ExerciseManagementResult
 
     /// <summary>What a copy brought over; only on <see cref="ExerciseManagementOutcome.Duplicated"/>.</summary>
     public ExerciseCopySummary? Copied { get; private init; }
+
+    /// <summary>What a reset removed, or would remove; only on <see cref="ExerciseManagementOutcome.Reset"/>.</summary>
+    public ExerciseResetSummary? Removed { get; private init; }
 
     /// <summary>An applied action.</summary>
     /// <param name="exercise">The updated row.</param>
@@ -505,4 +518,17 @@ public sealed class ExerciseManagementResult
     /// <returns>The outcome.</returns>
     public static ExerciseManagementResult Duplicated(OrgExerciseDto exercise, ExerciseCopySummary copied) =>
         new(ExerciseManagementOutcome.Duplicated, exercise, null) { Copied = copied };
+
+    /// <summary>The run was cleared, or counted for the preview.</summary>
+    /// <param name="exercise">The exercise.</param>
+    /// <param name="removed">What went, or would go.</param>
+    /// <returns>The outcome.</returns>
+    public static ExerciseManagementResult Reset(OrgExerciseDto exercise, ExerciseResetSummary removed) =>
+        new(ExerciseManagementOutcome.Reset, exercise, null) { Removed = removed };
+
+    /// <summary>Refused by the exercise's state (409).</summary>
+    /// <param name="reason">The stable reason literal.</param>
+    /// <returns>The refusal.</returns>
+    public static ExerciseManagementResult Refused(string reason) =>
+        new(ExerciseManagementOutcome.Refused, null, reason);
 }

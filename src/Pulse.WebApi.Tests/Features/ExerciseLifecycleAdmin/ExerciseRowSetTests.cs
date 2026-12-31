@@ -39,6 +39,16 @@ public sealed class ExerciseRowSetTests
     }
 
     [Fact]
+    public void EveryTableOfAnExercise_IsEitherClearedByAReset_OrKeptOnPurpose()
+    {
+        using var context = NewContext();
+        var owned = ExerciseRowSet.InDeleteOrder(context.Model).Select(type => type.ClrType).Concat(ExerciseRowSet.Kept).ToList();
+
+        ExerciseResetter.ClearedTypes.Concat(ExerciseResetter.PartlyClearedTypes).Concat(ExerciseResetter.KeptTypes)
+            .Should().BeEquivalentTo(owned, "a reset has to clear or keep each table knowingly, and only one of the two (#580)");
+    }
+
+    [Fact]
     public void EveryDependentGoesBeforeWhatItPointsAt()
     {
         using var context = NewContext();
