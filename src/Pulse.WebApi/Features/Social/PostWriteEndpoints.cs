@@ -147,6 +147,9 @@ public static class PostWriteEndpoints
                 // A body-field failure tells the caller what to fix.
                 StatusCodes.Status400BadRequest => Results.BadRequest(attribution.RejectionReason),
 
+                // #1102: the persona is a participant's own account and the controller has not said they mean it.
+                StatusCodes.Status409Conflict => Results.Conflict(attribution.RejectionReason),
+
                 // Same fail-closed 401 the funnel's own unresolved-scope door returns, written the same way so
                 // the two are indistinguishable to a client.
                 StatusCodes.Status401Unauthorized => Results.Unauthorized(),
@@ -279,6 +282,12 @@ public sealed class CreatePostRequest
     /// for every other caller. Never echoed on a participant payload (XC-002).
     /// </summary>
     public EngagementBaselineRequest? EngagementBaseline { get; init; }
+
+    /// <summary>
+    /// STAFF only (#1102): the controller has confirmed that they mean to post as a participant's own account. Without
+    /// it, a staff post as such an account is a <c>409</c>. Ignored for every other persona and every other caller.
+    /// </summary>
+    public bool? ConfirmParticipantAccount { get; init; }
 }
 
 /// <summary>

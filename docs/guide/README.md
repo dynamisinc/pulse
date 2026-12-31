@@ -60,8 +60,6 @@ So that you can plan around them:
 - **A small evaluator workspace.** Evaluators use the read-only Controller Console, the exercise
   report and the **Evaluator Dashboard**, which shows the live timeline. They can add notes there,
   visible to evaluators only. A note cannot be edited or deleted.
-- **No undo for exercise states.** A staged exercise cannot go back to Build, and an ended exercise
-  cannot be reopened.
 - **Emergency alerts need an item behind them.** Controllers put an alert on the players' alert bar by
   publishing a news article or a weather product with **Raise alert**. There is no button yet that raises
   an alert on its own.

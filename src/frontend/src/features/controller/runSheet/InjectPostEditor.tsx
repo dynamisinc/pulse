@@ -40,7 +40,8 @@ import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetField } from './RunSheetField'
 import { RunSheetIconButton } from './RunSheetButtons'
 import { InjectMediaField } from './media/InjectMediaField'
-import type { DraftPost, DraftReply } from './injectDraft'
+import { ParticipantAccountConfirm } from '../components/ParticipantAccountConfirm'
+import { needsParticipantConfirm, type DraftPost, type DraftReply } from './injectDraft'
 import { INJECT_LIMITS, countCodePoints } from './injectRules'
 
 export interface ReplyOption {
@@ -128,7 +129,8 @@ function InjectPostEditorImpl({
   const disabled = formDisabled || locked
   const name = (base: string): string => (burst ? `Post ${n} ${base.toLowerCase()}` : base)
   const points = countCodePoints(post.text)
-  const personaKnown = personas.some(p => p.id === post.personaId)
+  const chosen = personas.find(p => p.id === post.personaId)
+  const personaKnown = chosen !== undefined
   const offered = personas.filter(p => p.archived !== true || p.id === post.personaId)
 
   const mediaErrors: Record<string, string> = {}
@@ -204,7 +206,7 @@ function InjectPostEditorImpl({
         select
         required
         value={post.personaId}
-        onChange={value => onChange({ personaId: value })}
+        onChange={value => onChange({ personaId: value, participantConfirmed: false })}
         disabled={disabled}
         error={errors.personaId}
         hint={personasUnavailable ? 'Personas unavailable' : undefined}
@@ -223,6 +225,15 @@ function InjectPostEditorImpl({
           <option value={post.personaId}>{post.personaId}</option>
         ) : null}
       </RunSheetField>
+
+      {chosen?.heldByParticipant === true && needsParticipantConfirm(post) ? (
+        <ParticipantAccountConfirm
+          displayName={chosen.displayName}
+          checked={post.participantConfirmed === true}
+          disabled={disabled}
+          onChange={participantConfirmed => onChange({ participantConfirmed })}
+        />
+      ) : null}
 
       <RunSheetField
         id={`${idPrefix}-text`}

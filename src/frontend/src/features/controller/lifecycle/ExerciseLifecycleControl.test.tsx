@@ -59,7 +59,7 @@ describe('ExerciseLifecycleControl -- offers only what the state machine allows 
     expect(screen.queryByRole('button', { name: /start exercise/i })).not.toBeInTheDocument()
   })
 
-  it.each(['build', 'completed', 'archived'] as const)(
+  it.each(['build', 'archived'] as const)(
     '%s allows neither live nor completed: no button, and no empty group left behind',
     async status => {
       renderControl({ status, withHeader: true })
@@ -109,6 +109,38 @@ describe('ExerciseLifecycleControl -- offers only what the state machine allows 
     const endGroup = screen.getByRole('group', { name: 'Exercise lifecycle' })
     expect(within(endGroup).getByRole('button', { name: 'End exercise' }))
       .toHaveTextContent('End exercise')
+  })
+})
+
+describe('ExerciseLifecycleControl -- Reopen exercise (#580)', () => {
+  it('returns a COMPLETED exercise to LIVE after a confirm, and says so', async () => {
+    const user = userEvent.setup()
+    renderControl({ status: 'completed', withHeader: true })
+    await scopeResolved()
+    expect(screen.queryByRole('button', { name: /start exercise|end exercise/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reopen exercise' }))
+    const dialog = screen.getByRole('dialog', { name: 'Reopen the exercise?' })
+    expect(dialog).toHaveTextContent(/carries on from where it ended/i)
+    await user.click(within(dialog).getByRole('button', { name: 'Reopen exercise' }))
+
+    await waitFor(() => expect(pillLabel()).toBe('LIVE'))
+    expect(screen.getByTestId('lifecycle-status'))
+      .toHaveTextContent('Exercise reopened. The state is now LIVE.')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'End exercise' })).toBeInTheDocument()
+  })
+
+  it('cancelling changes nothing', async () => {
+    const user = userEvent.setup()
+    renderControl({ status: 'completed', withHeader: true })
+    await scopeResolved()
+
+    await user.click(screen.getByRole('button', { name: 'Reopen exercise' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(pillLabel()).toBe('ENDEX')
   })
 })
 

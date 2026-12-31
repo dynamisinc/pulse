@@ -297,12 +297,11 @@ let liveSnapshot: OverlayState = DEFAULT_OVERLAY_STATE
 let liveSettled = false
 
 /**
- * THE ENDED LATCH (ended read-only review F-2). True once `ended` has been seen TRUE. Once
- * the server has said `ended: true` for an exercise, nothing it says later in this session
- * clears it: `completed -> archived` answers the 403 re-GET (applied as the default,
- * `ended: false`) and pushes `ended: false`, and un-ending the tab there would bring the write
- * controls back over a run that is over. There is no `completed -> live` transition in COR-032's
- * table today; a future Reopen must clear this latch deliberately.
+ * THE ENDED LATCH (ended read-only review F-2). True once `ended` has been seen TRUE. A REFUSED
+ * read (403) never clears it: `completed -> archived` answers the re-GET that way, and un-ending
+ * the tab there would bring the write controls back over a run that is over. The server's own
+ * `ended: false` DOES clear it: it says `ended: true` for both completed and archived, so
+ * `false` after an end means a controller REOPENED the exercise (#580).
  *
  * Scoped by exercise id (`bindLiveExercise`, from the shell's resolved scope) so a different
  * exercise starts fresh, and dropped by the session reset (a new identity re-learns from its GET).
@@ -377,10 +376,13 @@ function subscribeLive(listener: () => void): () => void {
  * a real change, so an idempotent re-GET (the reconnect resync) does not churn
  * every subscriber.
  */
-function applyLive(incoming: OverlayState, sequence: number): void {
+function applyLive(incoming: OverlayState, sequence: number, refused = false): void {
   if (incoming.ended) {
     endedLatched = true
     endedLatchedFor = liveExerciseId
+  } else if (!refused) {
+    endedLatched = false
+    endedLatchedFor = null
   }
   const next = endedLatched && !incoming.ended ? { ...incoming, ended: true } : incoming
   lastAppliedSequence = sequence
@@ -458,7 +460,7 @@ async function refetchLive(): Promise<void> {
     // paused.
     if (axios.isAxiosError(error) && error.response?.status === 403) {
       if (generation !== fetchGeneration || appliedPushCount !== pushesWhenIssued) return
-      applyLive(DEFAULT_OVERLAY_STATE, lastAppliedSequence)
+      applyLive(DEFAULT_OVERLAY_STATE, lastAppliedSequence, true)
     }
   }
 }
@@ -740,8 +742,8 @@ export function useExerciseEnded(): boolean {
   const { state, settled } = useOverlayStateResolution()
   // First-paint seed ONLY: the bound scope already says `completed` before the overlay answer
   // lands, so no write control flashes. Once the server has answered, `ended` is authoritative
-  // (and, on the live source, LATCHED per exercise: a later `ended: false` from `archived` cannot
-  // un-end the tab - see `endedLatchedFor`).
+  // (and, on the live source, LATCHED per exercise: a refused read of an `archived` exercise cannot
+  // un-end the tab - see `endedLatched`).
   const scope = useOptionalExerciseContext()
   if (settled) return state.ended
   // The legacy `complete` literal is `completed` too: with `full` projected for both (F-1),

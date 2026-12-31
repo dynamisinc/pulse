@@ -27,7 +27,10 @@ The control is self-contained; it needs the console's providers (`ExerciseContex
 - **Start exercise** for a **staged** exercise (`state === 'staged'` and `live` is in `allowedTransitions`); **End
   exercise** while `completed` is (a live or paused one). A paused exercise also reaches `live`, but that is a
   *resume* — the world-steering tier control's job — so it is never offered as "Start exercise". The server's table
-  decides what is reachable. Nothing to press at build / completed / archived: the control renders nothing.
+  decides what is reachable. Nothing to press at build / archived: the control renders nothing.
+- **Reopen exercise** (#580) for a **completed** exercise while `live` is allowed: a plain confirm
+  (`LifecycleConfirmDialog`, shared with the planner's **Unstage**). The server puts the scenario clock back to where
+  EndEx recorded it. Announced as "Exercise reopened", not "started".
 - **End turned off (#941)**: for an exercise listed in the server setting `Lifecycle:EndLockedExerciseIds` (a protected
   showcase exercise), the server never offers `completed`, sends `endLocked: true`, and refuses a direct End with 409
   "End is turned off for this exercise." While such an exercise is live or paused, the control shows **End exercise**

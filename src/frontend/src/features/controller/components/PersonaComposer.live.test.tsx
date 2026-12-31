@@ -36,6 +36,7 @@ import type { StaffPersona } from '@/features/personas'
 import type { CreatedPostView, Post, ReplyTarget } from '@/features/social'
 import { fakeFile, installFakeUploader, type FakeUploader } from '@/test/fakeMediaUploader'
 import { composeAsPersonaDraftStore } from '../hooks/useComposeAsPersona'
+import { useWorldFrozen } from '../hooks/usePauseState'
 import { PersonaComposer, type PersonaComposerProps } from './PersonaComposer'
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
@@ -52,6 +53,7 @@ vi.mock('@/core/services/api', () => ({
 }))
 vi.mock('@/core/exerciseContext', () => ({ useExerciseContext: vi.fn() }))
 vi.mock('@/features/social/services/livePostActions', () => ({ publishPost: vi.fn() }))
+vi.mock('../hooks/usePauseState', () => ({ useWorldFrozen: vi.fn(() => false) }))
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
 vi.mock('@/core/media/uploadMedia', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/media/uploadMedia')>()
@@ -584,5 +586,48 @@ describe('PersonaComposer (live) — the library cannot change under a post in f
     await screen.findByTestId('publish-success')
     expect(screen.queryByTestId('attachment')).not.toBeInTheDocument()
     expect(screen.getByTestId('library-panel')).not.toHaveAttribute('inert')
+  })
+})
+
+describe('posting as a real participant, and while the world is frozen (#1102, #1103)', () => {
+  const HELD: StaffPersona = { ...PERSONA, heldByParticipant: true }
+
+  it('Post waits for the named tick, sends it, and asks again for the next post', async () => {
+    const user = userEvent.setup()
+    vi.mocked(publishPost).mockResolvedValue(CREATED)
+    renderComposer({ activePersona: HELD })
+    await user.type(screen.getByRole('textbox', { name: POST_FIELD }), 'Zones 2-4 are clear.')
+
+    const post = screen.getByRole('button', { name: 'Post' })
+    expect(post).toBeDisabled()
+    expect(post).toHaveAccessibleDescription('Confirm that you mean to post as Fairhaven Water.')
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(publishPost).not.toHaveBeenCalled()
+
+    const box = screen.getByRole('checkbox', { name: 'Post as Fairhaven Water' })
+    await user.click(box)
+    await user.click(post)
+    expect(await screen.findByTestId('publish-success')).toBeInTheDocument()
+    expect(vi.mocked(publishPost).mock.calls[0]?.[0])
+      .toMatchObject({ confirmParticipantAccount: true })
+    expect(box).not.toBeChecked()
+  })
+
+  it('says a frozen world does not stop this post, and lets it go', async () => {
+    const user = userEvent.setup()
+    vi.mocked(publishPost).mockResolvedValue(CREATED)
+    vi.mocked(useWorldFrozen).mockReturnValue(true)
+    renderComposer()
+    expect(screen.getByTestId('composer-frozen')).toHaveTextContent(/still goes out, and players see it when you resume/)
+    await user.type(screen.getByRole('textbox', { name: POST_FIELD }), 'Zones 2-4 are clear.')
+    await user.click(screen.getByRole('button', { name: 'Post' }))
+    expect(publishPost).toHaveBeenCalledTimes(1)
+    vi.mocked(useWorldFrozen).mockReturnValue(false)
+  })
+
+  it('a cast persona is not asked about', () => {
+    renderComposer()
+    expect(screen.queryByTestId('participant-account-confirm')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('composer-frozen')).not.toBeInTheDocument()
   })
 })

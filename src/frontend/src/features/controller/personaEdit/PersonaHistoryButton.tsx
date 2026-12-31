@@ -15,7 +15,7 @@ import { CobraSecondaryButton } from '@/theme/styledComponents'
 import { PersonaHistoryDialog } from './PersonaHistoryDialog'
 
 export interface PersonaHistoryButtonProps {
-  readonly persona: Pick<StaffPersona, 'id' | 'displayName' | 'handle' | 'archived'>
+  readonly persona: Pick<StaffPersona, 'id' | 'displayName' | 'handle' | 'archived' | 'heldByParticipant'>
 }
 
 export function PersonaHistoryButton({ persona }: PersonaHistoryButtonProps) {

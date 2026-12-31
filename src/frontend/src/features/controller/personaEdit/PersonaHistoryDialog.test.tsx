@@ -123,6 +123,18 @@ describe('Add a post', () => {
       .toBe('2033-08-20T17:30:00.000Z')
   })
 
+  it('adds to a participant\'s own account only after the tick (#1102)', async () => {
+    await open({ ...PERSONA, heldByParticipant: true })
+    await addOne('Written for a real person.', '2033-08-20T10:30')
+    expect(await screen.findByText('Confirm that you mean to post as Tara Brandt.')).toBeVisible()
+    expect(steering()).toHaveLength(0)
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('checkbox', { name: 'Post as Tara Brandt' }))
+    await user.click(screen.getByTestId('history-add-button'))
+    expect(await screen.findByTestId('history-list')).toHaveTextContent('Written for a real person.')
+  })
+
   it('asks for missing text and time in words and sends nothing', async () => {
     await open()
     await userEvent.setup().click(screen.getByTestId('history-add-button'))

@@ -276,6 +276,8 @@ export interface EngagementBaseline {
  * and its telemetry envelope only; it is NEVER sent on the wire (COR-001).
  */
 export interface CreatePostInput {
+  /** STAFF only: the controller confirmed posting as a participant's own account (#1102). */
+  confirmParticipantAccount?: boolean
   readonly exerciseId: string
   readonly timeZone: string
   readonly scenarioTime: string

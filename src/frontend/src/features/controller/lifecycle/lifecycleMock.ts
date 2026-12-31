@@ -31,10 +31,10 @@ import {
 /** The allowed transitions, keyed by state -- the backend table, verbatim. */
 const ALLOWED: Readonly<Record<LifecycleState, readonly LifecycleState[]>> = {
   build: ['staged'],
-  staged: ['live'],
+  staged: ['live', 'build'],
   live: ['paused', 'completed'],
   paused: ['live', 'completed'],
-  completed: ['archived'],
+  completed: ['archived', 'live'],
   archived: [],
 }
 

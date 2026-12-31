@@ -80,6 +80,7 @@ interface CreatePostRequestBody {
   readonly media?: CreatePostMedia[]
   readonly parentPostId?: string
   readonly engagementBaseline?: EngagementBaseline
+  readonly confirmParticipantAccount?: boolean
 }
 
 /** Picks the three contract keys of one attachment (never a spread). */
@@ -119,6 +120,10 @@ function toRequestBody(input: CreatePostInput): CreatePostRequestBody {
     // STAFF ONLY: a participant's baseline is never put on the wire.
     ...(input.engagementBaseline !== undefined && input.origin !== 'participant'
       ? { engagementBaseline: toWireBaseline(input.engagementBaseline) }
+      : {}),
+    // STAFF ONLY (#1102): the controller confirmed posting as a participant's own account.
+    ...(input.confirmParticipantAccount === true && input.origin !== 'participant'
+      ? { confirmParticipantAccount: true }
       : {}),
   }
 }

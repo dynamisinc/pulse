@@ -61,6 +61,7 @@ import {
   CobraTextField,
 } from '@/theme/styledComponents'
 import { EngagementBaselineSection } from '../components/EngagementBaselineSection'
+import { ParticipantAccountConfirm } from '../components/ParticipantAccountConfirm'
 import type { BaselineField } from '../hooks/useComposeAsPersona'
 import { parseBaselineField } from '../services/composeService'
 import {
@@ -76,7 +77,10 @@ import { MUTED_TEXT, STAFF_FIELD_SX } from './personaEditStyles'
 import { usePersonaHistory } from './usePersonaHistory'
 
 export interface PersonaHistoryDialogProps {
-  readonly persona: Pick<StaffPersona, 'id' | 'displayName' | 'handle' | 'archived'>
+  readonly persona: Pick<
+    StaffPersona,
+    'id' | 'displayName' | 'handle' | 'archived' | 'heldByParticipant'
+  >
   readonly open: boolean
   readonly onClose: () => void
 }
@@ -148,7 +152,14 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
   const settings = useExerciseSettings()
   const scopeZone = useOptionalExerciseContext()?.timeZone
   const timeZone = settings.data?.timeZone ?? scopeZone ?? DEFAULT_SCENARIO_TIME_ZONE
-  const history = usePersonaHistory(persona.id)
+  const heldByParticipant = persona.heldByParticipant === true
+  const [participantConfirmed, setParticipantConfirmed] = useState(false)
+  const history = usePersonaHistory(
+    persona.id,
+    heldByParticipant
+      ? { displayName: persona.displayName, confirmed: participantConfirmed }
+      : undefined,
+  )
   const [text, setText] = useState('')
   const [local, setLocal] = useState('')
   const [baselineFields, setBaselineFields] = useState(EMPTY_BASELINE)
@@ -327,6 +338,14 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
 
           {disabled ? null : (
             <>
+              {heldByParticipant ? (
+                <ParticipantAccountConfirm
+                  displayName={persona.displayName}
+                  checked={participantConfirmed}
+                  disabled={busy}
+                  onChange={setParticipantConfirmed}
+                />
+              ) : null}
               <Box component="section" aria-label="Add a post" data-testid="history-add">
                 <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700 }}>
                   Add a post

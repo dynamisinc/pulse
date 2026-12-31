@@ -143,6 +143,8 @@ import { PERSONAS_TOOL_ID, type PersonaDockSlots } from './console/personaDockHo
 import { operatorLabelOf, useControllerIdentity } from './identity/controllerIdentity'
 import { ActivePersonaProvider, useActivePersona } from './hooks/useActivePersona'
 import { useReplyTarget } from './hooks/useReplyTarget'
+import { useStaffPersonas } from '@/features/personas'
+import { withCurrentHolder } from './withCurrentHolder'
 import { LiveWorldColumn, type LiveWorldPost } from './liveWorld'
 import { TakedownAction } from './liveWorld/TakedownAction'
 import { useIsRowRemoved } from './hooks/useRemovedPostIds'
@@ -235,7 +237,12 @@ function ControllerConsoleContent() {
   const identity = useControllerIdentity()
   const operatorLabel = operatorLabelOf(identity)
   const { exerciseId } = useExerciseContext()
-  const { activePersona } = useActivePersona()
+  const { activePersona: selectedPersona } = useActivePersona()
+  const { personas } = useStaffPersonas()
+  const activePersona = useMemo(
+    () => selectedPersona && withCurrentHolder(selectedPersona, personas),
+    [selectedPersona, personas],
+  )
   // The command palette's open state IS the "Personas" tool's active state (see
   // `ControllerConsole`); the reply target needs it to know a pick is still pending.
   const { isActive, toggleTool } = useToolstrip()

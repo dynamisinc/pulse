@@ -407,6 +407,47 @@ public sealed class InjectEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task AParticipantsOwnAccount_IsScriptedOnlyWhenConfirmed_AndNotAskedAgainOnALaterEdit()
+    {
+        // #1102: the confirmation is asked for once per post and persona, by the server as well as the console.
+        await using var host = await StartAsync();
+        var seeded = await ActAsControllerAsync(host);
+        var held = seeded.PersonaIds[1];
+        await using (var db = host.Db(seeded.ExerciseId))
+        {
+            db.Enrollments.Add(new Enrollment
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = seeded.ExerciseId,
+                Role = "participant",
+                PersonaId = held,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        object Body(Guid persona, string? id, int? version, bool confirm) => new
+        {
+            kind = "post",
+            title = "x",
+            version,
+            posts = new[] { new { id, personaId = persona.ToString(), text = "x", confirmParticipantAccount = confirm } },
+        };
+
+        var refused = await host.CreateAsync(Body(held, null, null, confirm: false));
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await InjectTestHost.ReadProblemAsync(refused)).Detail.Should().StartWith("Post 1: This persona is a participant's own account");
+
+        var created = await host.CreateOkAsync(Body(held, null, null, confirm: true));
+        var edited = await host.PutAsync(created.Id, Body(held, created.Posts[0].Id, created.Version, confirm: false));
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, "the post already had this persona");
+
+        var cast = await host.CreateOkAsync(Body(seeded.PersonaIds[0], null, null, confirm: false));
+        var changed = await host.PutAsync(cast.Id, Body(held, cast.Posts[0].Id, cast.Version, confirm: false));
+        changed.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the persona changed to a participant's");
+    }
+
+    [RequiresDockerFact]
     public async Task Edit_AChildIdOfAnotherItem_OrOfNothing_Is400()
     {
         await using var host = await StartAsync();

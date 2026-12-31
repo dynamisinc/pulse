@@ -26,9 +26,9 @@ refuses it and nothing changes.
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
-| Stage the exercise | Only through a planner enrollment | Yes | No | No |
+| Stage or unstage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
-| Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
+| Start, pause, resume, end or reopen the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
 | Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
@@ -197,7 +197,7 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 | Participants, their sign-ins and links, the group link and the view-only code | Posts, replies, reactions, follows and direct messages from the run |
 | The staff team, settings, branding and the Cadence connection | Stories written during the run, corrections and alerts |
 | Personas, opening posts and staff media | Pictures participants uploaded, unless something kept still shows them |
-| The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
+| The run sheet, with every item waiting to be fired again, and prepared stories | The report, evaluators' notes, the record of what was fired, and AI drafts |
 
 Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
 down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story
@@ -219,7 +219,7 @@ its run and is not changed, so you can duplicate an exercise in any state.
 | The staff team, including the lead controller | The group link, the view-only code and the Cadence connection |
 | Personas with their pictures, white-noise posts and the AI scenario | Posts, replies, reactions and direct messages from the run |
 | Posts and follows staff made while the exercise was in **Build** | Posts staff wrote after the exercise was staged |
-| The run sheet, with every item waiting to be fired again | The record of what was fired and when |
+| The run sheet, with every item waiting to be fired again | Evaluators' notes, and the record of what was fired and when |
 | News, press and weather that staff prepared before the start, and outlets, zones and the portal | Stories written during the run, corrections and active alerts |
 
 In the new exercise, check these before you stage it:
@@ -715,6 +715,9 @@ dialog). It opens a window with three parts.
   Review each draft: change its text or time, clear **Include** to leave it out, or **Remove** it. Then select
   **Add selected**, which adds all the included drafts at once. If any one is refused, none are added and the drafts
   stay for you to fix.
+
+If the persona is a participant's own account, the window names the person and asks you to tick **Post as** (their name)
+before anything can be added.
 
 History is available only while the exercise is in **Build** or **Staged**, and not for an **archived** persona
 (Pulse says why: "Backdated history can be added while the exercise is in build or staged." / "This persona is
@@ -1255,7 +1258,11 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+- **To go back to Build**, select **Unstage** and confirm. Participants lose access until you stage the exercise
+  again. Nothing is deleted: anything posted while the exercise was staged stays. Only a planner can unstage, and
+  only before a controller starts the exercise.
+
+> **Note:** Once staged,
 > participants can sign in and see the ambient world, and planners can no longer post as personas
 > (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
@@ -1316,8 +1323,8 @@ Work through this list the day before the exercise and again on the morning.
 ## After the exercise
 
 1. **End the exercise.** A controller selects **End exercise** in the Controller Console. The exercise
-   moves to **Completed**. **This cannot be undone:** no screen reopens an ended exercise, so never
-   end a shared demo exercise. Players' open pages switch by themselves to a read-only view with a
+   moves to **Completed**. If it was ended by mistake, a controller can
+   [reopen it](controller-guide.md#reopening-an-ended-exercise) until it is archived. Players' open pages switch by themselves to a read-only view with a
    banner saying the exercise has ended; they can still sign in and read, but nothing new can be
    posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
    firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).

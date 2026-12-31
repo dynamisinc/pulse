@@ -207,7 +207,8 @@ import { useExerciseContext, type ExerciseStatus } from '@/core/exerciseContext'
 import { scenarioNow } from '@/core/clock'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
-import type { Persona } from '@/features/personas'
+import type { Persona, StaffPersona } from '@/features/personas'
+import { invalidatePersonas } from '@/features/personas/personaService'
 import type { EngagementBaseline, Post, ReplyTarget } from '@/features/social'
 import {
   classifyPublishFailure,
@@ -446,7 +447,7 @@ const EMPTY_BASELINE_FIELDS: Readonly<Record<BaselineField, string>> = {
 /** Options for {@link useComposeAsPersona}. */
 export interface UseComposeAsPersonaOptions {
   /** The persona to post AS (persona-operation/02 input - never imported). */
-  readonly activePersona: Persona
+  readonly activePersona: Persona & Pick<StaffPersona, 'heldByParticipant'>
   /** The operating controller behind the persona (COR-018; console-shell/01 input). */
   readonly actingHumanId: string
   /** Per-exercise character limit; defaults to {@link DEFAULT_CHAR_LIMIT}. */
@@ -518,6 +519,10 @@ export interface UseComposeAsPersonaResult {
   readonly canPublish: boolean
   /** Why Fire is disabled, in words (empty when it is enabled, or when nothing was started). */
   readonly blockers: readonly string[]
+  /** The persona is a participant's own account: Post waits for the controller's tick (#1102). */
+  readonly needsParticipantConfirm: boolean
+  readonly participantConfirmed: boolean
+  readonly setParticipantConfirmed: (confirmed: boolean) => void
   /** Sanitizes + publishes and reports the outcome via `status`. A no-op unless `canPublish`. */
   readonly publish: () => void
   /**
@@ -594,6 +599,15 @@ export function useComposeAsPersona(
   )
   const [adopted, setAdopted] = useState<AdoptedRequest | undefined>(() => adoptionOf(targetKey))
   const [lastPublished, setLastPublished] = useState<Post | null>(null)
+  // #1102: the target the controller confirmed posting as a real participant for. Keyed by target,
+  // so it never carries over to another account, and dropped after each post.
+  const needsParticipantConfirm = activePersona.heldByParticipant === true
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null)
+  const participantConfirmed = confirmedFor === targetKey
+  const setParticipantConfirmed = useCallback(
+    (confirmed: boolean) => setConfirmedFor(confirmed ? targetKey : null),
+    [targetKey],
+  )
   // What the persisted draft (if any) was written for - see `contextByKey`.
   const [draftContext, setDraftContext] = useState<DraftContext | undefined>(() =>
     contextByKey.get(targetKey),
@@ -877,7 +891,8 @@ export function useComposeAsPersona(
     !awaitingDecision &&
     !exerciseEnded &&
     blockingMismatch === undefined &&
-    !replyTargetRemoved
+    !replyTargetRemoved &&
+    (!needsParticipantConfirm || participantConfirmed)
 
   const blockers = useMemo<string[]>(() => {
     const reasons: string[] = []
@@ -897,6 +912,9 @@ export function useComposeAsPersona(
     if (replyTargetRemoved) {
       reasons.push('The post you are replying to was taken down. Clear the reply to post.')
     }
+    if (hasContent && needsParticipantConfirm && !participantConfirmed) {
+      reasons.push(`Confirm that you mean to post as ${activePersona.displayName}.`)
+    }
     if (isOverLimit) reasons.push(`Remove ${-remaining} characters to post.`)
     if (tray.blocker !== undefined) reasons.push(tray.blocker)
     if (!parsedBaseline.valid) {
@@ -912,6 +930,10 @@ export function useComposeAsPersona(
     remaining,
     tray.blocker,
     parsedBaseline.valid,
+    hasContent,
+    needsParticipantConfirm,
+    participantConfirmed,
+    activePersona.displayName,
   ])
 
   const { baseline } = parsedBaseline
@@ -936,6 +958,7 @@ export function useComposeAsPersona(
     if (text.trim().length === 0 && trayMedia.length === 0) return
     if ([...text].length > charLimit) return
     if (!parsedBaseline.valid) return
+    if (needsParticipantConfirm && !participantConfirmed) return
 
     const input: ComposeAsPersonaInput = {
       exerciseId,
@@ -947,6 +970,7 @@ export function useComposeAsPersona(
       ...(trayMedia.length > 0 ? { media: trayMedia } : {}),
       ...(replyTo !== undefined ? { parentPostId: replyTo.postId } : {}),
       ...(baseline !== undefined ? { engagementBaseline: baseline } : {}),
+      ...(needsParticipantConfirm ? { confirmParticipantAccount: true } : {}),
     }
 
     const sentReplyTo = replyTo
@@ -974,6 +998,7 @@ export function useComposeAsPersona(
       if (stillOnScreen()) {
         setDraftContext(contextByKey.get(targetKey))
         setTextState('')
+        setConfirmedFor(null)
         clearTray()
         setBaselineFields(EMPTY_BASELINE_FIELDS)
         setFailure(undefined)
@@ -1001,6 +1026,9 @@ export function useComposeAsPersona(
       if (fromAPreviousSession()) return
       releaseInFlight(request)
       const classified = classifyPublishFailure(error)
+      // #1102: a participant may have been given this persona since the list was read. Read it
+      // again, so the tick the server asks for appears.
+      if (classified.status === 409) invalidatePersonas()
       // What a remounted composer must know about this request: the reply it carried (or
       // that it carried none).
       const sentContext: DraftContext = { replyTo: sentReplyTo }
@@ -1082,6 +1110,8 @@ export function useComposeAsPersona(
     clearTray,
     parsedBaseline.valid,
     baseline,
+    needsParticipantConfirm,
+    participantConfirmed,
     replyTo,
     blockingMismatch,
     replyTargetRemoved,
@@ -1139,6 +1169,9 @@ export function useComposeAsPersona(
     isOverLimit,
     canPublish,
     blockers,
+    needsParticipantConfirm,
+    participantConfirmed,
+    setParticipantConfirmed,
     publish,
     awaitingDecision,
     repostAnyway,
