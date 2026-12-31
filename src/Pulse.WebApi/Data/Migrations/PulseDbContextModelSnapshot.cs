@@ -580,6 +580,9 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<DateTimeOffset>("DeletedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("HadFiles")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("NextRunAt")
                         .HasColumnType("datetimeoffset");
 

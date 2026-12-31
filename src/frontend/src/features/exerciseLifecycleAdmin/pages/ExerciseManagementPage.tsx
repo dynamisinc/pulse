@@ -108,6 +108,8 @@ export function ExerciseManagementPage() {
   useEffect(() => {
     if (deletedId === null || rows?.some(row => row.exerciseId === deletedId) !== false) return
     setDeletedId(null)
+    // Never pull back a person who has already moved on.
+    if (document.activeElement !== null && document.activeElement !== document.body) return
     ;(tableRef.current ?? listHeadingRef.current)?.focus()
   }, [deletedId, rows])
 

@@ -178,6 +178,7 @@ public sealed class ExerciseDeleteEndpointTests
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
         await SetStateAsync(world.OwnExercise.Id, "build");
         var id = world.OwnExercise.Id;
+        await SeedContentAsync(id, world.OwnOrganizationId);
         var store = new InMemoryMediaStore { EraseFault = new IOException("storage is down") };
         string Name(Guid exerciseId) => MediaBlobNames.Build(exerciseId, Guid.NewGuid(), "png");
         store.Blobs[Name(id)] = ("image/png", [1]);
@@ -202,6 +203,18 @@ public sealed class ExerciseDeleteEndpointTests
         owed!.CleanedAt.Should().BeNull("storage was down");
         owed.NextRunAt.Should().BeAfter(DateTimeOffset.UtcNow);
         store.Blobs.Should().HaveCount(2);
+
+        // A server that has lost its storage settings must not write the job off either.
+        await MakeDueAsync(id);
+        await using (var unconfigured = probe.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IMediaStore, UnconfiguredMediaStore>();
+            services.RemoveAll<IHostedService>();
+        })))
+        {
+            await unconfigured.Services.GetRequiredService<DeletedExerciseCleaner>().RunDueAsync();
+            (await OwedAsync(id))!.CleanedAt.Should().BeNull("the files are still in storage");
+        }
 
         store.EraseFault = null;
         await MakeDueAsync(id);

@@ -11,9 +11,9 @@
  * in to, and the dialog then stays open and says what to do instead (`role="alert"`).
  *
  * After a delete the row is gone, so the control that opened the dialog is too. `onDeleted` tells
- * `ExerciseManagementPage`, which moves focus once the row has left the list. An exercise that
- * someone else deleted first (404) goes the same way: the list re-read takes this dialog with it, so
- * that message is a toast.
+ * `ExerciseManagementPage`, which moves focus once the row has left the list. A 404 (it is
+ * already gone, or this person no longer plans it) is a toast, because the list re-read can take
+ * this dialog with it.
  *
  * Pending posture as `RenameExerciseDialog`: `aria-disabled` controls, Esc and Cancel ignored
  * while the request is in flight.
@@ -57,7 +57,7 @@ export interface DeleteExerciseDialogProps {
   readonly exercise: OrgExercise
   /** Closes the dialog on Cancel / Esc when nothing is in flight, and after a delete. */
   readonly onClose: () => void
-  /** Called with the exercise's id once it is gone, whoever deleted it. */
+  /** Called with the exercise's id once it is, or may be, gone from the list. */
   readonly onDeleted: (exerciseId: string) => void
 }
 
@@ -90,7 +90,9 @@ export function DeleteExerciseDialog({ exercise, onClose, onDeleted }: DeleteExe
       })
       .catch((error: unknown) => {
         if (!isExerciseNotFoundError(error)) return
-        toast.error(`${exercise.name} is no longer in your organization’s list.`)
+        toast.error(
+          `${exercise.name} was not deleted. It is already gone, or you are no longer its planner.`,
+        )
         onDeleted(exercise.exerciseId)
         onClose()
       })

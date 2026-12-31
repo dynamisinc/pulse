@@ -171,7 +171,8 @@ public sealed class OrganizationScopeSweepTests
         // sweep, which drops the firing items of an ended exercise and returns nothing of it.
         // #679: +1 for JoinUrlBuilder.ReadAddress, the host name of the exercise a join link is for: the caller's session-bound
         // exercise, or the one on a link row the server already read in that scope.
-        ["ResolvedScope"] = 44,
+        // #581: +1 for MediaUploadService, whether the IExerciseContext exercise was deleted while a file streamed in.
+        ["ResolvedScope"] = 45,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and

@@ -232,6 +232,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     exerciseId: 'ex-mock-0003',
     name: 'Harbor Freeze Tabletop',
     status: 'build',
+    hasRun: false,
     hostname: 'harbor-freeze',
     siteUrl: 'https://harbor-freeze.pulse.example.com',
     createdAt: '2026-07-19T16:45:00.000Z',
@@ -378,7 +379,7 @@ const deleteMockAdapter: AxiosAdapter = config => {
   if (current === undefined) {
     return mockNotFound(config)
   }
-  if (current.status !== 'build') {
+  if (current.status !== 'build' || current.hasRun !== false) {
     return Promise.reject(mockError(
       HTTP_CONFLICT,
       'Conflict',
@@ -467,6 +468,7 @@ const createMockAdapter: AxiosAdapter = config => {
     name: name.replace(/<[^>]*>/g, '').trim(),
     // COR-032: a newly created exercise is ALWAYS `build`, never anything else.
     status: 'build',
+    hasRun: false,
     hostname,
     siteUrl: `https://${hostname}.${MOCK_BASE_DOMAIN}`,
     createdAt: new Date().toISOString(),

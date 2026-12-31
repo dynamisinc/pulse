@@ -6,7 +6,7 @@ namespace Pulse.WebApi.Data.Entities;
 /// transaction as the delete and removed when the clean-up is finished.
 /// </summary>
 /// <remarks>
-/// Deliberately unscoped: the exercise is gone, so there is no scope left to resolve. It holds an id and three times,
+/// Deliberately unscoped: the exercise is gone, so there is no scope left to resolve. It holds an id, a flag and three times,
 /// nothing a person wrote, and no route reads it.
 /// </remarks>
 public sealed class DeletedExercise
@@ -16,6 +16,9 @@ public sealed class DeletedExercise
 
     /// <summary>Server wall-clock instant (UTC) of the delete.</summary>
     public DateTimeOffset DeletedAt { get; set; }
+
+    /// <summary>Whether any file had been uploaded. Without one, a server with no media storage has nothing left to do.</summary>
+    public bool HadFiles { get; set; }
 
     /// <summary>When the clean-up runs next (UTC).</summary>
     public DateTimeOffset NextRunAt { get; set; }

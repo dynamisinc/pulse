@@ -17,6 +17,7 @@ namespace Pulse.WebApi.Data.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     DeletedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                    HadFiles = table.Column<bool>(type: "bit", nullable: false),
                     NextRunAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     CleanedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
                 },

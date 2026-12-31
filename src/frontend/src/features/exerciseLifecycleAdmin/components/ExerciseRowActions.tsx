@@ -68,6 +68,8 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const [open, setOpen] = useState<'rename' | 'archive' | 'delete' | null>(null)
   // Set by a successful archive; consumed once the row has re-read as archived.
   const [focusRenameAfterArchive, setFocusRenameAfterArchive] = useState(false)
+  // Set when the delete dialog closes: a refusal re-reads the row, which can take the button with it.
+  const [checkFocus, setCheckFocus] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
   const renameRef = useRef<HTMLButtonElement>(null)
   const reasonId = useId()
@@ -80,7 +82,7 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
   const canRename = manages && permissions.can('renameExercise')
   const canArchive = manages && permissions.can('archiveExercise')
   const canDelete = manages && permissions.can('deleteExercise')
-    && isBuildStatus(exercise.status) && exercise.hasRun !== true
+    && isBuildStatus(exercise.status) && exercise.hasRun === false
   const archived = isArchivedStatus(exercise.status)
   // The server's own rule: a run that has ended, or one that ran and is back in Build.
   const canArchiveNow = isCompletedStatus(exercise.status)
@@ -103,6 +105,14 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
       renameRef.current?.focus()
     }
   }, [focusRenameAfterArchive, open, archived])
+
+  useEffect(() => {
+    if (!checkFocus || open !== null) return
+    setCheckFocus(false)
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    const survivor = renameRef.current ?? rowRef.current?.closest<HTMLElement>('[role="group"]')
+    survivor?.focus()
+  }, [checkFocus, open])
 
   return (
     <Stack
@@ -173,7 +183,10 @@ export function ExerciseRowActions({ exercise, onDeleted }: ExerciseRowActionsPr
       {open === 'delete' && (
         <DeleteExerciseDialog
           exercise={exercise}
-          onClose={() => setOpen(null)}
+          onClose={() => {
+            setCheckFocus(true)
+            setOpen(null)
+          }}
           onDeleted={onDeleted}
         />
       )}

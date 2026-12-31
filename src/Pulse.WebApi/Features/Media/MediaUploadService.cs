@@ -909,6 +909,16 @@ public sealed partial class MediaUploadService
             throw;
         }
 
+        // The exercise can be deleted while a file streams in (#581), and no foreign key stops the row. A delete that
+        // commits after this read finds the row and the file itself; one that committed before it is seen here.
+        // org-scope-exempt(ResolvedScope): the same server-resolved scope as above; existence only.
+        if (!await _dbContext.Exercises.AnyAsync(exercise => exercise.Id == exerciseId, CancellationToken.None))
+        {
+            _dbContext.MediaAssets.Remove(asset);
+            await _dbContext.SaveChangesAsync(CancellationToken.None);
+            throw new InvalidOperationException("The exercise was deleted during the upload.");
+        }
+
         return asset;
     }
 

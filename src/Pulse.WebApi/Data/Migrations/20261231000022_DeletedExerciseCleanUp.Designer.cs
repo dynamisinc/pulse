@@ -12,7 +12,7 @@ using Pulse.WebApi.Data;
 namespace Pulse.WebApi.Data.Migrations
 {
     [DbContext(typeof(PulseDbContext))]
-    [Migration("20261230234442_DeletedExerciseCleanUp")]
+    [Migration("20261231000022_DeletedExerciseCleanUp")]
     partial class DeletedExerciseCleanUp
     {
         /// <inheritdoc />
@@ -582,6 +582,9 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.Property<DateTimeOffset>("DeletedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("HadFiles")
+                        .HasColumnType("bit");
 
                     b.Property<DateTimeOffset>("NextRunAt")
                         .HasColumnType("datetimeoffset");

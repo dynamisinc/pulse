@@ -108,10 +108,13 @@ public sealed partial class LocalFileMediaStore : IMediaStore, IMediaBlobReader,
     {
         ArgumentOutOfRangeException.ThrowIfEqual(exerciseId, Guid.Empty);
 
-        var folder = Path.Combine(_root, exerciseId.ToString("D"));
-        if (Directory.Exists(folder))
+        try
         {
-            Directory.Delete(folder, recursive: true);
+            Directory.Delete(Path.Combine(_root, exerciseId.ToString("D")), recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Nothing was uploaded. Any other failure is the caller's to retry.
         }
 
         return Task.CompletedTask;

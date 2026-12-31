@@ -84,7 +84,9 @@ const mockDelete = vi.mocked(deleteOrgExercise)
 const ARCHIVED: OrgExercise = { exerciseId: 'ex-a', name: 'Alpha Old Run', status: 'archived' }
 const COMPLETED: OrgExercise = { exerciseId: 'ex-c', name: 'Coastal Surge', status: 'completed' }
 const LIVE: OrgExercise = { exerciseId: 'ex-l', name: 'Harbor Live', status: 'live' }
-const BUILD: OrgExercise = { exerciseId: 'ex-b', name: 'Zulu Build', status: 'build' }
+const BUILD: OrgExercise = {
+  exerciseId: 'ex-b', name: 'Zulu Build', status: 'build', hasRun: false,
+}
 
 /** Server order (by name): the archived row first, so "sorted last" is the client's doing. */
 const PORTFOLIO: OrgExercise[] = [ARCHIVED, COMPLETED, LIVE, BUILD]
@@ -307,10 +309,34 @@ describe('the Delete dialog (#581)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('delete-exercise-dialog')).not.toBeInTheDocument()
     })
-    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('no longer in your organization'))
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('It is already gone, or you are no longer its planner'))
     await waitFor(() => {
       expect(screen.getByRole('group', { name: 'Exercises table' })).toHaveFocus()
     })
+  })
+
+  it('keeps focus in the row when a refusal takes the Delete button away', async () => {
+    const user = userEvent.setup()
+    mockDelete.mockRejectedValue(
+      new OrgExerciseError('Conflict', { status: 409, reason: 'not-deletable' }),
+    )
+    const dialog = await openDelete(user)
+    await user.type(within(dialog).getByTestId('delete-exercise-input'), BUILD.name)
+    mockList.mockResolvedValue([{ ...BUILD, status: 'staged' }])
+    await user.click(within(dialog).getByTestId('delete-exercise-confirm'))
+    await within(dialog).findByRole('alert')
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Rename ${BUILD.name}` })).toHaveFocus()
+    })
+  })
+
+  it('is not offered when an older server does not say whether it ran', async () => {
+    mockList.mockResolvedValue([{ exerciseId: 'ex-o', name: 'Older', status: 'build' }])
+    renderPage()
+    await screen.findByTestId('org-exercise-table')
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
   })
 
   it('a Build exercise that has run is archived, not deleted', async () => {

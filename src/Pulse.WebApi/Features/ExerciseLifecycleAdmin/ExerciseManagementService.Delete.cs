@@ -52,8 +52,25 @@ public sealed partial class ExerciseManagementService
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             // The caller's own row first (see PersonSessionLock): switching this session into the exercise, or taking the
-            // caller's planner role away, either committed before the reads below or waits for this commit.
-            await PersonSessionLock.LockAsync(_dbContext, caller.StaffUserId, caller.OrganizationId, cancellationToken);
+            // caller's role away, either committed before the reads below or waits for this commit. A person who has since
+            // been disabled, or is no longer the org admin they were, is not matched.
+            if (!await PersonSessionLock.LockIfAuthorizedAsync(
+                _dbContext,
+                caller.StaffUserId,
+                caller.OrganizationId,
+                requireOrgAdmin: ExerciseAdminRoles.IsOrgAdmin(caller.Role),
+                cancellationToken))
+            {
+                return ExerciseManagementResult.Forbidden();
+            }
+
+            // org-scope-exempt(OwnSession): the caller's own session row, by the id the accessor authenticated.
+            var session = await _dbContext.Sessions.AsNoTracking()
+                .FirstOrDefaultAsync(row => row.Id == caller.SessionId, cancellationToken);
+            if (session is null || !session.IsLive(DateTimeOffset.UtcNow))
+            {
+                return ExerciseManagementResult.Unauthenticated();
+            }
 
             // Then the exercise's row, so a rename, a stage or a start is decided the same way. Matches nothing for a
             // foreign or missing id, which the read below answers with 404.
@@ -74,9 +91,7 @@ public sealed partial class ExerciseManagementService
                 return ExerciseManagementResult.NotDeletable(NotDeletableReason);
             }
 
-            // org-scope-exempt(OwnSession): the caller's own session row, by the id the accessor authenticated.
-            if (await _dbContext.Sessions.AsNoTracking()
-                .AnyAsync(session => session.Id == caller.SessionId && session.ExerciseId == exercise.Id, cancellationToken))
+            if (session.ExerciseId == exercise.Id)
             {
                 return ExerciseManagementResult.NotDeletable(SignedInToItReason);
             }
@@ -117,7 +132,7 @@ public sealed partial class ExerciseManagementService
             });
 
             // Files cannot be part of the transaction, so the work of removing them is. See DeletedExerciseCleaner.
-            _dbContext.DeletedExercises.Add(new DeletedExercise { Id = exercise.Id, DeletedAt = now, NextRunAt = now });
+            _dbContext.DeletedExercises.Add(new DeletedExercise { Id = exercise.Id, DeletedAt = now, HadFiles = files > 0, NextRunAt = now });
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

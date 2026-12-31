@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.BackgroundWork;
 using Pulse.WebApi.Features.Media;
 
@@ -21,7 +22,8 @@ public sealed class DeletedExerciseSignal : WakeSignal;
 /// </summary>
 /// <remarks>
 /// It runs twice. An upload that was already streaming when the exercise was deleted can store its file, and its row,
-/// afterwards: no foreign key stops it. The second run, <see cref="SettleTime"/> after the first, removes those as well.
+/// afterwards: no foreign key stops it. The upload takes both back when it sees that the exercise has gone; the second run,
+/// <see cref="SettleTime"/> after the first, removes what it could not (it was stopped, or was part of a longer save).
 /// With nothing to clean the service sleeps until it is woken, so it does not keep the database awake.
 /// </remarks>
 public sealed partial class DeletedExerciseCleaner : BackgroundService
@@ -82,7 +84,7 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
             var mine = dbContext.DeletedExercises.Where(deleted => deleted.Id == row.Id);
             try
             {
-                await CleanAsync(dbContext, store, row.Id, cancellationToken).ConfigureAwait(false);
+                await CleanAsync(dbContext, store, row, cancellationToken).ConfigureAwait(false);
                 if (row.CleanedAt is null)
                 {
                     await mine.ExecuteUpdateAsync(
@@ -158,8 +160,10 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
     }
 
     private static async Task CleanAsync(
-        PulseDbContext dbContext, IMediaStore? store, Guid exerciseId, CancellationToken cancellationToken)
+        PulseDbContext dbContext, IMediaStore? store, DeletedExercise deleted, CancellationToken cancellationToken)
     {
+        var exerciseId = deleted.Id;
+
         // The row was committed with the delete, so this cannot match. It guards rows that people depend on, so it is checked.
         // org-scope-exempt(ResolutionRoot): existence only, by the id of an exercise its own organization deleted.
         if (await dbContext.Exercises.AnyAsync(exercise => exercise.Id == exerciseId, cancellationToken).ConfigureAwait(false))
@@ -170,10 +174,13 @@ public sealed partial class DeletedExerciseCleaner : BackgroundService
         // Rows before files: a row left without its file would be a broken picture, a file without a row is only storage.
         await ExerciseRowSet.DeleteAllAsync(dbContext, exerciseId, cancellationToken).ConfigureAwait(false);
 
-        // No store configured means no file was ever stored.
         if (store is IExerciseMediaEraser eraser)
         {
             await eraser.EraseExerciseAsync(exerciseId, cancellationToken).ConfigureAwait(false);
+        }
+        else if (deleted.HadFiles)
+        {
+            throw new InvalidOperationException("The media storage these files were uploaded to is not configured.");
         }
     }
 
