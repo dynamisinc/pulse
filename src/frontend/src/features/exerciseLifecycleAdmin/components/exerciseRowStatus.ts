@@ -22,6 +22,11 @@ export function isBuildStatus(status: string): boolean {
   return status === 'build'
 }
 
+/** True for a state an exercise can be reset from (#580): it has ended, or was staged. */
+export function isResettableStatus(status: string): boolean {
+  return status === 'staged' || isCompletedStatus(status)
+}
+
 /** True for an archived exercise. */
 export function isArchivedStatus(status: string): boolean {
   return status === 'archived'

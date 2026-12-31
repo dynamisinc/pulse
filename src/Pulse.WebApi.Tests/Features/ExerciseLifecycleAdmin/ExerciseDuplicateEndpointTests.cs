@@ -28,7 +28,7 @@ using Xunit;
 [Collection(MsSqlCollection.Name)]
 public sealed class ExerciseDuplicateEndpointTests
 {
-    private static readonly DateTimeOffset FirstLive = DateTimeOffset.UtcNow.AddDays(-1);
+    internal static readonly DateTimeOffset FirstLive = DateTimeOffset.UtcNow.AddDays(-1);
     private static readonly DateTimeOffset Before = FirstLive.AddDays(-1);
     private static readonly DateTimeOffset During = FirstLive.AddHours(1);
 
@@ -43,7 +43,7 @@ public sealed class ExerciseDuplicateEndpointTests
     {
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
         var store = new InMemoryMediaStore();
-        var source = await SeedAsync(world, store);
+        var source = await SeedAsync(_fixture, world, store);
         await SeedEvaluatorNotesAsync(source.Id);
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = WithStore(factory, store);
@@ -97,7 +97,7 @@ public sealed class ExerciseDuplicateEndpointTests
         items.Single(i => i.Title == "Reply to opening").Posts.Single().ReplyToPostId.Should().Be(posts.Single(p => p.Body == "Welcome").Id);
         var lost = items.Single(i => i.Title == "Reply to run");
         lost.Posts.Single().ReplyToPostId.Should().BeNull();
-        lost.Notes.Should().Be($"Ask first. {ExerciseCopier.LostReplyNote}");
+        lost.Notes.Should().Be($"Ask first. {RunSheetRestart.LostReplyNote}");
 
         // Opening story stays published; the fired and the scheduled ones wait again; the reporter's own one stays behind.
         var stories = await db.ContentItems.ToListAsync();
@@ -130,7 +130,7 @@ public sealed class ExerciseDuplicateEndpointTests
     {
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
         var store = new InMemoryMediaStore();
-        var source = await SeedAsync(world, store);
+        var source = await SeedAsync(_fixture, world, store);
         store.Blobs.Clear();
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = WithStore(factory, store);
@@ -151,7 +151,7 @@ public sealed class ExerciseDuplicateEndpointTests
     {
         var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
         var store = new InMemoryMediaStore();
-        var source = await SeedAsync(world, store);
+        var source = await SeedAsync(_fixture, world, store);
         store.SaveFault = new InvalidOperationException("storage is down");
         await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
         await using var host = WithStore(factory, store);
@@ -182,7 +182,7 @@ public sealed class ExerciseDuplicateEndpointTests
     private static Task<HttpResponseMessage> DuplicateAsync(HttpClient client, Guid exerciseId, string? name) =>
         client.PostAsJsonAsync(new Uri($"/api/org/exercises/{exerciseId}/duplicate", UriKind.Relative), new { name });
 
-    private static WebApplicationFactory<Program> WithStore(OrgAdminProbeFactory factory, InMemoryMediaStore store) =>
+    internal static WebApplicationFactory<Program> WithStore(OrgAdminProbeFactory factory, InMemoryMediaStore store) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IMediaStore>(store);
@@ -212,10 +212,11 @@ public sealed class ExerciseDuplicateEndpointTests
     }
 
     /// <summary>A completed exercise with prepared content and a run's worth of leftovers.</summary>
-    private async Task<Exercise> SeedAsync(OrgAdminTestWorld.SeededWorld world, InMemoryMediaStore store)
+    internal static async Task<Exercise> SeedAsync(
+        MsSqlContainerFixture fixture, OrgAdminTestWorld.SeededWorld world, InMemoryMediaStore store)
     {
         var id = world.OwnExercise.Id;
-        await using var db = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = id });
+        await using var db = fixture.CreateContext(new ExerciseContext { CurrentExerciseId = id });
         var exercise = await db.Exercises.SingleAsync(e => e.Id == id);
         exercise.Status = "completed";
         exercise.FirstLiveAt = FirstLive;

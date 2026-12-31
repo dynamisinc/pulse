@@ -705,9 +705,10 @@ public sealed partial class ReactionLoopDriver
         //     Live AI switched off for the organization or exercise (story 08) holds the loop the same way, and so does a
         //     paused or ended exercise (#640).
         var liveAiOff = await IsLiveAiOffAsync(scopedServices, registration.ExerciseId, cancellationToken).ConfigureAwait(false);
+        var statusAtStart = await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false);
         var engineHeld = liveAiOff
             || IsEngineHeld(registration.ExerciseId)
-            || HoldsTheEngine(await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false));
+            || HoldsTheEngine(statusAtStart);
         if (engineHeld)
         {
             HoldReactionCadence(registration.Storylines, scenarioMinute);
@@ -900,6 +901,14 @@ public sealed partial class ReactionLoopDriver
             {
                 registration.PendingSlows.Remove(storyline.Id);
             }
+        }
+
+        // The exercise was reset (#580) while this tick waited for the model: its drafts and events belong to a run that has
+        // been removed, so nothing of the tick is published or stored.
+        if (statusAtStart != ExerciseLifecycleStates.Build
+            && await dbContext.ReadStatusAsync(registration.ExerciseId, cancellationToken).ConfigureAwait(false) == ExerciseLifecycleStates.Build)
+        {
+            return new ReactionTickResult(scenarioMinute, 0, 0, 0);
         }
 
         // 6. AMBIENT (ambient-chatter story 01) — the lowest-priority quiet-floor policy, AFTER all storyline work so it

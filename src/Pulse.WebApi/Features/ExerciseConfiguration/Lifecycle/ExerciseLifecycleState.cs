@@ -276,6 +276,13 @@ public static class ExerciseLifecycleStates
     public static bool IsBuild(string? state) => TryParse(state, out var canonical) && canonical == Build;
 
     /// <summary>
+    /// Whether a reset (#580) may clear this exercise: a run that ended, or a dry run while staged. Never one that is running.
+    /// </summary>
+    /// <param name="state">A canonical or legacy lifecycle literal.</param>
+    /// <returns><c>true</c> in <c>completed</c> and <c>staged</c>.</returns>
+    public static bool CanReset(string? state) => TryParse(state, out var canonical) && canonical is Completed or Staged;
+
+    /// <summary>
     /// Whether the run is over (<c>completed</c> or <c>archived</c>), so nothing may still be fired or published into it
     /// (#640). An unknown literal is not "over": the callers' other checks decide it.
     /// </summary>

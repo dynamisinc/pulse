@@ -23,6 +23,7 @@
  *   renameExercise (org row)                orgAdmin, planner      (not controller)
  *   archiveExercise (lifecycle + org row)   orgAdmin, planner      (not controller)
  *   duplicateExercise (org row)             orgAdmin, planner      (not controller)
+ *   resetExercise (org row)                 orgAdmin, planner      (not controller)
  *   unarchiveExercise                       orgAdmin
  *   manageOrgLiveAi                         orgAdmin (the organization live-AI switch)
  *   manageOrgPeople (people directory: list,
@@ -62,6 +63,7 @@ export type StaffAction =
   | 'unarchiveExercise'
   | 'deleteExercise'
   | 'duplicateExercise'
+  | 'resetExercise'
   | 'manageOrgPeople'
   | 'manageOrgLiveAi'
   | 'stageExercise'
@@ -106,6 +108,7 @@ const ROLE_RULES: Readonly<Partial<Record<StaffAction, readonly SessionRole[]>>>
   unarchiveExercise: ['orgAdmin'],
   deleteExercise: ['orgAdmin', 'planner'],
   duplicateExercise: ['orgAdmin', 'planner'],
+  resetExercise: ['orgAdmin', 'planner'],
   manageOrgPeople: ['orgAdmin'],
   manageOrgLiveAi: ['orgAdmin'],
   stageExercise: ['planner'],

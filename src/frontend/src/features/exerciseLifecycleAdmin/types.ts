@@ -99,6 +99,24 @@ export interface ExerciseCopySummary {
   readonly filesMissing: number
 }
 
+/** What a reset removed, or would remove (`ExerciseResetSummary`, #580). */
+export interface ExerciseResetSummary {
+  readonly posts: number
+  readonly messages: number
+  readonly stories: number
+  /** Participants' uploads that nothing kept still shows. */
+  readonly files: number
+  /** Run sheet replies to a post of the run, now ordinary posts. */
+  readonly repliesToFix: number
+  readonly participantsKept: number
+}
+
+/** The body of `GET` and `POST /api/org/exercises/{id}/reset`. */
+export interface ResetExerciseResult {
+  readonly exercise: OrgExercise
+  readonly removed: ExerciseResetSummary
+}
+
 /** The `POST /api/org/exercises/{id}/duplicate` success body. */
 export interface DuplicateExerciseResult {
   readonly exercise: OrgExercise

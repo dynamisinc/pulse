@@ -2,7 +2,6 @@ namespace Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -38,7 +37,7 @@ public sealed record ExerciseCopySummary(
 /// it here. <see cref="CopiedTypes"/> and <see cref="LeftBehindTypes"/> name every exercise table; a test fails when a new
 /// table is in neither.
 /// </remarks>
-internal sealed partial class ExerciseCopier
+internal sealed class ExerciseCopier
 {
     /// <summary>The tables a copy reads.</summary>
     internal static readonly IReadOnlySet<Type> CopiedTypes = new HashSet<Type>
@@ -60,9 +59,6 @@ internal sealed partial class ExerciseCopier
         typeof(TelemetryEvent), typeof(OrgAuditEvent),
     };
 
-    /// <summary>Added to a run-sheet item whose reply target was not copied.</summary>
-    internal const string LostReplyNote = "Copied: this answered a post from the earlier run. It is now a new post.";
-
     private readonly PulseDbContext _db;
     private readonly IMediaStore? _store;
     private readonly IMediaBlobReader? _reader;
@@ -72,6 +68,7 @@ internal sealed partial class ExerciseCopier
     private readonly Dictionary<Guid, Guid> _ids = [];
     private readonly List<string> _savedBlobs = [];
     private int _filesMissing;
+    private DateTimeOffset? _runStart;
 
     internal ExerciseCopier(
         PulseDbContext db, IMediaStore? store, IMediaBlobReader? reader, Exercise source, Exercise target, DateTimeOffset now)
@@ -89,6 +86,7 @@ internal sealed partial class ExerciseCopier
     /// <returns>What was copied.</returns>
     internal async Task<ExerciseCopySummary> CopyAsync(CancellationToken cancellationToken)
     {
+        _runStart = await ExerciseRunStart.ReadAsync(_db, _source, cancellationToken);
         var personas = await ReadPersonasAsync(cancellationToken);
         Assign(personas, persona => persona.Id);
 
@@ -114,16 +112,16 @@ internal sealed partial class ExerciseCopier
         var named = new HashSet<Guid>();
         foreach (var persona in personas)
         {
-            Name(named, persona.AvatarMediaId, persona.BannerMediaId);
+            MediaMentions.Add(named, persona.AvatarMediaId, persona.BannerMediaId);
         }
 
-        postMedia.ForEach(row => Name(named, row.MediaAssetId, row.PosterMediaAssetId));
-        storyMedia.ForEach(row => Name(named, row.MediaAssetId));
-        outlets.ForEach(row => NameIn(named, row.LogoMediaId, row.SkinOverridesJson));
-        portal.ForEach(row => NameIn(named, row.LogoMediaId, row.SkinOverridesJson, row.ModulesJson));
-        resources.ForEach(row => NameIn(named, row.MediaAssetId, row.BodyHtml));
-        stories.ForEach(row => NameIn(named, row.HeroMediaId, row.PayloadJson, row.BodyHtml, row.PublishOptionsJson));
-        itemPosts.ForEach(row => NameIn(named, null, [.. row.Media.Select(media => media.MediaId)]));
+        postMedia.ForEach(row => MediaMentions.Add(named, row.MediaAssetId, row.PosterMediaAssetId));
+        storyMedia.ForEach(row => MediaMentions.Add(named, row.MediaAssetId));
+        outlets.ForEach(row => MediaMentions.AddFrom(named, row.LogoMediaId, row.SkinOverridesJson));
+        portal.ForEach(row => MediaMentions.AddFrom(named, row.LogoMediaId, row.SkinOverridesJson, row.ModulesJson));
+        resources.ForEach(row => MediaMentions.AddFrom(named, row.MediaAssetId, row.BodyHtml));
+        stories.ForEach(row => MediaMentions.AddFrom(named, row.HeroMediaId, row.PayloadJson, row.BodyHtml, row.PublishOptionsJson));
+        itemPosts.ForEach(row => MediaMentions.AddFrom(named, null, [.. row.Media.Select(media => media.MediaId)]));
         await CopyFilesAsync(named, cancellationToken);
 
         AddPersonas(personas);
@@ -151,7 +149,7 @@ internal sealed partial class ExerciseCopier
     /// <returns>The text with the copy's own ids.</returns>
     private string? Remap(string? text) => text is null
         ? null
-        : GuidRegex().Replace(text, match => _ids.TryGetValue(Guid.Parse(match.Value), out var id) ? id.ToString() : match.Value);
+        : MediaMentions.GuidRegex().Replace(text, match => _ids.TryGetValue(Guid.Parse(match.Value), out var id) ? id.ToString() : match.Value);
 
     private Guid? Remap(Guid? id) => id is { } value && _ids.TryGetValue(value, out var copy) ? copy : null;
 
@@ -163,14 +161,6 @@ internal sealed partial class ExerciseCopier
         {
             _ids[id(row)] = Guid.NewGuid();
         }
-    }
-
-    private static void Name(HashSet<Guid> named, params Guid?[] ids) => named.UnionWith(ids.OfType<Guid>());
-
-    private static void NameIn(HashSet<Guid> named, Guid? id, params string?[] texts)
-    {
-        Name(named, id);
-        named.UnionWith(texts.OfType<string>().SelectMany(text => GuidRegex().Matches(text)).Select(match => Guid.Parse(match.Value)));
     }
 
     // org-scope-exempt(TenantChecked): the source was resolved inside the caller's own organization, and at org scope there
@@ -239,33 +229,15 @@ internal sealed partial class ExerciseCopier
     private async Task<List<ContentItem>> ReadStoriesAsync(List<InjectItem> items, CancellationToken cancellationToken)
     {
         var onRunSheet = items.Select(item => item.ContentItemId).OfType<Guid>().ToHashSet();
-        return (await Rows<ContentItem>().Where(story => story.DeletedAt == null).ToListAsync(cancellationToken))
+        var stories = (await Rows<ContentItem>().Where(story => story.DeletedAt == null).ToListAsync(cancellationToken))
             .Where(story => IsCopied(story.OutletId))
             .Where(story => onRunSheet.Contains(story.Id)
-                || (IsPrepared(story.CreatedWallClock)
+                || (ExerciseRunStart.IsBefore(_runStart, story.CreatedWallClock)
                     && story.Origin == ChannelVocabulary.OriginController
                     && story.Status != ChannelVocabulary.StatusRetracted))
-            .Select(story => AsPrepared(story, onRunSheet.Contains(story.Id)))
             .ToList();
-    }
-
-    private bool IsPrepared(DateTimeOffset wallClock) => _source.FirstLiveAt is not { } live || wallClock < live;
-
-    private ContentItem AsPrepared(ContentItem story, bool onRunSheet)
-    {
-        // Published before the start is opening content, and stays on the page. Anything else goes back to waiting.
-        if (!onRunSheet && story.PublishedWallClock is { } published && IsPrepared(published)
-            && story.Status == ChannelVocabulary.StatusPublished)
-        {
-            return story;
-        }
-
-        story.Status = !onRunSheet && story.ScheduledScenarioTime is not null
-            ? ChannelVocabulary.StatusScheduled
-            : ChannelVocabulary.StatusDraft;
-        story.PublishedScenarioTime = null;
-        story.PublishedWallClock = null;
-        return story;
+        stories.ForEach(story => PreparedStories.Restore(story, onRunSheet.Contains(story.Id), _runStart));
+        return stories;
     }
 
     private async Task CopyFilesAsync(HashSet<Guid> named, CancellationToken cancellationToken)
@@ -403,14 +375,6 @@ internal sealed partial class ExerciseCopier
             story.PublishOptionsJson = Remap(story.PublishOptionsJson);
             story.CreatedWallClock = _now;
             story.PublishedWallClock = story.PublishedWallClock is null ? null : _now;
-
-            // Its revisions, alert and publishing inject belong to the earlier run.
-            story.InjectId = null;
-            story.AlertId = null;
-            story.RetractedScenarioTime = null;
-            story.UpdatedScenarioTime = null;
-            story.LastError = null;
-            story.RevisionCount = 0;
             story.Version = 1;
             _db.ContentItems.Add(story);
         }
@@ -458,7 +422,7 @@ internal sealed partial class ExerciseCopier
                     || post.ReplyToInjectPostId is { } scripted && !IsCopied(scripted))
                 {
                     repliesToFix++;
-                    item.Notes = WithNote(item.Notes);
+                    item.Notes = RunSheetRestart.WithNote(item.Notes, RunSheetRestart.LostReplyNote);
                 }
 
                 post.Id = _ids[post.Id];
@@ -471,16 +435,7 @@ internal sealed partial class ExerciseCopier
                     .Where(media => Guid.TryParse(media.MediaId, out var id) && IsCopied(id))
                     .Select(media => new InjectMediaRef { MediaId = Remap(media.MediaId)!, Alt = media.Alt })
                     .ToList();
-                post.Status = InjectPostStatuses.Pending;
-                post.ClaimedAt = null;
-                post.ClaimEventId = null;
-                post.ClaimAction = null;
-                post.ClaimActorId = null;
-                post.FiredPostId = null;
-                post.FiredScenarioTime = null;
-                post.FiredWallClock = null;
-                post.FiredByHumanId = null;
-                post.Error = null;
+                RunSheetRestart.ToPending(post);
                 _db.InjectItemPosts.Add(post);
             }
 
@@ -488,33 +443,13 @@ internal sealed partial class ExerciseCopier
             item.ExerciseId = _target.Id;
             item.ContentItemId = Remap(item.ContentItemId);
             item.AssigneeId = item.AssigneeId is { } assignee && team.Contains(assignee) ? assignee : null;
-            item.Status = InjectStatuses.Pending;
+            RunSheetRestart.ToPending(item, _now);
             item.Version = 1;
             item.CreatedAt = _now;
-            item.UpdatedAt = _now;
-            item.FiredByHumanId = null;
-            item.FiredScenarioTime = null;
-            item.DriverHumanId = null;
-            item.ReleasedAt = null;
-            item.ShiftSeconds = 0;
-            item.LastPublishedAt = null;
-            item.Error = null;
             _db.InjectItems.Add(item);
         }
 
         return repliesToFix;
-    }
-
-    private static string WithNote(string? notes)
-    {
-        if (notes is null || notes.Contains(LostReplyNote, StringComparison.Ordinal))
-        {
-            return notes ?? LostReplyNote;
-        }
-
-        // Never cut what the planner wrote: a full note keeps its text, and the summary still counts the reply.
-        var combined = $"{notes} {LostReplyNote}";
-        return combined.Length <= InjectItemValidator.MaxNotesLength ? combined : notes;
     }
 
     private async Task AddRestAsync(CancellationToken cancellationToken)
@@ -575,8 +510,4 @@ internal sealed partial class ExerciseCopier
             _db.Enrollments.Add(enrollment);
         }
     }
-
-    [GeneratedRegex(
-        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", RegexOptions.CultureInvariant)]
-    private static partial Regex GuidRegex();
 }

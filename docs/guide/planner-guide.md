@@ -152,7 +152,7 @@ list, labelled **Archived**, below the others, and an organization administrator
 
 1. Make sure the exercise is **Completed**, which means a controller has selected **End exercise**.
    For any other state, the **Archive** button is unavailable and the row reads "End the exercise
-   first".
+   first". An exercise that ran and was reset can be archived from **Build** too.
 2. In the exercise's row, select **Archive**.
 3. In **Archive the exercise?**, select **Archive**.
 
@@ -178,6 +178,31 @@ Pulse refuses in two cases, and says so in the dialog:
 
 **Delete or archive?** Delete is for an exercise that never ran. Archive is for one that did: it stays in the list,
 and its report and exports are kept.
+
+### Resetting an exercise
+
+Reset an exercise to run it again with the same participants and sign-ins, for example after a rehearsal. The
+exercise goes back to **Build** and everything from its run is removed. **It cannot be undone.** To keep a run,
+[duplicate the exercise](#duplicating-an-exercise) instead and run the copy.
+
+1. If the exercise has run, export its posts and ask a controller to print the exercise report. A reset removes both.
+2. In the exercise's row, select **Reset**. The button is there while the exercise is **Staged** or **Completed**, for
+   an organization administrator or a planner of that exercise.
+3. In **Reset the exercise?**, read what will be removed, type the exercise's name exactly as shown, and select
+   **Reset**.
+4. Check the exercise's start time, then stage it again.
+
+| Kept | Removed |
+|------|---------|
+| Participants, their sign-ins and links, the group link and the view-only code | Posts, replies, reactions, follows and direct messages from the run |
+| The staff team, settings, branding and the Cadence connection | Stories written during the run, corrections and alerts |
+| Personas, opening posts and staff media | Pictures participants uploaded, unless something kept still shows them |
+| The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
+
+Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
+down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story
+published while the exercise was staged goes back to a draft if the exercise never started. A safety stop on the AI stays on. An exercise that has been live before can be archived
+afterwards, but not deleted.
 
 ### Duplicating an exercise
 
@@ -1306,7 +1331,8 @@ Work through this list the day before the exercise and again on the morning.
    of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
-5. **To run it again,** duplicate it. See [Duplicating an exercise](#duplicating-an-exercise).
+5. **To run it again,** duplicate it, which keeps this run, or reset it, which removes it. See
+   [Duplicating an exercise](#duplicating-an-exercise) and [Resetting an exercise](#resetting-an-exercise).
 
 The post export and the report do not yet leave out practice exercises. If this was a rehearsal, label
 and file its downloads separately. See [Practice mode](#practice-mode).
