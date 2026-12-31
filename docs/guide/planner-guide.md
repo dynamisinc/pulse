@@ -281,7 +281,8 @@ says it is invalid. Another org admin must make a new one.
 > **Adding another org admin:** invite them first and select **Make admin** after they have set their
 > password. Until they have, Pulse refuses **Make admin** with "This person has not set a password yet"
 > and changes nothing, so their invite link keeps working. Once they have opened the link and chosen a
-> password, select **Make admin** again.
+> password, select **Make admin** again. Where staff can sign in with a work account, signing in that way once is
+> enough, and they need no password.
 
 ### Inviting someone already in the directory
 

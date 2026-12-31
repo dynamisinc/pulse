@@ -144,7 +144,9 @@ export function errorMessage(status: number | undefined, code: string | undefine
       case 'person-has-no-email':
         return RESET_NO_EMAIL_ON_FILE
       case 'person-has-no-password':
-        return 'This person has not set a password yet. Ask them to open their invite link and choose a password, then make them an admin.'
+        return 'This person has not set a password yet. '
+          + 'Ask them to open their invite link and choose one, or to sign in once with their work '
+          + 'account where that is offered. Then make them an admin.'
       default:
         return 'The change conflicts with the current state. The list has been refreshed; try again.'
     }

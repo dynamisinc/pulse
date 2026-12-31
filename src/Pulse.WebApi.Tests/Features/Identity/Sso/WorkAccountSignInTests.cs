@@ -358,6 +358,21 @@ public sealed class WorkAccountSignInTests : IAsyncDisposable
         (await RedeemAsync(ticket)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [RequiresDockerFact]
+    public async Task SomeoneWithNoPassword_CanBeMadeAnAdministrator_OnceTheyHaveSignedIn()
+    {
+        var (admin, person) = await AdminAndPersonAsync();
+        await ChangeAsync(person, row => row.PasswordHash = null);
+        async Task<HttpStatusCode> GrantAsync() =>
+            (await admin.PatchAsJsonAsync($"/api/org/people/{person}", new { isOrgAdmin = true })).StatusCode;
+
+        (await GrantAsync()).Should().Be(HttpStatusCode.Conflict);
+        await SignInAsync(FakeIdentityProvider.Member(_email, _personId));
+        (await GrantAsync()).Should().Be(HttpStatusCode.OK);
+        (await SignInAsync(FakeIdentityProvider.Member(_email, _personId)))
+            .GetProperty("session").GetProperty("scope").GetString().Should().Be("org");
+    }
+
     [RequiresDockerTheory]
     [InlineData("error=access_denied&error_description=AADSTS65004", "error=needs-approval")]
     [InlineData("admin_consent=True&error=access_denied", "error=needs-approval")]
