@@ -730,6 +730,8 @@ Describe 'Invoke-DemoReset.ps1' {
 
         It 'no NEXT line when the run stops, or under -WhatIf (nothing was archived)' {
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match 'WHATIF DONE'
             $run.Text | Should -Not -Match 'NEXT: Portal'
             $global:ResetFake.Codes['Seed-DemoNews.ps1'] = 1
             $run = Invoke-Reset

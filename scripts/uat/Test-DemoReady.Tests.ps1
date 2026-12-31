@@ -913,6 +913,13 @@ Describe 'Test-DemoReady.ps1' {
                 (Get-Result $run 17 'Starter stories').status | Should -Be 'PASS'
             }
 
+            It 'without -SkipNews, News off does not skip it: check 13 fails and check 17 still runs' {
+                ($global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels | Where-Object { $_.id -eq 'news' }).enabled = $false
+                $run = Invoke-Ready
+                (Get-Result $run 13 'Channels').detail | Should -Match 'OFF: news'
+                (Get-Result $run 17 'Starter stories').status | Should -Be 'PASS'
+            }
+
             It '-SkipNews with no channel on: News is off, so a SKIP' {
                 foreach ($channel in $global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels) { $channel.enabled = $false }
                 $run = Invoke-Ready -Extra @{ SkipNews = $true }

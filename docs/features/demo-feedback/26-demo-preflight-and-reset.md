@@ -122,7 +122,7 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests at first, 190 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 191 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
@@ -148,7 +148,7 @@ Portal on (2026-12-31): step 1e turns Portal on from the old demo set (Social, N
 (with and without `-SkipNews`; none on a stopped run or under `-WhatIf`). In `Test-DemoReady.Tests.ps1`: check 13 Portal
 off is a FAIL (also with `-SkipNews`), its PASS names the four, and its list matches the reset's `$DemoChannels`
 (parsed); check 17 with `-SkipNews` runs when News is on (PASS, and the draft WARN), is a SKIP when News is off or no
-channel is on, and runs when the channels cannot be read (403, 500).
+channel is on, and runs when the channels cannot be read (403, 500); without `-SkipNews` it runs even with News off.
 
 Gate-1 folds: M-1 a failure after step 1 sets pause tier `engine` (best effort) and prints the tier in red, or "pause
 the engine from the console"; none after a step 1 failure or under `-WhatIf`. M-2 step 1 polls `/health` then
