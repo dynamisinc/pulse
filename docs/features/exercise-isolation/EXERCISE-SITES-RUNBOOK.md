@@ -1,6 +1,6 @@
 # Runbook: a web address for every exercise, by itself
 
-**Issue:** #679. **Status:** built and switched off everywhere. Tried on a private setup (last section), **not yet on Azure**.
+**Issue:** #679. **Status:** being switched on for UAT, off in production. Tried on a private setup (last section), **not yet on Azure**.
 **Why this design:** [`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md)
 
 When this is on, an exercise named "Harbor Flood 2027" opens at `https://harbor-flood-2027.<domain>` the moment it is
@@ -43,8 +43,8 @@ For production, write `production <subscription id>` in place of `uat`.
 |---|---|---|
 | 1 | Make sure the environment meets the two conditions below | |
 | 2 | Set `exerciseSitesStage = 'prepare'` by pull request, then run **Deploy Infrastructure** | Green |
-| 3 | `bash setup.sh uat prepare` | It prints the DNS records |
-| 4 | Add those records at GoDaddy, and run **Deploy Frontend** | Its last step, "Check that the exercise addresses have this build", ran and is green |
+| 3 | `bash setup.sh uat prepare`. If the shared site's address is stored on no exercise, it first gives one SQL statement to run, and stops | It prints the DNS records |
+| 4 | Add those records at GoDaddy. Step 3 starts **Deploy Frontend** for UAT; for production, run it | Its last step, "Check that the exercise addresses have this build", ran and is green |
 | 5 | `bash setup.sh uat certificate` | The workflow it starts is green and says a new certificate is stored |
 | 6 | Set `exerciseSitesStage = 'serve'`, then run **Deploy Infrastructure** | `https://certificate-check.<domain>` opens with a valid certificate and says "Session unavailable" |
 | 7 | `bash setup.sh uat finish` | |
@@ -54,9 +54,7 @@ For production, write `production <subscription id>` in place of `uat`.
 
 **Conditions for step 1**
 
-- `appOwnsCors = true`, and the GitHub environment has `VITE_SEND_SITE_ADDRESS` = `true`. Production has both. **UAT has
-  not got the first**: do steps 2 and 4 to 6 of [`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](SECOND-EXERCISE-ADDRESS-RUNBOOK.md)
-  first, or the shared UAT site finds no exercise.
+- `appOwnsCors = true`. Both environments have it. The API keeps allowing its own site when this goes on.
 - The server and site builds include #679.
 
 **SQL check for step 8.** A bare name and a full name that would become the same address take each other offline:

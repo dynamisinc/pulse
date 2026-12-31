@@ -91,6 +91,15 @@ case "$MODE" in
     printf '\nEverything is in place.\n' ;;
 
   prepare)
+    # Once the site sends its address, an address stored on no exercise finds none, and that would be the shared site itself.
+    context() { curl -s -m 90 "$@" "https://$API.azurewebsites.net/api/exercise-context"; }
+    if [ "$(context -o /dev/null -w '%{http_code}' -H "X-Pulse-Site: $DOMAIN")" != 200 ]; then
+      shared=$(context | jq -r '.exerciseId // empty')
+      [[ "$shared" =~ ^[0-9a-f-]{36}$ ]] || stop "$API does not say which exercise https://$DOMAIN shows. Nothing was changed."
+      printf '\nFirst, https://%s must be stored on the exercise it shows. In the Azure portal, open the database sqldb-pulse-%s, then\nQuery editor, sign in with your work account, and run this. It must say 1 row affected:\n\n' "$DOMAIN" "$SHORT"
+      printf "  UPDATE Exercises SET BrandedDomain = '%s'\n  WHERE Id = '%s' AND BrandedDomain IS NULL\n    AND NOT EXISTS (SELECT 1 FROM Exercises WHERE Hostname = '%s' OR BrandedDomain = '%s');\n" "$DOMAIN" "$shared" "$DOMAIN" "$DOMAIN"
+      stop 'Run this script again after that. Nothing was changed.'
+    fi
     # App Service reads the vault as this Microsoft account. It is the same application everywhere, with its own id in each directory.
     reader=$(az ad sp show --id abfa0a7c-a6b6-4736-8310-5855508787cd --query id -o tsv 2>/dev/null)
     [ -n "$reader" ] || stop "Could not find the account 'Microsoft Azure App Service' in $TENANT."
@@ -114,7 +123,13 @@ case "$MODE" in
     put AZURE_SUBSCRIPTION_ID "$SUB"
     echo "  GitHub environment $RENEWAL: ready for the renewal job"
     gh variable set EXERCISE_SITES --body on --repo "$REPO" --env "$ENVIRONMENT" >/dev/null || stop 'Could not tell Deploy Frontend about the new site app.'
-    echo '  Deploy Frontend will publish the site there too. Run it once now.'
+    gh variable set VITE_SEND_SITE_ADDRESS --body true --repo "$REPO" --env "$ENVIRONMENT" >/dev/null || stop 'Could not let the site tell the API its address.'
+    # Production's run waits for an approval, so it is left to the person.
+    if [ "$ENVIRONMENT" = uat ] && gh workflow run deploy-frontend.yml --repo "$REPO" --ref main -f environment=uat >/dev/null; then
+      echo '  Deploy Frontend is running. It now publishes the site there too'
+    else
+      echo '  Deploy Frontend will publish the site there too. Run it once now.'
+    fi
     show_records
     printf '\nThen run this again with  certificate  at the end.\n' ;;
 

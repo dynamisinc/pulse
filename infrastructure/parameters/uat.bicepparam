@@ -193,8 +193,9 @@ param alertOwnerEmail = readEnvironmentVariable('PULSE_ALERT_OWNER_EMAIL', '')
 // Changing this restarts the API: deploy it at a quiet time.
 param groupLinkEnabled = true
 
-// #679: an address for every exercise, <name>.pulse-uat.cobrasoftware.com. Off until the hosting choice is made. The stages, in
+// #679: an address for every exercise, <name>.pulse-uat.cobrasoftware.com. Approved 31 Dec 2026. The stages, in
 // order, are off, prepare, serve and live; each has steps to do first: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
-// Any stage but off also needs appOwnsCors = true.
+// Any stage but off also needs appOwnsCors = true: the API, not App Service, then says which sites may call it (#322).
+param appOwnsCors = true
 param exerciseBaseDomain = 'pulse-uat.cobrasoftware.com'
-param exerciseSitesStage = 'off'
+param exerciseSitesStage = 'prepare'
