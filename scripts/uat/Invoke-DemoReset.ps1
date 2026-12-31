@@ -37,7 +37,7 @@
                logs/personas-before-<timestamp>.json (git-ignored). It stops if one of them has a handle the
                demo pack also uses, because the seeds would overwrite its profile;
            1d. looks for scheduled items a second time, for one scheduled meanwhile;
-           1e. sets the channels to exactly Social, News and Weather (Portal and Press off). Already right:
+           1e. sets the channels to exactly Social, News, Weather and Portal (Press off). Already right:
                nothing is written and no planner signs in. Otherwise the change needs a PLANNER
                (-PlannerUsername): PUT /api/staff/exercise-settings replaces the whole settings block, so every
                other setting is sent back exactly as read, and both are checked afterwards.
@@ -51,7 +51,7 @@
          sheet without the msel items (DF-16), and pause tier engine (DF-38).
       5. Seed-DemoNews.ps1: the news outlets and the opening articles from docs/demo/pack/news-pack.json. It
          runs after step 3 (which archives the old articles) and after step 4, so the articles are stamped
-         after the opening feed. Step 1e turned the news channel on.
+         after the opening feed. Step 1e turned the news channel on, and Portal, whose Top Stories show the news.
          5b. Reads the customer personas again and compares them with 1c: the run stops, naming each persona and
          the values before and after, if one was changed, archived, unbound or removed. It also runs when a step
          from 2 to 5 fails.
@@ -61,7 +61,14 @@
 
     -SkipNews leaves news out, for a demo that does not use the channel: step 1e leaves the News channel as it is,
     step 3 gets -KeepNews, step 5 is not run, and step 6 gets -SkipNews. Scheduled news items are still
-    unscheduled.
+    unscheduled. Portal is still turned on. Its Top Stories are news articles and show only while News is on, so
+    with -SkipNews and News on, Portal shows the news as it was, starter stories included: any starter story that
+    was scheduled is a draft now (step 1), and a draft never publishes. Check 17 then reports them.
+
+    PORTAL'S STARTER STORIES. Step 3 archives them with the rest of the news, so after a reset Portal's Top Stories
+    hold only step 5's articles. The closing lines say so: before go-live, a controller or planner chooses Add
+    starter stories in Portal set-up, then runs Test-DemoReady.ps1 again with the same -ApiHost (check 17 warns
+    until then).
 
     ONE EXERCISE. Everything acts on the exercise bound to -ApiHost: each script resolves it from that host, and a
     staff session reaches no other. For a second demo exercise, pass its own -ApiHost. Add -ExerciseId to be sure:
@@ -132,7 +139,7 @@
 
 .PARAMETER SkipNews
     Leave the news channel out of the reset: Clear-DemoContent.ps1 -KeepNews, no Seed-DemoNews.ps1, and
-    Test-DemoReady.ps1 -SkipNews.
+    Test-DemoReady.ps1 -SkipNews. Step 1e still turns Portal on (and leaves News as it is).
 
 .PARAMETER RestartTimeoutMinutes
     The fallback's longest wait for the new process (step 1c). Default 15.
@@ -608,7 +615,8 @@ function Invoke-RuntimeReset {
 # The exercise's set-up (#945): customer personas, scheduled items, channels
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-$DemoChannels = 'social', 'news', 'weather'
+# Test-DemoReady.ps1's check 13 expects the same ($script:DemoChannels there). Press stays off.
+$DemoChannels = 'social', 'news', 'weather', 'portal'
 
 function Get-CustomerPersonas {
     <#
@@ -756,7 +764,7 @@ function Get-SettingText {
 function Set-DemoChannels {
     <#
     .SYNOPSIS
-        Step 1e: exactly Social, News and Weather on. The PUT is planner only and a FULL REPLACE, so the planner's own
+        Step 1e: exactly Social, News, Weather and Portal on. The PUT is planner only and a FULL REPLACE, so the planner's own
         read of the settings is sent back whole, with only the channels changed. Returns @{ Ok; Detail }.
     #>
     param([string] $BaseUrl, [string] $Token, [string] $PlannerUsername, [switch] $SkipNews, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
@@ -848,6 +856,16 @@ function Test-CustomerPersonasKept {
     }
     catch { return [pscustomobject]@{ Ok = $false; Detail = "could not compare them: $($_.Exception.Message.TrimEnd(".")). Check them in the console against $SnapshotPath BEFORE you run the reset again" } }
     finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
+}
+
+function Write-StarterStoriesNext {
+    <# After a reset that passed: what Portal's starter stories need before go-live (Test-DemoReady.ps1 check 17). #>
+    param([switch] $SkipNews)
+    if ($SkipNews) {
+        Write-Host 'NEXT: Portal is on. -SkipNews left the news as it was, Portal''s starter stories included, except that step 1 put any scheduled one back to draft, and a draft never publishes. Portal shows them only while News is on; check 17 above reports them then. For a fresh set, run the reset without -SkipNews, then a controller or planner chooses Add starter stories in Portal set-up.' -ForegroundColor Yellow
+        return
+    }
+    Write-Host 'NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news, so its Top Stories show only the demo''s news articles. Before go-live, a controller or planner opens Portal set-up and chooses Add starter stories (the first few publish, the rest are scheduled an hour apart from the clock then). Then run Test-DemoReady.ps1 again, with this run''s -ApiHost (and -AllowLiveProvider if you used it): check 17 warns until they are added.' -ForegroundColor Yellow
 }
 
 function Get-DemoResetPlan {
@@ -945,7 +963,7 @@ function Invoke-DemoReset {
 
         Write-Host "`nPlan:" -ForegroundColor Cyan
         Write-Host '  1. Runtime reset: POST /api/steering/runtime-state/reset (story 18); on 404, Reset-DemoState.ps1 -Restart, then poll until the new process serves; then white noise off and settled'
-        Write-Host "     First: unschedule every scheduled item. Then: note the customer personas; channels exactly Social, News, Weather (as $PlannerUsername, only if they are not)"
+        Write-Host "     First: unschedule every scheduled item. Then: note the customer personas; channels exactly Social, News, Weather, Portal (as $PlannerUsername, only if they are not)"
         foreach ($step in $plan) {
             $note = if ($step.Run) { '' } else { '   (not run with -WhatIf)' }
             Write-Host "  $($step.Number). $($step.Name): $($step.Script) $(Format-StepArguments $step.Arguments)$note"
@@ -978,7 +996,7 @@ function Invoke-DemoReset {
             Write-Host '    WhatIf: would POST /api/steering/runtime-state/reset as a staff controller (nothing sent).'
             Write-Host '    WhatIf: would then PUT /api/staff/noise { level: off } and wait until postedCount is still for 10 s.'
             Write-Host '    WhatIf: would then read the customer personas (staff-made) and their accounts, to compare after step 5.'
-            Write-Host "    WhatIf: would then set the channels to exactly Social, News and Weather$(if ($SkipNews) { ' (News left as it is: -SkipNews)' }), as $PlannerUsername, if they are not already."
+            Write-Host "    WhatIf: would then set the channels to exactly Social, News, Weather and Portal$(if ($SkipNews) { ' (News left as it is: -SkipNews)' }), as $PlannerUsername, if they are not already."
             Write-Host '    To see the personas and channels as they are now, run Test-DemoReady.ps1 (read-only) yourself; this preview does not.'
         }
         else {
@@ -1035,7 +1053,10 @@ function Invoke-DemoReset {
         Write-Host ''
         if ($failures.Count -eq 0) {
             if ($WhatIf) { Write-Host 'WHATIF DONE — every preview ran; nothing was written. Run again without -WhatIf to reset.' -ForegroundColor Green }
-            else { Write-Host "DEMO RESET DONE — every step passed, and Test-DemoReady says READY ($readyJson)." -ForegroundColor Green }
+            else {
+                Write-Host "DEMO RESET DONE — every step passed, and Test-DemoReady says READY ($readyJson)." -ForegroundColor Green
+                Write-StarterStoriesNext -SkipNews:$SkipNews
+            }
             $exitCode = 0
         }
         elseif ($WhatIf) {

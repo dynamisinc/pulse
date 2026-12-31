@@ -57,14 +57,19 @@ It is safe to run twice in a row.
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
 6. `Test-DemoReady.ps1` (its check 12 is the news, 13 the channels, 15 the scheduled items, 16 the customer
-   personas, and its Auto-confirm line passes on step 2's word; see below).
+   personas, 17 Portal's starter stories, and its Auto-confirm line passes on step 2's word; see below).
 
-`-SkipNews` leaves news out: step 1e leaves the News channel as it is, step 3 gets `-KeepNews`, step 5 is not run,
-step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
+When every step passes, the closing **NEXT** line says what Portal's starter stories need: step 3 archived them,
+so a controller or planner adds them again in Portal set-up (**Add starter stories**) before go-live (see
+[the set-up](#the-exercises-set-up-945)).
+
+`-SkipNews` leaves news out: step 1e leaves the News channel as it is (and still turns Portal on), step 3 gets
+`-KeepNews`, step 5 is not run, step 6 gets `-SkipNews` (so check 12 is skipped, and check 17 too when News is off:
+Portal's Top Stories are news articles and show only while News is on).
 
 ### The exercise's set-up (#945)
 
-- **Channels (1e, check 13):** exactly Social, News and Weather; Portal and Press off. If they are right already,
+- **Channels (1e, check 13):** exactly Social, News, Weather and Portal; Press off. If they are right already,
   nothing is written. If not, the change needs a **planner** of the exercise: `-PlannerUsername` (default
   `planner1`), whose secret comes from `PULSE_PLANNER_SECRET` or, through your `az login`, the App Setting. The API
   replaces every exercise setting at once, so the script sends all of them back as it read them and then checks them.
@@ -77,19 +82,20 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   changes nothing: it waits for the API and its database as step 1 does, signs in as the controller, reads the list
   once and signs out, so it needs the same staff secret as the reset. The demo seeds schedule nothing, so check 15
   fails on any scheduled item except a Portal starter story, which is scheduled on purpose.
-- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Seed starter
+- **Portal starter stories (1 and 3, check 17): seed them again after each reset.** Portal set-up (**Add starter
   stories**, `POST /api/portal/filler/seed`) adds news articles marked `pulse-filler-v1`: the first few published, the
   rest scheduled an hour apart from the clock at that time. A reset takes them away with the rest of the rehearsal:
   step 1 puts the scheduled ones back to draft and step 3 archives every news article. The seed counts an archived
   starter story as already seeded, so step 3 also **frees** every archived one of the exercise (its source becomes
-  `pulse-filler-v1@<archive time>`); the next **Seed starter stories** then adds a fresh set, timed from the clock
+  `pulse-filler-v1@<archive time>`); the next **Add starter stories** then adds a fresh set, timed from the clock
   then. `Clear-DemoContent.ps1 -WhatIf` lists them. Checked on a local database: seed, reset, seed, reset, seed, 14
   created each time. So after the last reset before the demo, run Portal set-up's seed once more; check 17 counts
   them (published, scheduled and the next one's scenario time, draft, retracted if any), with a WARN when there are
-  none, when none is published or scheduled, or when one is a draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them: seed,
-  then run `Test-DemoReady.ps1` again. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
+  none, when none is published or scheduled, or when one is a draft. **In the reset's own step 6 check 17 is always a WARN (none)**, because step 3 has just archived them.
+  Portal is on after a reset, so until then its Top Stories show only the news pack's articles. The reset's closing
+  **NEXT** line says so: seed, then run `Test-DemoReady.ps1` again. With `-SkipNews` step 3 keeps news, and step 1's unscheduled ones stay drafts (the seed does not schedule
   an item again once it was changed, and deleting one in the console archives it without freeing it): reset without
-  `-SkipNews`, then seed. The clear's
+  `-SkipNews`, then seed. With `-SkipNews`, check 17 runs only when News is on, because Portal shows them only then. The clear's
   undo puts a restored starter story's source back. If a newer set holds the same stories by then (live, or deleted in
   the console), the whole restore is refused, whatever the live-news guard would say, and changes nothing: restore with
   `-KeepNews`, or clear first and then restore.
@@ -185,7 +191,7 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 11. Exercise lifecycle — expected live; got live
   [PASS] 11. End locked — expected End turned off; it is
   ... (12: the news, see below)
-  [PASS] 13. Channels — expected exactly social, news, weather; got social, news, weather
+  [PASS] 13. Channels — expected exactly social, news, weather, portal; got social, portal, news, weather
   [PASS] 14. Weather zones — expected at least one; got 1: Kestrel County
   [PASS] 14. Weather products — expected none left over; got none
   [PASS] 14. Weather alerts — expected no active alert; got none
@@ -218,8 +224,9 @@ What the API cannot show, and how the pre-flight copes (its help has the detail)
   reset the engine loop starts the clock within seconds, so an unstarted clock is read again every 5 s (30 s of
   waiting) before the FAIL. If it stays unstarted, a controller starts it from the console's pause pill: **Freeze
   world** (confirm), then **Pause engine** and **Change**. A Freeze starts an unstarted clock and leaving Freeze runs
-  it; ending on Pause engine keeps check 2's tier. (**Resume** runs it too, but leaves the tier running: pause the
-  engine again.) The server refuses a Freeze unless the exercise is live. On a **staged** exercise the clock does not
+  it; ending on Pause engine keeps check 2's tier. (**Resume** runs the clock too, but it sets the pause tier to
+  running, which check 2 fails, and it may start the AI engine writing again (since #1128 the popover says what
+  Resume does to the engine): choose **Pause engine** afterwards.) The server refuses a Freeze unless the exercise is live. On a **staged** exercise the clock does not
   run until StartEx, which starts it, so there an unstarted clock is a WARN: run the pre-flight again after StartEx.
 
 Tests: `Invoke-Pester scripts/uat/Test-DemoReady.Tests.ps1, scripts/uat/Invoke-DemoReset.Tests.ps1 -Output Detailed`
