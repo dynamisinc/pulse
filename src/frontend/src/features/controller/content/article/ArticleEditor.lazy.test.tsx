@@ -13,8 +13,10 @@ import { ContentEditorBoundary } from '../ContentEditorBoundary'
 import { RELOAD_HINT } from './ArticleEditor'
 import { articleDraft, newsOutlet, renderArticle } from './articleTestKit'
 
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => true,
+  useCanWriteChannelContent: () => true,
   useCanEditContent: () => true,
   useCanStaffPost: () => true,
   useCanStaffPin: () => true,

@@ -33,7 +33,7 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import type { ChannelContentStaffDto } from '@/features/channels/contract'
-import { useCanControl } from '../access'
+import { CHANNEL_CONTENT_WRITERS, useCanWriteChannelContent } from '../access'
 import { PortalChannelOffNotice } from '../portalSetup/PortalChannelOffNotice'
 import { ContentButton } from '../content/ContentButton'
 import { BoardStoryRow } from './BoardStoryRow'
@@ -65,7 +65,7 @@ function hiddenReason(row: BoardRow): string | null {
 }
 
 export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
-  const canControl = useCanControl()
+  const canControl = useCanWriteChannelContent()
   const {
     board, loading, loadFailed, failed, outletsUnknown, truncated, busy, notice, ignored,
     pin, unpin, move,
@@ -133,7 +133,7 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
             sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 12, fontWeight: 700 }}
           >
             <FontAwesomeIcon icon={faEye} aria-hidden="true" />
-            View only. Only a controller can pin or reorder.
+            {`View only. ${CHANNEL_CONTENT_WRITERS}`}
           </Box>
         ) : null}
       </Box>

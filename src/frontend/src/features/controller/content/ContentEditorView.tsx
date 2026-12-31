@@ -538,7 +538,7 @@ export function ContentEditorView({
 
       {engineDraft ? (
         <Box data-testid="engine-draft-banner" sx={{ fontSize: 13, color: 'text.secondary' }}>
-          This draft came from the engine. It publishes only when a controller publishes it.
+          This draft came from the engine. It publishes only when staff publish it.
         </Box>
       ) : null}
 

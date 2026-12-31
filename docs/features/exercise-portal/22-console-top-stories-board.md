@@ -34,6 +34,7 @@ Files: `features/controller/topStoriesBoard/**`. React Query on F07 list/feature
 F07 (`feature`, list), F17. Uses F07's `feature/reorder`. Can run with 17-19, 21.
 
 ## Build notes
+- **Superseded 2026-12-31:** a planner may pin and reorder while the exercise is in build (ADMIN-IDENTITY-MODEL §8.2).
 - **Planner is view-only.** F07's `feature` and `feature/reorder` are controller-only on the server (`EngineCockpitControllerRoleFilter`), so a planner sees the board with no buttons (`useCanControl()`).
 - **Hidden with Portal.** The registry entry is declared only while `isChannelOffered('portal')` (`core/config/offeredFeatures.ts`). Tom turned Portal on for the January training (2026-12-24), so the nav item and route are offered.
 - **Lost-update window (open).** `feature/reorder` has no order version: it answers 409 for a retracted item or a concurrent save, not for a list built from an old view. The board re-reads before a reorder and sends nothing if the pinned order changed, but a change by another controller between that read and the server applying the reorder is lost: a story they pinned in that window is unfeatured, and a story they unpinned in that window is featured again. Nobody is told. **Backend follow-up:** an optional `expectedIds` (or a featured-order version) on `ContentFeatureReorderRequest`, answering 409 on a mismatch.

@@ -25,7 +25,10 @@ import {
 } from './useTopStoriesBoard'
 
 const role = vi.hoisted(() => ({ canControl: true }))
-vi.mock('../access', () => ({ useCanControl: () => role.canControl }))
+vi.mock('../access', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useCanWriteChannelContent: () => role.canControl,
+}))
 vi.mock('./reorderService', async importOriginal => {
   const actual = await importOriginal<typeof import('./reorderService')>()
   return { reorderFeatured: vi.fn(actual.reorderFeatured) }

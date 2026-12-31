@@ -179,7 +179,7 @@ kind, a response for another permalink or a payload that fails its guard is neve
 ## Staff zone admin (story 13, WX-004)
 `staff/zones/`: the controller's panel over story 02's zone API (`GET /weather/zones/staff`, `POST`,
 `PUT /{id}`, `DELETE /{id}?version=`). `ZoneAdminPanel` lists zones in order (name, slug, kind, default
-as icon + text) and, for a controller (`useCanControl`), adds, edits, moves up/down (buttons, never
+as icon + text) and, for a writer (`useCanWriteChannelContent`), adds, edits, moves up/down (buttons, never
 drag), makes default and deletes behind one confirmation; other roles see the list only. There is no
 reorder or default route: both are a PUT carrying `sortOrder` / `isDefault`, and a move rewrites only
 the zones whose order changes. The slug is set when adding and is read-only afterwards (the server
