@@ -51,7 +51,7 @@ It is safe to run twice in a row.
    the channels.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
-3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, weather products and alerts,
+3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles and alerts, weather products and alerts,
    direct messages and evaluator notes archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
@@ -108,7 +108,7 @@ Portal's Top Stories are news articles and show only while News is on).
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
   would fail if fired. The API's sample storm is archived with the rest and **freed** so it can be loaded again
-  ([below](#the-sample-storm-weather-source-15)). Alerts raised by another channel or by hand are not cleared; check 14 names them.
+  ([below](#the-sample-storm-weather-source-15)). Alerts raised by hand or by Press are not cleared; check 14 fails on any alert still active, and names it.
 - **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
   (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
@@ -278,7 +278,7 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 13. Channels — expected exactly social, news, weather, portal; got social, portal, news, weather
   [PASS] 14. Weather zones — expected at least one; got 1: Kestrel County
   [PASS] 14. Weather products — expected none left over; got none (the sample storm's 3 item(s) are loaded on purpose: check 18)
-  [PASS] 14. Weather alerts — expected no active alert; got none (the sample storm's own 1 alert(s) are up on purpose: check 18)
+  [PASS] 14. Active alerts — expected no active alert; got none (the sample storm's own 1 alert(s) are up on purpose: check 18)
   [PASS] 14. Weather posts — expected no post by the weather outlet in the feed; got none (the sample storm's own 1 post(s) are on purpose: check 18)
   [PASS] 15. Scheduled items — expected none on any channel; got none (10 Portal starter stories are scheduled on purpose: check 17; 1 sample storm item(s) scheduled on purpose: check 18)
   [PASS] 16. Customer personas — expected the personas staff made for the customer; got 2: @SampleAgency, @SampleOutlet. ...
@@ -578,8 +578,8 @@ The clear archives **every** news article of the demo exercise created before it
 person, whatever its status: one SQL `UPDATE` on `ContentItems`, scoped to the exercise id and `ChannelId = 'news'`,
 inside the same transaction as the posts, setting `DeletedAt` and bumping `Version` as the staff page's Delete does.
 Nothing is deleted. Outlets, and press and portal content, are never touched (weather is archived by its own statements, above). The restore manifest records
-the count, and `-RestoreManifest` puts back exactly the rows of that run. A second `UPDATE` in the same transaction
-frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
+the count, and `-RestoreManifest` puts back exactly the rows of that run. The news alerts go in the same transaction, and so does an `UPDATE`
+that frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
 including ones archived before this run; the restore puts the source back only on the rows it un-archives.
 
 Good to know:
@@ -597,13 +597,13 @@ Good to know:
   `-RestoreNewsOverLive` to restore them beside the live ones. A restore that refused the news ends with
   **exit code 2** and the line `RESTORE INCOMPLETE`, so it cannot be read as a clean restore; what it did
   restore is committed.
-- **Alerts are not cleared.** An article a person published with "Raise alert" keeps its alert on the alert bar
-  after a clear, as it does after the staff page's Delete. Clear the alert from the console. The seed never
-  raises one.
+- **News alerts are cleared too.** The alert of an article a person published with "Raise alert" is archived with
+  the news, and the undo brings it back. A page that is already open keeps showing it until it is refreshed. The
+  seed never raises one.
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
-  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, starter stories)
+  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, alerts, starter stories)
   and shows them.
 
 ### 4. Check

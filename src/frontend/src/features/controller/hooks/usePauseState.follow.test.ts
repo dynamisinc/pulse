@@ -11,6 +11,7 @@ import { resetClientSession } from '@/core/auth/endSession'
 import { resetExerciseClock, serverExerciseClock, setExerciseClock } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
+import { setMode as setEngineMode } from '../engine/services/liveEngineControlActions'
 import { useControllerIdentity } from '../identity/controllerIdentity'
 import {
   fetchPauseTier,
@@ -22,6 +23,10 @@ import { resetPauseStateForTest, usePauseState } from './usePauseState'
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
 vi.mock('@/core/exerciseContext', () => ({ useExerciseContext: vi.fn() }))
 vi.mock('../identity/controllerIdentity', () => ({ useControllerIdentity: vi.fn() }))
+vi.mock('../engine/services/liveEngineControlActions', async importOriginal => ({
+  ...(await importOriginal<typeof import('../engine/services/liveEngineControlActions')>()),
+  setMode: vi.fn(),
+}))
 vi.mock('../services/livePauseTierActions', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/livePauseTierActions')>()),
   fetchPauseTier: vi.fn(),
@@ -51,6 +56,7 @@ beforeEach(() => {
   setExerciseClock(serverExerciseClock)
   vi.mocked(fetchPauseTier).mockReset().mockResolvedValue(state('running'))
   vi.mocked(setPauseTier).mockReset()
+  vi.mocked(setEngineMode).mockReset().mockReturnValue(new Promise(() => {}))
 })
 
 afterEach(() => {
@@ -169,5 +175,23 @@ describe('usePauseState follows a freeze made elsewhere', () => {
     await act(async () => answerResume(state('running')))
     await pushClock(false)
     expect(result.current.tier).toBe('running')
+  })
+
+  it('ignores an engine stop that fails after the state was reset', async () => {
+    const first = renderHook(() => usePauseState())
+    let failStop: (error: Error) => void = () => {}
+    vi.mocked(setEngineMode)
+      .mockReturnValueOnce(new Promise((_, reject) => { failStop = reject }))
+    vi.mocked(setPauseTier).mockReturnValue(new Promise(() => {}))
+    act(() => first.result.current.setTier('engine'))
+    first.unmount()
+    resetPauseStateForTest()
+
+    const { result } = renderHook(() => usePauseState())
+    await act(async () => result.current.setTier('freeze'))
+    await act(async () => failStop(new Error('offline')))
+
+    expect(setEngineMode).toHaveBeenCalledTimes(1)
+    expect(result.current.tier).toBe('freeze')
   })
 })
