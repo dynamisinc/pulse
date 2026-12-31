@@ -52,7 +52,7 @@ It is safe to run twice in a row.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
 3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, weather products and alerts,
-   and direct messages archived, stale drafts vetoed).
+   direct messages and evaluator notes archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
    compares the customer personas with 1c.
@@ -108,6 +108,12 @@ step 6 gets `-SkipNews` (so checks 12 and 17 are skipped).
   the `DmMessages` table the clear reports 0 direct messages and says why, and a restore skips them with a warning.
   That restore still ends with exit code 0, because everything else it holds is restored and committed (unlike a
   refused news restore, which ends with 2).
+- **Evaluator notes (step 3):** every evaluator note of the exercise written before the clear is archived
+  (`EvaluatorNotes.DeletedAt`, nothing deleted), so a rehearsal's observations do not carry into the show's
+  evaluation. The app has no note delete, so the reset is the only thing that archives one; the undo brings back
+  only that clear's notes (by its stamp), not an earlier clear's. `-WhatIf` counts them, with the ones kept (written since). Until the evaluator-notes migration is
+  on the target there is no `EvaluatorNotes` table: the clear reports 0 evaluator notes and says why, and a restore
+  skips them with a warning (exit code 0), as for direct messages.
 - **Weather zones (check 14):** kept by the reset. If there is none, a **controller** adds one, once: sign in at
   `/staff/login`, open **Weather Zones** (`/staff/weather-zones`), add a zone (a name and a kind) and save.
 - **Customer personas (1c, 5b, check 16):** a persona someone made in the staff console carries `createdByStaff`; the
@@ -205,9 +211,16 @@ What the API cannot show, and how the pre-flight copes (its help has the detail)
 - **An item's Inject # (`ExternalRef`)** is not in `GET /api/injects`. Check 7 tells items apart by title: a pending
   or held item that is not a seeded pack item fails (an import, a seeded copy of an msel item, or a console item); a
   spent one warns. `Clear-DemoContent.ps1 -WhatIf` lists the imported items by Inject #.
-- **The server's scenario clock** has no read route, and the participant clock is the browser's wall clock. Check 9
-  reads the seed's anchor from the feed and warns when now is outside 0 to 720 minutes after it (Trending's 12 hours),
-  or when the server says its clock is frozen.
+- **The seed's anchor** has no route. Check 9 reads it from the feed (a pack post's scenario time plus its minutes
+  before the anchor). The server's scenario clock does have one, `GET /api/clock` (started, frozen and the scenario
+  time; the participant app runs on it), so check 9 FAILS when the clock is not started, WARNS when it is frozen, and
+  warns when the server's scenario time is outside 0 to 720 minutes after the anchor (Trending's 12 hours). After a
+  reset the engine loop starts the clock within seconds, so an unstarted clock is read again every 5 s (30 s of
+  waiting) before the FAIL. If it stays unstarted, a controller starts it from the console's pause pill: **Freeze
+  world** (confirm), then **Pause engine** and **Change**. A Freeze starts an unstarted clock and leaving Freeze runs
+  it; ending on Pause engine keeps check 2's tier. (**Resume** runs it too, but leaves the tier running: pause the
+  engine again.) The server refuses a Freeze unless the exercise is live. On a **staged** exercise the clock does not
+  run until StartEx, which starts it, so there an unstarted clock is a WARN: run the pre-flight again after StartEx.
 
 Tests: `Invoke-Pester scripts/uat/Test-DemoReady.Tests.ps1, scripts/uat/Invoke-DemoReset.Tests.ps1 -Output Detailed`
 (no network).
@@ -269,9 +282,10 @@ show an item's Inject #, so the seed cannot tell an imported item from its own: 
 persona and text all match, and otherwise adds a second copy. The plan warns when an msel item an earlier run
 recorded is still armable while `exceptMsel` leaves it for the import.
 
-**Why Tuesday.** The participant app's scenario "now" is the browser's wall clock (`core/clock/exerciseClock.ts`,
-the Wave-0 mock), and Trending counts only the last 12 hours (`features/social/explore/trending.ts`). A Monday
-seed is about 24 hours old by Tuesday's demo: none of it would trend.
+**Why Tuesday.** The participant app's scenario "now" is the server's scenario clock (`GET /api/clock`, kept in step
+by `core/clock/serverClockSync.ts`), which runs with the wall clock and which the reset restarts at the time of the
+reset; Trending counts only the last 12 hours (`features/social/explore/trending.ts`). A Monday seed is about 24
+hours old by Tuesday's demo: none of it would trend.
 
 **Hazard: never leave the world FROZEN overnight.** A frozen server clock falls behind, so Tuesday's run-sheet
 fires and engine posts would be stamped in the past and never trend. The seed warns when it finds the world

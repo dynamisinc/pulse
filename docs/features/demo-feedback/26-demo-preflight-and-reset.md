@@ -64,9 +64,13 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 - Check 7: `GET /api/injects` does not expose `ExternalRef`. Items are told apart by title against the pack: a pending
   or held item that is not a seeded pack item FAILS (an MSEL import, a seeded copy of an msel item, or a console item);
   a spent one WARNS (if imported, `Clear-DemoContent.ps1` archives it).
-- Check 9: no route reads the server's scenario clock, and the participant clock is the browser's wall clock. The check
-  reads the seed's anchor from the feed (a pack post's `scenarioTime` + `minutesBeforeAnchor`) and WARNS outside 0-720
-  minutes after it (Trending's 12 h) or when `clockFrozen` is true; the message says the server clock is not readable.
+- Check 9: `GET /api/clock` reads the server's scenario clock (`started`, `frozen`, `scenarioTime`; the participant
+  app runs on it). It FAILS when the clock is not started, after reading it again every 5 s for up to 30 s (the engine
+  loop starts it within seconds of a reset), and says how to start it (console pause pill: Freeze world, then Pause
+  engine; a Freeze needs a live exercise). On a staged exercise (check 11) an unstarted clock is a WARN, read once:
+  StartEx starts it (COR-032). It WARNS when frozen. The seed's anchor still comes from the feed (a pack post's `scenarioTime` +
+  `minutesBeforeAnchor`), and the server's scenario time must fall 0-720 minutes after it (Trending's 12 h): WARN
+  otherwise. (Before the clock fix there was no read route, and the check judged the window from the wall clock.)
 - Check 10: `GET /api/posts/{id}/edits` 404 is a WARN until story 19 deploys.
 - Step 1 fallback: before the restart the old process is marked (pause tier `engine` if it read `running`), then the
   script polls `/health` + `GET /api/steering/pause-tier` until two consecutive `running` reads (only the new process
@@ -104,13 +108,15 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests, Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 182 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
 pin, personal pin; check 7 seeded item fired / missing, unknown pending item, armable msel copy, unknown spent item
-(WARN), spent earlier copies; check 8 ranged GET without the token, 403, wrong content type, no video; check 9 inside
-the window, 13 h old (WARN), frozen (WARN); check 10 edits 404 (WARN), seeded post id, pinned 404 (FAIL); the real
+(WARN), spent earlier copies; check 8 ranged GET without the token, 403, wrong content type, no video; check 9 (GET /api/clock) started and inside
+the window, the window judged from the server's scenario time and not the wall clock, 13 h old (WARN), frozen (reported on
+every path: WARN, or added to a FAIL), not started (7 reads 5 s apart, then FAIL with the console remedy), started during the wait, not
+started on a staged exercise (WARN, one read), the route failing (404, 500, 401, bad body, no answer: FAIL, one read); check 10 edits 404 (WARN), seeded post id, pinned 404 (FAIL); the real
 script's exit code (1 on FAIL, 0 on WARN only); `-Json` contents and nothing written without it; no secret, token or
 SAS link in any stream (with `-Verbose -Debug`), the JSON file or `$Error`.
 
