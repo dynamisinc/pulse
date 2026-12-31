@@ -989,6 +989,18 @@ Describe 'Test-DemoReady.ps1' {
                 $result.detail | Should -Not -Match 'publishes in|due now'
             }
 
+            It 'played out (the warning already published): a WARN, since none of it is still to come' {
+                $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
+                foreach ($i in 1, 2) { $items[$i]['status'] = 'published'; $items[$i]['publishedScenarioTime'] = ([DateTimeOffset]::UtcNow).AddMinutes(-10).ToString('o') }
+                $run = Invoke-Ready
+                $result = Get-Result $run 18 'Sample storm'
+                $result.status | Should -Be 'WARN'
+                $result.detail | Should -Match 'warning published at scenario time .*\. It has played out: the warning is already out, so none of it is still to come in the demo\. For a demo that shows it, run the reset'
+                $run.Code | Should -Be 0
+                $items[2]['status'] = 'scheduled'
+                (Get-Result (Invoke-Ready) 18 'Sample storm').status | Should -Be 'PASS' -Because 'the watch out and the warning to come is the demo itself'
+            }
+
             It 'a step whose time has passed under a FROZEN clock waits for the clock, it is not due now' {
                 $items = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body
                 $items[1]['scheduledScenarioTime'] = ([DateTimeOffset]::UtcNow).AddMinutes(-3).ToString('o')

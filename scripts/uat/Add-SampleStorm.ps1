@@ -406,6 +406,14 @@ function Invoke-SampleStorm {
             Write-Host "  $($step.PadRight(8)) $status $when"
         }
     }
+    # A draft or retracted storm item never goes out by itself (the reset's step 1 unschedules a loaded storm), and the
+    # server would not schedule it again: only a reset frees it.
+    $held = @($existing.Keys | Where-Object { [string] $existing[$_]['status'] -in 'draft', 'retracted' })
+    if ($held.Count) {
+        Write-Host "HELD: the sample storm is here, but $($held -join ' and ') $(if ($held.Count -eq 1) { 'is' } else { 'are' }) not scheduled or published, so $(if ($held.Count -eq 1) { 'it' } else { 'they' }) would never go out. Nothing was changed. Run the demo reset (it archives and frees the storm), then this script again." -ForegroundColor Red
+        & $writeExisting
+        return 1
+    }
     if ($existing.Count -eq 3) {
         Write-Host 'ALREADY LOADED: the sample storm is in this exercise, so nothing was changed. To load it again at another time, run the demo reset (it unschedules, archives and frees it), then this script.' -ForegroundColor Yellow
         & $writeExisting
@@ -431,7 +439,9 @@ function Invoke-SampleStorm {
     }
     if ($WhatIf) { Write-Host 'WhatIf: nothing was sent or changed.' -ForegroundColor Cyan; return 0 }
 
-    # Sent in UTC (+00:00), the same instant whatever the offset it was given with.
+    # Sent in UTC (+00:00), the same instant whatever the offset it was given with. With no storm here the planned start
+    # is always sent, so the server lays out exactly the plan printed (its own now could be a minute later).
+    if ($existing.Count -eq 0) { $Start = $planStart }
     $body = if ($null -ne $Start) { [ordered]@{ startScenarioTime = ([DateTimeOffset] $Start).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:sszzz", [cultureinfo]::InvariantCulture) } } else { [ordered]@{} }
     $answer = Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/weather/seed-sample-timeline' -Token $Token -Body $body
     if ($answer.Status -ne 200 -or $answer.Json -isnot [System.Collections.IDictionary]) {

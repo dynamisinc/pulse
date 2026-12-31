@@ -1248,8 +1248,10 @@ function Test-SampleStormCore {
         else { "$step $status" }
     }
     $got = "$expected; got $($parts -join ', ')"
+    $warning = @($storm | Where-Object { [string] $_['externalRef'] -ceq $script:SampleStormSteps['warning'] }) | Select-Object -First 1
     if ($held.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A draft or retracted item never goes out by itself: the reset's step 1 unschedules a storm loaded before it. Run the reset (it archives the storm and frees it), then load it again" }
     elseif ($missing.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A step left out does not come back by itself; the load's answer said why (the warning is left out once its hour has passed). Run the reset, then load it again with a start that leaves the whole storm ahead" }
+    elseif ($warning -and [string] $warning['status'] -eq 'published') { Add-ReadyResult 18 'Sample storm' WARN "$got. It has played out: the warning is already out, so none of it is still to come in the demo. For a demo that shows it, run the reset (it archives and frees the storm), then load it again" }
     else { Add-ReadyResult 18 'Sample storm' PASS $got }
 }
 

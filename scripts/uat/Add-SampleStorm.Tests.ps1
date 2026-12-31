@@ -241,6 +241,26 @@ Describe 'Add-SampleStorm.ps1' {
             }
         }
 
+        It 'a <Status> step: HELD, exit 1, no POST (it would never go out; only a reset frees it), with or without -WhatIf' -ForEach @(
+            @{ Status = 'draft' }
+            @{ Status = 'retracted' }
+        ) {
+            foreach ($items in @(
+                    @((New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z'), (New-StormItem 'watch' $Status '2027-01-12T15:10:00Z'), (New-StormItem 'warning' $Status '2027-01-12T16:10:00Z')),
+                    @((New-StormItem 'watch' $Status '2027-01-12T15:10:00Z')))) {
+                $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = $items
+                foreach ($extra in @{ WarningInMinutes = 20 }, @{ WhatIf = $true }) {
+                    $global:StormFake.Calls.Clear()
+                    $run = Invoke-Storm -Extra $extra
+                    $run.Code | Should -Be 1
+                    $run.Text | Should -Match "HELD: the sample storm is here, but .*watch.* not scheduled or published, so .* would never go out\. Nothing was changed\. Run the demo reset"
+                    $run.Text | Should -Not -Match 'ALREADY LOADED|PART LOADED'
+                    Get-Call 'POST /api/weather/seed-sample-timeline' | Should -BeNullOrEmpty
+                    $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
+                }
+            }
+        }
+
         It 'look-alikes are not the storm: another source, another reference or another channel, so it loads' {
             $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @(
                 (New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z' -Source 'PULSE-SAMPLE')
@@ -290,7 +310,14 @@ Describe 'Add-SampleStorm.ps1' {
             (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{"startScenarioTime":"2027-01-12T14:30:00+00:00"}' -Because 'the same instant, sent in UTC'
         }
 
-        It 'no start: an empty body, so the server takes its own now' {
+        It 'no start: the planned minute is sent, so a minute passing before the POST cannot move the storm' {
+            $global:StormFake.Routes['GET /api/clock'].Body.scenarioTime = '2027-01-12T15:50:59Z'
+            Invoke-Storm | Out-Null
+            (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{"startScenarioTime":"2027-01-12T15:50:00+00:00"}'
+        }
+
+        It 'part loaded: no start is made up for it (the server keeps the storm''s own)' {
+            $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @((New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z'))
             Invoke-Storm | Out-Null
             (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{}'
         }
@@ -318,7 +345,7 @@ Describe 'Add-SampleStorm.ps1' {
             $global:StormFake.Calls[-1].Key | Should -Be 'POST /api/auth/logout'
         }
 
-        It 'no start given: the server''s own minute is the plan''s, so it is not flagged' {
+        It 'no start given: the server lays it out from the planned minute, so it is not flagged' {
             $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.startScenarioTime = '2027-01-12T09:50:00-06:00'
             (Invoke-Storm).Code | Should -Be 0
         }

@@ -167,7 +167,10 @@ by default, and refuses a production-looking host unless `-Production` and `-Exe
 exercise, the scenario time now and the wall clock, then each item's scenario time and the wall-clock time it will
 publish, before it sends anything; `-WhatIf` stops there. It refuses (and says how to fix it) when the scenario clock is
 not started, and when the warning's hour would be over or have under ten minutes left (the server would leave the
-warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. If the server
+warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. A storm whose
+items are drafts (a reset that stopped after step 1, or one unscheduled in the console) is **HELD**: it would never go
+out, so the loader changes nothing, exits 1 and says to reset. With no start given it sends the planned minute, so the
+storm is laid out exactly as printed. If the server
 lays the storm out from another start than the one printed (a storm item deleted in the console after the reset still
 holds its old start), it says so in red and exits 1: run the reset, then load again. Give the timing one of two ways:
 
@@ -197,6 +200,11 @@ demo starts, after the last reset:
    pwsh scripts/uat/Add-SampleStorm.ps1 -WarningInMinutes 30
    ```
 
+   That is UAT, the loader's default. **On production** (after `scripts/prod/Invoke-DemoReset.ps1`), use the command
+   the reset's NEXT line prints: it names this run's `-ApiHost` and adds `-Production -ExerciseId <the demo exercise>`
+   and production's `-Subscription`, `-ResourceGroup` and `-WebAppName`. Without them the loader goes to UAT (and refuses
+   a production host). Pass the same `-ApiHost` to `Test-DemoReady.ps1`.
+
    The start is 07:20 CST. The forecast (07:20) and the watch (09:20) are overdue, so they go out at once, and the
    watch's advisory alert is up from 09:50. The warning goes out at 10:20, about 20 minutes into the demo, and its
    emergency alert replaces the watch's. Loading later or earlier than 09:50? Keep the warning at 10:20 by changing N
@@ -204,7 +212,8 @@ demo starts, after the last reset:
 4. Run `Test-DemoReady.ps1` again. Check 18 lists the forecast and the watch (published) and the warning (scheduled,
    with the scenario minutes until it publishes). Checks 14 and 15 let through exactly the storm's three items (source
    `pulse-sample`), its own alerts and the desk's post; any other weather product, alert, post or scheduled item still
-   FAILs.
+   FAILs. Once the warning is out the storm has played out, and check 18 WARNs: a storm left from a rehearsal is not
+   ready for the demo.
 
 A freeze stops the scenario clock and the warning waits with it (it goes out that much later in wall-clock time).
 Do not reset after loading it: the reset takes the storm away, and it has to be loaded again.
