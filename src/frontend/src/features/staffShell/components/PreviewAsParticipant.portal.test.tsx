@@ -277,8 +277,10 @@ describe('channel off and failures', () => {
     mount('portal')
     await portalReady()
     const notice = await screen.findByTestId('preview-portal-off')
+    // Where participants do read the stories it lists (#1116).
     expect(notice).toHaveTextContent(
-      'Portal is off for this exercise: participants cannot open it',
+      'Portal is off for this exercise: participants cannot open it. '
+      + 'They can open: Social, News, Weather',
     )
     expect(notice.querySelector('svg')).not.toBeNull()
   })
@@ -633,5 +635,24 @@ describe('focus and a11y (NFR-001)', () => {
     await portalReady()
     await screen.findByTestId('preview-portal-off')
     expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})
+
+describe("the participants' channel menu (#1116)", () => {
+  it('lists the channels that are on, and opens News with Portal off', async () => {
+    portalOn = false
+    const user = userEvent.setup()
+    mount('social')
+    await screen.findByTestId('social-channel')
+    const menu = within(screen.getByTestId('pulse-channel-nav-tabs'))
+    const news = await menu.findByRole('link', { name: 'news' })
+    expect(menu.queryByRole('link', { name: 'portal' })).toBeNull()
+
+    await user.click(news)
+
+    await waitFor(() => expect(screen.queryByTestId('social-channel')).not.toBeInTheDocument())
+    expect(menu.getByRole('link', { name: 'news' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByTestId('preview-blocked')).not.toBeInTheDocument()
+    expectStaffPageUnmoved()
   })
 })

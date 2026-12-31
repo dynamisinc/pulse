@@ -75,7 +75,8 @@ To check what participants are seeing without leaving the console:
    posts, profiles, pages and materials, but you cannot post, like or follow, and nothing you do is recorded
    as participant activity.
 3. Choose **Social** or **Portal** at the top. The console opens on Social; Portal setup and Top Stories open
-   on Portal. The choice appears only where Portal is available.
+   on Portal. The choice appears only where Portal is available. The menu above the channel is the participants'
+   own: it lists every channel that is on for the exercise, such as **News**, and you can switch channels with it.
 4. Select **Exit preview** to return to where you were.
 
 What to expect:
@@ -88,7 +89,7 @@ What to expect:
 - **Some links do not open**, for example the alerts history and links to other websites. The bar names what
   it did not open.
 - **Portal turned off.** You can still preview it; the bar reads **Portal is off for this exercise:
-  participants cannot open it**.
+  participants cannot open it**, and names the channels they can open.
 
 ## 2. Signing in and the console tour
 

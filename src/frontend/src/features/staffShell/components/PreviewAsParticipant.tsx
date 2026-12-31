@@ -186,9 +186,16 @@ function PortalOffNotice() {
   // `data` is absent while loading or unreadable: no notice is better than a wrong one.
   const channels = useEnabledChannelIds()
   if (!channels.data || channels.data.includes('portal')) return null
+  // The portal lists stories, so say where participants do read them (#1116).
+  const open = (Object.keys(CHANNEL_NAMES) as PreviewedChannelId[])
+    .filter(id => channels.data.includes(id) && isChannelOffered(id))
+    .map(id => CHANNEL_NAMES[id])
   return (
     <StripNotice icon={faTriangleExclamation} testId="preview-portal-off">
-      Portal is off for this exercise: participants cannot open it
+      {open.length === 0
+        ? 'Portal is off for this exercise: participants cannot open it'
+        : 'Portal is off for this exercise: participants cannot open it. '
+          + `They can open: ${open.join(', ')}`}
     </StripNotice>
   )
 }
