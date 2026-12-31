@@ -18,6 +18,8 @@ export function actorLabel(row: Pick<TimelineRow, 'actorName' | 'kind'>): string
     case 'content_revised':
     case 'content_retracted':
       return 'Unknown outlet'
+    case 'note':
+      return 'Unknown evaluator'
     default:
       return 'Unknown source'
   }
