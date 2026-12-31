@@ -47,7 +47,10 @@ vi.mock('@/core/auth', async importOriginal => ({
 }))
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('@/core/auth/tokenStore', () => ({ getAccessToken: () => 'token' }))
+vi.mock('@/core/auth/tokenStore', () => ({
+  getAccessToken: () => 'token',
+  isPageIdentityCurrent: () => true,
+}))
 vi.mock('@/core/realtime/connection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/realtime/connection')>()
   const { createFakeConnection } = await import(

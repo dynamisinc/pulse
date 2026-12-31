@@ -62,6 +62,23 @@ describe('PersonaEditDialog cast switch', () => {
     expect(steering()).toHaveLength(0)
   })
 
+  it('is not offered for a participant\'s account; words say why (#1102)', async () => {
+    const user = userEvent.setup()
+    await renderPersonaEdit({ ...BASE, castable: false, heldByParticipant: true })
+    await open(user)
+    expect(screen.queryByRole('switch', { name: /include in ai cast/i })).not.toBeInTheDocument()
+    expect(screen.getByTestId('persona-edit-cast')).toHaveTextContent(
+      'A participant\'s account. The AI cannot post as it.',
+    )
+  })
+
+  it('can still be turned OFF for a participant\'s account', async () => {
+    const user = userEvent.setup()
+    await renderPersonaEdit({ ...BASE, castable: true, heldByParticipant: true })
+    await open(user)
+    expect(screen.getByRole('switch', { name: /include in ai cast/i })).toBeEnabled()
+  })
+
   it('is hidden when the persona has no castable', async () => {
     const user = userEvent.setup()
     await renderPersonaEdit(BASE)

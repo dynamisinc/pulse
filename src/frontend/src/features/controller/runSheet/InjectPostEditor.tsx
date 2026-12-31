@@ -91,6 +91,17 @@ function replySelectValue(reply: DraftReply): string {
   return NOT_A_REPLY
 }
 
+function personaOption(persona: StaffPersona) {
+  return (
+    <option key={persona.id} value={persona.id}>
+      {`${persona.displayName} (@${persona.handle})`}
+      {/* In the option itself: the closed field shows this text, never the group's label. */}
+      {persona.heldByParticipant === true ? ' - PARTICIPANT' : ''}
+      {persona.archived === true ? ' - Archived' : ''}
+    </option>
+  )
+}
+
 function InjectPostEditorImpl({
   idPrefix,
   index,
@@ -118,6 +129,7 @@ function InjectPostEditorImpl({
   const name = (base: string): string => (burst ? `Post ${n} ${base.toLowerCase()}` : base)
   const points = countCodePoints(post.text)
   const personaKnown = personas.some(p => p.id === post.personaId)
+  const offered = personas.filter(p => p.archived !== true || p.id === post.personaId)
 
   const mediaErrors: Record<string, string> = {}
   for (const [key, message] of Object.entries(errors)) {
@@ -200,13 +212,13 @@ function InjectPostEditorImpl({
         <option value="">Choose a persona…</option>
         {/* An archived persona is not OFFERED (it cannot be picked), but the post's CURRENT one
             stays listed, marked in words, so the editor never silently re-saves another. */}
-        {personas
-          .filter(persona => persona.archived !== true || persona.id === post.personaId)
-          .map(persona => (
-            <option key={persona.id} value={persona.id}>
-              {`${persona.displayName} (@${persona.handle})${persona.archived === true ? ' - Archived' : ''}`}
-            </option>
-          ))}
+        {offered.filter(persona => persona.heldByParticipant !== true).map(personaOption)}
+        {/* #1102: real people's accounts never sit among the cast. */}
+        {offered.some(persona => persona.heldByParticipant === true) ? (
+          <optgroup label="Participants' accounts (real people)">
+            {offered.filter(persona => persona.heldByParticipant === true).map(personaOption)}
+          </optgroup>
+        ) : null}
         {post.personaId !== '' && !personaKnown ? (
           <option value={post.personaId}>{post.personaId}</option>
         ) : null}

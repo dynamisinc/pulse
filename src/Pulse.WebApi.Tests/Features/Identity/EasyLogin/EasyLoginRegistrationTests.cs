@@ -285,11 +285,15 @@ public sealed class EasyLoginRegistrationTests
     [Fact]
     public async Task ComposedIntoTheRealHost_TheKernelResolves_AndTheJoinUrlFollowsTheHostConfiguration()
     {
+        // This host has no database, so the link is for a listed exercise: any other one's address is read from its row
+        // (ExerciseAddressTests).
+        var listed = Guid.NewGuid();
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [JoinUrlBuilder.FrontendBaseUrlKey] = "https://pulse-uat.cobrasoftware.com",
+                [JoinUrlBuilder.ExerciseSitesKey] = $"{listed}=https://own.example.com",
             }));
             builder.ConfigureTestServices(services => services.AddEasyLoginFoundation());
         });
@@ -302,7 +306,10 @@ public sealed class EasyLoginRegistrationTests
         // The backend seam wired story 03's AddPersonalLinks, which Replaces 01's fail-closed null issuer in the real host.
         services.GetRequiredService<IParticipantLinkIssuer>().Should().BeOfType<Pulse.WebApi.Features.Identity.PersonalLinks.ParticipantLinkService>();
         services.GetRequiredService<TimeProvider>().Should().NotBeNull();
-        services.GetRequiredService<JoinUrlBuilder>().Build(Guid.NewGuid(), "tok").Should().Be("https://pulse-uat.cobrasoftware.com/join/tok");
+        var joinUrls = services.GetRequiredService<JoinUrlBuilder>();
+        joinUrls.Build(listed, "tok").Should().Be("https://own.example.com/join/tok");
+        joinUrls.TryGetBase(out var shared).Should().BeTrue();
+        shared.Should().Be("https://pulse-uat.cobrasoftware.com");
 
         var protector = services.GetRequiredService<IParticipantLinkTokenProtector>();
         protector.Unprotect(protector.Protect("tok")).Should().Be("tok", "the host's Data Protection key ring backs the protector");

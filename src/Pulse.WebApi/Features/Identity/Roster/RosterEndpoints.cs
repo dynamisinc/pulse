@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Identity.PersonalLinks;
 
 /// <summary>
 /// The roster HTTP surface (easy-login story 02, COR-011): <c>GET /api/staff/roster</c>, <c>POST /api/staff/roster</c>
@@ -46,6 +47,9 @@ public static class RosterEndpoints
 
     /// <summary>The CSV import route.</summary>
     public const string ImportRoute = "/api/staff/roster/import";
+
+    /// <summary>Changes the persona one participant posts as (#1099).</summary>
+    public const string PersonaRoute = "/api/staff/roster/{id:guid}/persona";
 
     /// <summary>The most bytes an import file may have (shared with the legacy account import: 1 MB).</summary>
     public const int MaxImportFileBytes = AccountEndpoints.MaxImportFileBytes;
@@ -98,6 +102,10 @@ public static class RosterEndpoints
             .WithRosterStaffGate()
             .WithMetadata(new RequestSizeLimitAttribute(MaxAddRequestBytes));
 
+        endpoints.MapPut(PersonaRoute, ChangePersonaAsync)
+            .WithRosterStaffGate()
+            .WithMetadata(new RequestSizeLimitAttribute(MaxAddRequestBytes));
+
         // multipart/form-data (field "file"). DisableAntiforgery: a bearer-token API (the staff token travels in the
         // Authorization header, not a cookie), so the CSRF antiforgery defends against does not apply; the staff gate
         // is the authorization. Same as /api/staff/accounts/import.
@@ -135,6 +143,27 @@ public static class RosterEndpoints
             RosterOutcome.Ok when result.Entry is { } entry => Results.Json(entry, statusCode: StatusCodes.Status201Created),
             RosterOutcome.Invalid => Problem(StatusCodes.Status400BadRequest, result.Error),
             RosterOutcome.Conflict => Problem(StatusCodes.Status409Conflict, result.Error),
+            RosterOutcome.Unauthenticated => Results.Unauthorized(),
+            RosterOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    private static async Task<IResult> ChangePersonaAsync(
+        Guid id, RosterPersonaChangeBody? request, RosterService service, CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return Problem(StatusCodes.Status400BadRequest, RosterService.PersonaTargetMessage);
+        }
+
+        var result = await service.ChangePersonaAsync(id, request, cancellationToken);
+        return result.Outcome switch
+        {
+            RosterOutcome.Ok when result.Body is { } body => Results.Ok(body),
+            RosterOutcome.Invalid => Problem(StatusCodes.Status400BadRequest, result.Error),
+            RosterOutcome.Conflict => Problem(StatusCodes.Status409Conflict, result.Error),
+            RosterOutcome.NotFound => Problem(StatusCodes.Status404NotFound, ParticipantAccessEndpoints.NotFoundDetail),
             RosterOutcome.Unauthenticated => Results.Unauthorized(),
             RosterOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),

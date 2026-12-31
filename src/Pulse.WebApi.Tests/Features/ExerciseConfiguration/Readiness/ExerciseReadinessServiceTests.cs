@@ -10,6 +10,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Features.Identity.DayWord;
 using Xunit;
 
 /// <summary>
@@ -54,8 +55,7 @@ public sealed class ExerciseReadinessServiceTests
         report.LifecycleState.Should().Be("build");
         report.Blocking.Select(i => i.Id).Should().Equal(BlockingIds, "the blocking items are a fixed, ordered contract");
         report.Warnings.Select(i => i.Id).Should().Equal(WarningIds, "the warnings are a fixed, ordered contract");
-        report.Blocking.Where(i => i.Id is not "sign-in-methods")
-            .Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
+        report.Blocking.Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
         report.Warnings.Should().OnlyContain(i => i.Status == ReadinessItemStatuses.Ok && i.Detail == null);
         report.Blocking.Concat(report.Warnings).Should().OnlyContain(i => !string.IsNullOrWhiteSpace(i.Label));
     }
@@ -126,16 +126,76 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     [RequiresDockerFact]
-    public async Task SignInMethods_IsAlwaysNotChecked_AndNeverBlocks()
+    public async Task SignInMethods_Blocks_OnlyWhenEveryMethodIsOff_AndParticipantsExist()
+    {
+        var withPeople = await SeedReadyAsync();
+        Blocking(await ReadAsync(withPeople), "sign-in-methods").Status.Should().Be(ReadinessItemStatuses.Ok);
+
+        await SetSignInMethodsAsync(withPeople, ExerciseSignInMethods.None);
+        var report = await ReadAsync(withPeople);
+        Blocking(report, "sign-in-methods").Status.Should().Be(ReadinessItemStatuses.Open);
+        report.Ready.Should().BeFalse("nobody could sign in");
+
+        var viewOnly = await SeedReadyAsync(accounts: 0);
+        await AddSharedCredentialAsync(viewOnly, enabled: true);
+        await SetSignInMethodsAsync(viewOnly, ExerciseSignInMethods.None);
+        Blocking(await ReadAsync(viewOnly), "sign-in-methods").Status.Should().Be(
+            ReadinessItemStatuses.Ok, "the view-only code is a separate switch and there is no account to sign in");
+    }
+
+    /// <summary>A password or link the exercise does not accept is not a way in (identity-auth-roles/22).</summary>
+    [RequiresDockerTheory]
+    [InlineData(ExerciseSignInMethods.Password, ReadinessItemStatuses.Ok)]
+    [InlineData(ExerciseSignInMethods.PersonalLink, ReadinessItemStatuses.Open)]
+    public async Task SignInIssued_CountsOnlyWhatTheExerciseAccepts(ExerciseSignInMethods methods, string expected)
+    {
+        var exerciseId = await SeedReadyAsync(); // one account, with a password and no link
+        await SetSignInMethodsAsync(exerciseId, methods);
+
+        Warning(await ReadAsync(exerciseId), "sign-in-issued").Status.Should().Be(expected);
+    }
+
+    /// <summary>With only today's word on, it is the word that must exist, for today or a later day.</summary>
+    [RequiresDockerTheory]
+    [InlineData(null, ReadinessItemStatuses.Open)]
+    [InlineData(-2, ReadinessItemStatuses.Open)]
+    [InlineData(2, ReadinessItemStatuses.Ok)]
+    public async Task SignInIssued_WithOnlyTodaysWordOn_NeedsAWordForTodayOrLater(int? wordDay, string expected)
     {
         var exerciseId = await SeedReadyAsync();
+        await SetSignInMethodsAsync(exerciseId, ExerciseSignInMethods.DayWord);
+        if (wordDay is { } days)
+        {
+            await DayWordTestSupport.SeedWordAsync(
+                _fixture, exerciseId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(days), "Maple Harbor 42");
+        }
 
-        var report = await ReadAsync(exerciseId);
+        var item = Warning(await ReadAsync(exerciseId), "sign-in-issued");
 
-        var methods = Blocking(report, "sign-in-methods");
-        methods.Status.Should().Be(ReadinessItemStatuses.NotChecked);
-        methods.Detail.Should().Be("Pulse does not check this for you. Try one participant link before you start.");
-        report.Ready.Should().BeTrue("a not-checked item never blocks");
+        item.Status.Should().Be(expected);
+        item.Detail.Should().Be(expected == ReadinessItemStatuses.Ok
+            ? null
+            : "Today's word is the only way to sign in, and no word is set for today or later.");
+    }
+
+    /// <summary>Once the exercise runs, a later day's word lets nobody in today.</summary>
+    [RequiresDockerFact]
+    public async Task SignInIssued_WithOnlyTodaysWordOn_InALiveExercise_NeedsTodaysWord()
+    {
+        var exerciseId = await SeedReadyAsync();
+        await SetSignInMethodsAsync(exerciseId, ExerciseSignInMethods.DayWord);
+        await using (var context = _fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exerciseId).ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "live"));
+        }
+
+        await DayWordTestSupport.SeedWordAsync(
+            _fixture, exerciseId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), "Maple Harbor 42");
+
+        var item = Warning(await ReadAsync(exerciseId), "sign-in-issued");
+
+        item.Status.Should().Be(ReadinessItemStatuses.Open);
+        item.Detail.Should().EndWith("no word is set for today.");
     }
 
     [RequiresDockerFact]
@@ -559,6 +619,13 @@ public sealed class ExerciseReadinessServiceTests
     }
 
     /// <summary>Seeds an exercise where every evaluable item is ok; each flag removes one ingredient.</summary>
+    private async Task SetSignInMethodsAsync(Guid exerciseId, ExerciseSignInMethods methods)
+    {
+        await using var context = _fixture.CreateContext();
+        await context.Exercises.Where(e => e.Id == exerciseId)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, methods));
+    }
+
     private async Task<Guid> SeedReadyAsync(
         bool controller = true,
         bool lead = true,

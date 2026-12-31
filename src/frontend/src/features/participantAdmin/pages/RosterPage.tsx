@@ -80,6 +80,7 @@ import {
 import { useExerciseContext } from '@/core/exerciseContext'
 import { AddParticipantDialog } from '../components/people/AddParticipantDialog'
 import { RosterImportPanel } from '../components/people/RosterImportPanel'
+import { SignInMethodsNotice } from '../components/people/SignInMethodsNotice'
 import { RosterTable, type RowFocusRequest } from '../components/people/RosterTable'
 import type { RosterActionReport } from '../components/people/rosterActions'
 import {
@@ -253,9 +254,9 @@ function JoinLinksBanner() {
         <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
       </Box>
       <Typography variant="body2">
-        <strong>Personal links are not configured on this server.</strong> People can still be
-        added and can sign in with today's word, but there are no links to copy or print until an
-        administrator sets the site address.
+        <strong>There are no personal links for this exercise yet.</strong> It has no web address
+        that players can open. You can still add people, but there is nothing to copy or print until
+        an administrator sets the address.
       </Typography>
     </Stack>
   )
@@ -444,6 +445,8 @@ function RosterPageBody({
         </Typography>
         <Divider sx={{ mt: 2 }} />
       </Box>
+
+      {!denied ? <SignInMethodsNotice /> : null}
 
       {/*
         The day-word panel is INDEPENDENT of the roster (its own endpoint), and a failed

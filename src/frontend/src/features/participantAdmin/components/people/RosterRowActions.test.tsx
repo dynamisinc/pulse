@@ -91,6 +91,7 @@ describe('RosterRowActions — which buttons', () => {
       'Reissue link for Dana Whitfield',
       'Revoke link for Dana Whitfield',
       'Disable Dana Whitfield',
+      'Change persona for Dana Whitfield', // #1099
       'Password reset link for Dana Whitfield', // #576: the credential action
     ])
   })
@@ -108,17 +109,17 @@ describe('RosterRowActions — which buttons', () => {
     expect(screen.queryByRole('button', { name: /copy link|revoke link/i })).not.toBeInTheDocument()
   })
 
-  it('a revoked row offers Reissue; a disabled row offers only Enable', async () => {
+  it('a revoked row offers Reissue', async () => {
     const revoked = await renderLiveRow(ELENA)
     expect(screen.getByRole('button', { name: 'Reissue link for Elena Vasquez' })).toBeInTheDocument()
     expect(revoked.onReport).not.toHaveBeenCalled()
   })
 
-  it('a disabled row offers only Enable', async () => {
+  it('a disabled row offers only Enable and Change persona', async () => {
     await renderLiveRow(JORDAN)
     const group = screen.getByRole('group', { name: 'Actions for Jordan Pike' })
-    expect(within(group).getAllByRole('button')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Enable Jordan Pike' })).toBeInTheDocument()
+    expect(within(group).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['Enable Jordan Pike', 'Change persona for Jordan Pike'])
   })
 })
 

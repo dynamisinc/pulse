@@ -67,6 +67,7 @@ public sealed partial class EngineReviewEndpointsTests
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/swamped-mode").Should().Be(1);
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/kill-switch").Should().Be(1);
         CountRoutes(dataSource, "POST", "/api/engine/autonomy/restore").Should().Be(1);
+        CountRoutes(dataSource, "POST", "/api/engine/autonomy/restore-to-suggest").Should().Be(1);
     }
 
     [RequiresDockerFact]
@@ -331,6 +332,86 @@ public sealed partial class EngineReviewEndpointsTests
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("safetyClampActive").GetBoolean().Should().BeFalse("restore lifts the kill-switch clamp");
         doc.RootElement.GetProperty("generationStopped").GetBoolean().Should().BeFalse("restore resumes generation");
+    }
+
+    [RequiresDockerFact]
+    public async Task RestoreToSuggest_EndsAFullStop_ButKeepsTheClamp_AndTheKillSwitchSaysWhatItReplaced()
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        async Task<JsonElement> PostAsync(string route, object body)
+        {
+            using var response = await host.Client.PostAsJsonAsync(new Uri($"/api/engine/autonomy/{route}", UriKind.Relative), body);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        var stopped = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode = "full-stop" });
+        stopped.GetProperty("previousPosture").GetString().Should().Be("running");
+
+        var dropped = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode = "drop-to-suggest" });
+        dropped.GetProperty("previousPosture").GetString().Should().Be("stopped");
+        dropped.GetProperty("generationStopped").GetBoolean().Should().BeTrue("the kill switch only lowers");
+
+        var resumed = await PostAsync("restore-to-suggest", new { actingHumanId = "lead-1" });
+        resumed.GetProperty("generationStopped").GetBoolean().Should().BeFalse("the engine drafts again");
+        resumed.GetProperty("safetyClampActive").GetBoolean().Should().BeTrue("every draft still waits for a person");
+        resumed.GetProperty("effectiveLevel").GetString().Should().Be("suggest");
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("restore")]
+    [InlineData("restore-to-suggest")]
+    public async Task ARestoreNamingAPress_LiftsThatPress_ButNeverANewerOne(string restore)
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        async Task<string?> StopAsync()
+        {
+            using var response = await host.Client.PostAsJsonAsync(
+                new Uri("/api/engine/autonomy/kill-switch", UriKind.Relative), new { actingHumanId = "lead-1", mode = "full-stop" });
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("safetyStamp").GetString();
+        }
+
+        Task<HttpResponseMessage> RestoreAsync(string? stamp) => host.Client.PostAsJsonAsync(
+            new Uri($"/api/engine/autonomy/{restore}", UriKind.Relative), new { actingHumanId = "lead-1", ifSafetyStamp = stamp });
+
+        var pause = await StopAsync();
+        var manual = await StopAsync();
+
+        using var stale = await RestoreAsync(pause);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict, "somebody stopped the engine again during the pause");
+        using var settings = await host.Client.GetAsync(new Uri("/api/engine/settings", UriKind.Relative));
+        (await settings.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("autonomy").GetProperty("generationStopped").GetBoolean().Should().BeTrue();
+
+        using var current = await RestoreAsync(manual);
+        current.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await current.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("generationStopped").GetBoolean().Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
+    public async Task ARestoreToSuggestNamingAnOldPress_LeavesANewerSuggestOnlyPressUntouched()
+    {
+        await using var host = await StartHostAsync(Guid.NewGuid());
+
+        Task<HttpResponseMessage> PostAsync(string route, object body) =>
+            host.Client.PostAsJsonAsync(new Uri($"/api/engine/autonomy/{route}", UriKind.Relative), body);
+        async Task<string?> PressAsync(string mode)
+        {
+            using var response = await PostAsync("kill-switch", new { actingHumanId = "lead-1", mode });
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("safetyStamp").GetString();
+        }
+
+        var pause = await PressAsync("full-stop");
+        using var lifted = await PostAsync("restore", new { actingHumanId = "lead-1" });
+        var newer = await PressAsync("drop-to-suggest");
+
+        using var stale = await PostAsync("restore-to-suggest", new { actingHumanId = "lead-1", ifSafetyStamp = pause });
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var current = await PostAsync("restore", new { actingHumanId = "lead-1", ifSafetyStamp = newer });
+        current.StatusCode.Should().Be(HttpStatusCode.OK, "the newer press kept its stamp");
     }
 
     [RequiresDockerFact]

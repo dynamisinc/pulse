@@ -57,3 +57,58 @@ public sealed record StaffAlertRaiseRequest
     [JsonPropertyName("expiresScenarioTime")]
     public string? ExpiresScenarioTime { get; init; }
 }
+
+/// <summary>
+/// <c>GET /api/alerts/staff</c> body: the active set as staff see it, in the bar's order. STAFF ONLY (XC-002): it says
+/// who or what raised each alert, which no participant shape may.
+/// </summary>
+public sealed record StaffAlertsResponse
+{
+    /// <summary>The active alerts; empty when nothing is on the bar.</summary>
+    [JsonPropertyName("alerts")]
+    public IReadOnlyList<StaffAlertDto> Alerts { get; init; } = [];
+}
+
+/// <summary>One active alert with its staff-only provenance.</summary>
+public sealed record StaffAlertDto
+{
+    /// <summary>The alert id, for <c>POST /api/alerts/{id}/clear</c>.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>The severity: <c>info</c> / <c>advisory</c> / <c>emergency</c>.</summary>
+    [JsonPropertyName("severity")]
+    public required string Severity { get; init; }
+
+    /// <summary>The headline exactly as participants read it on the bar.</summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
+
+    /// <summary>When it was raised, in scenario time (ISO).</summary>
+    [JsonPropertyName("scenarioTime")]
+    public required string ScenarioTime { get; init; }
+
+    /// <summary>When it ends by itself, in scenario time (ISO), or null for "until cleared".</summary>
+    [JsonPropertyName("expiresScenarioTime")]
+    public string? ExpiresScenarioTime { get; init; }
+
+    /// <summary>The source channel, or null for a console alert.</summary>
+    [JsonPropertyName("sourceChannel")]
+    public string? SourceChannel { get; init; }
+
+    /// <summary>The content item that raised it, or null.</summary>
+    [JsonPropertyName("contentId")]
+    public string? ContentId { get; init; }
+
+    /// <summary>That item's headline, or null when there is no item (or it was deleted).</summary>
+    [JsonPropertyName("contentHeadline")]
+    public string? ContentHeadline { get; init; }
+
+    /// <summary>Who raised it: the stored origin literal.</summary>
+    [JsonPropertyName("origin")]
+    public required string Origin { get; init; }
+
+    /// <summary>The acting staff member's id (or the system actor's literal).</summary>
+    [JsonPropertyName("actingHumanId")]
+    public required string ActingHumanId { get; init; }
+}

@@ -184,7 +184,14 @@ public sealed class ExerciseLifecycleResult
 /// </remarks>
 public sealed partial class ExerciseLifecycleService
 {
-    private const string TransitionedEventType = "exercise.lifecycle.transitioned";
+    /// <summary>The audit event of one transition. Server-written only (<c>ServerOwnedTelemetryEventTypes</c>).</summary>
+    internal const string TransitionedEventType = "exercise.lifecycle.transitioned";
+
+    /// <summary>The organization's record that an exercise was archived; its payload says from which state (#580).</summary>
+    internal const string ArchivedAuditKind = "exercise.archived";
+
+    /// <summary>The organization's record that an archived exercise was restored, and to which state (#580).</summary>
+    internal const string UnarchivedAuditKind = "exercise.unarchived";
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
 
@@ -362,6 +369,77 @@ public sealed partial class ExerciseLifecycleService
     }
 
     /// <summary>
+    /// Takes an archived exercise back to the state it was archived from (#580): <c>completed</c>, or <c>build</c> for one
+    /// that was reset and then put away. Not an edge of the machine, so the in-exercise transition route can never do it:
+    /// only the org tier comes in here, after checking the tenant and that the caller is an org admin.
+    /// </summary>
+    /// <param name="organizationId">The caller's server-resolved organization; bounds the read.</param>
+    /// <param name="exerciseId">The exercise id.</param>
+    /// <param name="actorRole">The caller's role, for the transition event.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome; <see cref="ExerciseLifecycleOutcome.TransitionNotAllowed"/> when it is not archived.</returns>
+    internal async Task<ExerciseLifecycleResult> UnarchiveTenantCheckedAsync(
+        Guid organizationId,
+        Guid exerciseId,
+        string actorRole,
+        CancellationToken cancellationToken = default)
+    {
+        if (organizationId == Guid.Empty || exerciseId == Guid.Empty)
+        {
+            return ExerciseLifecycleResult.NotFound();
+        }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // Holds the row until the end, before it and its history are read: an overlapping archive or restore has either
+        // committed and is seen below, or waits.
+        await ExerciseRowLock.LockAsync(_dbContext, exerciseId, organizationId, cancellationToken);
+        var exercise = await _dbContext.Exercises
+            .InOrganization(organizationId)
+            .FirstOrDefaultAsync(e => e.Id == exerciseId, cancellationToken);
+        if (exercise is null)
+        {
+            return ExerciseLifecycleResult.NotFound();
+        }
+
+        if (!ExerciseLifecycleStates.TryParse(exercise.Status, out var state) || state != ExerciseLifecycleStates.Archived)
+        {
+            return ExerciseLifecycleResult.TransitionNotAllowed("The exercise is not archived.");
+        }
+
+        return await CommitTransitionAsync(
+            exercise,
+            state,
+            await ReadArchivedFromAsync(exercise, cancellationToken),
+            actorRole,
+            _endLock.IsLocked(exerciseId),
+            cancellationToken,
+            () => transaction.CommitAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// The state an archived exercise goes back to: <c>build</c> when the organization's audit record of this archive says
+    /// so, otherwise <c>completed</c>, the ordinary case and the one where nothing can be edited or run. The audit table is
+    /// written by the server alone; telemetry is not, so it is not asked. A restore in between means the record found is of
+    /// an older archive.
+    /// </summary>
+    private async Task<string> ReadArchivedFromAsync(Exercise exercise, CancellationToken cancellationToken)
+    {
+        var last = await _dbContext.OrgAuditEvents
+            .AsNoTracking()
+            .InOrganization(exercise.OrganizationId)
+            .Where(e => e.ExerciseId == exercise.Id && (e.Kind == ArchivedAuditKind || e.Kind == UnarchivedAuditKind))
+            .OrderByDescending(e => e.OccurredAt)
+            .Select(e => new { e.Kind, e.Payload })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return last?.Kind == ArchivedAuditKind
+            && JsonSerializer.Deserialize<ArchiveAuditPayload>(last.Payload)?.From == ExerciseLifecycleStates.Build
+                ? ExerciseLifecycleStates.Build
+                : ExerciseLifecycleStates.Completed;
+    }
+
+    /// <summary>
     /// The shared transition step: runs the machine against the loaded row and, when allowed, stages the status
     /// change and its one audit event and saves them together. Nothing is written on any refusal.
     /// </summary>
@@ -417,6 +495,21 @@ public sealed partial class ExerciseLifecycleService
             }
         }
 
+        return await CommitTransitionAsync(exercise, from, target, actorRole, endLocked, cancellationToken);
+    }
+
+    /// <summary>Writes a move that has already been allowed, with its audit event, then tells the observers.</summary>
+    private async Task<ExerciseLifecycleResult> CommitTransitionAsync(
+        Exercise exercise,
+        string from,
+        string target,
+        string? actorRole,
+        bool endLocked,
+        CancellationToken cancellationToken,
+        Func<Task>? commit = null)
+    {
+        var exerciseId = exercise.Id;
+        var storedBefore = exercise.Status;
         exercise.Status = target;
 
         // One server clock read shared by the entity write and its telemetry (never client input).
@@ -475,8 +568,48 @@ public sealed partial class ExerciseLifecycleService
             EmittedAt = now,
         });
 
-        // ONE unit of work: the status change and its audit event commit together or not at all.
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Every way into and out of archived passes here, so a restore always finds the state this archive really left.
+        if (target == ExerciseLifecycleStates.Archived || from == ExerciseLifecycleStates.Archived)
+        {
+            _dbContext.OrgAuditEvents.Add(new OrgAuditEvent
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = exercise.OrganizationId,
+                Kind = target == ExerciseLifecycleStates.Archived ? ArchivedAuditKind : UnarchivedAuditKind,
+                Outcome = "success",
+                ActorPersonId = staff?.StaffUserId,
+                ExerciseId = exerciseId,
+                Payload = JsonSerializer.Serialize(new ArchiveAuditPayload { From = from, To = target }),
+                OccurredAt = now,
+            });
+        }
+
+        // ONE unit of work: the status change and its audit event commit together or not at all. A caller with its own
+        // transaction already holds the row. Otherwise the move is claimed on the state it was judged from, so of two
+        // overlapping moves only one happens and only one is recorded.
+        if (commit is not null)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await commit();
+        }
+        else
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var claimed = await _dbContext.Exercises
+                .InOrganization(exercise.OrganizationId)
+                .Where(e => e.Id == exerciseId && e.Status == storedBefore)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, target), cancellationToken);
+            if (claimed != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
+                return ExerciseLifecycleResult.TransitionNotAllowed(
+                    "The exercise changed state while this was being saved. Refresh and try again.");
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         // #390: ONLY after a successful commit (every refusal returned above, and a failed save threw). Best effort.
         await NotifyTransitionedAsync(exercise, from);
@@ -611,6 +744,16 @@ public sealed partial class ExerciseLifecycleService
         var scope = _exerciseContext.CurrentExerciseId;
         exerciseId = scope ?? Guid.Empty;
         return exerciseId != Guid.Empty;
+    }
+
+    /// <summary>The states on either side of an archive or a restore, in the organization's audit record.</summary>
+    private sealed class ArchiveAuditPayload
+    {
+        [JsonPropertyName("from")]
+        public required string From { get; init; }
+
+        [JsonPropertyName("to")]
+        public required string To { get; init; }
     }
 
     /// <summary>The opaque XC-004 payload: the from/to states of the applied transition.</summary>

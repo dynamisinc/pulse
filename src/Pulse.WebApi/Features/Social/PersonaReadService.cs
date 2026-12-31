@@ -7,6 +7,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Social.Follows;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The read seam for exercise-scoped <see cref="Persona"/> instances (XC-005, COR-003) — the server-side
@@ -109,8 +110,9 @@ public sealed partial class PersonaReadService
 
         var edges = await _followService.GetEdgeCountsAsync(cancellationToken);
         var urls = await SignProfileImagesAsync(personas, cancellationToken);
+        var held = await ReadHeldPersonaIdsAsync(cancellationToken);
 
-        return personas.ConvertAll(persona => ToStaffDto(persona, edges, urls));
+        return personas.ConvertAll(persona => ToStaffDto(persona, edges, urls, held));
     }
 
     /// <summary>
@@ -134,18 +136,20 @@ public sealed partial class PersonaReadService
 
         var edges = await _followService.GetEdgeCountsAsync(cancellationToken);
         var urls = await SignProfileImagesAsync([persona], cancellationToken);
+        var held = await ReadHeldPersonaIdsAsync(cancellationToken);
 
-        return ToStaffDto(persona, edges, urls);
+        return ToStaffDto(persona, edges, urls, held);
     }
 
     private static StaffPersonaResponseDto ToStaffDto(
-        Persona persona, FollowEdgeCounts edges, IReadOnlyDictionary<Guid, string> urls) =>
+        Persona persona, FollowEdgeCounts edges, IReadOnlyDictionary<Guid, string> urls, HashSet<Guid> held) =>
         StaffPersonaResponseDto.FromPersona(
             persona,
             edges.InboundFor(persona.Id),
             edges.OutboundFor(persona.Id),
             UrlFor(persona.AvatarMediaId, urls),
-            UrlFor(persona.BannerMediaId, urls));
+            UrlFor(persona.BannerMediaId, urls),
+            held.Contains(persona.Id));
 
     private static string? UrlFor(Guid? mediaId, IReadOnlyDictionary<Guid, string> urls) =>
         mediaId is { } id ? urls.GetValueOrDefault(id) : null;
@@ -199,6 +203,25 @@ public sealed partial class PersonaReadService
             return new Dictionary<Guid, string>();
         }
 #pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// The personas a participant plays in the resolved exercise (#1102), by the rule the cast switch and archive already
+    /// refuse on (<see cref="PersonaAdminQueries.IsParticipantBoundAsync"/>): an active participant or PIO enrollment,
+    /// or the citizen account made for a participant who now posts as an organization (#1099).
+    /// </summary>
+    private async Task<HashSet<Guid>> ReadHeldPersonaIdsAsync(CancellationToken cancellationToken)
+    {
+        var ids = await _dbContext.Enrollments.Active()
+            .Where(row => row.PersonaId != null
+                && (row.Role == EnrollmentRoles.Participant || row.Role == EnrollmentRoles.Pio))
+            .Select(row => row.PersonaId!.Value)
+            .ToListAsync(cancellationToken);
+        var own = await _dbContext.Accounts
+            .Where(row => row.CitizenPersonaId != null)
+            .Select(row => row.CitizenPersonaId!.Value)
+            .ToListAsync(cancellationToken);
+        return [.. ids, .. own];
     }
 
     /// <summary>The one scoped entity read both projections share (central query filter only, COR-001).</summary>

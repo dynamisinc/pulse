@@ -330,8 +330,8 @@ describe('what an evaluator keeps', () => {
     [
       'a degraded clamp (L-G)',
       { safetyClampActive: true, degradedReason: 'provider timeouts', effectiveLevel: 'suggest' },
-      'live',
-      'ENGINE · LIVE (SUGGEST) (DEGRADED)',
+      'suggest-only',
+      'ENGINE · SUGGEST-ONLY (DEGRADED)',
     ],
   ] as const)('M-A: the readout follows the server, not the local store: %s', async (
     _case,

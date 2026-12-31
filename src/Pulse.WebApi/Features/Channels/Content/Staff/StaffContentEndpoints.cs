@@ -161,8 +161,11 @@ public static class StaffContentEndpoints
         ToResult(await service.UnscheduleAsync(id, cancellationToken));
 
     private static async Task<IResult> RetractAsync(
-        Guid id, [FromServices] StaffContentService service, CancellationToken cancellationToken) =>
-        ToResult(await service.RetractAsync(id, cancellationToken));
+        Guid id,
+        ContentRetractRequest? request,
+        [FromServices] StaffContentService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.RetractAsync(id, request, cancellationToken));
 
     private static async Task<IResult> RestoreAsync(
         Guid id, [FromServices] StaffContentService service, CancellationToken cancellationToken) =>

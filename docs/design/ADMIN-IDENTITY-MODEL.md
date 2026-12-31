@@ -683,7 +683,7 @@ Key: ✅ allowed · — refused (403; 404 where the bare-404 pattern applies) ·
 | Settings, chrome, practice mode, sign-in methods | via enrollment | ✅ | — **(change: today any staff)** | — | — | — |
 | Stage, unstage *(L)* | via enrollment | ✅ | — | — | — | — |
 | **Set lead controller** (`PUT /api/staff/enrollments/{id}/lead`) | via enrollment | ✅ | — | — | — | — |
-| **Swamped mode and autonomy writes**: `POST /api/engine/autonomy/swamped-mode`, `/api/engine/autonomy/restore`, `/api/engine/settings/autonomy-default`, `/api/engine/settings/tier-policy`, `/api/engine/generation-provider/restore` | via enrollment | — | **raise: lead controller only** (swamped on, autonomy up, restore, provider restore); **lower: any controller** (swamped off, autonomy down, kill switch, `cut-to-fake`). Signed off as Option A, §12 | — | — | — |
+| **Swamped mode and autonomy writes**: `POST /api/engine/autonomy/swamped-mode`, `/api/engine/autonomy/restore`, `/api/engine/autonomy/restore-to-suggest`, `/api/engine/settings/autonomy-default`, `/api/engine/settings/tier-policy`, `/api/engine/generation-provider/restore` | via enrollment | — | **raise: lead controller only** (swamped on, autonomy up, restore, provider restore); **lower: any controller** (swamped off, autonomy down, kill switch, `cut-to-fake`). Signed off as Option A, §12 | — | — | — |
 | StartEx, pause/resume, EndEx, reopen, Freeze/pause tiers *(L)* | via enrollment | — | ✅ | — | — | — |
 | Roster: import, links, day word, email, participant reset/reissue, avatars | via enrollment | ✅ | ✅ | — | — | — |
 | View-only code rotate/revoke | via enrollment | ✅ | ✅ | — **(change: today any staff)** | — | — |

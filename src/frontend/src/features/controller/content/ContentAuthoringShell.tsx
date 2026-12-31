@@ -23,18 +23,19 @@
  * from the filtered, capped list; a read-only role gets the preview instead, and an id the server
  * does not have in this exercise (404) shows "not found" and no content (XC-001).
  * `initialNewDraft` (`?new={kind}&at={ISO}`, `newDraftLink.ts`) opens a new draft of that kind
- * whose first Schedule offers `at`. A read-only role gets the list; a bad link gets the list and a
- * note.
+ * whose first Schedule offers `at`, and which starts on `zone` when the editor lists it. A
+ * read-only role gets the list; a bad link gets the list and a note.
  * KEYBOARD. `N` moves focus to the first "New" button (hint shown); every control is a real button.
  * An outcome line (`role="status"`) says what the last action did, including any side effect that
  * failed without blocking a publish.
  */
 
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faKeyboard, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useCanControl } from '../access'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useInjectAssignees } from '../runSheet/useInjectAssignees'
 import { ContentButton } from './ContentButton'
 import { ContentEditorView } from './ContentEditorView'
@@ -57,7 +58,7 @@ export interface ContentAuthoringShellProps {
   readonly initialPreviewId?: string | null
   /** Opens this item in its editor on arrival (`?item={id}`). */
   readonly initialItemId?: string | null
-  /** Opens a new draft on arrival (`?new={kind}&at={ISO}`); `?item=` wins over it. */
+  /** Opens a new draft on arrival (`?new={kind}&at={ISO}&zone={slug}`); `?item=` wins over it. */
   readonly initialNewDraft?: NewDraftLink
 }
 
@@ -69,6 +70,8 @@ type View =
     readonly item: ChannelContentStaffDto | null
     /** New drafts from a `?new=` link only. */
     readonly firstScheduleTime?: string
+    /** New drafts from a `?new=` link only. Untrusted (`newDraftLink.ts`). */
+    readonly startingZone?: string
   }
 
 const isNotFound = (error: unknown): boolean =>
@@ -94,6 +97,7 @@ export function ContentAuthoringShell({
         kind: initialNewDraft.kind,
         item: null,
         firstScheduleTime: initialNewDraft.at,
+        startingZone: initialNewDraft.zone,
       }
       : { name: 'list' }
   ))
@@ -109,6 +113,11 @@ export function ContentAuthoringShell({
   const list = useContentList(filters)
   const outlets = useContentOutlets()
   const { me, nameOf } = useInjectAssignees()
+  const { alerts } = useStaffAlerts()
+  const alertItemIds = useMemo(
+    () => new Set(alerts.flatMap(alert => alert.contentId === null ? [] : [alert.contentId])),
+    [alerts],
+  )
 
   // Re-render when a channel registers its editor after the shell mounted.
   useSyncExternalStore(
@@ -213,6 +222,7 @@ export function ContentAuthoringShell({
           kind={view.kind}
           initialItem={view.item}
           firstScheduleTime={view.firstScheduleTime}
+          startingZone={view.startingZone}
           outlets={outlets.data ?? []}
           canControl={canControl}
           onBack={() => setView({ name: 'list' })}
@@ -270,6 +280,7 @@ export function ContentAuthoringShell({
             loading={list.isPending}
             failed={list.isError}
             limit={CONTENT_LIST_LIMIT}
+            alertItemIds={alertItemIds}
           />
         </>
       )}

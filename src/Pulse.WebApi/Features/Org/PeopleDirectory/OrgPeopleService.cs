@@ -452,6 +452,9 @@ public sealed partial class OrgPeopleService
                     revokedSessionIds = await PersonSessionRevoker.StageRevokeAsync(
                         _dbContext, person.Id, PersonSessionScope.All, now, cancellationToken);
                     await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(_dbContext, person.Id, cancellationToken);
+
+                    // The connection belongs to the old address, and must not come back if that address does.
+                    await _dbContext.StaffWorkAccounts.Where(row => row.PersonId == person.Id).ExecuteDeleteAsync(cancellationToken);
                     auditKind = EmailChangedKind;
                     payload = Payload(caller.Role, revokedSessionIds.Count, tokensVoided: voided);
                 }
@@ -489,6 +492,11 @@ public sealed partial class OrgPeopleService
             else if (request.Disabled is false && person.DisabledAt is not null)
             {
                 person.DisabledAt = null;
+
+                // They connect their work account anew, which is also how an administrator moves them to a different one.
+                // An organization choice that the old one opened goes with it.
+                await _dbContext.StaffWorkAccounts.Where(row => row.PersonId == person.Id).ExecuteDeleteAsync(cancellationToken);
+                await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(_dbContext, person.Id, cancellationToken);
 
                 // W-001: a session that outlived the disable must not come back to life with the enable. Every still-live
                 // session of the person is revoked; they sign in again.

@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "src/frontend/**"
+      - "src/Pulse.SiteHost/**"
       - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
     inputs:
@@ -21,10 +22,17 @@ on:
           - uat
           - production
 
+permissions:
+  contents: read
+  id-token: write # production's Azure sign-in, for the exercise addresses
+
 concurrency:
   # Per environment, so a merge's UAT deploy never replaces a production deploy that is waiting.
   group: deploy-frontend-${{ github.event.inputs.environment || 'uat' }}-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  SITES_APP: ${{ github.event.inputs.environment == 'production' && 'app-pulse-sites-prod-dynamis' || 'app-pulse-sites-uat-dynamis' }}
 
 jobs:
   build:
@@ -74,6 +82,36 @@ jobs:
           path: src/frontend/dist
           retention-days: 1
 
+      # The same build, ready for the app that serves the automatic exercise addresses (#679). Off until the environment
+      # variable EXERCISE_SITES is 'on'; scripts/exercise-sites/setup.sh sets it.
+      - name: Setup .NET
+        if: vars.EXERCISE_SITES == 'on'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Package the site for the exercise addresses
+        if: vars.EXERCISE_SITES == 'on'
+        env:
+          API_URL: ${{ github.event.inputs.environment == 'production' && 'https' || vars.VITE_API_URL }}  # production's is fixed in the build step
+        run: |
+          # The site host has no API of its own, so a build that calls /api on its own address finds no exercise.
+          case "$API_URL" in
+            https*) ;;
+            *) echo "::error::The exercise addresses need VITE_API_URL to be the API's full https address."; exit 1 ;;
+          esac
+          dotnet publish src/Pulse.SiteHost/Pulse.SiteHost.csproj --configuration Release --output site-host
+          cp -r src/frontend/dist site-host/wwwroot
+          echo "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > site-host/wwwroot/deployment.txt # the check after the deploy waits for this
+
+      - name: Upload the package
+        if: vars.EXERCISE_SITES == 'on'
+        uses: actions/upload-artifact@v7
+        with:
+          name: site-host
+          path: site-host
+          retention-days: 1
+
   deploy:
     name: Deploy Frontend
     runs-on: ubuntu-latest
@@ -97,3 +135,40 @@ jobs:
           skip_app_build: true
           skip_api_build: true
           app_location: "src/frontend/dist"
+
+      # The exercise addresses, https://<name>.<domain> (#679). After the main site, so a failure here cannot hold that back.
+      - name: Download the package for the exercise addresses
+        if: vars.EXERCISE_SITES == 'on'
+        uses: actions/download-artifact@v8
+        with:
+          name: site-host
+          path: site-host
+
+      - name: Azure Login
+        if: vars.EXERCISE_SITES == 'on'
+        uses: azure/login@v3
+        with:
+          # As in deploy-backend.yml: production signs in without a password, UAT with AZURE_CREDENTIALS.
+          client-id: ${{ github.event.inputs.environment == 'production' && secrets.AZURE_CLIENT_ID || '' }}
+          tenant-id: ${{ github.event.inputs.environment == 'production' && secrets.AZURE_TENANT_ID || '' }}
+          subscription-id: ${{ github.event.inputs.environment == 'production' && secrets.AZURE_SUBSCRIPTION_ID || '' }}
+          creds: ${{ github.event.inputs.environment != 'production' && secrets.AZURE_CREDENTIALS || '' }}
+
+      - name: Deploy to the exercise addresses
+        if: vars.EXERCISE_SITES == 'on'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.SITES_APP }}
+          package: site-host
+
+      - name: Check that the exercise addresses have this build
+        if: vars.EXERCISE_SITES == 'on'
+        run: |
+          # The old process keeps answering for a while, so wait for this package's own stamp. The page alone could be
+          # the same as before when only the host or the header rules changed.
+          for i in $(seq 1 30); do
+            curl -s --max-time 10 "https://${SITES_APP}.azurewebsites.net/deployment.txt" | cmp -s - site-host/wwwroot/deployment.txt && exit 0
+            sleep 10
+          done
+          echo "::error::$SITES_APP still does not serve this build. The main site is deployed; the exercise addresses are not up to date."
+          exit 1

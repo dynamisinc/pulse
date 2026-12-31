@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     Every other option goes straight through, e.g. -WhatIf, -ReloadFiredRunSheet, -AllowLiveProvider. Read that script's
-    help before running this: it archives posts and restarts the demo exercise.
+    help before running this: it archives posts (and the rest Clear-DemoContent.ps1 archives: news, weather, direct
+    messages, evaluator notes) and restarts the demo exercise.
 
     -ExerciseId is required, so that this can only ever touch the exercise you name.
     -Subscription is required too, and Shared SandBox is refused: that is UAT's, and the UAT script falls back to it.

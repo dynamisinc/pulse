@@ -81,3 +81,11 @@ worker all ran clean.
 
 **Deferred (AC5).** The `/display/*` `Referrer-Policy: no-referrer` and `Cache-Control: no-store` headers are deferred
 post-December, together with the `/display/:token` route (Q-35). They are not built here.
+
+## Update (12/30/2026): own scripts, framing and the other security headers
+The enforced header now also has `script-src 'self'`, `form-action 'self'` and `frame-ancestors 'none'`, and the host sends
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and
+`Strict-Transport-Security`. The `/join` routes keep their stricter `no-referrer`. Checked on a production build with mock
+data under `vite preview`: no CSP messages on the feed, portal, news, weather, sign-in and join pages, and the service
+worker registered. The rest of the baseline (`default-src`, `style-src`, `img-src`, `connect-src` and so on) stays
+report-only until the UAT sweep above.

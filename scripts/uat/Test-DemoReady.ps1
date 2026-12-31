@@ -35,11 +35,18 @@
          there is one; otherwise any) answer a ranged GET with 200 or 206 and an image/* or
          video/* content type (the SAS links are reachable). Sent without the session token. The links themselves
          are never printed: they carry a SAS signature.
-      9. Scenario clock. No API route reads the server's scenario clock, and the participant app's scenario "now"
-         is the browser's wall clock (README-seed.md, "Why Tuesday"). So this check reads the seed's anchor from
-         the feed (a pack post's scenarioTime plus its minutesBeforeAnchor) and reports the scenario minute now
-         falls on: inside the pack's window is 0 to 720 minutes after the anchor (Trending counts 12 hours). WARN
-         otherwise, or when the server says its clock is frozen.
+      9. Scenario clock (GET /api/clock: started, frozen and the server's scenario time; the participant app runs
+         on this clock). FAIL when the clock is not started: every participant would see the browser's wall clock,
+         and no run-sheet item or engine post has a scenario minute. The engine loop starts the clock within seconds
+         of a runtime reset, so an unstarted clock is read again, 7 reads 5 seconds apart (30 seconds of waiting,
+         plus the reads themselves), before the FAIL. If it stays unstarted, a controller starts it from the
+         console's pause pill: Freeze world (confirm), then Pause engine (Change). A Freeze starts an unstarted
+         clock and leaving Freeze runs it; ending on Pause engine keeps check 2's tier (Resume runs it too, but
+         leaves the tier running). The server refuses a Freeze unless the exercise is live: on a STAGED exercise
+         (check 11) the clock does not run until StartEx, which starts it, so an unstarted clock there is a WARN,
+         read once. A FROZEN clock is reported on every path: a WARN, or added to a FAIL. Then the window: the seed's anchor comes from the feed (a pack post's scenarioTime plus its
+         minutesBeforeAnchor), and the server's scenario time must fall 0 to 720 minutes after it (Trending counts
+         12 hours). WARN otherwise.
      10. Wave 3 and 4 routes answer (not 404): GET /api/feed/pinned, and GET /api/posts/{a seeded post}/edits. A
          404 on the edits route is a WARN until Wave 4 (story 19) is deployed.
      11. Exercise lifecycle (GET /api/staff/exercise-lifecycle, for the signed-in exercise): `live` PASS; `staged`
@@ -183,6 +190,10 @@ $script:ArmableStatuses = @('pending', 'held')
 $script:SpentStatuses = @('fired', 'skipped', 'failed')
 # The pack's window after its anchor, in scenario minutes: Trending counts the last 12 hours.
 $script:WindowMinutes = 720
+# Check 9's wait for an unstarted clock: the engine loop ticks every 5 s and starts it on its next tick after a
+# runtime reset. Read up to 7 times, 5 s apart (30 s at most), before the FAIL.
+$script:ClockReads = 7
+$script:ClockReadDelaySeconds = 5
 # Portal's starter stories (FillerSeedService): news articles carrying this ExternalSource.
 $script:StarterStorySource = 'pulse-filler-v1'
 
@@ -570,10 +581,10 @@ function Test-ExercisePins {
 }
 
 function Test-ExerciseLifecycle {
-    <# Check 11: the lifecycle of the signed-in exercise (so -ExerciseId is honoured). #>
+    <# Check 11: the lifecycle of the signed-in exercise (so -ExerciseId is honoured). Returns the state (check 9 reads it), or $null. #>
     param([string] $BaseUrl, [string] $Token)
     $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-lifecycle' -Token $Token
-    if ($r.Status -ne 200 -or $r.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 11 'Exercise lifecycle' FAIL "expected live; GET /api/staff/exercise-lifecycle answered $($r.Status)"; return }
+    if ($r.Status -ne 200 -or $r.Json -isnot [System.Collections.IDictionary]) { Add-ReadyResult 11 'Exercise lifecycle' FAIL "expected live; GET /api/staff/exercise-lifecycle answered $($r.Status)"; return $null }
     $state = Get-PrintableText $r.Json['state'] -Max 20
     switch -CaseSensitive ($state) {
         'live' { Add-ReadyResult 11 'Exercise lifecycle' PASS 'expected live; got live' }
@@ -586,6 +597,7 @@ function Test-ExerciseLifecycle {
     if ($endLocked -is [bool] -and $endLocked) { Add-ReadyResult 11 'End locked' PASS 'expected End turned off; it is' }
     elseif ($endLocked -is [bool]) { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; it is ON, so a controller could end the demo exercise for good. $fix" }
     else { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; the API does not report it (it predates #941). Deploy the API, then: $fix" }
+    return $state
 }
 
 function Test-RunSheet {
@@ -680,22 +692,79 @@ function Test-Media {
     }
 }
 
+function Read-ScenarioClock {
+    <#
+    GET /api/clock, read again while the clock is not started (up to $script:ClockReads reads,
+    $script:ClockReadDelaySeconds apart). Returns @{ Ok; Started; Frozen; ScenarioTime; Waited; Failure }. A thrown
+    error (no answer) goes up to Invoke-ReadyStep, which makes it check 9's FAIL.
+    #>
+    param([string] $BaseUrl, [string] $Token, [int] $Reads = $script:ClockReads)
+    $waited = 0
+    for ($read = 1; ; $read++) {
+        $r = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/clock' -Token $Token
+        $json = $r.Json
+        if ($r.Status -ne 200) { return @{ Ok = $false; Failure = "GET /api/clock answered $($r.Status)" } }
+        if ($json -isnot [System.Collections.IDictionary] -or $json['started'] -isnot [bool] -or $json['frozen'] -isnot [bool]) {
+            return @{ Ok = $false; Failure = 'GET /api/clock answered an unexpected shape (no started and frozen flags)' }
+        }
+        if ($json['started']) {
+            $at = ConvertTo-Instant $json['scenarioTime']
+            if ($null -eq $at) { return @{ Ok = $false; Failure = 'GET /api/clock says the clock is started but its scenarioTime is not readable' } }
+            return @{ Ok = $true; Started = $true; Frozen = [bool] $json['frozen']; ScenarioTime = $at; Waited = $waited }
+        }
+        if ($read -ge $Reads) { return @{ Ok = $true; Started = $false; Frozen = $false; ScenarioTime = $null; Waited = $waited } }
+        Write-Host "    GET /api/clock: not started yet (read $read/$Reads), reading again in $($script:ClockReadDelaySeconds)s…" -ForegroundColor DarkGray
+        Start-Sleep -Seconds $script:ClockReadDelaySeconds
+        $waited += $script:ClockReadDelaySeconds
+    }
+}
+
 function Test-ScenarioWindow {
-    <# Check 9 (see the help: the server's scenario clock has no read route). #>
-    param([object[]] $Found, [AllowNull()] [object] $TierState, [DateTimeOffset] $Now = [DateTimeOffset]::UtcNow)
-    $note = 'the server''s scenario clock has no read route; the participant clock is the browser''s wall clock'
-    if ($script:PackError) { Add-ReadyResult 9 'Scenario clock' FAIL "expected a minute inside the pack's window; $(Get-PackFailure)"; return }
-    if ($Found.Count -eq 0) { Add-ReadyResult 9 'Scenario clock' WARN "expected a minute inside the pack's window; no pack post is in the feed to read the anchor from ($note). Run Seed-DemoContent.ps1"; return }
+    <#
+    Check 9 (see the help): the server's scenario clock is started, not frozen, and inside the pack's window.
+    -Lifecycle is check 11's state: a staged exercise's clock waits for StartEx (COR-032), and the server refuses a
+    Freeze there, so an unstarted clock is then a WARN with no wait.
+    #>
+    param([string] $BaseUrl, [string] $Token, [object[]] $Found, [AllowNull()] [string] $Lifecycle)
+    $staged = $Lifecycle -ceq 'staged'
+    $clock = Read-ScenarioClock -BaseUrl $BaseUrl -Token $Token -Reads $(if ($staged) { 1 } else { $script:ClockReads })
+    if (-not $clock.Ok) { Add-ReadyResult 9 'Scenario clock' FAIL "expected the server's scenario clock started; $($clock.Failure)"; return }
+    if (-not $clock.Started -and $staged) {
+        Add-ReadyResult 9 'Scenario clock' WARN 'expected the server''s scenario clock started; got not started, and the exercise is staged (check 11): its clock does not run until StartEx, and going live starts it. Run this pre-flight again after StartEx to check the clock and the pack''s window'
+        return
+    }
+    if (-not $clock.Started) {
+        $after = if ($clock.Waited -gt 0) { " after $($clock.Waited)s of waiting between reads" } else { '' }
+        $where = if ($Lifecycle -ceq 'live') { '' } else { ' (Freeze is refused unless the exercise is live: check 11)' }
+        Add-ReadyResult 9 'Scenario clock' FAIL ("expected the server's scenario clock started; got not started$after. Participants would see the browser's wall clock, and the run sheet and the engine have no scenario minute. " +
+            "The engine loop starts it within seconds of a reset: if it stays unstarted, a controller opens the console's pause pill, chooses Freeze world and confirms, then chooses Pause engine and presses Change (a Freeze starts the clock, and leaving Freeze runs it)$where. Then run this pre-flight again")
+        return
+    }
+    $now = $clock.ScenarioTime
+    $serverNow = "the server's scenario time is $($now.UtcDateTime.ToString('yyyy-MM-dd HH:mm')) UTC"
+    $frozenText = 'the server''s clock is FROZEN, so run-sheet and engine posts would be stamped behind. Never leave the world frozen: unfreeze it from the console''s pause pill (Pause engine, Change)'
+    if ($script:PackError) {
+        $also = if ($clock.Frozen) { ". Also, $frozenText" } else { '' }
+        Add-ReadyResult 9 'Scenario clock' FAIL "expected a minute inside the pack's window; $(Get-PackFailure)$also"; return
+    }
+    if ($Found.Count -eq 0) {
+        if ($clock.Frozen) { Add-ReadyResult 9 'Scenario clock' WARN "expected a minute inside the pack's window; no pack post is in the feed to read the anchor from, and $frozenText. Unfreeze first, then run Seed-DemoContent.ps1" }
+        else { Add-ReadyResult 9 'Scenario clock' WARN "expected a minute inside the pack's window; no pack post is in the feed to read the anchor from ($serverNow). Run Seed-DemoContent.ps1" }
+        return
+    }
     $nearest = $Found[0]
     $at = ConvertTo-Instant $nearest.Post['scenarioTime']
-    if ($null -eq $at) { Add-ReadyResult 9 'Scenario clock' SKIP "post $($nearest.Key) has no readable scenarioTime ($note)"; return }
+    if ($null -eq $at) {
+        $status = if ($clock.Frozen) { 'WARN' } else { 'SKIP' }
+        $why = if ($clock.Frozen) { "; and $frozenText" } else { '' }
+        Add-ReadyResult 9 'Scenario clock' $status "post $($nearest.Key) has no readable scenarioTime ($serverNow)$why"; return
+    }
     $anchor = $at.AddMinutes($nearest.MinutesBeforeAnchor)
-    $minute = [math]::Floor(($Now - $anchor).TotalMinutes)
+    $minute = [math]::Floor(($now - $anchor).TotalMinutes)
     $expected = "expected a minute inside the pack's window (0 to $($script:WindowMinutes) after the seed anchor $($anchor.UtcDateTime.ToString('yyyy-MM-dd HH:mm')) UTC)"
-    $frozen = $TierState -is [System.Collections.IDictionary] -and $TierState['clockFrozen'] -eq $true
-    if ($frozen) { Add-ReadyResult 9 'Scenario clock' WARN "$expected; the server reports its clock FROZEN, so run-sheet and engine posts would be stamped behind ($note)"; return }
-    if ($minute -ge 0 -and $minute -le $script:WindowMinutes) { Add-ReadyResult 9 'Scenario clock' PASS "$expected; got minute $minute ($note)" }
-    else { Add-ReadyResult 9 'Scenario clock' WARN "$expected; got minute ${minute}: the opening feed would not trend. Seed on the morning of the show ($note)" }
+    if ($clock.Frozen) { Add-ReadyResult 9 'Scenario clock' WARN "$expected; got minute $minute, but $frozenText"; return }
+    if ($minute -ge 0 -and $minute -le $script:WindowMinutes) { Add-ReadyResult 9 'Scenario clock' PASS "$expected; got minute $minute (from the server's scenario clock)" }
+    else { Add-ReadyResult 9 'Scenario clock' WARN "$expected; got minute $minute (from the server's scenario clock): the opening feed would not trend. Seed on the morning of the show" }
 }
 
 function Test-NewRoutes {
@@ -1200,7 +1269,7 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 5 'White noise and media marking' { Test-NoiseAndWatermark -BaseUrl $baseUrl -Token $token }
             $pinnedStatus = Invoke-ReadyStep 6 'Exercise pins' { Test-ExercisePins -BaseUrl $baseUrl -Token $token -Pack $pack }
             Invoke-ReadyStep 7 'Run sheet' { Test-RunSheet -BaseUrl $baseUrl -Token $token -Pack $pack }
-            Invoke-ReadyStep 11 'Exercise lifecycle' { Test-ExerciseLifecycle -BaseUrl $baseUrl -Token $token }
+            $lifecycle = Invoke-ReadyStep 11 'Exercise lifecycle' { Test-ExerciseLifecycle -BaseUrl $baseUrl -Token $token }
 
             $feed = @()
             $feedRead = $false
@@ -1212,7 +1281,7 @@ function Invoke-DemoReadyCheck {
             catch { Write-Host "  $($_.Exception.Message): checks 8 to 10 see an empty feed, and check 14 fails." -ForegroundColor Yellow }
             $found = @(Find-PackPostsInFeed -Feed $feed -Pack $pack)
             Invoke-ReadyStep 8 'Media' { Test-Media -BaseUrl $baseUrl -Feed $feed -Pack $pack }
-            Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -Found $found -TierState $tierState }
+            Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -BaseUrl $baseUrl -Token $token -Found $found -Lifecycle $lifecycle }
             Invoke-ReadyStep 10 'Wave 3/4 routes' { Test-NewRoutes -BaseUrl $baseUrl -Token $token -PinnedStatus ([int] $pinnedStatus) -Found $found }
             if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
             else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }

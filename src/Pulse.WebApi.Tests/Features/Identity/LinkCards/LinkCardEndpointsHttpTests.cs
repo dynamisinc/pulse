@@ -11,8 +11,10 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.LinkCards;
 using Pulse.WebApi.Tests.Data;
@@ -263,6 +265,26 @@ public sealed class LinkCardEndpointsHttpTests
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
         (await _world.CardEventsAsync(exercise)).Should().BeEmpty();
+    }
+
+    [RequiresDockerFact]
+    public async Task PersonalLinksOff_Is409_WithTheCodeThePageTellsItApartBy()
+    {
+        var exercise = await _world.SeedExerciseAsync();
+        var staff = await _world.SeedStaffAsync((exercise, "controller"));
+        await using (var context = _world.Fixture.CreateContext())
+        {
+            await context.Exercises.Where(e => e.Id == exercise)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.SignInMethods, ExerciseSignInMethods.DayWord));
+        }
+
+        await using var host = await StartHostAsync(exercise);
+        using var client = host.Client(await LinkCardTestHost.SeedStaffSessionAsync(_world, staff, exercise));
+        using var response = await LinkCardTestHost.PostCardsAsync(client, LinkCardTestHost.AllJson);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("error").GetString().Should().Be("personal-links-off");
     }
 
     [RequiresDockerFact]

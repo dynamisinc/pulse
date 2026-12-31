@@ -94,6 +94,7 @@ describe('sendEmailLinks', () => {
     [400, 'badRequest'],
     [401, 'unauthorized'],
     [403, 'forbidden'],
+    [409, 'linksOff'],
     [413, 'badRequest'],
     [500, 'unavailable'],
     [503, 'notConfigured'],

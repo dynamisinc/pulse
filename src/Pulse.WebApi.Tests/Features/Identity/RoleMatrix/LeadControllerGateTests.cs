@@ -42,6 +42,7 @@ public sealed class LeadControllerGateTests
     [InlineData("tier-policy-standard-from-ambient", Direction.Raise)]
     [InlineData("tier-policy-ambient-from-standard", Direction.Lower)]
     [InlineData("autonomy-restore", Direction.Raise)]
+    [InlineData("autonomy-restore-to-suggest", Direction.Raise)]
     [InlineData("kill-switch", Direction.Lower)]
     [InlineData("provider-restore", Direction.Raise)]
     [InlineData("cut-to-fake", Direction.Lower)]
@@ -164,6 +165,8 @@ public sealed class LeadControllerGateTests
                 return ("/api/engine/settings/tier-policy", $"{{\"mode\":\"ambient\",{Acting}}}");
             case "autonomy-restore":
                 return ("/api/engine/autonomy/restore", $"{{{Acting}}}");
+            case "autonomy-restore-to-suggest":
+                return ("/api/engine/autonomy/restore-to-suggest", $"{{{Acting}}}");
             case "kill-switch":
                 return ("/api/engine/autonomy/kill-switch", $"{{\"mode\":\"drop-to-suggest\",{Acting}}}");
             case "provider-restore":

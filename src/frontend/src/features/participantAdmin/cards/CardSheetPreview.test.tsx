@@ -184,7 +184,7 @@ describe('CardSheetPreview - errors replace the sheet', () => {
     setMockCardsScenario('notConfigured')
     await renderPreview()
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Personal links are not set up on this server')
+    expect(alert).toHaveTextContent('There are no personal links for this exercise yet')
     expect(screen.queryByTestId('card-sheet')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()

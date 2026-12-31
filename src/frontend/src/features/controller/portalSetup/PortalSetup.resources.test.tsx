@@ -278,7 +278,8 @@ describe('the Resources shelf', () => {
     type(/^Title/, 'My title')
     editPortalSetupMockResource(FIRST, { visible: false })
     saveResource()
-    await screen.findByTestId('resource-recover')
+    // The button takes focus just after it appears; a late one would pull focus back to it.
+    await waitFor(() => expect(screen.getByTestId('resource-recover')).toHaveFocus())
     const release = holdNext('get', '/portal/resources')
     fireEvent.click(screen.getByTestId('resource-recover'))
     type(/^Summary/, 'typed during the reload')
@@ -313,7 +314,8 @@ describe('the Resources shelf', () => {
     type(/^Title/, 'My title')
     editPortalSetupMockResource(FIRST, { visible: false })
     saveResource()
-    await screen.findByTestId('resource-recover')
+    // The button takes focus just after it appears; a late one would pull focus back to it.
+    await waitFor(() => expect(screen.getByTestId('resource-recover')).toHaveFocus())
     const release = holdNext('get', '/portal/resources')
     fireEvent.click(screen.getByTestId('resource-recover'))
     field(/^Summary/).focus()

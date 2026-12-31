@@ -13,6 +13,8 @@
  *   POST /api/staff/roster/{id}/link/revoke        -> 200 RosterActionResultDto | 404
  *   POST /api/staff/roster/{id}/disable            -> 200 RosterActionResultDto | 404
  *   POST /api/staff/roster/{id}/enable             -> 200 RosterActionResultDto | 404
+ *   PUT  /api/staff/roster/{id}/persona   RosterPersonaChangeWrite
+ *                                                  -> 200 RosterPersonaChangeDto | 400 | 404 (#1099)
  *   POST /api/staff/roster/{id}/password-reset     -> 200 { resetUrl } | 404 | 409 account-disabled
  *                                                     | 503 reset-link-unavailable   (#576)
  *   POST /api/staff/roster/{id}/temporary-password -> 200 { temporaryPassword, expiresAt } | 404
@@ -69,6 +71,8 @@ import type {
   RosterImportRowDto,
   RosterLinkDto,
   RosterListDto,
+  RosterPersonaChangeDto,
+  RosterPersonaChangeWrite,
   RosterPersonaDto,
   RosterRowStatus,
   RosterRowWrite,
@@ -565,6 +569,37 @@ export const revokeLink = (participantId: string) => runRosterAction('revoke', p
 export const disableParticipant = (participantId: string) => runRosterAction('disable', participantId)
 /** `POST /staff/roster/{id}/enable` — undo a disable. */
 export const enableParticipant = (participantId: string) => runRosterAction('enable', participantId)
+
+/**
+ * `PUT /api/staff/roster/{id}/persona` — the participant posts as another persona from their next
+ * post on (#1099). 400 for a persona that cannot be held (unknown, archived), 404 when they are no
+ * longer on this roster. Fails closed unless the answer is about the requested participant.
+ */
+export function changePersona(
+  participantId: string,
+  target: RosterPersonaChangeWrite,
+): Promise<RosterPersonaChangeDto> {
+  return call(
+    'Changing the persona',
+    () => api.put<unknown>(
+      `${ROSTER_ENDPOINT}/${encodeURIComponent(participantId)}/persona`, target, mockOptions(),
+    ),
+    value => {
+      if (!isRec(value) || value.participantId !== participantId) return undefined
+      const persona = parsePersona(value.persona)
+      if (persona === undefined || typeof value.sessionsMoved !== 'number') return undefined
+      const warnings = Array.isArray(value.warnings)
+        ? value.warnings.filter((item): item is string => typeof item === 'string')
+        : []
+      return {
+        participantId,
+        persona,
+        sessionsMoved: value.sessionsMoved,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      }
+    },
+  )
+}
 
 // ---------------------------------------------------------------------------
 // Credential actions (#576): SECRETS shown once, never via the list

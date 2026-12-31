@@ -107,6 +107,8 @@ import { ScheduleDialog } from './ScheduleDialog'
 import { ScheduleFailureNotice } from './ScheduleFailureNotice'
 import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
+import { AlertOnBarTag } from './AlertOnBarTag'
+import { useStaffAlerts } from '../alerts/useStaffAlerts'
 import { useDraftEditor } from './useDraftEditor'
 import { noticeWithWarnings, sideEffectWarningsOf } from './sideEffectWarnings'
 import type { ContentPublishResponse, StaffOutletDto } from './types'
@@ -123,6 +125,8 @@ export interface ContentEditorViewProps {
   readonly startWithPreview?: boolean
   /** A scenario instant (ISO) the FIRST Schedule dialog of this view offers; later ones do not. */
   readonly firstScheduleTime?: string | null
+  /** A new draft from a link only: the zone its editor may start on (`NewDraftStart`). */
+  readonly startingZone?: string | null
   readonly onBack: () => void
   /** A calm one-line outcome for the shell's status line ("Published.", warnings ...). */
   readonly onNotice: (message: string) => void
@@ -205,6 +209,7 @@ export function ContentEditorView({
   canControl,
   startWithPreview = false,
   firstScheduleTime = null,
+  startingZone = null,
   onBack,
   onNotice,
 }: ContentEditorViewProps) {
@@ -231,7 +236,19 @@ export function ContentEditorView({
     onFlushFailed: messages => onNotice(`Not saved: ${messages.join(' ')}`),
   })
   const { mode, draft, item, saveState, validation, conflict } = editor
+  // Held here, not in the editor, so a re-mounted form (`draftEpoch`) cannot apply it again.
+  // `initialItem` and `startingZone` never change for a mounted view: the shell keys it.
+  const [pendingZone, setPendingZone] = useState(initialItem === null ? startingZone : null)
+  const zoneSpent = useRef(false)
+  const settleStart = (seed?: () => Partial<ContentEditableFields> | undefined): void => {
+    if (zoneSpent.current) return
+    zoneSpent.current = true
+    const seeded = seed?.()
+    if (seeded) editor.seed(seeded)
+    setPendingZone(null)
+  }
   const actions = useContentActions()
+  const { alerts } = useStaffAlerts()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
   // INCLUDING archived (#53): the outlet's paired persona is a lookup and must still resolve.
@@ -497,6 +514,7 @@ export function ContentEditorView({
           {item === null ? `New ${KIND_LABELS[kind].toLowerCase()}` : mode === 'revise' ? 'Revise' : retracted ? 'Retracted item' : 'Edit'}
         </Box>
         {item ? <ContentStatusChip status={item.status} /> : null}
+        {item && alerts.some(alert => alert.contentId === item.id) ? <AlertOnBarTag /> : null}
         {engineDraft ? (
           <Box component="span" data-testid="engine-draft-flag" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
             <FontAwesomeIcon icon={faRobot} aria-hidden="true" />
@@ -713,6 +731,9 @@ export function ContentEditorView({
                 validation={validation}
                 readOnly={frozen}
                 ownsDeliveryOptions={ownsDelivery}
+                newDraftStart={pendingZone === null
+                  ? undefined
+                  : { zone: pendingZone, settle: settleStart }}
               />
             </ContentEditorBoundary>
           ) : (

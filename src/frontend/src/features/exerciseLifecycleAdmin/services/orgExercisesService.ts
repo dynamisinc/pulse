@@ -26,6 +26,14 @@
  *     404 -> no such exercise in the caller's organization
  *     409 -> { reason: "not-completed" } (only a completed exercise archives)
  *
+ *   POST  /api/org/exercises/{exerciseId}/unarchive             (#580, org admin only)
+ *     200 -> OrgExerciseDto (back in the state it was archived from)
+ *     404 -> no such exercise in the caller's organization
+ *     409 -> { reason: "not-archived" }
+ *
+ *   GET /api/org/exercise-addresses                             (#679)
+ *     200 -> { baseDomain: string | null } (org admin only, like create)
+ *
  * ## `/api/org/*`, and ids only where the server allow-lists them
  * Every other staff read in this app is `/api/staff/*` and is scoped to the ONE
  * server-resolved exercise. These span the caller's whole CUSTOMER TENANT, which
@@ -72,21 +80,41 @@ import axios, {
 } from 'axios'
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
-import type { CreateExerciseInput, CreateExerciseResult, OrgExercise } from '../types'
+import { isSiteUrl } from '../exerciseAddress'
+import type {
+  CreateExerciseInput,
+  CreateExerciseResult,
+  DuplicateExerciseResult,
+  ExerciseCopySummary,
+  OrgExercise,
+} from '../types'
 
 /** The org-scoped exercise collection, relative to the shared client's `/api` base URL. */
 const ORG_EXERCISES_ENDPOINT = '/org/exercises'
+
+/** How this environment addresses new exercises (#679). */
+const EXERCISE_ADDRESSES_ENDPOINT = '/org/exercise-addresses'
 
 const HTTP_BAD_REQUEST = 400
 const HTTP_NOT_FOUND = 404
 const HTTP_CONFLICT = 409
 const HTTP_CREATED = 201
+const HTTP_NO_CONTENT = 204
 
 /** The server's 409 reason when archive is asked of a not-completed exercise (story 22). */
 export const NOT_COMPLETED_REASON = 'not-completed'
 
+/** The server's 409 reason when a restore is asked of an exercise that is not archived. */
+export const NOT_ARCHIVED_REASON = 'not-archived'
+
+/** The server's 409 reason when delete is asked of an exercise that is past Build or ever ran. */
+export const NOT_DELETABLE_REASON = 'not-deletable'
+
+/** The server's 409 reason when the caller's own session is inside the exercise being deleted. */
+export const SIGNED_IN_TO_IT_REASON = 'signed-in-to-it'
+
 /** The server's name bound (`ExerciseSettingsFieldRules.MaxNameLength`), mirrored by the mock. */
-const MAX_NAME_LENGTH = 200
+export const MAX_NAME_LENGTH = 200
 
 /** The by-id org route for one exercise (story 22). The id is URL-encoded; it is never a scope. */
 function orgExerciseEndpoint(exerciseId: string): string {
@@ -99,9 +127,13 @@ interface OrgExerciseBody {
   readonly name: string
   readonly status: string
   readonly hostname?: string | null
+  /** #679; absent from an older backend. */
+  readonly siteUrl?: string | null
   readonly createdAt?: string | null
   /** WR-005; required by the current backend, accepted absent (older backend). */
   readonly canManage?: boolean
+  /** #581; absent from an older backend. */
+  readonly hasRun?: boolean
 }
 
 /** Wire shape of the creation response (`CreateExerciseResponseDto`). */
@@ -162,6 +194,27 @@ export function isNotCompletedError(error: unknown): boolean {
     && error.reason === NOT_COMPLETED_REASON
 }
 
+/** True when a restore was refused because the exercise is not archived (any more). */
+export function isNotArchivedError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === NOT_ARCHIVED_REASON
+}
+
+/** True when delete was refused because the exercise is past Build or once ran. */
+export function isNotDeletableError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === NOT_DELETABLE_REASON
+}
+
+/** True when delete was refused because the caller is signed in to that exercise. */
+export function isSignedInToItError(error: unknown): boolean {
+  return error instanceof OrgExerciseError
+    && error.status === HTTP_CONFLICT
+    && error.reason === SIGNED_IN_TO_IT_REASON
+}
+
 /** True when the exercise is not in the caller's organization (or no longer exists). */
 export function isExerciseNotFoundError(error: unknown): boolean {
   return error instanceof OrgExerciseError && error.status === HTTP_NOT_FOUND
@@ -185,6 +238,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Coastal Surge (Mock Exercise)',
     status: 'live',
     hostname: 'coastal-surge',
+    siteUrl: 'https://coastal-surge.pulse.example.com',
     createdAt: '2026-05-11T13:20:00.000Z',
   },
   {
@@ -192,13 +246,16 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Ridgeline Wildfire TTX',
     status: 'staged',
     hostname: 'ridgeline-wildfire',
+    siteUrl: 'https://ridgeline-wildfire.pulse.example.com',
     createdAt: '2026-06-02T09:05:00.000Z',
   },
   {
     exerciseId: 'ex-mock-0003',
     name: 'Harbor Freeze Tabletop',
     status: 'build',
+    hasRun: false,
     hostname: 'harbor-freeze',
+    siteUrl: 'https://harbor-freeze.pulse.example.com',
     createdAt: '2026-07-19T16:45:00.000Z',
   },
   {
@@ -207,6 +264,7 @@ const SEED_MOCK_EXERCISES: readonly OrgExerciseBody[] = [
     name: 'Riverbend Flood FSE',
     status: 'completed',
     hostname: 'riverbend-flood',
+    siteUrl: 'https://riverbend-flood.pulse.example.com',
     createdAt: '2026-04-02T08:00:00.000Z',
   },
 ]
@@ -258,6 +316,12 @@ function mockError(
     { status, statusText, data, headers: {}, config },
   )
 }
+
+/** The mock environment's base domain. `example.com` is reserved, so a mock link reaches nobody. */
+const MOCK_BASE_DOMAIN = 'pulse.example.com'
+
+/** `GET /api/org/exercise-addresses`. */
+const addressesMockAdapter: AxiosAdapter = config => mockOk({ baseDomain: MOCK_BASE_DOMAIN }, config)
 
 /** Reads the exercise id out of a by-id mock URL (`/org/exercises/{id}[/archive]`). */
 function mockExerciseIdFromUrl(url: string | undefined): string {
@@ -330,6 +394,108 @@ const archiveMockAdapter: AxiosAdapter = config => {
   return mockOk(archived, config)
 }
 
+/** `POST /api/org/exercises/{id}/unarchive`: the mock only archives completed ones, so back to that. */
+const unarchiveMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+  if (current.status !== 'archived') {
+    return Promise.reject(mockError(
+      HTTP_CONFLICT,
+      'Conflict',
+      'The exercise is not archived.',
+      config,
+      { reason: NOT_ARCHIVED_REASON },
+    ))
+  }
+
+  const restored: OrgExerciseBody = { ...current, status: 'completed' }
+  mockExercises = mockExercises.map(e => (e.exerciseId === current.exerciseId ? restored : e))
+  return mockOk(restored, config)
+}
+
+/** `POST /api/org/exercises/{id}/delete`: Build only, and only with the exact name. */
+const deleteMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+  if (current.status !== 'build' || current.hasRun !== false) {
+    return Promise.reject(mockError(
+      HTTP_CONFLICT,
+      'Conflict',
+      'The exercise cannot be deleted.',
+      config,
+      { reason: NOT_DELETABLE_REASON },
+    ))
+  }
+
+  let parsed: unknown
+  try {
+    parsed = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
+  } catch {
+    parsed = undefined
+  }
+  const confirmName = ((parsed ?? {}) as { confirmName?: unknown }).confirmName
+  if (typeof confirmName !== 'string' || confirmName.trim() !== current.name.trim()) {
+    return Promise.reject(mockError(
+      HTTP_BAD_REQUEST,
+      'Bad Request',
+      'Type the exercise\'s name exactly to delete it.',
+      config,
+    ))
+  }
+
+  mockExercises = mockExercises.filter(e => e.exerciseId !== current.exerciseId)
+  return Promise.resolve({
+    data: '',
+    status: HTTP_NO_CONTENT,
+    statusText: 'No Content',
+    headers: {},
+    config,
+  })
+}
+
+/** `POST /api/org/exercises/{id}/duplicate`: a new Build row, with invented counts. */
+const duplicateMockAdapter: AxiosAdapter = config => {
+  const current = mockExercises.find(e => e.exerciseId === mockExerciseIdFromUrl(config.url))
+  if (current === undefined) {
+    return mockNotFound(config)
+  }
+
+  const body = (typeof config.data === 'string' ? JSON.parse(config.data) : config.data) as { name: string }
+  mockSequence += 1
+  const hostname = allocateMockHostname(body.name)
+  const copy: OrgExerciseBody = {
+    ...current,
+    exerciseId: `ex-mock-${mockSequence.toString().padStart(4, '0')}`,
+    name: body.name,
+    status: 'build',
+    hasRun: false,
+    hostname,
+    siteUrl: `https://${hostname}.${MOCK_BASE_DOMAIN}`,
+    createdAt: new Date().toISOString(),
+  }
+  mockExercises = [...mockExercises, copy]
+  const copied: ExerciseCopySummary = {
+    personas: 18,
+    posts: 24,
+    stories: 6,
+    runSheetItems: 31,
+    runSheetItemsLeftOut: 1,
+    repliesToFix: 2,
+    filesMissing: 0,
+  }
+  return Promise.resolve({
+    data: { exercise: copy, copied },
+    status: HTTP_CREATED,
+    statusText: 'Created',
+    headers: {},
+    config,
+  })
+}
+
 /** `GET /api/org/exercises` — the caller's organization's portfolio. */
 const listMockAdapter: AxiosAdapter = config => Promise.resolve({
   data: [...mockExercises],
@@ -374,6 +540,7 @@ const createMockAdapter: AxiosAdapter = config => {
   }
 
   mockSequence += 1
+  const hostname = proposed.length > 0 ? proposed : allocateMockHostname(name)
   const created: OrgExerciseBody = {
     exerciseId: `ex-mock-${mockSequence.toString().padStart(4, '0')}`,
     // The live server STRIPS markup on ingest (NFR-004). The mock does the same
@@ -382,7 +549,9 @@ const createMockAdapter: AxiosAdapter = config => {
     name: name.replace(/<[^>]*>/g, '').trim(),
     // COR-032: a newly created exercise is ALWAYS `build`, never anything else.
     status: 'build',
-    hostname: proposed.length > 0 ? proposed : allocateMockHostname(name),
+    hasRun: false,
+    hostname,
+    siteUrl: `https://${hostname}.${MOCK_BASE_DOMAIN}`,
     createdAt: new Date().toISOString(),
   }
   mockExercises = [...mockExercises, created]
@@ -421,9 +590,11 @@ function isOrgExerciseBody(value: unknown): value is OrgExerciseBody {
     && typeof body.name === 'string' && body.name.length > 0
     && typeof body.status === 'string' && body.status.length > 0
     && (body.hostname === undefined || body.hostname === null || typeof body.hostname === 'string')
+    && (body.siteUrl === undefined || body.siteUrl === null || typeof body.siteUrl === 'string')
     && (body.createdAt === undefined || body.createdAt === null
       || typeof body.createdAt === 'string')
     && (body.canManage === undefined || typeof body.canManage === 'boolean')
+    && (body.hasRun === undefined || typeof body.hasRun === 'boolean')
   )
 }
 
@@ -449,10 +620,12 @@ function toOrgExercise(body: OrgExerciseBody): OrgExercise {
     ...(typeof body.hostname === 'string' && body.hostname.length > 0
       ? { hostname: body.hostname }
       : {}),
+    ...(typeof body.siteUrl === 'string' && isSiteUrl(body.siteUrl) ? { siteUrl: body.siteUrl } : {}),
     ...(typeof body.createdAt === 'string' && body.createdAt.length > 0
       ? { createdAt: body.createdAt }
       : {}),
     ...(typeof body.canManage === 'boolean' ? { canManage: body.canManage } : {}),
+    ...(typeof body.hasRun === 'boolean' ? { hasRun: body.hasRun } : {}),
   }
 }
 
@@ -584,6 +757,26 @@ export async function createOrgExercise(
 }
 
 /**
+ * The domain a new exercise gets a name under (#679), or `null` when this environment gives
+ * exercises no address of their own. Throws `OrgExerciseError` when it cannot be read.
+ */
+export async function getExerciseBaseDomain(): Promise<string | null> {
+  let data: unknown
+  try {
+    const response = await api.get<unknown>(
+      EXERCISE_ADDRESSES_ENDPOINT,
+      USE_MOCK_ORG_EXERCISES ? { adapter: addressesMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not read how exercises are addressed.')
+  }
+
+  const baseDomain = (data as { baseDomain?: unknown } | null)?.baseDomain
+  return typeof baseDomain === 'string' && baseDomain.length > 0 ? baseDomain : null
+}
+
+/**
  * Renames one of the caller's organization's exercises (story 22). The server
  * applies the exercise-settings name rule; a refused name is a 400 whose reason
  * is on `serverMessage`. Throws `OrgExerciseError`.
@@ -629,4 +822,83 @@ export async function archiveOrgExercise(exerciseId: string): Promise<OrgExercis
     throw new OrgExerciseError('archiveOrgExercise: response was empty or malformed.')
   }
   return toOrgExercise(data)
+}
+
+/**
+ * Restores one of the caller's organization's archived exercises to the state it was archived from
+ * (#580). Org admin only. A 409 is told apart with {@link isNotArchivedError}. Throws
+ * `OrgExerciseError`.
+ */
+export async function unarchiveOrgExercise(exerciseId: string): Promise<OrgExercise> {
+  let data: unknown
+  try {
+    const response = await api.post<OrgExerciseBody>(
+      `${orgExerciseEndpoint(exerciseId)}/unarchive`,
+      undefined,
+      USE_MOCK_ORG_EXERCISES ? { adapter: unarchiveMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not restore the exercise.')
+  }
+
+  if (!isOrgExerciseBody(data)) {
+    throw new OrgExerciseError('unarchiveOrgExercise: response was empty or malformed.')
+  }
+  return toOrgExercise(data)
+}
+
+/**
+ * Deletes one of the caller's organization's exercises, with everything in it, for good (COR-032,
+ * #581). Only an exercise still in Build that never ran can be deleted; the server checks
+ * `confirmName` against the name it holds. The refusals are told apart with
+ * {@link isNotDeletableError} and {@link isSignedInToItError}. Throws `OrgExerciseError`.
+ */
+export async function deleteOrgExercise(exerciseId: string, confirmName: string): Promise<void> {
+  try {
+    await api.post(
+      `${orgExerciseEndpoint(exerciseId)}/delete`,
+      { confirmName: confirmName.trim() },
+      USE_MOCK_ORG_EXERCISES ? { adapter: deleteMockAdapter } : undefined,
+    )
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not delete the exercise.')
+  }
+}
+
+const COPY_COUNTS = [
+  'personas', 'posts', 'stories', 'runSheetItems', 'runSheetItemsLeftOut', 'repliesToFix', 'filesMissing',
+] as const
+
+function isExerciseCopySummary(value: unknown): value is ExerciseCopySummary {
+  return typeof value === 'object' && value !== null
+    && COPY_COUNTS.every(key => typeof (value as Record<string, unknown>)[key] === 'number')
+}
+
+/**
+ * Makes a new exercise in Build from the prepared part of another (`POST /org/exercises/{id}/duplicate`, #76).
+ *
+ * @throws {OrgExerciseError} `404` for an exercise outside the caller's list, `400` for a refused name.
+ */
+export async function duplicateOrgExercise(
+  exerciseId: string,
+  name: string,
+): Promise<DuplicateExerciseResult> {
+  let data: unknown
+  try {
+    const response = await api.post<unknown>(
+      `${orgExerciseEndpoint(exerciseId)}/duplicate`,
+      { name: name.trim() },
+      USE_MOCK_ORG_EXERCISES ? { adapter: duplicateMockAdapter } : undefined,
+    )
+    data = response.data
+  } catch (error) {
+    throw toOrgExerciseError(error, 'Could not duplicate the exercise.')
+  }
+
+  const body = (data ?? {}) as Record<string, unknown>
+  if (!isOrgExerciseBody(body.exercise) || !isExerciseCopySummary(body.copied)) {
+    throw new OrgExerciseError('duplicateOrgExercise: response was empty or malformed.')
+  }
+  return { exercise: toOrgExercise(body.exercise), copied: body.copied }
 }

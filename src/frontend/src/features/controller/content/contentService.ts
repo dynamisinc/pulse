@@ -24,7 +24,8 @@
  *   DELETE /content-items/{id}                      -> 204, or 200 { sideEffectWarnings }
  *   POST   /content-items/{id}/publish      body PublishOptions? -> { item, sideEffectWarnings }
  *   POST   /content-items/{id}/schedule     body { scenarioTime, options? }
- *   POST   /content-items/{id}/unschedule | retract | restore
+ *   POST   /content-items/{id}/retract      body { clearAlerts: true }? also clears its alerts
+ *   POST   /content-items/{id}/unschedule | restore
  *          (schedule / unschedule / retract / restore / revise: the item, plus `sideEffectWarnings`
  *          when there are some)
  *   POST   /content-items/{id}/revise       body { kind, note?, fields, touchUpdatedStamp? }
@@ -209,7 +210,8 @@ export function createLiveContentService(): ContentService {
     },
     schedule: (id, body: ContentScheduleBody) => post(id, 'schedule', body),
     unschedule: id => post(id, 'unschedule'),
-    retract: id => post(id, 'retract'),
+    retract: (id, clearAlerts = false) =>
+      post(id, 'retract', clearAlerts ? { clearAlerts } : undefined),
     restore: id => post(id, 'restore'),
     revise: (id, body: ContentReviseBody) => post(id, 'revise', body),
     feature: (id, rank) => post(id, 'feature', { rank }),

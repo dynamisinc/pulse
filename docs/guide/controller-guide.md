@@ -138,14 +138,14 @@ From top to bottom, left to right:
 | Area | What it is |
 |---|---|
 | **Staff header** (navy bar) | Surface menu, exercise name with your role beneath it (for example **CONTROLLER**), **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, your name on the account button (**Edit my name**), **Sign out** |
-| **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
+| **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**, or **ENGINE · PAUSED** while a pause holds it), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
 | **Title row** | **CONTROLLER CONSOLE**, **Start exercise** / **End exercise**, **Export posts**, **Exercise report**, your role |
 | **Shortcut strip** | A reminder: <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> **Post as a persona** |
 | **Steering row** | The **Pause** pill, the **White noise** control, and the storyline escalation dial |
 | **LIVE WORLD** (left column) | Every post in the exercise, newest first, with **Reply as…**, **Pin for everyone** and **Take down** |
 | **RUN SHEET** (right column) | Your scripted injects: fire, hold, skip, mark fired, edit, import |
 | **REVIEW QUEUE** (far right) | Drafts from the AI engine waiting for your decision |
-| **Toolstrip** (right edge) | **PERSONAS** (opens the persona search), **ENGINE** (engine settings), **USAGE** (AI usage), **ADMIN** (participant login triage) |
+| **Toolstrip** (right edge) | **PERSONAS** (opens the persona search), **ENGINE** (engine settings), **USAGE** (AI usage), **ADMIN** (participant login triage), **HELP** (what this page is for) |
 
 **The role label.** The line under the exercise name in the header shows the role you hold on this exercise:
 **CONTROLLER**, **LEAD CONTROLLER**, **PLANNER** or **EVALUATOR**. The title row, and **OPERATOR** in the composer,
@@ -176,9 +176,8 @@ takedowns, published, revised and retracted content, alerts and fired injects, n
 **Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
-hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. The
-**Exercise Report** screen is for controllers and evaluators. A planner still sees the **Exercise report** button
-in the console, but selecting it opens a **Not allowed** page. **Export posts** does work for a planner.
+hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. **Exercise report**
+and **Export posts** work for a planner too.
 
 ## 3. Before StartEx, starting and ending
 
@@ -236,6 +235,7 @@ Controllers and planners can add starter stories. Evaluators cannot.
 ### Starting the exercise (StartEx)
 
 1. In the title row, select **Start exercise**. The button is offered only while the exercise is **STAGED**.
+   Before that, the title row says that a planner still has to stage it.
 2. The button reads **Starting…** for a moment, then the header state pill changes from **STAGED** to **LIVE**.
 
 Start moves the exercise to **Live**. That does three things: the scenario clock runs, ambient chatter can now
@@ -356,8 +356,8 @@ This is the core controller move: speaking in-character as any account in the wo
 ### To post as a persona
 
 1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> (or select **PERSONAS** on the toolstrip).
-2. Type part of a name, handle or type in **Search personas…**. The list groups **Pinned**, **Recent** and
-   **All personas**; you can narrow it with **All types** (Agency, News, Citizen, Bad actor and so on).
+2. Type part of a name, handle or type in **Search personas…**. The list groups **Pinned**, **Recent**,
+   **All personas** and, last, **Participants (real people)**; you can narrow it with **All types** (Agency, News, Citizen, Bad actor and so on).
 3. Select the persona. The post panel opens with **PERSONA CONTEXT** (bio, **VOICE NOTES**, audience size and
    **RECENT POSTS**) so you can stay in voice.
 4. Write the post in the **Post as *name*** box. The counter shows the characters left (280 maximum).
@@ -370,6 +370,10 @@ with no refresh, and with no sign that a controller sent it.
 
 > **Tip:** Pin the personas you use most (the pin icon beside each name in the search list) so they sit under
 > **Pinned** at the top.
+
+> **Accounts that belong to real people** are listed last and marked **PARTICIPANT**. A post you make from one goes
+> out under that person's name. In a run sheet item they sit under **Participants' accounts (real people)** at the end of
+> the **Persona** list.
 
 > **Need an account that does not exist yet?** Select **New persona** at the top of the same search list (one
 > <kbd>Tab</kbd> from the search box). See [To create a persona](#to-create-a-persona).
@@ -645,6 +649,26 @@ least 44 pixels tall, and the cursor starts on the selected category, not on **C
 about 0.4 seconds after the step opens and acts only once. Pressing and holding does nothing. Nothing is taken down
 until you tap **Confirm take down**, and the row is still kept with its **REMOVED** marker.
 
+### To clear an alert from the alert bar
+
+Taking down or retracting the item behind an alert is not always the same as ending the alert. While
+anything is on the participants' alert bar, a strip across the top of the Controller Console and of
+**Channel content** lists it: how severe it is, the headline participants read, when it was raised, who
+raised it and the item it came from. The strip is not there when the bar is empty.
+
+1. Find the alert in the strip and choose **Clear alert**.
+2. Confirm. It leaves every participant's screen at once, without a refresh. It stays in their alert
+   history, and the evaluator timeline records who cleared it.
+
+When you **retract** a news article whose alert is still up, the Retract window also offers **Also clear
+its alert from the participants' alert bar**, already ticked. In the content list and the editor such an
+article is marked **Alert on the bar**.
+
+A **weather** alert follows its product. If you clear it by hand while the product is in force and still
+asks for an alert, it comes back within a minute. Retract or cancel the product instead.
+
+Evaluators and planners see the strip but cannot clear an alert.
+
 ### What participants see
 
 - The post disappears from open feeds right away, with no refresh.
@@ -688,7 +712,8 @@ The noise posts themselves (the "pool") are written before the exercise; see the
 ## 9. Pausing and freezing
 
 The **Pause** pill in the steering row shows the current state in words: **RUNNING**, **INJECTS PAUSED**,
-**ENGINE PAUSED** or **WORLD FROZEN**. The header state pill shows the same.
+**ENGINE PAUSED** or **WORLD FROZEN**. The header state pill shows the same, on every staff page of the exercise (on
+pages other than the console it can take up to 15 seconds to change).
 
 ![The pause tiers popover: Pause injects, Pause engine, Freeze world, and the participant pause page choice](img/freeze-controls.png)
 
@@ -750,7 +775,7 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > - **Freeze world:** a **Delayed-auto** countdown runs on the scenario clock, so it stops with the clock. Nothing
 >   is auto-sent during a Freeze, even with **Swamped mode** on. The countdown carries on when you resume.
 > - **Pause engine:** the scenario clock keeps running, so countdowns keep running. Choosing **Pause engine**
->   also sets the engine switch to **ENGINE · STOPPED**. While it reads that, a countdown that runs out is held for
+>   also stops the engine: the engine switch reads **ENGINE · PAUSED**. While it reads that, a countdown that runs out is held for
 >   you and not posted, even with **Swamped mode** on.
 
 #### On a tablet
@@ -765,7 +790,15 @@ freezing. Esc on a hardware keyboard closes the whole popover without freezing.
 ### To resume
 
 1. Select the **Pause** pill.
-2. Select **Resume**.
+2. Read the line above the buttons. It says what the AI engine will do when you resume (see the note below).
+3. Select **Resume**.
+
+> **Note: Resume puts the AI engine back where it was.** After **Pause engine** or a Freeze, the popover says whether the
+> engine starts writing again, starts again in **Suggest-only**, or stays stopped. An engine that someone stopped by hand
+> before the pause stays stopped. After **Pause engine**, only the lead controller's Resume starts it
+> again; anyone else's Resume leaves it stopped. If someone stops the engine
+> again during the pause, Resume leaves it stopped too. If the console did not see where the engine was before the pause, because the page was reloaded or another controller paused
+> it, the engine stays stopped and the lead starts it with the engine switch.
 
 The holding page clears for participants without a refresh. The scenario clock continues **from the minute it froze**:
 frozen time does not count.
@@ -1232,8 +1265,9 @@ when. Controllers, evaluators and planners can open it.
   draft, and the first time you choose **Schedule** on it, that time is already filled in. If the time has passed
   by then, the usual time (ten minutes ahead) is offered and a note says so. Nothing is scheduled until you confirm
   **Schedule**. The time is not saved with the draft: if you leave the editor first, choose it again in
-  **Schedule**. The zone is not filled in for you; pick it in the editor. The address keeps the new-item request,
-  so reloading the page, or coming back to it with Back or Forward, opens another blank draft.
+  **Schedule**. If you started from a zone, that zone is already chosen in the new draft and you can change it;
+  if it is no longer one of the exercise's zones, choose a zone yourself. The address keeps the new-item request,
+  so reloading the page, or coming back to it with Back or Forward, opens another new draft.
 - Evaluators and planners see **Preview** instead, which shows the item as participants read it.
 - Keyboard: <kbd>Up</kbd> and <kbd>Down</kbd> move between rows, <kbd>Enter</kbd> opens the focused row.
 
