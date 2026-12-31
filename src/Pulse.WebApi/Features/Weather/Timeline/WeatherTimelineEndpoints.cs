@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.RoleMatrix;
 
 /// <summary>
 /// The staff weather timeline routes (weather-source story 05, #756), mapped by <c>MapWeather()</c>:
@@ -15,7 +16,7 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// <b>Staff only</b>, exactly as <c>InjectEndpoints</c> and the staff content API: both routes behind the SHIPPED
 /// <see cref="EngineCockpitStaffAuthorizationFilter"/> (no staff session or unresolved scope → <c>401</c>, so a participant
 /// is refused; a staff user not assigned to the exercise → <c>403</c>); the POST also behind
-/// <see cref="EngineCockpitControllerRoleFilter"/>, so a read-only staff role can GET the timeline but not issue a follow-up.
+/// <see cref="ChannelContentRoleFilter"/>, so a read-only staff role can GET the timeline but not issue a follow-up.
 /// The exercise is never a route, query or body value. No channel gate: like <c>/api/content-items</c>, staff authoring is
 /// not a participant surface.
 /// </para>
@@ -45,12 +46,12 @@ public static class WeatherTimelineEndpoints
         var staff = endpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>();
-        var controllerOnly = staff
+        var writers = staff
             .MapGroup(string.Empty)
-            .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
+            .RequireChannelContentWriter();
 
         staff.MapGet(TimelineRoute, TimelineAsync);
-        controllerOnly.MapPost(IssueUpdateRoute, IssueUpdateAsync);
+        writers.MapPost(IssueUpdateRoute, IssueUpdateAsync);
         return endpoints;
     }
 

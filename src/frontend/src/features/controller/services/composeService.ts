@@ -103,6 +103,8 @@ export interface ComposeAsPersonaInput {
   readonly parentPostId?: string
   /** STAFF only: the seeded starting engagement. Validated, never clamped. */
   readonly engagementBaseline?: EngagementBaseline
+  /** The controller confirmed posting as a participant's own account (#1102). */
+  readonly confirmParticipantAccount?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -429,6 +431,7 @@ function toLiveInput(input: ComposeAsPersonaInput): CreatePostInput {
     ...(input.engagementBaseline !== undefined
       ? { engagementBaseline: input.engagementBaseline }
       : {}),
+    ...(input.confirmParticipantAccount === true ? { confirmParticipantAccount: true } : {}),
   }
 }
 

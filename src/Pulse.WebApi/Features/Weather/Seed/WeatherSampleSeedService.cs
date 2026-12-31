@@ -43,7 +43,7 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// <para>
 /// <b>Isolation and identity (XC-001, COR-018).</b> The exercise comes only from <see cref="IExerciseContext"/>, the acting human
 /// only from the staff session; every read goes through the central filter with the exercise restated. No scope or no staff
-/// session is <c>401</c> (fail closed). The role (controller) is the endpoint's filter.
+/// session is <c>401</c> (fail closed). The role is the endpoint's filter.
 /// </para>
 /// <para>
 /// <b>StartEx</b> is the request's <c>startScenarioTime</c>, else the exercise's scenario now by the weather site's rule

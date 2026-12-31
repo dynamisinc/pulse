@@ -77,7 +77,15 @@ case "$MODE" in
     delegated; verdict $? "certificate questions go to Azure (NS _acme-challenge)"
     proven; verdict $? 'the domain is proven to be yours (TXT asuid)'
     pointed; verdict $? "every name leads to the site app (CNAME *)"
-    [ -n "$(az keyvault certificate list --vault-name "$VAULT" --query "[?name=='exercise-sites'].id" -o tsv 2>/dev/null)" ]; verdict $? 'a certificate is stored (needs the right to list certificates in the vault)'
+    # Reading the vault needs a right that setting this up does not. Without it this is unknown, not missing: the check
+    # that opens the site, below, still proves a valid certificate is in use.
+    if stored=$(az keyvault certificate list --vault-name "$VAULT" --query "[?name=='exercise-sites'].id" -o tsv 2>&1); then
+      [ -n "$stored" ]; verdict $? 'a certificate is stored'
+    elif grep -qi 'forbidden' <<<"$stored"; then
+      echo '  --   a certificate is stored: cannot tell, your account may not list certificates in the vault (harmless if the site opens below)'
+    else
+      verdict 1 "a certificate is stored (Azure did not answer: $(head -1 <<<"$stored"))"
+    fi
     gh api "repos/$REPO/actions/variables/EXERCISE_SITE_ENVIRONMENTS" --jq .value 2>/dev/null | jq -e --arg e "$SHORT" 'index($e)' >/dev/null 2>&1; verdict $? 'the daily renewal job is on'
     [ "$(gh api "repos/$REPO/actions/workflows/exercise-site-certificate.yml" --jq .state 2>/dev/null)" = active ]; verdict $? 'GitHub has not paused that job'
     [ "$(variable "$ENVIRONMENT" EXERCISE_SITES)" = on ]; verdict $? 'Deploy Frontend publishes the site there too'

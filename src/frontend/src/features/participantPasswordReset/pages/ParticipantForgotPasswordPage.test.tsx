@@ -5,6 +5,7 @@
  */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -28,9 +29,11 @@ function httpError(status: number): AxiosError {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/forgot']}>
-      <ParticipantForgotPasswordPage />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/forgot']}>
+        <ParticipantForgotPasswordPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 

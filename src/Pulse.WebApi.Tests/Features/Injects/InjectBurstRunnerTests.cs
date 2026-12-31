@@ -519,7 +519,14 @@ public sealed class InjectBurstRunnerTests
         }
         finally
         {
-            await admin.Database.EnsureDeletedAsync();
+            // The stopped host can leave a session behind, and a plain drop then fails with "currently in use".
+            Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
+            await using var server = _fixture.CreateContext();
+            var name = admin.Database.GetDbConnection().Database;
+#pragma warning disable EF1002 // The name is this test's own, made above.
+            await server.Database.ExecuteSqlRawAsync(
+                $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}];");
+#pragma warning restore EF1002
         }
     }
 

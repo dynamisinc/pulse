@@ -188,6 +188,17 @@ describe('publishPost — replies and the staff-only baseline', () => {
     expect(lastBody()).toHaveProperty('parentPostId', 'post-parent-1')
   })
 
+  it('sends confirmParticipantAccount for staff only, and only when confirmed (#1102)', async () => {
+    postMock.mockResolvedValue({ data: STAFF_VIEW })
+    await publishPost({
+      ...PARTICIPANT_INPUT, origin: 'controller-as-persona', confirmParticipantAccount: true,
+    })
+    expect(lastBody()).toHaveProperty('confirmParticipantAccount', true)
+
+    await publishPost({ ...PARTICIPANT_INPUT, confirmParticipantAccount: true })
+    expect(lastBody()).not.toHaveProperty('confirmParticipantAccount')
+  })
+
   it('sends engagementBaseline for a controller-as-persona origin', async () => {
     postMock.mockResolvedValue({ data: STAFF_VIEW })
 

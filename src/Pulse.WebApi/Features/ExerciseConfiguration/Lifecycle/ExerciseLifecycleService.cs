@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 using Pulse.WebApi.Features.Identity.Staff;
 
@@ -205,6 +207,7 @@ public sealed partial class ExerciseLifecycleService
     private readonly ILogger<ExerciseLifecycleService> _logger;
     private readonly ExerciseReadinessService _readiness;
     private readonly ExerciseEndLock _endLock;
+    private readonly IExerciseClockPersistence? _clock;
 
     /// <summary>Creates the service over persistence, the resolved scope, the staff-session seam and readiness.</summary>
     /// <param name="dbContext">The persistence context the status is read and written through.</param>
@@ -217,6 +220,10 @@ public sealed partial class ExerciseLifecycleService
     /// The exercises whose End is turned off (#941). Optional so a caller with no lock (tests, older composition) gets
     /// <see cref="ExerciseEndLock.None"/>; <c>AddExerciseLifecycle()</c> always registers the configured one.
     /// </param>
+    /// <param name="clock">
+    /// The scenario clock: EndEx records where it stood and Reopen (#580) resumes it there. Optional for the same reason;
+    /// without it (or with a provider that cannot be set) a reopened exercise keeps the clock it has.
+    /// </param>
     public ExerciseLifecycleService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -224,7 +231,8 @@ public sealed partial class ExerciseLifecycleService
         IEnumerable<IExerciseLifecycleTransitionObserver> transitionObservers,
         ILogger<ExerciseLifecycleService> logger,
         ExerciseReadinessService readiness,
-        ExerciseEndLock? endLock = null)
+        ExerciseEndLock? endLock = null,
+        IExerciseClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -240,6 +248,7 @@ public sealed partial class ExerciseLifecycleService
         _logger = logger;
         _readiness = readiness;
         _endLock = endLock ?? ExerciseEndLock.None;
+        _clock = clock as IExerciseClockPersistence;
     }
 
     /// <summary>
@@ -622,6 +631,9 @@ public sealed partial class ExerciseLifecycleService
                 From = from,
                 To = target,
                 StoredStatusBefore = storedBefore,
+                ScenarioElapsedSeconds = IsEnd(from, target)
+                    ? _clock?.Elapsed(exerciseId)?.TotalSeconds
+                    : null,
             }),
             EmittedAt = now,
         });
@@ -666,7 +678,31 @@ public sealed partial class ExerciseLifecycleService
             }
 
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+
+            // #580: AFTER the claim, so only the reopen that wins moves the clock, and BEFORE the commit, so no runner can
+            // see a live exercise whose clock still holds the minutes that passed after EndEx and fire everything
+            // scheduled in them.
+            var reopening = IsReopen(from, target);
+            var elapsedBefore = reopening ? _clock?.Elapsed(exerciseId) : null;
+            var movedAt = Stopwatch.GetTimestamp();
+            try
+            {
+                if (reopening)
+                {
+                    await ResumeClockWhereItEndedAsync(exerciseId, cancellationToken);
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch when (elapsedBefore is not null)
+            {
+                // Still ended: the clock goes back too, or the next try would take the same time off again.
+                var ticked = _clock is IExerciseClock clock && !clock.IsFrozen(exerciseId)
+                    ? Stopwatch.GetElapsedTime(movedAt)
+                    : TimeSpan.Zero;
+                _clock!.SetElapsed(exerciseId, elapsedBefore.Value + ticked);
+                throw;
+            }
         }
 
         // #390: ONLY after a successful commit (every refusal returned above, and a failed save threw). Best effort.
@@ -739,6 +775,74 @@ public sealed partial class ExerciseLifecycleService
             // Unreachable (the scope matched a loaded row above); fail closed rather than stage unchecked.
             _ => ExerciseLifecycleResult.ScopeUnresolved(),
         };
+    }
+
+    /// <summary>EndEx itself. A restored exercise becomes completed too, long after it ended.</summary>
+    private static bool IsEnd(string? from, string? target) =>
+        from is ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused && target is ExerciseLifecycleStates.Completed;
+
+    private static bool IsReopen(string from, string target) =>
+        string.Equals(from, ExerciseLifecycleStates.Completed, StringComparison.Ordinal)
+        && string.Equals(target, ExerciseLifecycleStates.Live, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Reopen (#580): puts the scenario clock back to where the last EndEx recorded it (the clock runs on after EndEx). For
+    /// an exercise that ended before EndEx recorded it, the time since is taken off a running clock instead. Otherwise
+    /// everything scheduled in between would be published at once.
+    /// </summary>
+    private async Task ResumeClockWhereItEndedAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        if (_clock?.Elapsed(exerciseId) is not { } elapsed)
+        {
+            return;
+        }
+
+        // The filter is IGNORED and the id stated, because the org tier runs with no resolved exercise; the id is the
+        // row this transition already loaded and authorized.
+        var transitions = await _dbContext.TelemetryEvents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.ExerciseId == exerciseId && e.EventType == TransitionedEventType)
+            .OrderByDescending(e => e.WallClockTime)
+            .Select(e => new { e.WallClockTime, e.Payload })
+            .ToListAsync(cancellationToken);
+
+        // Not simply the newest: an exercise that was archived and restored has moved since it ended.
+        foreach (var transition in transitions)
+        {
+            if (ReadTransition(transition.Payload) is not { } move || !IsEnd(move.From, move.To))
+            {
+                continue;
+            }
+
+            if (move.ScenarioElapsedSeconds is { } seconds)
+            {
+                _clock.SetElapsed(exerciseId, TimeSpan.FromSeconds(seconds));
+            }
+            else if (_clock is IExerciseClock clock && !clock.IsFrozen(exerciseId))
+            {
+                _clock.SetElapsed(exerciseId, elapsed - (DateTimeOffset.UtcNow - transition.WallClockTime));
+            }
+
+            return;
+        }
+    }
+
+    private static LifecycleTransitionPayload? ReadTransition(string? payload)
+    {
+        if (string.IsNullOrEmpty(payload))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<LifecycleTransitionPayload>(payload);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Builds the snapshot for a stored status value.</summary>
@@ -826,5 +930,13 @@ public sealed partial class ExerciseLifecycleService
         /// <summary>The raw stored value before the write — non-canonical only for a legacy row.</summary>
         [JsonPropertyName("storedStatusBefore")]
         public required string StoredStatusBefore { get; init; }
+
+        /// <summary>
+        /// EndEx only: the scenario time elapsed on the clock, in seconds, so Reopen (#580) can resume there. Null-omitted
+        /// for every other transition and when the exercise has no started clock.
+        /// </summary>
+        [JsonPropertyName("scenarioElapsedSeconds")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? ScenarioElapsedSeconds { get; init; }
     }
 }

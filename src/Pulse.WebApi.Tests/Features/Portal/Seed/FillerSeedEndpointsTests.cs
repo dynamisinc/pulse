@@ -182,7 +182,7 @@ public sealed class FillerSeedEndpointsTests
     }
 
     [RequiresDockerFact]
-    public async Task PlannerMaySeed_EvaluatorAndParticipantAreRefused_AndWriteNothing()
+    public async Task PlannerMaySeedInBuildOnly_EvaluatorAndParticipantAreRefused_AndWriteNothing()
     {
         await using var host = await StartAsync();
         var seeded = await host.SeedExerciseAsync();
@@ -196,7 +196,12 @@ public sealed class FillerSeedEndpointsTests
         (await host.ItemsAsync(seeded.ExerciseId)).Should().BeEmpty();
 
         host.ActAs(seeded.ExerciseId, planner);
-        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.OK, "planner or controller, as the portal config write");
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.Forbidden, "the exercise is live, so a controller adds them");
+        (await host.ItemsAsync(seeded.ExerciseId)).Should().BeEmpty();
+
+        var building = await host.SeedExerciseAsync(status: "build");
+        host.ActAs(building.ExerciseId, await host.AddStaffAsync(building.ExerciseId, "planner"));
+        (await host.SeedAsync()).StatusCode.Should().Be(HttpStatusCode.OK, "the planner sets the content up in build");
     }
 
     // ---- AC "Idempotent" -------------------------------------------------------------------------------

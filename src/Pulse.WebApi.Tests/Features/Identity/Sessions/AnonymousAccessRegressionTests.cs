@@ -172,8 +172,10 @@ public sealed class AnonymousAccessRegressionTests
         // identity-auth-roles/22 (#577): 29 -> 30 for GET /api/auth/participant/methods — which of the three participant sign-in
         // forms the host's exercise allows. Three booleans the sign-in page shows anyway; no exercise name or id; an unknown
         // host is a bare 404, as for /api/exercise-context; no-store.
+        // 30 -> 31 for GET /api/auth/participant/branding — the brand name, logo and colors a planner chose for the sign-in
+        // page. The logo is a read URL for that one image; no exercise name or id; an unknown host is a bare 404; no-store.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            30,
+            31,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 

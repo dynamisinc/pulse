@@ -114,6 +114,10 @@ now) or `{ "startScenarioTime": "2027-01-12T09:00:00-06:00" }`. The staff API au
 `Authorization: Bearer` token, not a cookie. The simplest way is to open a staff page signed in as a controller of the
 exercise, copy any staff API request from the browser devtools as cURL, and change the path, method and body. The
 `401`/`403` filters are the same as every other staff weather route. A repeat call is harmless: it creates nothing.
+An archived item still counts as loaded, so a deleted storm is not laid out again; the UAT demo reset
+(`scripts/uat/Clear-DemoContent.ps1`) frees the archived items by retagging their source, so the next call lays out a
+fresh one. For a demo, `scripts/uat/Add-SampleStorm.ps1` makes this call (`scripts/uat/README-seed.md`, *The sample storm*,
+has when to load it and how a start in the past behaves).
 
 **Fit with weather 13.** The seeded watch and warning are unexpired scheduled products naming the zone. So the zone-delete
 guard refuses to delete that zone while they exist (`409`, `inForceCount: 2`; the forecast does not block). Story 13's

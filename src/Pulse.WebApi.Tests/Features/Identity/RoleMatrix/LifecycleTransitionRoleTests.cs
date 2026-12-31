@@ -90,22 +90,24 @@ public sealed class LifecycleTransitionRoleTests
     }
 
     [RequiresDockerTheory]
-    [InlineData("staged", "build", MatrixRole.Planner, MatrixRole.Controller)]       // unstage (body: build-golive 07-08)
-    [InlineData("completed", "live", MatrixRole.Controller, MatrixRole.Planner)]     // reopen (body: build-golive 07-08)
-    public async Task NotYetBuiltTransitions_AreAlreadyRoleChecked_TheRightRoleReachesTheStateMachine(
+    [InlineData("staged", "build", MatrixRole.Planner, MatrixRole.Controller)]       // unstage
+    [InlineData("completed", "live", MatrixRole.Controller, MatrixRole.Planner)]     // reopen
+    public async Task UnstageAndReopen_AreAppliedForTheirOwner_AndRefusedForTheOtherRole(
         string from, string to, MatrixRole owner, MatrixRole other)
     {
         var world = await RoleMatrixWorld.SeedAsync(_fixture, status: from);
         using var host = new RoleMatrixHost(_fixture.ConnectionString!);
 
-        using var ownerClient = world.Client(host, await world.TokenForAsync(owner));
-        using var owned = await ownerClient.PostAsJsonAsync(LifecycleEndpoints.TransitionRoute, new { to });
-        owned.StatusCode.Should().Be(HttpStatusCode.Conflict, "the role gate admits {0}; the edge itself is out of scope here", owner);
-
         using var otherClient = world.Client(host, await world.TokenForAsync(other));
         using var refused = await otherClient.PostAsJsonAsync(LifecycleEndpoints.TransitionRoute, new { to });
         refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await world.ReadStatusAsync()).Should().Be(from);
+
+        using var ownerClient = world.Client(host, await world.TokenForAsync(owner));
+        using var owned = await ownerClient.PostAsJsonAsync(LifecycleEndpoints.TransitionRoute, new { to });
+        owned.StatusCode.Should().Be(HttpStatusCode.OK, "{0} may apply {1} -> {2}", owner, from, to);
+        (await world.ReadStatusAsync()).Should().Be(to);
+        await AssertTransitionEventAsync(world, owner);
     }
 
     [RequiresDockerFact]

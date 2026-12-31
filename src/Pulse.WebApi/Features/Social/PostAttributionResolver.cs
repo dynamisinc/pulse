@@ -8,6 +8,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Social.Follows;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Derives the <see cref="PostAttribution"/> for an HTTP <c>POST /api/posts</c> from the caller's PERSISTED
@@ -58,6 +59,10 @@ public sealed class PostAttributionResolver
 
     /// <summary>The <c>PostOrigin</c> value for a controller operating a persona on the participants' behalf.</summary>
     private const string ControllerAsPersonaOrigin = "controller-as-persona";
+
+    /// <summary>What a staff caller is told when the persona is a participant's own account (#1102).</summary>
+    public const string ConfirmParticipantAccountMessage =
+        "This persona is a participant's own account. Confirm that you mean to post as them.";
 
     private readonly ICurrentSessionPersonaAccessor _sessionPersonaAccessor;
     private readonly ICurrentStaffSessionAccessor _staffSessionAccessor;
@@ -200,6 +205,14 @@ public sealed class PostAttributionResolver
             // exercise's persona, so it never confirms that a cross-exercise id is real.
             return PostAttributionResolution.Rejected(
                 StatusCodes.Status400BadRequest, "authorPersonaId does not name a persona in this exercise.");
+        }
+
+        // #1102: a post in a real person's name needs the controller to say they mean it. Checked here, not only in the
+        // console, so an older console (which cannot send the confirmation) is refused rather than let through.
+        if (request.ConfirmParticipantAccount != true
+            && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, authorPersonaId, cancellationToken))
+        {
+            return PostAttributionResolution.Rejected(StatusCodes.Status409Conflict, ConfirmParticipantAccountMessage);
         }
 
         return PostAttributionResolution.Resolved(new PostAttribution

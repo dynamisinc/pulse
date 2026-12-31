@@ -107,6 +107,46 @@ reset (Mon) and demo morning all need the same sequence and the same yes/no answ
 - [x] Check 9's help: Resume runs the clock, but sets the pause tier to running (check 2 fails) and, since #1128, may
       start the AI engine writing again (the popover says which). The remedy stays Freeze world, then Pause engine.
 
+### Amendment: the sample storm can be loaded again (Tom, 2026-12-31)
+
+Tom shows the weather sample storm (weather-source 15) on 12 Jan. `POST /api/weather/seed-sample-timeline` counts an
+archived storm item as already loaded, so after a clear it created nothing. Scripts only; no server or schema change.
+
+- [x] `Clear-DemoContent.ps1` frees the storm as it frees Portal's starter stories: in the clear's transaction, after the
+      weather archive, every archived item of this exercise on the weather channel whose source is exactly
+      `pulse-sample` (this clear's, an earlier clear's, or one deleted in the console) gets the source
+      `pulse-sample@<its DeletedAt, UTC, yyyyMMddTHHmmssZ>`. `-WhatIf` lists them (reference and status); the manifest
+      records `sampleStormRetagged`; items archived only by an earlier clear are enough to run the clear.
+- [x] The restore puts the source back on the items it un-archives (its stamp and tag), before the weather restore. It
+      first checks whether a storm loaded since holds the same reference (live or archived), and if so refuses the
+      WHOLE restore before any write: clear first, then restore.
+- [x] Checks 14 and 15 let through exactly the storm: the weather channel, source `pulse-sample` (case-sensitive) and
+      its three references, plus the alerts those items raised and the posts paired with them. Any other weather
+      product, alert, post or scheduled item still FAILs. They say the storm is check 18's. Check 18 (Sample storm)
+      lists each step's status and scenario time, and when a scheduled step publishes (in scenario minutes, from
+      check 9's clock reading). It is a WARN at most, never a FAIL: none loaded, a step missing, a draft or retracted
+      step, an unfinished load (load it again), a storm that has played out (its warning already published), or the
+      list unreadable.
+- [x] `Add-SampleStorm.ps1` loads it (Tom: no console button; by API call before the training). It signs in and
+      guards the environment like the other scripts (UAT by default; production only with `-Production` and
+      `-ExerciseId`, and never with UAT's secret). It prints the exercise, the scenario time and the wall clock, and each
+      item's scenario and wall-clock publish time; `-WhatIf` stops there. It refuses, with the fix, an unstarted clock
+      and a start whose warning has under ten minutes of its hour left; a second run says ALREADY LOADED and changes
+      nothing; a storm with a draft or retracted item is HELD (exit 1: reset first), except a draft an earlier load
+      created but never scheduled (version 1, no scheduled time), which a load completes, as the server does. With no
+      start it sends the planned minute; a load the server laid out from another start (an archived item holds an
+      older one) exits 1. `-WarningInMinutes N` sets the start so the warning lands N minutes after the load.
+- [x] The reset's NEXT line prints the loader command for this run's host, with `-Production`, `-ExerciseId` and
+      production's app on a production host (`scripts/prod/Invoke-DemoReset.ps1` runs this reset).
+- [x] A start in the past, proved locally: the overdue items publish at once (the scheduler's next tick), stamped with
+      the scenario time of the load, never earlier, and keep their intended scheduled, effective and expiry times; the
+      watch raises its advisory alert and posts; the warning, when it comes, replaces it with the emergency alert.
+- [x] A reset that passes ends with a second NEXT line: the storm was unscheduled and freed, so load it after the
+      reset with `Add-SampleStorm.ps1 -WarningInMinutes N`, then run the pre-flight again.
+- [x] README-seed.md, *The sample storm*: its times are relative to the start it is loaded with (or the scenario
+      clock's now), not fixed dates, and the 12 Jan order: last reset, starter stories, load the storm about ten
+      minutes before the demo with `-WarningInMinutes 30` (the warning about 20 minutes in), the pre-flight, go-live.
+
 ## Out of Scope
 
 Any API change (18 owns the reset route). Load-test setup (post-demo-feedback/01).
@@ -122,7 +162,7 @@ Pester tests beside the scripts (`*.Tests.ps1`, same style as `Seed-DemoContent.
 
 ## Tests
 
-`Test-DemoReady.Tests.ps1` (72 tests at first, 191 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
+`Test-DemoReady.Tests.ps1` (72 tests at first, 208 now; Pester 5, no network): a ready exercise passes all ten checks and is read-only
 (only GETs besides sign-in/sign-out; sign-out also after a throw); sign-in body and `-ExerciseId`; check 1 health
 down / slow wake / schema 5xx / Wave 4 `persisted` true, absent, false; check 2 engine, running, injects, freeze;
 check 3 0 / 1 / 5 / 6 drafts; check 4 Fake, AzureOpenAI, cut to Fake; check 5 noise and watermark; check 6 missing
@@ -134,7 +174,7 @@ started on a staged exercise (WARN, one read), the route failing (404, 500, 401,
 script's exit code (1 on FAIL, 0 on WARN only); `-Json` contents and nothing written without it; no secret, token or
 SAS link in any stream (with `-Verbose -Debug`), the JSON file or `$Error`.
 
-`Invoke-DemoReset.Tests.ps1` (50 tests at first, 111 now): order (reset route, Reset-DemoState, Clear, Seed `-RunSheet exceptMsel`,
+`Invoke-DemoReset.Tests.ps1` (50 tests at first, 113 now): order (reset route, Reset-DemoState, Clear, Seed `-RunSheet exceptMsel`,
 Test-DemoReady) and each step's arguments; sign-out before step 2; stop on first failure at steps 2-5 (exit and
 throw), and at step 1 on 403/500, naming the step and the steps not run; fallback on 404: marker then `-Restart` then
 polling (no fixed wait), no marker when already off running, two consecutive `running` reads, `-Restart` exit not 3,
@@ -149,6 +189,32 @@ Portal on (2026-12-31): step 1e turns Portal on from the old demo set (Social, N
 off is a FAIL (also with `-SkipNews`), its PASS names the four, and its list matches the reset's `$DemoChannels`
 (parsed); check 17 with `-SkipNews` runs when News is on (PASS, and the draft WARN), is a SKIP when News is off or no
 channel is on, and runs when the channels cannot be read (403, 500); without `-SkipNews` it runs even with News off.
+
+Sample storm (2026-12-31): the ready fake has a loaded storm (forecast published, watch and warning scheduled), so a
+ready exercise passes checks 14, 15 and 18 with it. Check 18: the PASS (pinned, with when each step publishes, and no
+second clock read), a step due now, a due step under a frozen clock, no clock reading, none loaded (WARN, exit 0),
+drafts (WARN, and check 14 still passes), an unfinished load (a version-1 draft never scheduled: WARN, load again; a
+later version is held), a played-out storm (WARN; the watch out and the warning to come still PASS), a step missing, a
+look-alike source (`PULSE-SAMPLE`: check 14 FAILs, check 18 finds none), a refused list (WARN; check 14 FAILs on the
+same read), a request that throws and anything else that throws inside the check (WARN, one line). The exact
+identity: another reference, another source or the news channel still FAILs checks 14 and 15; the storm's own alert
+and post pass check 14 and any other weather alert or post FAILs; nothing is exempt when the weather list is
+unreadable. Check 15 names starter stories and the storm together.
+
+`Add-SampleStorm.Tests.ps1` (47): the guards (before any request), the exercise check, the unstarted clock, the plan
+(`-WhatIf`, overdue AT ONCE, the wall-clock time, a frozen clock), the too-late start and the ten-minute margin (ten
+exactly is allowed), ALREADY LOADED on the exact identity, PART LOADED (with the times of what is there), HELD (a draft
+or retracted step), an unfinished load (scheduled by the POST, not held; with nothing else carrying a start it is a
+fresh plan, the too-late refusal applies and a start the server took elsewhere exits 1) and NOT SCHEDULED (the server
+left it a draft), the planned minute sent with no start, the POST body and answer, 409/403/400/500, a start the server
+took from elsewhere, nothing created, the sign-out on every path, and no secret or token in any stream or `$Error`
+(the script itself, `-Verbose -Debug`). In `Invoke-DemoReset.Tests.ps1`: the storm's NEXT line with and without
+`-SkipNews` (this run's loader command), none on a stopped run or under `-WhatIf`, and the command for a production
+host (`-Production`, `-ExerciseId` or a placeholder, production's app). In `Clear-DemoContent.Tests.ps1` (117): the
+preview (pinned read, `-WhatIf` writes nothing), the retag (pinned, after the weather archive, in the transaction), the
+manifest key, earlier-clear rows alone, `-KeepNews` still frees it, a failing retag rolls back; the restore's source
+UPDATE (pinned, before the weather restore), its guard (pinned, before any write, refuses whole), no weather no
+statement, an older manifest.
 
 Gate-1 folds: M-1 a failure after step 1 sets pause tier `engine` (best effort) and prints the tier in red, or "pause
 the engine from the console"; none after a step 1 failure or under `-WhatIf`. M-2 step 1 polls `/health` then

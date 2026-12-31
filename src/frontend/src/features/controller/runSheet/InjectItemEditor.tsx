@@ -165,8 +165,10 @@ export function InjectItemEditor({
   const validateOptions = useMemo(
     () => ({
       mediaKindOf: (mediaId: string) => libraryAssets?.find(asset => asset.id === mediaId)?.kind,
+      isParticipantAccount: (personaId: string) =>
+        personas.some(p => p.id === personaId && p.heldByParticipant === true),
     }),
-    [libraryAssets],
+    [libraryAssets, personas],
   )
 
   // Local validation, shown after a Save attempt; over-limit text shows immediately.

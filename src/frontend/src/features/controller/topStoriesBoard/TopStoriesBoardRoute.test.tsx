@@ -19,7 +19,10 @@ import { makeQueryClient } from '../runSheet/runSheetTestHarness'
 import { clearPublishedNews, publishStory } from './boardTestKit'
 import { TopStoriesBoardRoute } from './TopStoriesBoardRoute'
 
-vi.mock('../access', () => ({ useCanControl: () => true }))
+vi.mock('../access', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useCanWriteChannelContent: () => true,
+}))
 vi.mock('@/features/staffShell/StaffShellFrame', () => ({
   StaffShellFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))

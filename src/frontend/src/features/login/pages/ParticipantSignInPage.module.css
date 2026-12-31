@@ -33,7 +33,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   padding: 24px;
-  background: linear-gradient(180deg, #eef3f8 0%, #dfe7ee 100%);
+  background: var(--signin-page, linear-gradient(180deg, #eef3f8 0%, #dfe7ee 100%));
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -48,14 +48,15 @@
   padding: 32px;
   border-radius: 16px;
   background: #ffffff;
-  box-shadow: 0 10px 30px rgba(15, 32, 51, 0.12);
+  /* The band along the top shows only when the exercise has a brand color. */
+  box-shadow: inset 0 6px 0 var(--signin-band, transparent), 0 10px 30px rgba(15, 32, 51, 0.12);
 }
 
 .brandRow {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #2b5f75;
+  color: var(--signin-ink, #2b5f75);
 }
 
 .brandIcon {
@@ -113,7 +114,7 @@
   background: #ffffff;
   color: #10202e;
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(15, 32, 51, 0.18), inset 0 -3px 0 #2b5f75;
+  box-shadow: 0 1px 3px rgba(15, 32, 51, 0.18), inset 0 -3px 0 var(--signin-ink, #2b5f75);
 }
 
 /* Home-screen app (#606): FOUR methods do not fit one row in the 400 px card
@@ -124,7 +125,7 @@
 }
 
 .toggleButton:focus-visible {
-  outline: 2px solid #2b5f75;
+  outline: 2px solid var(--signin-ink, #2b5f75);
   outline-offset: 2px;
 }
 
@@ -185,7 +186,7 @@
 }
 
 .input:focus-visible {
-  border-color: #2b5f75;
+  border-color: var(--signin-ink, #2b5f75);
   outline: 2px solid rgba(43, 95, 117, 0.35);
   outline-offset: 1px;
 }
@@ -197,8 +198,10 @@
   padding: 10px 16px;
   border: none;
   border-radius: 8px;
-  background: #2b5f75;
-  color: #ffffff;
+  background: var(--signin-fill, #2b5f75);
+  color: var(--signin-on-fill, #ffffff);
+  /* A pale fill keeps a visible edge on the white card. */
+  box-shadow: inset 0 0 0 1px var(--signin-ink, transparent);
   font: inherit;
   font-size: 16px;
   font-weight: 700;
@@ -255,13 +258,13 @@
 }
 
 .staffLink {
-  color: #2b5f75;
+  color: var(--signin-ink, #2b5f75);
   font-weight: 600;
   text-decoration: underline;
 }
 
 .staffLink:focus-visible {
-  outline: 2px solid #2b5f75;
+  outline: 2px solid var(--signin-ink, #2b5f75);
   outline-offset: 2px;
 }
 
@@ -320,14 +323,14 @@
   box-sizing: border-box;
   min-height: 44px;
   padding: 0 8px;
-  color: #2b5f75;
+  color: var(--signin-ink, #2b5f75);
   font-size: 14px;
   font-weight: 600;
   text-decoration: underline;
 }
 
 .textLink:focus-visible {
-  outline: 2px solid #2b5f75;
+  outline: 2px solid var(--signin-ink, #2b5f75);
   outline-offset: 2px;
 }
 
@@ -355,6 +358,13 @@
   overflow-wrap: anywhere;
 }
 
+.siteAddress {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #4a5b68;
+  font-size: 14px;
+}
+
 .heading:focus {
   outline: none;
 }
@@ -373,8 +383,10 @@
   min-height: 44px;
   padding: 10px 16px;
   border-radius: 8px;
-  background: #2b5f75;
-  color: #ffffff;
+  background: var(--signin-fill, #2b5f75);
+  color: var(--signin-on-fill, #ffffff);
+  /* A pale fill keeps a visible edge on the white card. */
+  box-shadow: inset 0 0 0 1px var(--signin-ink, transparent);
   font-size: 16px;
   font-weight: 700;
   text-decoration: none;
@@ -391,7 +403,7 @@
   padding: 0 8px;
   border: none;
   background: transparent;
-  color: #2b5f75;
+  color: var(--signin-ink, #2b5f75);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -400,6 +412,6 @@
 }
 
 .revealButton:focus-visible {
-  outline: 2px solid #2b5f75;
+  outline: 2px solid var(--signin-ink, #2b5f75);
   outline-offset: 2px;
 }

@@ -38,11 +38,11 @@ it('says why when the server refuses', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Controllers only.')
 })
 
-it('tells a reader to ask a controller, and is absent when an outlet exists', async () => {
+it('tells a reader that a controller can add one, and is absent when an outlet exists', async () => {
   const view = await renderEditorView({
     item: null, kind: 'weather_product', outlets: [], canControl: false,
   })
-  expect(screen.getByTestId('no-outlet-notice')).toHaveTextContent(/Ask a controller/)
+  expect(screen.getByTestId('no-outlet-notice')).toHaveTextContent(/A controller can add one/)
   expect(screen.queryByTestId('add-default-outlet')).toBeNull()
   view.unmount()
   await renderEditorView({ item: null, kind: 'weather_product', outlets: [outlet] })

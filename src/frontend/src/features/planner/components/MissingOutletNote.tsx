@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { useCanWriteChannelContent } from '@/features/controller/access/useCanControl'
 import { getContentService } from '@/features/controller/content/contentService'
 
 const NEEDS_OUTLET: ReadonlyMap<string, { label: string; action: string }> = new Map([
@@ -20,6 +21,7 @@ const NEEDS_OUTLET: ReadonlyMap<string, { label: string; action: string }> = new
 export function MissingOutletNote({ enabledChannelIds }: {
   readonly enabledChannelIds: readonly string[]
 }) {
+  const canAdd = useCanWriteChannelContent()
   const { data } = useQuery({
     queryKey: ['planner', 'channel-outlets'],
     queryFn: () => getContentService().outlets(),
@@ -39,8 +41,9 @@ export function MissingOutletNote({ enabledChannelIds }: {
             <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
           </Box>
           <span>
-            <strong>{label} has no outlet yet,</strong> so participants would find nothing there. A
-            controller can add one: Channel content, <strong>{action}</strong>, then Add the standard
+            <strong>{label} has no outlet yet,</strong> so participants would find nothing there.
+            {canAdd ? ' Add one: open ' : ' A controller can add one: '}
+            Channel content, <strong>{action}</strong>, then Add the standard
             outlet.
           </span>
         </Box>

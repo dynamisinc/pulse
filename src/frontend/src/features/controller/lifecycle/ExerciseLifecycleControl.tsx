@@ -17,17 +17,18 @@
  *     beside it as text ("End is turned off for this exercise."), so a controller is told why
  *     rather than left looking for a missing control. The server refuses that End regardless;
  *     this only decides how it is shown.
- *   - nothing to press otherwise (build, completed, archived): the control then shows only the
+ *   - **Reopen exercise** for a COMPLETED exercise (#580, "we ended by mistake"): it opens a plain
+ *     confirm, returns the exercise to live and resumes the scenario clock where it ended;
+ *   - nothing to press otherwise (build, archived): the control then shows only the
  *     last result and any error, or renders nothing at all if there is neither.
  * While Start is offered it also shows a one-line, INFORMATIONAL readiness summary
  * (`StagedReadinessSummary`, exercise-build-golive story 04): "all blocking items done" or "N
  * blocking items open - starting is still allowed". It never gates Start (the server does not).
  * Start runs at once, with no confirm: it is the presenter's deliberate first beat. It is NOT
- * undone by EndEx -- EndEx is the final transition, a different act, not an "un-start" -- and
+ * undone by EndEx -- EndEx is a different act, not an "un-start" -- and
  * there is no way back to staged from this console; the mitigation for a premature start is
  * PAUSE (the world-steering tier control), which holds the world while the presenter recovers.
- * End opens the type-to-confirm dialog (`EndExerciseDialog`), naming the exercise: it cannot be
- * taken back from this console.
+ * End opens the type-to-confirm dialog (`EndExerciseDialog`), naming the exercise.
  *
  * WHAT HAPPENS NEXT. A success updates the buttons from the response and re-resolves the exercise
  * scope, so the staff header's state pill moves (LIVE -> ENDEX) -- see the hook. Under mock data
@@ -90,6 +91,7 @@ import {
   faCircleExclamation,
   faLock,
   faPlay,
+  faRotateLeft,
   faStop,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
@@ -104,6 +106,7 @@ import { touchTargetSx, useCoarsePointer } from '../components/confirm'
 import { useActiveExerciseInternalName } from '@/features/staff/hooks/useActiveExerciseInternalName'
 import { useReadiness } from '@/features/planner/hooks/useReadiness'
 import { EndExerciseDialog } from './EndExerciseDialog'
+import { LifecycleConfirmDialog } from './LifecycleConfirmDialog'
 import { useExerciseLifecycle } from './useExerciseLifecycle'
 import type { LifecycleTarget } from './lifecycleService'
 
@@ -113,7 +116,11 @@ import type { LifecycleTarget } from './lifecycleService'
  * answer was lost, or another controller got there first). The state names match the header pill.
  */
 const STATUS_TEXT: Readonly<Record<LifecycleTarget, { done: string; already: string }>> = {
-  // Never requested from this console (the planner stages); present so the record is total.
+  // Never requested from this console (the planner's); present so the record is total.
+  build: {
+    done: 'Exercise unstaged. The state is now BUILD.',
+    already: 'The exercise was already back in build. The state is now BUILD.',
+  },
   staged: {
     done: 'Exercise staged. The state is now STAGED.',
     already: 'The exercise was already staged. The state is now STAGED.',
@@ -127,6 +134,12 @@ const STATUS_TEXT: Readonly<Record<LifecycleTarget, { done: string; already: str
     already: 'The exercise had already ended. The state is now ENDEX.',
   },
 }
+
+/** `live` reached by Reopen rather than Start (#580). */
+const REOPENED_TEXT = {
+  done: 'Exercise reopened. The state is now LIVE.',
+  already: 'The exercise was already reopened. The state is now LIVE.',
+} as const
 
 /**
  * INFORMATIONAL readiness at Start (exercise-build-golive story 04). Mounted only while Start is
@@ -177,6 +190,7 @@ function ExerciseLifecycleControlBody() {
   const exerciseName = useActiveExerciseInternalName()
   const {
     canStart,
+    canReopen,
     canEnd,
     endLocked,
     pending,
@@ -191,6 +205,9 @@ function ExerciseLifecycleControlBody() {
   } = lifecycle
 
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  const [confirmingReopen, setConfirmingReopen] = useState(false)
+  // Whether the last `live` was a reopen: the same target, but not "started".
+  const [reopened, setReopened] = useState(false)
   // Unique per mount: the console can mount this control in more than one frame.
   const endLockedReasonId = useId()
   const groupRef = useRef<HTMLDivElement>(null)
@@ -216,7 +233,26 @@ function ExerciseLifecycleControlBody() {
 
   const start = async () => {
     if (pending !== undefined) return
+    setReopened(false)
     if (await transition('live')) setSettledCount(count => count + 1)
+  }
+
+  const openReopenConfirm = () => {
+    clearError()
+    setConfirmingReopen(true)
+  }
+
+  const reopen = async () => {
+    setReopened(true)
+    if (await transition('live')) {
+      setConfirmingReopen(false)
+      setSettledCount(count => count + 1)
+    }
+  }
+
+  const cancelReopen = () => {
+    clearError()
+    setConfirmingReopen(false)
   }
 
   const openEndConfirm = () => {
@@ -236,15 +272,15 @@ function ExerciseLifecycleControlBody() {
     setConfirmingEnd(false)
   }
 
-  // A failed End is explained in its dialog; every other error is explained here.
-  const inlineError = confirmingEnd ? undefined : transitionError
+  // A failed End or Reopen is explained in its dialog; every other error is explained here.
+  const inlineError = confirmingEnd || confirmingReopen ? undefined : transitionError
   // Nothing to press and nothing to say. A control that has already SETTLED a transition keeps
-  // its group (it holds focus and the live region); and an open End dialog is NEVER torn down
+  // its group (it holds focus and the live region); and an open dialog is NEVER torn down
   // because the buttons behind it went away (the exercise moved on while the controller typed).
   const nothingToShow =
-    !canStart && !canEnd && !endLocked && loadPhase !== 'error' && settledCount === 0
+    !canStart && !canReopen && !canEnd && !endLocked && loadPhase !== 'error' && settledCount === 0
     && inlineError === undefined
-  if (nothingToShow && !confirmingEnd) {
+  if (nothingToShow && !confirmingEnd && !confirmingReopen) {
     // Before staging there is no button yet, so say where it will come from.
     return lifecycle.state === 'build' ? (
       <Typography component="span" data-testid="lifecycle-not-staged" sx={{ fontSize: 12 }}>
@@ -256,7 +292,9 @@ function ExerciseLifecycleControlBody() {
 
   const statusText = lastTransition === undefined || statusClearedFor === settledCount
     ? ''
-    : STATUS_TEXT[lastTransition][lastTransitionAlreadyDone ? 'already' : 'done']
+    : (lastTransition === 'live' && reopened ? REOPENED_TEXT : STATUS_TEXT[lastTransition])[
+      lastTransitionAlreadyDone ? 'already' : 'done'
+    ]
 
   return (
     <>
@@ -283,6 +321,20 @@ function ExerciseLifecycleControlBody() {
         )}
 
         {canStart && <StagedReadinessSummary />}
+
+        {canReopen && (
+          <CobraSecondaryButton
+            size="small"
+            startIcon={<FontAwesomeIcon icon={faRotateLeft} aria-hidden="true" />}
+            onClick={openReopenConfirm}
+            aria-haspopup="dialog"
+            aria-disabled={pending !== undefined}
+            sx={touchSx}
+            data-testid="lifecycle-reopen"
+          >
+            Reopen exercise
+          </CobraSecondaryButton>
+        )}
 
         {canEnd && (
           <CobraSecondaryButton
@@ -368,6 +420,25 @@ function ExerciseLifecycleControlBody() {
           {statusText}
         </Typography>
       </Stack>
+
+      {confirmingReopen && (
+        <LifecycleConfirmDialog
+          title="Reopen the exercise?"
+          confirmLabel="Reopen exercise"
+          pendingLabel="Reopening…"
+          failedLead="The exercise was not reopened."
+          pending={pending === 'live'}
+          error={transitionError}
+          onConfirm={() => void reopen()}
+          onCancel={cancelReopen}
+          data-testid="reopen-exercise-dialog"
+        >
+          {exerciseName ? <strong>{exerciseName}</strong> : 'The exercise'} goes back to LIVE for
+          everyone in it, and the scenario clock carries on from where it ended. Participants can
+          post again at once, and a burst that End cut off carries on, unless the world was frozen:
+          then it stays frozen until you resume. Nothing is deleted.
+        </LifecycleConfirmDialog>
+      )}
 
       {confirmingEnd && (
         <EndExerciseDialog

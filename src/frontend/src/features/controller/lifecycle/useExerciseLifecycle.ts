@@ -127,6 +127,8 @@ export interface UseExerciseLifecycleResult {
    * resume (the world-steering tier control), not a start.
    */
   readonly canStart: boolean
+  /** COMPLETED, and `live` is reachable: the control offers **Reopen exercise** (#580). */
+  readonly canReopen: boolean
   /** `completed` is reachable from here: the control offers **End exercise**. */
   readonly canEnd: boolean
   /**
@@ -163,6 +165,8 @@ export interface UseExerciseLifecycleResult {
   clearError(): void
 }
 
+const ENDED_REFETCH_MS = 30_000
+
 /** Reads and drives the resolved exercise's lifecycle. See the module header. */
 export function useExerciseLifecycle(): UseExerciseLifecycleResult {
   const { exerciseId, status } = useExerciseContext()
@@ -178,6 +182,8 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     enabled: !USE_MOCK_DATA,
     // A lifecycle read is only trusted while it is fresh: the buttons are decisions.
     staleTime: 0,
+    // Another controller can reopen an ended exercise, and nothing else tells this console.
+    refetchInterval: status === 'completed' ? ENDED_REFETCH_MS : false,
   })
 
   const [last, setLast] = useState<
@@ -283,6 +289,12 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     if (scopeMismatch) void refreshScope().catch(() => undefined)
   }, [scopeMismatch, dataUpdatedAt, refreshScope])
 
+  const movedElsewhere = !USE_MOCK_DATA
+    && status === 'completed' && lifecycle !== undefined && lifecycle.state !== 'completed'
+  useEffect(() => {
+    if (movedElsewhere) void refreshScope().catch(() => undefined)
+  }, [movedElsewhere, dataUpdatedAt, refreshScope])
+
   const loadPhase: LifecycleLoadPhase = scopeMismatch || (lifecycle === undefined && query.isError)
     ? 'error'
     : lifecycle !== undefined ? 'ready' : 'loading'
@@ -305,6 +317,7 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     loadPhase,
     loadError,
     canStart: lifecycle?.state === 'staged' && allowedTransitions.includes('live'),
+    canReopen: lifecycle?.state === 'completed' && allowedTransitions.includes('live'),
     // The server never offers `completed` for a locked exercise; the check here only keeps the two
     // flags exclusive should an answer ever say both.
     canEnd: allowedTransitions.includes('completed') && lifecycle?.endLocked !== true,

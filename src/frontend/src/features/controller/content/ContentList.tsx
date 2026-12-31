@@ -303,8 +303,8 @@ export function ContentList({
 
                 {engine ? (
                   <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="engine-draft-note">
-                    Only a controller can publish this. The engine review queue is the primary place
-                    to review it.
+                    Staff must publish this. The engine review queue is the primary place to review
+                    it.
                   </Box>
                 ) : null}
 

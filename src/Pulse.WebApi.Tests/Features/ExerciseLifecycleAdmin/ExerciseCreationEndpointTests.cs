@@ -364,6 +364,36 @@ public sealed class ExerciseCreationEndpointTests
         created.Exercise.Name.Should().Contain("County").And.Contain("Drill", "the real text survives");
     }
 
+    /// <summary>The optional participant-facing name is stored when given, and never filled from the internal one.</summary>
+    [RequiresDockerTheory]
+    [InlineData("  Harbor Exercise ", HttpStatusCode.Created, "Harbor Exercise")]
+    [InlineData(null, HttpStatusCode.Created, null)]
+    [InlineData("<b></b>", HttpStatusCode.BadRequest, null)]
+    public async Task Create_StoresTheParticipantName_OnlyWhenOneIsGiven(
+        string? participantName, HttpStatusCode expected, string? stored)
+    {
+        var world = await OrgAdminTestWorld.SeedAsync(_fixture, ExerciseAdminRoles.OrgAdmin);
+
+        await using var factory = new OrgAdminProbeFactory(_fixture.ConnectionString!);
+        using var client = OrgAdminTestWorld.CreateClient(factory, world.Token);
+
+        var response = await client.PostAsJsonAsync(
+            ExerciseLifecycleAdminEndpoints.ExercisesRoute,
+            new { name = "Dam Failure Drill", participantName });
+
+        response.StatusCode.Should().Be(expected);
+        if (expected != HttpStatusCode.Created)
+        {
+            (await response.Content.ReadAsStringAsync()).Should().Contain("participantName");
+            return;
+        }
+
+        var created = await response.Content.ReadFromJsonAsync<CreateExerciseWire>();
+        await using var db = _fixture.CreateContext();
+        var id = Guid.Parse(created!.Exercise.ExerciseId);
+        (await db.Exercises.IgnoreQueryFilters().SingleAsync(e => e.Id == id)).ParticipantName.Should().Be(stored);
+    }
+
     /// <summary>
     /// XC-004: exactly ONE <c>exercise.created</c> event, in the same unit of work, attributed to the acting
     /// staff human and stamped with the new exercise's own id.

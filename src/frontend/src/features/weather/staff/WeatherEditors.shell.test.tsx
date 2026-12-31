@@ -33,8 +33,10 @@ vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 
 const access = vi.hoisted(() => ({ canControl: true }))
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => access.canControl,
+  useCanWriteChannelContent: () => access.canControl,
   useCanEditContent: () => access.canControl,
   useCanStaffPost: () => access.canControl,
   useCanStaffPin: () => access.canControl,

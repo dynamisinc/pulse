@@ -76,11 +76,17 @@ Every exercise moves through these states, in this order. The state appears as a
 | **Build** | You are preparing content. Every new exercise starts here. | Nothing. Players cannot get in. |
 | **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The channels the exercise has turned on. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
-| **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
+| **Completed** | **EndEx** has happened. The exercise is over. A controller can reopen it if it was ended by mistake. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
 | **Archived** | Closed out and read-only for staff. An organization administrator can restore it. | Nothing. |
 
-Apart from restoring an archived one, an exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
-an ended exercise cannot be reopened.
+An exercise normally moves forward. Three steps can be taken back, and none deletes anything:
+
+- A planner can **Unstage** a staged exercise, which returns it to **Build**. See
+  [Staging the exercise](planner-guide.md#staging-the-exercise).
+- A controller can **Reopen** an ended exercise, which returns it to **Live**. See
+  [Reopening an ended exercise](controller-guide.md#reopening-an-ended-exercise).
+- An organization administrator can **Restore** an archived exercise. See
+  [Archiving an exercise](planner-guide.md#archiving-an-exercise).
 
 Pausing is not one of these states. A controller pauses or freezes a **Live** exercise with the pause
 control in the Controller Console, and the exercise stays **Live** throughout. The pill in the staff
@@ -94,7 +100,8 @@ holding page.
   and **End exercise**. Pausing and freezing are separate controls in the Controller Console. See the
   [Controller guide](controller-guide.md).
 
-> **Important:** **End exercise** is final: resetting a demo does not bring an ended exercise back. In the
+> **Important:** **End exercise** stops play for everyone, and resetting a demo does not bring an ended exercise back. A
+> controller has to reopen it. In the
 > shared demo exercise it is turned off (greyed out, with a lock), and the director announces EndEx aloud
 > instead. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 
@@ -287,7 +294,8 @@ This is the usual sequence. Each step links to the detailed instructions.
    ([how to](planner-guide.md#staging-the-exercise)), players sign in, and a controller selects
    **Start exercise**. Controllers drive the world from the console and close out at EndEx: stop
    white noise and the engine, then select **End exercise**. Players' open pages switch to a read-only
-   view by themselves. EndEx cannot be undone.
+   view by themselves. If it was ended by mistake, a controller can
+   [reopen it](controller-guide.md#reopening-an-ended-exercise).
    [Controller guide](controller-guide.md#ending-the-exercise-endex)
 8. **Close out.** Print the exercise report, export posts, and archive the exercise.
    [How to](planner-guide.md#after-the-exercise)

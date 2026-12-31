@@ -142,6 +142,10 @@ export interface ExerciseSettings {
   readonly brandAccent: string | null
   readonly brandSurface: string | null
   readonly brandOnSurface: string | null
+  /** The sign-in page logo (a media id of this exercise), or `null` for none. */
+  readonly brandLogoMediaId: string | null
+  /** A read URL for that logo; `null` without one, or when storage cannot be reached. */
+  readonly brandLogoUrl: string | null
   /** Always present; `{}` when unconfigured. */
   readonly outletNames: Readonly<Record<string, string>>
 }
@@ -178,6 +182,8 @@ export interface ExerciseSettingsUpdate {
   readonly brandAccent: string | null
   readonly brandSurface: string | null
   readonly brandOnSurface: string | null
+  /** An image uploaded to this exercise; `null` removes the logo. */
+  readonly brandLogoMediaId: string | null
   readonly outletNames: Readonly<Record<string, string>> | null
 }
 
@@ -245,7 +251,12 @@ function isOptionalNullableString(value: unknown): value is string | null | unde
 
 /** Fills keys an older backend omits so callers always see the full `ExerciseSettings` shape. */
 function normalizeSettings(body: ExerciseSettings): ExerciseSettings {
-  return { ...body, participantName: body.participantName ?? null }
+  return {
+    ...body,
+    participantName: body.participantName ?? null,
+    brandLogoMediaId: body.brandLogoMediaId ?? null,
+    brandLogoUrl: body.brandLogoUrl ?? null,
+  }
 }
 
 function isStringMap(value: unknown): value is Record<string, string> {
@@ -372,6 +383,8 @@ let mockSettings: ExerciseSettings = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
+  brandLogoUrl: null,
   outletNames: {},
 }
 
@@ -396,6 +409,10 @@ function applyMockUpdate(update: ExerciseSettingsUpdate): ExerciseSettings {
     brandAccent: update.brandAccent,
     brandSurface: update.brandSurface,
     brandOnSurface: update.brandOnSurface,
+    brandLogoMediaId: update.brandLogoMediaId,
+    brandLogoUrl: update.brandLogoMediaId === mockSettings.brandLogoMediaId
+      ? mockSettings.brandLogoUrl
+      : null,
     outletNames: update.outletNames ?? {},
   }
   return mockSettings

@@ -138,12 +138,13 @@ export async function addPersonaHistory(
   personaId: string,
   items: readonly HistoryItemInput[],
   context: HistoryContext,
+  confirmParticipantAccount = false,
 ): Promise<readonly HistoryPost[]> {
   try {
     if (USE_MOCK_DATA) return mock.mockAddHistory(personaId, items, context)
     const response = await api.post<unknown>(
       basePath(personaId),
-      { items },
+      { items, ...(confirmParticipantAccount ? { confirmParticipantAccount } : {}) },
       { timeout: PERSONA_EDIT_TIMEOUT_MS },
     )
     return parsePosts(response.data)

@@ -23,8 +23,10 @@ vi.mock('@/core/media/uploadMedia', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/media/uploadMedia')>()
   return { ...actual, uploadPickedMedia: vi.fn() }
 })
-vi.mock('@/features/controller/access/useCanControl', () => ({
+vi.mock('@/features/controller/access/useCanControl', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useCanControl: () => true,
+  useCanWriteChannelContent: () => true,
   useCanEditContent: () => true,
   useCanStaffPost: () => true,
   useCanStaffPin: () => true,

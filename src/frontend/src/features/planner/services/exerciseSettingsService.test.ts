@@ -54,6 +54,8 @@ const VALID_BODY: ExerciseSettings = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
+  brandLogoUrl: null,
   outletNames: { news: 'WXYZ 9 News' },
 }
 
@@ -72,6 +74,7 @@ const UPDATE: ExerciseSettingsUpdate = {
   brandAccent: null,
   brandSurface: null,
   brandOnSurface: null,
+  brandLogoMediaId: null,
   outletNames: { news: 'WXYZ 9 News' },
 }
 

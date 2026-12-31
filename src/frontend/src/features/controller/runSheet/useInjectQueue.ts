@@ -39,7 +39,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
-import { InjectConflictError } from './injectErrors'
+import { invalidatePersonas } from '@/features/personas/personaService'
+import { InjectConflictError, InjectValidationError } from './injectErrors'
 import { getInjectService } from './injectService'
 import type { InjectQueueRead } from './injectGuards'
 import type {
@@ -173,6 +174,9 @@ export function useInjectQueue(): UseInjectQueueResult {
   const onItemError = useCallback(
     (error: unknown): void => {
       if (error instanceof InjectConflictError && error.item) applyItem(error.item)
+      // #1102: a persona may be a participant's account since the list was read. Read it again, so
+      // the tick the server asks for appears.
+      if (error instanceof InjectValidationError) invalidatePersonas()
     },
     [applyItem],
   )

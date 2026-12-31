@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.RoleMatrix;
 
 /// <summary>
 /// The outlet registry API (channels-foundation story 03, FC-4) on <c>/api/outlets*</c>: the participant registry reads
@@ -26,8 +27,8 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// <para>
 /// <b>Staff routes.</b> On empty-prefix groups, exactly as <c>InjectEndpoints</c>: every staff route behind the
 /// SHIPPED <see cref="EngineCockpitStaffAuthorizationFilter"/> (no staff session or unresolved scope → <c>401</c>; not
-/// assigned to the exercise → <c>403</c>) and every MUTATION also behind <see cref="EngineCockpitControllerRoleFilter"/>
-/// (controllers only). Participants and anonymous callers never reach a handler. The staff list
+/// assigned to the exercise → <c>403</c>) and every MUTATION also behind <see cref="ChannelContentRoleFilter"/>
+/// (planners in build, controllers always). Participants and anonymous callers never reach a handler. The staff list
 /// (<c>GET /api/outlets/staff</c>) is open to any assigned staff role.
 /// </para>
 /// <para>
@@ -59,16 +60,16 @@ public static class OutletEndpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>();
 
-        var controllerOnly = staff
+        var writers = staff
             .MapGroup(string.Empty)
-            .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
+            .RequireChannelContentWriter();
 
         staff.MapGet("/api/outlets/staff", ListStaffAsync);
-        controllerOnly.MapPost("/api/outlets", CreateAsync);
-        controllerOnly.MapPut("/api/outlets/{id:guid}", UpdateAsync);
-        controllerOnly.MapDelete("/api/outlets/{id:guid}", DeleteAsync);
-        controllerOnly.MapPost("/api/outlets/reorder", ReorderAsync);
-        controllerOnly.MapPost("/api/outlets/defaults", AddDefaultsAsync);
+        writers.MapPost("/api/outlets", CreateAsync);
+        writers.MapPut("/api/outlets/{id:guid}", UpdateAsync);
+        writers.MapDelete("/api/outlets/{id:guid}", DeleteAsync);
+        writers.MapPost("/api/outlets/reorder", ReorderAsync);
+        writers.MapPost("/api/outlets/defaults", AddDefaultsAsync);
 
         return endpoints;
     }

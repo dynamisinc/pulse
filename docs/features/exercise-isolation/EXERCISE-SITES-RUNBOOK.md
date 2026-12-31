@@ -1,6 +1,6 @@
 # Runbook: a web address for every exercise, by itself
 
-**Issue:** #679. **Status:** being switched on for UAT, off in production. Tried on a private setup (last section), **not yet on Azure**.
+**Issue:** #679. **Status:** on for UAT since 31 December 2026, off in production.
 **Why this design:** [`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md)
 
 When this is on, an exercise named "Harbor Flood 2027" opens at `https://harbor-flood-2027.<domain>` the moment it is
@@ -49,7 +49,7 @@ For production, write `production <subscription id>` in place of `uat`.
 | 6 | Set `exerciseSitesStage = 'serve'`, then run **Deploy Infrastructure** | `https://certificate-check.<domain>` opens with a valid certificate and says "Session unavailable" |
 | 7 | `bash setup.sh uat finish` | |
 | 8 | Run the SQL check below. It must return no rows | |
-| 9 | Set `exerciseSitesStage = 'live'`, then run **Deploy Infrastructure** | `bash setup.sh uat check` is all OK |
+| 9 | Set `exerciseSitesStage = 'live'`, then run **Deploy Infrastructure** | `bash setup.sh uat check` is all OK (a `--` line means your account may not list the vault's certificates, which is fine) |
 | 10 | Create an exercise, open its address, and use one of its join links | It opens that exercise |
 
 **Conditions for step 1**
@@ -97,5 +97,8 @@ script itself got from Let's Encrypt's test server. An exercise was created with
 at once, its join link signed a player in with the live feed running, and an address nobody has showed no exercise. Renewal was
 run with no certificate, a fresh one, one with 20 days left, and an unreachable vault.
 
-**Not tried:** anything on Azure or GoDaddy, so steps 2 to 9 are written from the documentation; App Service taking a renewed
-certificate by itself; and the setup script against a real subscription.
+On UAT, 31 December 2026: steps 1 to 6 worked first time. The certificate came from Let's Encrypt itself, and an address nobody
+has opened with it and showed "Session unavailable".
+
+**Not tried yet:** App Service taking a *renewed* certificate by itself (the first renewal is due about 1 March 2027), and
+production.

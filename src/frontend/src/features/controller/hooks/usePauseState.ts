@@ -729,6 +729,14 @@ registerSessionReset(resetPauseStateForSession, import.meta.hot)
 // ---------------------------------------------------------------------------
 
 /**
+ * Read-only: whether this console shows the world as frozen. For a component that only needs to
+ * say so; it starts no server read of its own (the console's pause control does that).
+ */
+export function useWorldFrozen(): boolean {
+  return useSyncExternalStore(subscribeStore, () => getStoreSnapshot().tier === 'freeze')
+}
+
+/**
  * The tiered-pause primitive. Reads the shared ambient pause fact and exposes
  * the tier, its label, the overlay-register seam, and the setters — every tier
  * change (incl. back to `running`) emits ONE `steering_action` telemetry event.

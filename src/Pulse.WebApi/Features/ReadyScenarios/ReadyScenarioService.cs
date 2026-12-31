@@ -335,6 +335,7 @@ public sealed partial class ReadyScenarioService
                 BrandAccent = current.BrandAccent,
                 BrandSurface = current.BrandSurface,
                 BrandOnSurface = current.BrandOnSurface,
+                BrandLogoMediaId = current.BrandLogoMediaId,
                 OutletNames = current.OutletNames,
             },
             cancellationToken);
@@ -458,7 +459,9 @@ public sealed partial class ReadyScenarioService
                 post.Text,
                 start.AddHours(-post.HoursBefore),
                 new EngagementBaselineRequest(post.Like, post.Repost, post.Reply))).ToList();
-            var result = await _history.AddAsync(personaId, items, staffUserId, cancellationToken);
+
+            // The scenario's own opening posts for its own cast: nobody is writing as a person here (#1102).
+            var result = await _history.AddAsync(personaId, items, staffUserId, confirmParticipantAccount: true, cancellationToken);
 
             if (result is { Outcome: PersonaHistoryOutcome.Conflict, Error: PersonaHistoryMessages.LifecycleClosed })
             {

@@ -293,11 +293,12 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
             // Not live: nothing publishes. Going live wakes the runner only when it starts a COLD clock (engine-runtime/09), so while
             // the clock of an exercise that can still GET to live (build, staged, paused) runs, its items stay WAITING and
-            // the cadence continues. A completed or archived exercise never goes live again, so it leaves the runner asleep.
+            // the cadence continues. An ended exercise leaves the runner asleep: if it is reopened (#580), going live wakes the runner.
             if (!ExerciseLifecycleStates.BehaviourOf(exercise.Status).ScenarioContentFires)
             {
-                var canGoLive = ExerciseLifecycleStates.IsTransitionAllowed(exercise.Status, ExerciseLifecycleStates.Live)
-                    || ExerciseLifecycleStates.IsTransitionAllowed(exercise.Status, ExerciseLifecycleStates.Staged);
+                var canGoLive = !ExerciseLifecycleStates.HasEnded(exercise.Status)
+                    && (ExerciseLifecycleStates.IsTransitionAllowed(exercise.Status, ExerciseLifecycleStates.Live)
+                        || ExerciseLifecycleStates.IsTransitionAllowed(exercise.Status, ExerciseLifecycleStates.Staged));
                 waiting += running && canGoLive ? group.Count() : 0;
                 continue;
             }

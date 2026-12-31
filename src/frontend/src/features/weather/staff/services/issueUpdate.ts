@@ -52,7 +52,7 @@ const MESSAGES: Readonly<Record<IssueUpdateErrorKind, string>> = {
   // today's rules). Retrying cannot help, so the sentence says what to do instead.
   invalid: 'This product can\'t be copied as it stands. Create a new product instead.',
   'not-found': 'That product could not be found.',
-  forbidden: 'Only a controller can issue a follow-up.',
+  forbidden: 'Only controllers can issue a follow-up once the exercise is staged.',
   failed: 'The follow-up could not be created. Try again.',
 }
 

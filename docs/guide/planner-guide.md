@@ -26,11 +26,12 @@ refuses it and nothing changes.
 | Load a [ready-made scenario](#ready-made-scenarios) | Only through a planner enrollment | Yes | No | No |
 | Turn live AI on or off for the whole organization ([how](#live-ai)) | Yes | No | No | No |
 | Turn live AI on or off for one exercise ([how](#live-ai)) | Only through a planner enrollment | Yes | No | No |
-| Stage the exercise | Only through a planner enrollment | Yes | No | No |
+| Stage or unstage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
-| Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
+| Start, pause, resume, end or reopen the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
-| Add [starter stories](#starter-stories) | Only through an enrollment | Yes | Yes | No |
+| Write and publish [channel content](#channel-content): outlets, news, weather, zones, Top Stories and [starter stories](#starter-stories), while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
+| The same once the exercise is **staged** or later | Only through a controller enrollment | No | Yes | No |
 | Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
@@ -65,6 +66,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Getting players signed in](#getting-players-signed-in)
 - [Managing personal links and access](#managing-personal-links-and-access)
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
+- [Channel content](#channel-content)
 - [Portal setup](#portal-setup), including [starter stories](#starter-stories)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
@@ -198,8 +200,10 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 | Participants, their sign-ins and links, the group link and the view-only code | Posts, replies, reactions, follows and direct messages from the run |
 | The staff team, settings, branding and the Cadence connection | Stories written during the run, corrections and alerts |
 | Personas, opening posts and staff media | Pictures participants uploaded, unless something kept still shows them |
-| The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
-| | Evaluators' notes on the run. **Reset the exercise?** shows how many, never what they say or who wrote them |
+| The run sheet, with every item waiting to be fired again, and prepared stories | The report, evaluators' notes, the record of what was fired, and AI drafts |
+
+**Reset the exercise?** counts the evaluators' notes it will remove, but never shows what they say or who
+wrote them.
 
 Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
 down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story
@@ -221,7 +225,7 @@ its run and is not changed, so you can duplicate an exercise in any state.
 | The staff team, including the lead controller | The group link, the view-only code and the Cadence connection |
 | Personas with their pictures, white-noise posts and the AI scenario | Posts, replies, reactions and direct messages from the run |
 | Posts and follows staff made while the exercise was in **Build** | Posts staff wrote after the exercise was staged |
-| The run sheet, with every item waiting to be fired again | The record of what was fired and when |
+| The run sheet, with every item waiting to be fired again | Evaluators' notes, and the record of what was fired and when |
 | News, press and weather that staff prepared before the start, and outlets, zones and the portal | Stories written during the run, corrections and active alerts |
 
 In the new exercise, check these before you stage it:
@@ -428,6 +432,12 @@ the form with unsaved changes, the section list shows a notice.
    - **Primary color**, **Accent color**, **Surface color** and **On-surface color**: hex values such
      as `#2b5f75`. Leave any of them blank to use the standard colour.
    - The **outlet name** for each channel.
+   - Under **Sign-in page**, a **Logo**. Players see it, with your brand name and colours, on the sign-in
+     page before they sign in. The **Preview** shows the page as you edit. The logo sits on white, so use
+     one that shows up on white: PNG, JPEG, GIF or WebP. If a colour is too pale to read, Pulse uses a
+     darker shade of it for links. Anyone with the exercise's address can see this page, so do not use a
+     real organization's seal or logo unless it has given it to you for the exercise. If you set nothing,
+     the page keeps its standard look.
 4. Select **Save settings**.
 
 If a value is wrong, Pulse saves nothing. It marks every section that needs a fix with "Needs
@@ -717,6 +727,9 @@ dialog). It opens a window with three parts.
   Review each draft: change its text or time, clear **Include** to leave it out, or **Remove** it. Then select
   **Add selected**, which adds all the included drafts at once. If any one is refused, none are added and the drafts
   stay for you to fix.
+
+If the persona is a participant's own account, the window names the person and asks you to tick **Post as** (their name)
+before anything can be added.
 
 History is available only while the exercise is in **Build** or **Staged**, and not for an **archived** persona
 (Pulse says why: "Backdated history can be added while the exercise is in build or staged." / "This persona is
@@ -1173,10 +1186,29 @@ item if the item has not fired yet. An item that has already fired is left alone
 
 ---
 
+## Channel content
+
+As the planner, you set up what players will find on each channel before the exercise is staged. From
+then on, controllers take over: you can still open every page and read every item, but only they can
+change or publish anything. Controllers can also do all of this during setup.
+
+- **Outlets, news and weather:** open **Channel content** from the screen menu. Write an article, a weather
+  product or a forecast, check it with **Preview as participant**, then publish it, schedule it or add it to
+  the inject queue. If the channel has no outlet yet, the editor offers **Add the standard outlet**.
+- **Weather zones:** open **Weather Zones** first. A watch, warning or advisory needs at least one zone.
+- **Weather timeline:** open **Weather timeline** to see what plays out in each zone, and when.
+- **Top Stories:** pin and order the stories the portal leads with.
+
+What you publish during setup is what players find when you stage the exercise. Drafts and scheduled
+items are kept when you stage, so a controller can finish or change them. The steps for writing weather are in the
+[Controller guide](controller-guide.md#weather-authoring).
+
+---
+
 ## Portal setup
 
 **Portal Setup** is in the screen menu in the top-left corner. It sets the news portal's masthead,
-modules and resources. Planners and controllers can open it.
+modules and resources. Planners and controllers can open it and change those at any time.
 
 ### Starter stories
 
@@ -1196,7 +1228,7 @@ It adds 14 everyday local-news stories:
 Participants see these stories only if the exercise has **News** turned on: on the news pages, and,
 if **Portal** is on too, in the portal's Top Stories. You can add them while News is off.
 
-**Add them shortly before StartEx.** The 10 scheduled stories fall due one to ten scenario hours after
+**Add them as your last step before staging,** or ask a controller to add them shortly before StartEx. The 10 scheduled stories fall due one to ten scenario hours after
 you add them, but they are published only while the exercise is live. Any scheduled story whose time
 passes before StartEx goes out at once at StartEx, instead of one an hour. In an exercise shorter than
 about 10 hours of scenario time, the later stories never appear.
@@ -1204,11 +1236,10 @@ about 10 hours of scenario time, the later stories never appear.
 - **Pressing the button again is safe.** It adds nothing twice and never overwrites your edits.
 - **Removed or retracted stories are not restored** by pressing it again.
 - **The exercise needs a news outlet.** Without one, Pulse shows a message saying so and adds nothing.
-  Ask a controller to open **Channel content** from the screen menu, select **New article**, and then
-  select **Add the standard news outlet**. Then add the starter stories again. Only a controller can
-  add the outlet.
+  Open **Channel content** from the screen menu, select **New article**, and then
+  select **Add the standard news outlet**. Then add the starter stories again.
 
-Planners and controllers can add starter stories. Evaluators cannot.
+You can add starter stories until the exercise is staged. After that, a controller can. Evaluators cannot.
 
 ---
 
@@ -1257,9 +1288,13 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+- **To go back to Build**, select **Unstage** and confirm. Participants lose access until you stage the exercise
+  again. Nothing is deleted: anything posted while the exercise was staged stays. Only a planner can unstage, and
+  only before a controller starts the exercise.
+
+> **Note:** Once staged,
 > participants can sign in and see the ambient world, and planners can no longer post as personas
-> (controllers still can), so finish your setup first. Staging does not lock your content: you can still
+> or change channel content (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
 >
 > **Known gap:** the confirmation's line about the clock is not always accurate. A controller's **Start
@@ -1282,6 +1317,8 @@ Work through this list the day before the exercise and again on the morning.
 - [ ] **Compliance chrome**: the banners or the watermark (or both) are on, with the right wording.
 - [ ] **Practice / sandbox** matches the event: on for a rehearsal, off for the real exercise.
 - [ ] Organization personas exist, and the lookalike accounts you planned are in place.
+- [ ] **Channel content**: the outlets, weather zones, and the news and weather players should find are in
+  place. You cannot change them after staging.
 - [ ] The run sheet is loaded (from the MSEL or authored in the console), with no failed import rows.
 
 **Players**
@@ -1318,8 +1355,8 @@ Work through this list the day before the exercise and again on the morning.
 ## After the exercise
 
 1. **End the exercise.** A controller selects **End exercise** in the Controller Console. The exercise
-   moves to **Completed**. **This cannot be undone:** no screen reopens an ended exercise, so never
-   end a shared demo exercise. Players' open pages switch by themselves to a read-only view with a
+   moves to **Completed**. If it was ended by mistake, a controller can
+   [reopen it](controller-guide.md#reopening-an-ended-exercise) until it is archived. Players' open pages switch by themselves to a read-only view with a
    banner saying the exercise has ended; they can still sign in and read, but nothing new can be
    posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
    firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).

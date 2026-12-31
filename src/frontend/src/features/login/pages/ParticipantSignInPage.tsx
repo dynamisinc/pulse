@@ -86,6 +86,9 @@
  * "Sign in" — the forms below are rendered UNCONDITIONALLY, independent of
  * this lookup's outcome.
  *
+ * BRANDING: `../branding` reads the logo, brand name and colors the planner set for this exercise,
+ * without blocking the page either. Nothing set, or no answer, leaves the standard look.
+ *
  * ACCESSIBILITY (NFR-001, WCAG 2.1 AA):
  *  - Both forms use real `<label htmlFor>` associations — never
  *    placeholder-as-label.
@@ -176,7 +179,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faTowerBroadcast, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { resolveExerciseContext } from '@/core/exerciseContext'
 import {
   PARTICIPANT_FORGOT_PATH,
@@ -186,6 +189,7 @@ import {
 import { isStandalone } from '@/features/pwa/install/installEnv'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { takeReturnTo } from '@/core/auth/returnTo'
+import { SignInFrame } from '../branding/SignInFrame'
 import { completeSignIn } from '../completeSignIn'
 import { extractJoinToken } from '../linkToken'
 import { classifyJoinFailure, signInWithLink } from '../services/joinService'
@@ -278,13 +282,14 @@ const ERROR_ID = 'participant-signin-error'
  * stays `undefined` while loading or on error, and the caller falls back to
  * a generic heading — this hook NEVER throws and NEVER blocks a render.
  */
-function useResolvedExerciseName(): string | undefined {
+function useResolvedExercise(): { name?: string, unnamed: boolean } {
   const { data } = useQuery({
     queryKey: ['login', 'exercise-context'],
     queryFn: resolveExerciseContext,
     retry: false,
   })
-  return data?.exerciseName ?? undefined
+  const name = data?.exerciseName || undefined
+  return { name, unnamed: data !== undefined && name === undefined }
 }
 
 /**
@@ -293,7 +298,7 @@ function useResolvedExerciseName(): string | undefined {
 export function ParticipantSignInPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const exerciseName = useResolvedExerciseName()
+  const { name: exerciseName, unnamed } = useResolvedExercise()
   // Read once: a page does not switch between browser tab and home-screen app.
   const [standalone] = useState(() => isStandalone())
   const allowed = useParticipantSignInMethods()
@@ -468,251 +473,246 @@ export function ParticipantSignInPage() {
   }
 
   return (
-    <main className={styles.page}>
-      <div ref={cardRef} className={styles.card}>
-        {/* Hidden in the home-screen app (#606): only the exercise name shows there. */}
-        {standalone ? null : (
-          <div className={styles.brandRow}>
-            <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden className={styles.brandIcon} />
-            <span className={styles.brandLabel}>Pulse</span>
-          </div>
-        )}
+    // No product label in the home-screen app (#606).
+    <SignInFrame classes={styles} cardRef={cardRef} hideProduct={standalone}>
+      <h1 className={styles.heading}>
+        {exerciseName ? `Sign in to ${exerciseName}` : 'Sign in'}
+      </h1>
+      {/* No participant-facing name yet: the address tells exercises apart, never the internal name. */}
+      {unnamed && !standalone ? (
+        <p className={styles.siteAddress}>{window.location.hostname}</p>
+      ) : null}
 
-        <h1 className={styles.heading}>
-          {exerciseName ? `Sign in to ${exerciseName}` : 'Sign in'}
-        </h1>
-
-        <div
-          className={methods.length > 3 ? `${styles.toggleGroup} ${styles.toggleGroupFour}` : styles.toggleGroup}
-          role="group"
-          aria-label="Sign-in method"
-        >
-          {methods.map(method => (
-            <button
-              key={method.mode}
-              type="button"
-              className={styles.toggleButton}
-              aria-pressed={mode === method.mode}
-              onClick={() => selectMode(method.mode)}
-            >
-              {method.label}
-            </button>
-          ))}
-        </div>
-
-        {mode === 'link' ? (
-          <form
-            className={styles.form}
-            aria-label="Sign in with your link"
-            method="post"
-            onSubmit={handleLinkSubmit}
+      <div
+        className={methods.length > 3 ? `${styles.toggleGroup} ${styles.toggleGroupFour}` : styles.toggleGroup}
+        role="group"
+        aria-label="Sign-in method"
+      >
+        {methods.map(method => (
+          <button
+            key={method.mode}
+            type="button"
+            className={styles.toggleButton}
+            aria-pressed={mode === method.mode}
+            onClick={() => selectMode(method.mode)}
           >
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-link" className={styles.label}>
-                Paste your sign-in link
-              </label>
-              <input
-                id="participant-signin-link"
-                ref={linkInputRef}
-                name="link"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                inputMode="text"
-                enterKeyHint="go"
-                aria-describedby={activeError
-                  ? `participant-signin-link-hint ${ERROR_ID}`
-                  : 'participant-signin-link-hint'}
-                aria-invalid={activeError ? true : undefined}
-                className={styles.input}
-                value={pastedLink}
-                onChange={event => setPastedLink(event.target.value)}
-                required
-              />
-              <p id="participant-signin-link-hint" className={styles.hint}>
-                Copy it from your invitation email or text message.
-              </p>
-            </div>
-            <button
-              ref={linkSubmitRef}
-              type="submit"
-              className={styles.submitButton}
-              disabled={isSubmitting}
-            >
-              Sign in
-            </button>
-          </form>
-        ) : mode === 'word' ? (
-          <form
-            className={styles.form}
-            aria-label="Sign in with today's word"
-            method="post"
-            onSubmit={handleWordSubmit}
-          >
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-word-name" className={styles.label}>
-                Sign-in name
-              </label>
-              <input
-                id="participant-signin-word-name"
-                name="signInName"
-                type="text"
-                autoComplete="username"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                inputMode="text"
-                enterKeyHint="next"
-                className={styles.input}
-                value={signInName}
-                onChange={event => setSignInName(event.target.value)}
-                required
-              />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-word" className={styles.label}>
-                Today&apos;s word
-              </label>
-              {/* type="text", NOT "password": the word is read off a screen and
-                  typed on a phone, where a masked field only causes typos. */}
-              <input
-                id="participant-signin-word"
-                ref={wordInputRef}
-                name="word"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                inputMode="text"
-                enterKeyHint="go"
-                className={styles.input}
-                value={word}
-                onChange={event => setWord(event.target.value)}
-                required
-              />
-            </div>
-            <button
-              ref={wordSubmitRef}
-              type="submit"
-              className={styles.submitButton}
-              disabled={isSubmitting}
-            >
-              Sign in
-            </button>
-          </form>
-        ) : mode === 'named' ? (
-          <form
-            className={styles.form}
-            aria-label="Sign in with your account"
-            method="post"
-            onSubmit={handleNamedSubmit}
-          >
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-username" className={styles.label}>
-                Handle
-              </label>
-              <input
-                id="participant-signin-username"
-                name="username"
-                type="text"
-                autoComplete="username"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                inputMode="text"
-                enterKeyHint="next"
-                className={styles.input}
-                value={username}
-                onChange={event => setUsername(event.target.value)}
-                required
-              />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-password" className={styles.label}>
-                Password
-              </label>
-              <input
-                id="participant-signin-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="go"
-                className={styles.input}
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
-              Sign in
-            </button>
-            <p className={styles.forgotRow}>
-              <Link to={PARTICIPANT_FORGOT_PATH} className={styles.textLink}>
-                Forgot password?
-              </Link>
-            </p>
-          </form>
-        ) : (
-          <form
-            className={styles.form}
-            aria-label="Sign in with a view-only code"
-            method="post"
-            onSubmit={handleSharedSubmit}
-          >
-            <div className={styles.field}>
-              <label htmlFor="participant-signin-shared-password" className={styles.label}>
-                View-only code
-              </label>
-              <input
-                id="participant-signin-shared-password"
-                name="password"
-                type="password"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="go"
-                className={styles.input}
-                value={sharedPassword}
-                onChange={event => setSharedPassword(event.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
-              Sign in
-            </button>
-          </form>
-        )}
-
-        {activeError ? (
-          <p key={activeError.seq ?? 0} id={ERROR_ID} role="alert" className={styles.alert}>
-            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
-            <span>{activeError.message}</span>
-          </p>
-        ) : null}
-
-        {/* Always mounted, empty when idle: only the text swaps, so a screen
-            reader announces "Signing in…" (S-4 — see module header). */}
-        <p role="status" aria-live="polite" className={styles.status}>
-          {isSubmitting ? 'Signing in…' : ''}
-        </p>
-
-        {/* The one cross-world reference (AC2 — see module header). Visually
-            subordinate to the forms above (small, muted, separated by a
-            rule) — a real, labelled <a> via react-router's <Link>. */}
-        <p className={styles.staffLinkRow}>
-          Staff or controller?{' '}
-          <Link to={STAFF_LOGIN_PATH} className={styles.staffLink}>
-            Sign in here.
-          </Link>
-        </p>
+            {method.label}
+          </button>
+        ))}
       </div>
-    </main>
+
+      {mode === 'link' ? (
+        <form
+          className={styles.form}
+          aria-label="Sign in with your link"
+          method="post"
+          onSubmit={handleLinkSubmit}
+        >
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-link" className={styles.label}>
+              Paste your sign-in link
+            </label>
+            <input
+              id="participant-signin-link"
+              ref={linkInputRef}
+              name="link"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="text"
+              enterKeyHint="go"
+              aria-describedby={activeError
+                ? `participant-signin-link-hint ${ERROR_ID}`
+                : 'participant-signin-link-hint'}
+              aria-invalid={activeError ? true : undefined}
+              className={styles.input}
+              value={pastedLink}
+              onChange={event => setPastedLink(event.target.value)}
+              required
+            />
+            <p id="participant-signin-link-hint" className={styles.hint}>
+              Copy it from your invitation email or text message.
+            </p>
+          </div>
+          <button
+            ref={linkSubmitRef}
+            type="submit"
+            className={styles.submitButton}
+            disabled={isSubmitting}
+          >
+            Sign in
+          </button>
+        </form>
+      ) : mode === 'word' ? (
+        <form
+          className={styles.form}
+          aria-label="Sign in with today's word"
+          method="post"
+          onSubmit={handleWordSubmit}
+        >
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-word-name" className={styles.label}>
+              Sign-in name
+            </label>
+            <input
+              id="participant-signin-word-name"
+              name="signInName"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="text"
+              enterKeyHint="next"
+              className={styles.input}
+              value={signInName}
+              onChange={event => setSignInName(event.target.value)}
+              required
+            />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-word" className={styles.label}>
+              Today&apos;s word
+            </label>
+            {/* type="text", NOT "password": the word is read off a screen and
+                typed on a phone, where a masked field only causes typos. */}
+            <input
+              id="participant-signin-word"
+              ref={wordInputRef}
+              name="word"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="text"
+              enterKeyHint="go"
+              className={styles.input}
+              value={word}
+              onChange={event => setWord(event.target.value)}
+              required
+            />
+          </div>
+          <button
+            ref={wordSubmitRef}
+            type="submit"
+            className={styles.submitButton}
+            disabled={isSubmitting}
+          >
+            Sign in
+          </button>
+        </form>
+      ) : mode === 'named' ? (
+        <form
+          className={styles.form}
+          aria-label="Sign in with your account"
+          method="post"
+          onSubmit={handleNamedSubmit}
+        >
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-username" className={styles.label}>
+              Handle
+            </label>
+            <input
+              id="participant-signin-username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="text"
+              enterKeyHint="next"
+              className={styles.input}
+              value={username}
+              onChange={event => setUsername(event.target.value)}
+              required
+            />
+          </div>
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-password" className={styles.label}>
+              Password
+            </label>
+            <input
+              id="participant-signin-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={styles.input}
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              required
+            />
+          </div>
+          <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
+            Sign in
+          </button>
+          <p className={styles.forgotRow}>
+            <Link to={PARTICIPANT_FORGOT_PATH} className={styles.textLink}>
+              Forgot password?
+            </Link>
+          </p>
+        </form>
+      ) : (
+        <form
+          className={styles.form}
+          aria-label="Sign in with a view-only code"
+          method="post"
+          onSubmit={handleSharedSubmit}
+        >
+          <div className={styles.field}>
+            <label htmlFor="participant-signin-shared-password" className={styles.label}>
+              View-only code
+            </label>
+            <input
+              id="participant-signin-shared-password"
+              name="password"
+              type="password"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={styles.input}
+              value={sharedPassword}
+              onChange={event => setSharedPassword(event.target.value)}
+              required
+            />
+          </div>
+          <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
+            Sign in
+          </button>
+        </form>
+      )}
+
+      {activeError ? (
+        <p key={activeError.seq ?? 0} id={ERROR_ID} role="alert" className={styles.alert}>
+          <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+          <span>{activeError.message}</span>
+        </p>
+      ) : null}
+
+      {/* Always mounted, empty when idle: only the text swaps, so a screen
+          reader announces "Signing in…" (S-4 — see module header). */}
+      <p role="status" aria-live="polite" className={styles.status}>
+        {isSubmitting ? 'Signing in…' : ''}
+      </p>
+
+      {/* The one cross-world reference (AC2 — see module header). Visually
+          subordinate to the forms above (small, muted, separated by a
+          rule) — a real, labelled <a> via react-router's <Link>. */}
+      <p className={styles.staffLinkRow}>
+        Staff or controller?{' '}
+        <Link to={STAFF_LOGIN_PATH} className={styles.staffLink}>
+          Sign in here.
+        </Link>
+      </p>
+    </SignInFrame>
   )
 }

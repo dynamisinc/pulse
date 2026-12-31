@@ -122,7 +122,9 @@ internal sealed class ExerciseCopier
         resources.ForEach(row => MediaMentions.AddFrom(named, row.MediaAssetId, row.BodyHtml));
         stories.ForEach(row => MediaMentions.AddFrom(named, row.HeroMediaId, row.PayloadJson, row.BodyHtml, row.PublishOptionsJson));
         itemPosts.ForEach(row => MediaMentions.AddFrom(named, null, [.. row.Media.Select(media => media.MediaId)]));
+        MediaMentions.Add(named, _source.BrandLogoMediaId);
         await CopyFilesAsync(named, cancellationToken);
+        _target.BrandLogoMediaId = Remap(_source.BrandLogoMediaId);
 
         AddPersonas(personas);
         AddPosts(posts, postMedia);
