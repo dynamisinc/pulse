@@ -237,7 +237,14 @@ Delete it at entra.microsoft.com, App registrations, $app$LABEL, Certificates an
 done
 
 printf '\nDone. Staff can sign in to Pulse and Cadence with their work account in %s.\n' "$ENVIRONMENT"
-[ "$MODE" = renew ] || cat <<'TEXT'
-The first time, Microsoft may ask an administrator of the customer to approve each app. Ask one of them to choose "Sign in with
-Microsoft" on both sign-in pages first and tick "Consent on behalf of your organization". They need no account in Pulse for that.
-TEXT
+if [ "$MODE" = on ]; then
+  echo 'Most organizations want their IT to approve each app once. Send an administrator there (Cloud Application Administrator or'
+  echo 'higher) these links. They need no account in Pulse or Cadence:'
+  tr ';' '\n' <<< "$TRUSTED" | tr -d ' ' | while IFS='=' read -r tenant domains; do
+    [ -n "$tenant" ] || continue
+    echo "  $domains"
+    for app in "${APPS[@]}"; do
+      echo "    $app$LABEL: https://login.microsoftonline.com/$tenant/adminconsent?client_id=$(cat "$WORK/$app.id")"
+    done
+  done
+fi

@@ -439,8 +439,10 @@ bash work-accounts.sh production <production subscription id> on '...'
 - To add or remove a customer, run it again with the whole list. A customer finds their tenant id in the Microsoft Entra admin
   center, on the Overview page.
 - `check` shows who is trusted and when the client secrets end, `renew` replaces them (they last a year), and `off` turns it off.
-- **A customer's first time:** Microsoft may ask one of their administrators to approve each app. That person chooses **Sign in
-  with Microsoft** on both sign-in pages and ticks "Consent on behalf of your organization". They need no account in Pulse.
+- **A customer's first time:** many organizations let only their IT approve a new app. Until then their staff see "Need admin
+  approval" or "Request sent". `on` prints one approval link per app for each customer: send them to an administrator there
+  (Cloud Application Administrator or higher), who needs no account in Pulse or Cadence. The approval is per environment and
+  covers their whole organization. Nobody but the customer can give it.
 - **US government clouds:** a customer on `login.microsoftonline.us` (GCC High or DoD) needs a registration made in that cloud
   and its own `Authority`. The script and the infrastructure files do not do that yet.
 

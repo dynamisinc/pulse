@@ -26,6 +26,8 @@ public sealed class ReadRouteRoleSweepTests
         // Only the names of the offered ways to sign in, for the sign-in page.
         "/api/auth/participant/methods",
         "/api/auth/sso/methods",
+        // Sends the browser to the sign-in page with a message. Reads nothing.
+        "/api/auth/sso/callback",
         "/api/build",
         "/api/exercise-context",
         "/health",
