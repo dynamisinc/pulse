@@ -110,6 +110,14 @@ describe('role gating', () => {
 })
 
 describe('table', () => {
+  it('marks someone who has not accepted the invitation yet (#1131)', async () => {
+    vi.mocked(listOrgPeople).mockResolvedValue(page([{ ...PLAIN, invited: true }, ADMIN]))
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    expect(within(screen.getByTestId('org-person-p-plain')).getByTestId('badge-invited')).toHaveTextContent('Invited')
+    expect(within(screen.getByTestId('org-person-p-admin')).queryByTestId('badge-invited')).toBeNull()
+  })
+
   it('shows name, email, badges with text, and the enrollment summary', async () => {
     renderPage()
     await screen.findByTestId('org-people-table')

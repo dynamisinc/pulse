@@ -92,6 +92,17 @@ beforeEach(() => {
 })
 
 describe('StaffPanel', () => {
+  it('marks someone who cannot sign in yet as Invited, in words (#1131)', async () => {
+    svc.getStaffRoster.mockResolvedValue({
+      ...ROSTER,
+      enrollments: ROSTER.enrollments.map(e => ({ ...e, invited: e.id === 'e2' })),
+    })
+    renderPanel()
+    const row = await screen.findByTestId('staff-row-e2')
+    expect(within(row).getByTestId('staff-invited-marker')).toHaveTextContent('Invited')
+    expect(screen.getAllByTestId('staff-invited-marker')).toHaveLength(1)
+  })
+
   it('lists staff and marks the lead with text and an icon', async () => {
     renderPanel()
     const row = await screen.findByTestId('staff-row-e2')

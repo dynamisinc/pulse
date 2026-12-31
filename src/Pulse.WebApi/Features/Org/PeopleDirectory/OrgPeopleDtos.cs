@@ -70,6 +70,13 @@ public sealed class OrgPersonDto
     [JsonPropertyName("hasPassword")]
     public required bool HasPassword { get; init; }
 
+    /// <summary>
+    /// Whether the person has no way to sign in yet (#1131): no Pulse password, work account or outside sign-in. False for a
+    /// disabled person.
+    /// </summary>
+    [JsonPropertyName("invited")]
+    public required bool Invited { get; init; }
+
     /// <summary>The person's live (not revoked) enrollments in the organization's exercises.</summary>
     [JsonPropertyName("enrollments")]
     public required IReadOnlyList<OrgPersonEnrollmentDto> Enrollments { get; init; }

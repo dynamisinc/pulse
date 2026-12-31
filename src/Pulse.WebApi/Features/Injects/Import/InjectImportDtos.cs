@@ -103,6 +103,14 @@ public sealed class InjectImportRowDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? PlannedMinute { get; init; }
 
+    /// <summary>
+    /// The display name of who the run-sheet item is (or, in a dry run, would be) assigned to; omitted when nobody is,
+    /// and for a skipped or failed row (#1112). Staff world only.
+    /// </summary>
+    [JsonPropertyName("assignee")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Assignee { get; init; }
+
     /// <summary>One of <see cref="InjectImportRowStatuses"/>.</summary>
     [JsonPropertyName("status")]
     public required string Status { get; init; }

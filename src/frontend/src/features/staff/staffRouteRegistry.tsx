@@ -123,23 +123,22 @@ const REGISTRY_TABLE = [
     element: <ControllerConsoleRoute />,
     preload: ControllerConsoleRoute.preload,
     // Seam S-3 (demo-feedback DF-14): evaluators may open the console READ-ONLY. Story 11's
-    // `useCanControl()` removes every write control for them; the console is still nobody's
-    // home page for the controller AND the evaluator: the read-only console is the evaluator's
-    // real tool (the mock Evaluator Dashboard is dev/mock-only). The API lets an
-    // evaluator read every console endpoint; the server enforces every write through the
+    // `useCanControl()` removes every write control for them. It is the controller's home page;
+    // the evaluator's is their own dashboard, and the console is one click away in the surface
+    // menu (#1127). The API lets an evaluator read every console endpoint; the server enforces every write through the
     // role-matrix filters (`Features/Identity/RoleMatrix/*`, `LeadControllerRaiseFilter`,
     // write-time lead checks), and the UI gates only mirror it.
     // Planners (identity-auth-roles/17, Tom 2026-10-17) enter to author injects/personas and to
     // post/pin in build; every controller-only and lead-only control is gated by `can()` and fails
     // closed, and the server role matrix refuses those routes for planners.
     allowedRoles: ['controller', 'evaluator', 'planner'],
-    isDefaultFor: ['controller', 'evaluator'],
+    isDefaultFor: ['controller'],
     group: 'conduct',
     description: 'Run the exercise: post as personas, fire injects, pause, and review AI drafts.',
   },
   {
     // Real builds show the live Timeline only (evaluation-timeline 06); mock builds keep every
-    // view. Nobody's home page; the evaluator lands on the read-only console.
+    // view. The evaluator's home page (#1127): signing in opens the exercise timeline.
     id: 'evaluator-dashboard',
     path: '/staff/evaluate',
     label: 'Evaluator Dashboard',
@@ -147,6 +146,7 @@ const REGISTRY_TABLE = [
     element: <EvaluatorDashboardRoute />,
     preload: EvaluatorDashboardRoute.preload,
     allowedRoles: ['evaluator', 'controller'],
+    isDefaultFor: ['evaluator'],
     group: 'evaluate',
     description: 'Read the exercise timeline: what was posted, published, fired and taken down.',
   },

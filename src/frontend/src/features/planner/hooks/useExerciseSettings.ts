@@ -50,6 +50,7 @@ import {
   type ExerciseSettingsError,
   type ExerciseSettingsUpdate,
 } from '../services/exerciseSettingsService'
+import { useOptionalExerciseContext, useOptionalExerciseScopeRefresh } from '@/core/exerciseContext'
 import { READINESS_QUERY_KEY } from './useReadiness'
 
 /**
@@ -84,6 +85,8 @@ export function useSaveExerciseSettings(): UseMutationResult<
   ExerciseSettingsUpdate
 > {
   const queryClient = useQueryClient()
+  const timeZone = useOptionalExerciseContext()?.timeZone
+  const refreshScope = useOptionalExerciseScopeRefresh()
 
   return useMutation<ExerciseSettings, ExerciseSettingsError, ExerciseSettingsUpdate>({
     mutationFn: updateExerciseSettings,
@@ -91,6 +94,11 @@ export function useSaveExerciseSettings(): UseMutationResult<
       queryClient.setQueryData(EXERCISE_SETTINGS_QUERY_KEY, saved)
       // Go-live readiness reads this state (story 03): refresh it.
       void queryClient.invalidateQueries({ queryKey: READINESS_QUERY_KEY })
+      // The page's scope carries the time zone every scenario time is shown and entered in.
+      // Without this, a zone change left the old one in use until a reload (#1118).
+      if (timeZone !== undefined && saved.timeZone !== timeZone) {
+        void refreshScope?.().catch(() => undefined)
+      }
     },
   })
 }

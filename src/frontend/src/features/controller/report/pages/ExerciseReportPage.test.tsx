@@ -126,14 +126,14 @@ describe('ExerciseReportPage', () => {
     await screen.findByTestId('report-sheet')
     expect(get).toHaveBeenLastCalledWith(
       expect.any(String),
-      expect.objectContaining({ params: { sources: 'participant,scripted,engine' } }),
+      expect.objectContaining({ params: { sources: 'participant,controller,scripted,engine' } }),
     )
 
     await user.click(screen.getByRole('checkbox', { name: NOISE_LABEL }))
 
     await waitFor(() => expect(get).toHaveBeenLastCalledWith(
       expect.any(String),
-      expect.objectContaining({ params: { sources: 'participant,scripted,engine,noise' } }),
+      expect.objectContaining({ params: { sources: 'participant,controller,scripted,engine,noise' } }),
     ))
     await waitFor(() =>
       expect(screen.getAllByTestId('report-post')).toHaveLength(MOCK_REPORT.posts.length + 2 - 3))
@@ -420,11 +420,11 @@ describe('ExerciseReportPage', () => {
     const lastParams = (get: ReturnType<typeof stubApi>) =>
       (get.mock.lastCall?.[1] as { params: Record<string, string> }).params
 
-    it('has four labelled source checkboxes with the first three checked', async () => {
+    it('has five labelled source checkboxes with all but noise checked', async () => {
       stubApi()
       renderPage()
       await screen.findByTestId('report-sheet')
-      for (const name of ['Participant', 'Scripted inject', 'Engine']) {
+      for (const name of ['Participant', 'Controller as persona', 'Scripted inject', 'Engine']) {
         expect(screen.getByRole('checkbox', { name })).toBeChecked()
       }
       expect(screen.getByRole('checkbox', { name: NOISE_LABEL })).not.toBeChecked()
@@ -436,9 +436,9 @@ describe('ExerciseReportPage', () => {
       renderPage()
       await screen.findByTestId('report-sheet')
       await user.click(screen.getByRole('checkbox', { name: 'Engine' }))
-      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,scripted' }))
+      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,controller,scripted' }))
       await waitFor(() => expect(screen.getByTestId('filter-statement'))
-        .toHaveTextContent('Showing participant and scripted inject posts for the whole exercise'))
+        .toHaveTextContent('Showing participant, controller as persona and scripted inject posts for the whole exercise'))
     })
 
     it('does not let the last source be unchecked', async () => {
@@ -446,6 +446,7 @@ describe('ExerciseReportPage', () => {
       const user = userEvent.setup()
       renderPage()
       await screen.findByTestId('report-sheet')
+      await user.click(screen.getByRole('checkbox', { name: 'Controller as persona' }))
       await user.click(screen.getByRole('checkbox', { name: 'Scripted inject' }))
       await user.click(screen.getByRole('checkbox', { name: 'Engine' }))
       await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant' }))
@@ -466,7 +467,7 @@ describe('ExerciseReportPage', () => {
       expect(get.mock.calls.length).toBe(calls) // picking alone never refetches
       fireEvent.blur(from)
       await waitFor(() => expect(lastParams(get)).toEqual({
-        sources: 'participant,scripted,engine',
+        sources: 'participant,controller,scripted,engine',
         from: '2026-10-15 09:00',
       }))
 
@@ -474,18 +475,18 @@ describe('ExerciseReportPage', () => {
       pick(to, '2026-10-15 10:00')
       enter(to)
       await waitFor(() => expect(lastParams(get)).toEqual({
-        sources: 'participant,scripted,engine',
+        sources: 'participant,controller,scripted,engine',
         from: '2026-10-15 09:00',
         to: '2026-10-15 10:00',
       }))
       await waitFor(() => expect(screen.getByTestId('filter-statement')).toHaveTextContent(
-        'Showing participant, scripted inject and engine posts, 10-15 09:00 – 10-15 10:00'))
+        'Showing participant, controller as persona, scripted inject and engine posts, 10-15 09:00 – 10-15 10:00'))
       await waitFor(() => expect(screen.getAllByTestId('report-post')).toHaveLength(6))
       // Nothing in 09:00-10:00 repeats, so no merge note (story 34).
       expect(screen.queryByTestId('merged-note')).not.toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'Clear' }))
-      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,scripted,engine' }))
+      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,controller,scripted,engine' }))
       expect(from).toHaveValue('')
     })
 
@@ -544,7 +545,7 @@ describe('ExerciseReportPage', () => {
       pick(from, '2026-10-15 09:00')
       fireEvent.blur(from)
       await waitFor(() => expect(lastParams(get)).toEqual({
-        sources: 'participant,scripted,engine',
+        sources: 'participant,controller,scripted,engine',
         from: '2026-10-15 09:00',
       }))
       fireEvent.blur(to) // leaving an untouched To applies nothing either
@@ -575,7 +576,7 @@ describe('ExerciseReportPage', () => {
       expect(to).toHaveAccessibleDescription('Scenario time, exercise zone')
 
       await user.click(screen.getByRole('button', { name: 'Clear' }))
-      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,scripted,engine' }))
+      await waitFor(() => expect(lastParams(get)).toEqual({ sources: 'participant,controller,scripted,engine' }))
       expect(to).toHaveValue('2026-10-15T10:42')
     })
 
@@ -617,7 +618,7 @@ describe('ExerciseReportPage', () => {
       enter(to)
 
       await waitFor(() => expect(lastParams(get)).toEqual({
-        sources: 'participant,scripted,engine',
+        sources: 'participant,controller,scripted,engine',
         from: '2026-10-15 10:00',
         to: '2026-10-15 10:30',
       }))
@@ -647,7 +648,7 @@ describe('ExerciseReportPage', () => {
         expect(get.mock.calls.length).toBe(calls)
         expect(fieldOf(committing)).toHaveAccessibleDescription('From must not be after To.')
         expect(lastParams(get)).toEqual({
-          sources: 'participant,scripted,engine',
+          sources: 'participant,controller,scripted,engine',
           from: appliedFrom,
           to: appliedTo,
         })
@@ -658,6 +659,7 @@ describe('ExerciseReportPage', () => {
       const user = userEvent.setup()
       renderPage()
       await screen.findByTestId('report-sheet')
+      await user.click(screen.getByRole('checkbox', { name: 'Controller as persona' }))
       await user.click(screen.getByRole('checkbox', { name: 'Scripted inject' }))
       await user.click(screen.getByRole('checkbox', { name: 'Engine' }))
       await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Participant' })).toBeDisabled())
@@ -674,11 +676,24 @@ describe('ExerciseReportPage', () => {
         .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     })
 
+    it('says how many set-up posts were left out, and nothing when there were none (#1115)', async () => {
+      stubApi(() => ({ ...MOCK_REPORT, omittedSetupCount: 12 }))
+      const { unmount } = renderPage()
+      expect(await screen.findByTestId('omitted-setup-note')).toHaveTextContent(
+        '12 posts were made before the exercise started. They are set-up, so they are not in this report.',
+      )
+      unmount()
+      stubApi()
+      renderPage()
+      await screen.findByTestId('report-sheet')
+      expect(screen.queryByTestId('omitted-setup-note')).not.toBeInTheDocument()
+    })
+
     it('states the whole-exercise default above the record', async () => {
       stubApi()
       renderPage()
       expect(await screen.findByTestId('filter-statement')).toHaveTextContent(
-        'Showing participant, scripted inject and engine posts for the whole exercise',
+        'Showing participant, controller as persona, scripted inject and engine posts for the whole exercise',
       )
     })
 
@@ -740,7 +755,7 @@ describe('ExerciseReportPage', () => {
       await user.click(screen.getByRole('button', { name: LATEST }))
 
       await waitFor(() => expect(lastParams(get)).toEqual({
-        sources: 'participant,scripted,engine',
+        sources: 'participant,controller,scripted,engine',
         from: '2026-10-15 00:00',
         to: '2026-10-15 23:59',
       }))

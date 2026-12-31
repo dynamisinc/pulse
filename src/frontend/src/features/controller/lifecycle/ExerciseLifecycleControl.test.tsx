@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hasOtherModalMounted } from '@/core/a11y/modalPriority'
 import { ExerciseLifecycleControl, STATUS_CLEAR_MS } from './ExerciseLifecycleControl'
 import {
+  confirmStart,
   pillLabel,
   renderControl,
   resetLifecycleMock,
@@ -150,7 +151,7 @@ describe('ExerciseLifecycleControl -- Start exercise', () => {
     await scopeResolved()
     expect(pillLabel()).toBe('STAGED')
 
-    await user.click(screen.getByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
     await waitFor(() => expect(pillLabel()).toBe('LIVE'))
     expect(screen.getByTestId('lifecycle-status')).toHaveTextContent('Exercise started. The state is now LIVE.')
@@ -159,15 +160,36 @@ describe('ExerciseLifecycleControl -- Start exercise', () => {
     expect(screen.getByRole('button', { name: /end exercise/i })).toBeInTheDocument()
   })
 
-  it('needs no confirmation: one press starts it', async () => {
+  it('#1120: asks first, naming the exercise and what starts, with focus on Cancel', async () => {
     const user = userEvent.setup()
     renderControl({ status: 'staged', withHeader: true })
     await scopeResolved()
 
     await user.click(screen.getByRole('button', { name: /start exercise/i }))
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await waitFor(() => expect(pillLabel()).toBe('LIVE'))
+    const dialog = await screen.findByRole('dialog', { name: /^Start .+\?$/ })
+    expect(dialog).toHaveTextContent('the scenario clock runs')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(pillLabel()).toBe('STAGED')
+  })
+
+  it('#1120: a stray second Enter, and Escape, both leave the exercise staged', async () => {
+    const user = userEvent.setup()
+    renderControl({ status: 'staged', withHeader: true })
+    await scopeResolved()
+
+    screen.getByRole('button', { name: /start exercise/i }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('dialog')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /start exercise/i }))
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    expect(pillLabel()).toBe('STAGED')
+    expect(screen.getByRole('button', { name: /start exercise/i })).toHaveFocus()
   })
 
   it('keeps keyboard focus inside the control after the Start button it was on is gone', async () => {
@@ -177,12 +199,13 @@ describe('ExerciseLifecycleControl -- Start exercise', () => {
 
     screen.getByRole('button', { name: /start exercise/i }).focus()
     await user.keyboard('{Enter}')
+    await user.click(await screen.findByTestId('start-exercise-confirm'))
 
     await waitFor(() => expect(pillLabel()).toBe('LIVE'))
     await waitFor(() => expect(screen.getByRole('group', { name: 'Exercise lifecycle' })).toHaveFocus())
   })
 
-  it('is operable from the keyboard alone: Tab reaches Start, Enter activates it', async () => {
+  it('is operable from the keyboard alone: Tab reaches Start, then the confirm', async () => {
     const user = userEvent.setup()
     renderControl({ status: 'staged', withHeader: true })
     await scopeResolved()
@@ -195,6 +218,9 @@ describe('ExerciseLifecycleControl -- Start exercise', () => {
     }
     expect(start).toHaveFocus()
 
+    await user.keyboard('{Enter}')
+    await screen.findByRole('dialog')
+    await user.tab()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(pillLabel()).toBe('LIVE'))
   })
@@ -371,7 +397,7 @@ describe('ExerciseLifecycleControl -- the live-region result does not linger (S-
     renderControl({ status: 'staged', withHeader: true })
     await scopeResolved()
 
-    await user.click(screen.getByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
     await waitFor(() => expect(screen.getByTestId('lifecycle-status'))
       .toHaveTextContent('Exercise started. The state is now LIVE.'))
 

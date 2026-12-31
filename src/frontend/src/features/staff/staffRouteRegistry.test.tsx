@@ -246,14 +246,12 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
 
   it('admits the evaluator read-only and the planner (story 17), but stays the controller’s home page only', () => {
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
-    expect(entry?.isDefaultFor).toEqual(['controller', 'evaluator'])
-    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id)
-      .toBe('controller-console')
+    expect(entry?.isDefaultFor).toEqual(['controller'])
   })
 
-  it.each([true, false])('lands the evaluator on the console when useMockData=%s', useMock => {
+  it.each([true, false])('lands the evaluator on their dashboard (#1127) when useMockData=%s', useMock => {
     const registry = buildStaffRouteRegistry(useMock)
-    expect(resolveDefaultStaffRoute(registry, 'evaluator')?.path).toBe('/staff/console')
+    expect(resolveDefaultStaffRoute(registry, 'evaluator')?.path).toBe('/staff/evaluate')
     expect(resolveDefaultStaffRoute(registry, 'controller')?.path).toBe('/staff/console')
     expect(resolveDefaultStaffRoute(registry, 'planner')?.path).toBe('/staff/plan')
     expect(resolveDefaultStaffRoute(registry, 'orgAdmin')?.path).toBe('/staff/exercises')
@@ -262,7 +260,7 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
   it('offers the evaluator dashboard in every build, to evaluators and controllers only', () => {
     const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'evaluator-dashboard')
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator'])
-    expect(entry?.isDefaultFor).toBeUndefined()
+    expect(entry?.isDefaultFor).toEqual(['evaluator'])
     for (const useMock of [true, false]) {
       const registry = buildStaffRouteRegistry(useMock)
       for (const role of ['controller', 'evaluator'] as const) {
@@ -332,7 +330,7 @@ describe('STAFF_ROUTE_REGISTRY — the channel-content entry (channels-foundatio
   it('is nobody\'s home page, so it moves no role\'s default', () => {
     expect(entry?.isDefaultFor).toBeUndefined()
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'controller')?.id).toBe('controller-console')
-    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id).toBe('controller-console')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id).toBe('evaluator-dashboard')
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'planner')?.id).toBe('planner-workspace')
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'orgAdmin')?.id).toBe('exercise-management')
   })

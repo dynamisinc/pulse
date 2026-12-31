@@ -37,7 +37,7 @@ describe('StaffWelcomeCard', () => {
     ['orgAdmin', '/staff/exercises'],
     ['planner', '/staff/plan'],
     ['controller', '/staff/console'],
-    ['evaluator', '/staff/console'],
+    ['evaluator', '/staff/evaluate'],
   ] as const)('greets the %s on their first page, with every shortcut open to them', (role, path) => {
     show(path, role)
     expect(screen.getByRole('region', { name: WELCOME[role].headline })).toBeInTheDocument()

@@ -12,18 +12,21 @@
 import type { ReportFilters, ReportSourceKey } from '../types/report'
 
 /** Canonical order; also the order sources are sent and spoken in. */
-export const SOURCE_ORDER: readonly ReportSourceKey[] = ['participant', 'scripted', 'engine', 'noise']
+export const SOURCE_ORDER: readonly ReportSourceKey[] = [
+  'participant', 'controller', 'scripted', 'engine', 'noise',
+]
 
 /** Checkbox labels (also the words in the printed statement, lower-cased). */
 export const SOURCE_LABELS: Record<ReportSourceKey, string> = {
   participant: 'Participant',
+  controller: 'Controller as persona',
   scripted: 'Scripted inject',
   engine: 'Engine',
   noise: 'Background noise',
 }
 
 export const DEFAULT_REPORT_FILTERS: ReportFilters = {
-  sources: ['participant', 'scripted', 'engine'],
+  sources: ['participant', 'controller', 'scripted', 'engine'],
   from: null,
   to: null,
 }

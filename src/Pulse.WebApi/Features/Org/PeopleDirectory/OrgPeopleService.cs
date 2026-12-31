@@ -619,6 +619,9 @@ public sealed partial class OrgPeopleService
                 select new EnrollmentRow(enrollment.PersonId!.Value, exercise.Id, exercise.Name, enrollment.Role, enrollment.IsLead))
                 .ToListAsync(cancellationToken);
 
+        var invited = ids.Count == 0
+            ? []
+            : (await InvitedPeople.In(_dbContext, tenant).Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
         var byPerson = enrollments.ToLookup(row => row.PersonId);
         var now = _timeProvider.GetUtcNow();
 
@@ -635,6 +638,7 @@ public sealed partial class OrgPeopleService
                 ? until.ToString("O", CultureInfo.InvariantCulture)
                 : null,
             HasPassword = row.HasPassword,
+            Invited = invited.Contains(row.Id),
             Enrollments = byPerson[row.Id]
                 .Select(e => new OrgPersonEnrollmentDto
                 {

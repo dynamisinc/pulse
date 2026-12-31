@@ -42,14 +42,22 @@ function Stat({ value, label }: { readonly value: string; readonly label: string
 
 const SOURCE_ROWS = [
   { key: 'participant', label: 'participant', swatch: styles.pt },
+  { key: 'controller', label: 'controller as persona', swatch: styles.ctl },
   { key: 'scripted', label: 'scripted inject', swatch: styles.scr },
   { key: 'engine', label: 'engine', swatch: styles.eng },
   { key: 'noise', label: 'background noise', swatch: styles.noise },
 ] as const
 
+/** #1115: says what was left out, so the counts can be squared with the feed. */
+function setupNote(count: number): string {
+  return count === 1
+    ? '1 post was made before the exercise started. It is set-up, so it is not in this report.'
+    : `${count.toLocaleString('en-US')} posts were made before the exercise started. They are set-up, so they are not in this report.`
+}
+
 export function ReportSheet({ report }: ReportSheetProps) {
   const { exercise, summary } = report
-  const sourceTotal = SOURCE_ROWS.reduce((sum, row) => sum + summary.bySource[row.key], 0)
+  const sourceTotal = SOURCE_ROWS.reduce((sum, row) => sum + (summary.bySource[row.key] ?? 0), 0)
   const busiest = summary.busiestWindow
   // Story 31 (DF-45): a window scopes every section, so the header says so.
   const windowed = report.postRecord.from !== null || report.postRecord.to !== null
@@ -107,13 +115,18 @@ export function ReportSheet({ report }: ReportSheetProps) {
             )}
             <Stat value={summary.postsTakenDown.toLocaleString('en-US')} label="Posts taken down" />
           </div>
+          {(report.omittedSetupCount ?? 0) > 0 && (
+            <p className={styles.omit} data-testid="omitted-setup-note">
+              {setupNote(report.omittedSetupCount ?? 0)}
+            </p>
+          )}
           <div className={styles.mix} role="group" aria-label={`Where the ${summary.posts} posts came from`}>
             <div className={styles.mixbar} aria-hidden="true">
               {SOURCE_ROWS.map(row => (
                 <i
                   key={row.key}
                   className={row.swatch}
-                  style={{ width: `${sourceTotal > 0 ? (summary.bySource[row.key] / sourceTotal) * 100 : 0}%` }}
+                  style={{ width: `${sourceTotal > 0 ? ((summary.bySource[row.key] ?? 0) / sourceTotal) * 100 : 0}%` }}
                 />
               ))}
             </div>
@@ -121,7 +134,7 @@ export function ReportSheet({ report }: ReportSheetProps) {
               {SOURCE_ROWS.map(row => (
                 <span key={row.key}>
                   <i className={`${styles.sw} ${row.swatch}`} aria-hidden="true" />
-                  <b>{summary.bySource[row.key].toLocaleString('en-US')}</b> {row.label}
+                  <b>{(summary.bySource[row.key] ?? 0).toLocaleString('en-US')}</b> {row.label}
                 </span>
               ))}
             </div>

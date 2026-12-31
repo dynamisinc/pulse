@@ -21,6 +21,8 @@ export interface StaffEnrollment {
   readonly role: StaffRole
   /** True on the lead controller (only ever a controller). */
   readonly isLead: boolean
+  /** No way to sign in yet: no password, work account or outside sign-in (#1131). */
+  readonly invited?: boolean
 }
 
 /** An org person with no role in this exercise yet. */

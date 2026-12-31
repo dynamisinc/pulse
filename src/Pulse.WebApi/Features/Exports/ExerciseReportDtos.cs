@@ -50,6 +50,12 @@ public sealed class ExerciseReportDto
     [JsonPropertyName("omittedNoiseCount")]
     public required int OmittedNoiseCount { get; init; }
 
+    /// <summary>
+    /// Posts made before the exercise started (opening posts, persona history). They are in no other part of the report (#1115).
+    /// </summary>
+    [JsonPropertyName("omittedSetupCount")]
+    public required int OmittedSetupCount { get; init; }
+
     /// <summary>How the post record was filtered and whether it fit (story 30, DF-43/DF-44).</summary>
     [JsonPropertyName("postRecord")]
     public required ReportPostRecordDto PostRecord { get; init; }
@@ -95,20 +101,23 @@ public sealed class ReportExerciseDto
     public required string TimeZone { get; init; }
 
     /// <summary>
-    /// The first post's scenario time, <c>yyyy-MM-dd HH:mm</c>, over the posts in the window in effect (DF-45);
-    /// <c>null</c> when there are none.
+    /// The scenario time the exercise started at, <c>yyyy-MM-dd HH:mm</c> (#1115). Under a chosen window, or when the start
+    /// is not recorded, the first post's in the window (DF-45); <c>null</c> when there is neither.
     /// </summary>
     [JsonPropertyName("scenarioStart")]
     public required string? ScenarioStart { get; init; }
 
     /// <summary>
-    /// The last post's scenario time, <c>yyyy-MM-dd HH:mm</c>, over the posts in the window in effect (DF-45);
-    /// <c>null</c> when there are none.
+    /// The scenario time the exercise ended at, <c>yyyy-MM-dd HH:mm</c> (#1115). While it runs, or under a chosen window,
+    /// the last post's in the window (DF-45); <c>null</c> when there is neither.
     /// </summary>
     [JsonPropertyName("scenarioEnd")]
     public required string? ScenarioEnd { get; init; }
 
-    /// <summary>The <c>yyyy-MM-dd</c> of <see cref="ScenarioStart"/>.</summary>
+    /// <summary>
+    /// The day the exercise was started, <c>yyyy-MM-dd</c> in its time zone (#1115); the day of
+    /// <see cref="ScenarioStart"/> when the start is not recorded.
+    /// </summary>
     [JsonPropertyName("conductedDate")]
     public required string? ConductedDate { get; init; }
 
@@ -117,7 +126,7 @@ public sealed class ReportExerciseDto
     public required string PreparedAt { get; init; }
 
     /// <summary>
-    /// The scenario date of the exercise's latest post (every post, every source, whatever the filters), 00:00 to 23:59
+    /// The scenario date of the exercise's latest post since it started (every source, whatever the filters), 00:00 to 23:59
     /// in the exercise zone, as window bounds (<see cref="ExerciseReportFilter.TimeFormat"/>); <c>null</c> when the
     /// exercise has no posts (story 31, the "Latest scenario day" preset).
     /// </summary>
@@ -212,9 +221,13 @@ public sealed class ReportBusiestWindowDto
 /// <summary>Posts per chart series.</summary>
 public sealed class ReportSourceCountsDto
 {
-    /// <summary>Participant and controller-as-persona posts.</summary>
+    /// <summary>Participants' own posts.</summary>
     [JsonPropertyName("participant")]
     public required int Participant { get; init; }
+
+    /// <summary>Posts staff made as a persona (#1115).</summary>
+    [JsonPropertyName("controller")]
+    public required int Controller { get; init; }
 
     /// <summary>Scripted inject posts.</summary>
     [JsonPropertyName("scripted")]
@@ -252,9 +265,13 @@ public sealed class ReportActivityBinDto
     [JsonPropertyName("start")]
     public required string Start { get; init; }
 
-    /// <summary>Participant and controller-as-persona posts.</summary>
+    /// <summary>Participants' own posts.</summary>
     [JsonPropertyName("participant")]
     public required int Participant { get; init; }
+
+    /// <summary>Posts staff made as a persona (#1115).</summary>
+    [JsonPropertyName("controller")]
+    public required int Controller { get; init; }
 
     /// <summary>Scripted inject posts.</summary>
     [JsonPropertyName("scripted")]

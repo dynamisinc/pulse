@@ -72,6 +72,7 @@ import {
 import { zonedLocalToInstant } from '../content/zonedTime'
 import { swallowConsoleChord } from './consoleChords'
 import { PersonaHistoryGenerate } from './PersonaHistoryGenerate'
+import { useExerciseSettings } from '@/features/planner/hooks/useExerciseSettings'
 import { MUTED_TEXT, STAFF_FIELD_SX } from './personaEditStyles'
 import { usePersonaHistory } from './usePersonaHistory'
 
@@ -146,7 +147,11 @@ function HistoryRow({ post, timeZone, onDelete }: {
 
 function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps, 'open'>) {
   const titleId = useId()
-  const timeZone = useOptionalExerciseContext()?.timeZone ?? DEFAULT_SCENARIO_TIME_ZONE
+  // The saved settings first: another planner may have changed the zone since this page loaded,
+  // and the server judges and quotes times in the saved one (#1118).
+  const settings = useExerciseSettings()
+  const scopeZone = useOptionalExerciseContext()?.timeZone
+  const timeZone = settings.data?.timeZone ?? scopeZone ?? DEFAULT_SCENARIO_TIME_ZONE
   const heldByParticipant = persona.heldByParticipant === true
   const [participantConfirmed, setParticipantConfirmed] = useState(false)
   const history = usePersonaHistory(

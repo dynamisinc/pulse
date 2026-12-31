@@ -220,11 +220,11 @@ export function sourceLabel(source: ReportSource, postedBy: string | null): stri
   }
 }
 
-export type SeriesKey = 'participant' | 'scripted' | 'engine' | 'noise'
+export type SeriesKey = 'participant' | 'controller' | 'scripted' | 'engine' | 'noise'
 
 /** Which chart/legend series a source belongs to. */
 export function seriesOf(source: ReportSource): SeriesKey {
-  return source === 'controller-as-persona' ? 'participant' : source
+  return source === 'controller-as-persona' ? 'controller' : source
 }
 
 /** A y-axis maximum at or above `max`: even numbers up to 12, then steps of 5 / 10 / 50. */
@@ -305,7 +305,7 @@ export function chartSummary(activity: ExerciseReport['activity']): string {
   let peak = first
   let peakTotal = -1
   for (const bin of bins) {
-    const total = bin.participant + bin.scripted + bin.engine + bin.noise
+    const total = bin.participant + (bin.controller ?? 0) + bin.scripted + bin.engine + bin.noise
     if (total > peakTotal) {
       peak = bin
       peakTotal = total

@@ -75,6 +75,7 @@ import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBan,
+  faBoxArchive,
   faCircleCheck,
   faComment,
   faHeart,
@@ -87,7 +88,7 @@ import {
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { formatScenarioTime } from '@/core/clock'
 import { formatMagnitude, spokenMagnitude } from '@/features/social/services/audience'
-import type { Persona } from '@/features/personas'
+import type { Persona, StaffPersona } from '@/features/personas'
 import { CobraLinkButton } from '@/theme/styledComponents'
 import { LiveWorldMedia } from './LiveWorldMedia'
 import { toLiveWorldPost, type LiveWorldEntry, type LiveWorldPost } from './liveWorldModel'
@@ -115,7 +116,7 @@ const COUNT_DEFS: readonly CountDef[] = [
 export interface LiveWorldRowProps {
   readonly entry: LiveWorldEntry
   /** The author; `undefined` when the persona directory doesn't know them (UNKNOWN AUTHOR). */
-  readonly persona: Persona | undefined
+  readonly persona: Persona | StaffPersona | undefined
   /** The exercise's IANA zone for the scenario timestamp (COR-053). */
   readonly timeZone: string
   /** Whether this row is the roving-tabindex stop (tabIndex 0). */
@@ -243,6 +244,18 @@ export const LiveWorldRow = memo(function LiveWorldRow({
           >
             <FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" />
             VERIFIED
+          </Box>
+        )}
+        {' '}
+        {post.authorArchived === true && (
+          <Box
+            component="span"
+            data-testid="live-world-archived"
+            title="This persona is archived, so it is not in the persona palette"
+            sx={{ ...monoMeta, display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+          >
+            <FontAwesomeIcon icon={faBoxArchive} aria-hidden="true" />
+            Archived persona
           </Box>
         )}
         {' '}

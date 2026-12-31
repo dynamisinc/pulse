@@ -110,6 +110,8 @@ import { registerSessionReset } from '@/core/auth/sessionReset'
 import { onWriteRefused } from '@/core/services/writeRefusal'
 import { HubConnectionState, realtimeConnection } from '@/core/realtime/connection'
 import type { RealtimeConnection } from '@/core/realtime/connection'
+import { parseScenarioClockState } from '@/core/clock/serverClock'
+import { SCENARIO_CLOCK_CHANGED_EVENT } from '@/core/clock/serverClockSync'
 import type { OverlayRegister, OverlayState, OverlayStateKind } from './types'
 
 /** `GET /api/overlay-state` (relative to the shared axios client's `/api` base). */
@@ -117,6 +119,16 @@ const OVERLAY_STATE_PATH = '/overlay-state'
 
 /** The SignalR client event the backend's pause-overlay publisher pushes on. */
 const OVERLAY_STATE_CHANGED_EVENT = 'OverlayStateChanged'
+
+/**
+ * How long after a freeze or resume of the scenario clock the page checks that the overlay followed
+ * (#351). The clock push leaves the server just before the overlay push, so normally the overlay has
+ * arrived by the first check and nothing is requested. Both fall inside the 3 seconds #351 asks for.
+ */
+export const CLOCK_FOLLOW_UP_MS: readonly number[] = [800, 2_300]
+
+/** Backstop re-read while the page is visible, for a tab that heard neither push (#351). */
+export const OVERLAY_RESYNC_INTERVAL_MS = 15_000
 
 /** Wire shape of the (future) `/overlay-state` response body. */
 type OverlayStateResponseBody = Omit<OverlayState, 'ended'> & { readonly ended?: unknown }
@@ -331,6 +343,9 @@ let liveStarted = false
 let unsubscribePush: (() => void) | null = null
 let unsubscribeConnectionState: (() => void) | null = null
 let unsubscribeVisibility: (() => void) | null = null
+let unsubscribeClock: (() => void) | null = null
+let resyncTimer: ReturnType<typeof setInterval> | null = null
+let followUpTimers: ReturnType<typeof setTimeout>[] = []
 
 /** The connection `ensureStartedLive` attached to, so a session reset re-attaches to the same. */
 let attachedConnection: RealtimeConnection = realtimeConnection
@@ -483,6 +498,29 @@ function onBecameVisible(listener: () => void): () => void {
   return () => document.removeEventListener('visibilitychange', handler)
 }
 
+function clearFollowUps(): void {
+  for (const timer of followUpTimers) clearTimeout(timer)
+  followUpTimers = []
+}
+
+/**
+ * #351: a freeze also stops the scenario clock, and that is pushed separately. If the clock says the
+ * exercise is frozen (or running again) and the overlay still says otherwise a moment later, the
+ * overlay push was late or lost: re-read. The clock never decides what is shown, it only prompts the
+ * read, because the server may have withheld the page on purpose.
+ */
+function followClock(payload: unknown): void {
+  const clock = parseScenarioClockState(payload)
+  if (clock === null) return
+  clearFollowUps()
+  followUpTimers = CLOCK_FOLLOW_UP_MS.map(delay => setTimeout(() => {
+    const disagrees = clock.frozen
+      ? liveSnapshot.state === 'none' && !liveSnapshot.ended
+      : liveSnapshot.state === 'pause'
+    if (disagrees) void refetchLive()
+  }, delay))
+}
+
 /**
  * Tells the live source which exercise it serves (the shell's resolved scope), so the ended latch
  * is per exercise: binding a DIFFERENT exercise drops a latch set for the previous one.
@@ -550,6 +588,12 @@ function ensureStartedLive(connection: RealtimeConnection = realtimeConnection):
     void refetchLive()
   })
 
+  unsubscribeClock = connection.subscribe(SCENARIO_CLOCK_CHANGED_EVENT, followClock)
+  resyncTimer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
+    void refetchLive()
+  }, OVERLAY_RESYNC_INTERVAL_MS)
+
   void refetchLive()
   void connection.start().catch(() => {
     // Hub unreachable — the GET above still seeded the snapshot, and a later
@@ -562,6 +606,11 @@ function detachLive(): void {
   if (unsubscribePush !== null) unsubscribePush()
   if (unsubscribeConnectionState !== null) unsubscribeConnectionState()
   if (unsubscribeVisibility !== null) unsubscribeVisibility()
+  if (unsubscribeClock !== null) unsubscribeClock()
+  if (resyncTimer !== null) clearInterval(resyncTimer)
+  clearFollowUps()
+  unsubscribeClock = null
+  resyncTimer = null
   unsubscribePush = null
   unsubscribeConnectionState = null
   unsubscribeVisibility = null

@@ -318,6 +318,7 @@ export const MOCK_REPORT: ExerciseReport = {
     binMinutes: 30,
     bins: Array.from({ length: 38 }, (_, index) => ({
       start: addMinutesToStamp(EXERCISE_START, index * 30),
+      controller: index % 9 === 0 ? 1 : 0,
       participant: index % 5 === 0 ? 1 : 0,
       scripted: index % 3 === 0 ? 1 : 0,
       // Story 34: the 10:10 engine burst (6 posts) lands in the 10:00 bin.

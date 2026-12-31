@@ -25,14 +25,15 @@ public sealed record ReportPostFact(
 
 /// <summary>One 5-minute activity bin, split by source series.</summary>
 /// <param name="Start">The bin's first instant (UTC, on a 5-minute boundary).</param>
-/// <param name="Participant">Participant and controller-as-persona posts.</param>
+/// <param name="Participant">Participant posts.</param>
+/// <param name="Controller">Posts staff made as a persona.</param>
 /// <param name="Scripted">Scripted inject posts.</param>
 /// <param name="Engine">Engine posts.</param>
 /// <param name="Noise">White-noise posts.</param>
-public sealed record ReportActivityBin(DateTimeOffset Start, int Participant, int Scripted, int Engine, int Noise)
+public sealed record ReportActivityBin(DateTimeOffset Start, int Participant, int Controller, int Scripted, int Engine, int Noise)
 {
     /// <summary>Every post in the bin.</summary>
-    public int Total => Participant + Scripted + Engine + Noise;
+    public int Total => Participant + Controller + Scripted + Engine + Noise;
 }
 
 /// <summary>A persona that authored at least one post, as lookalike pairing sees it.</summary>
@@ -62,8 +63,11 @@ public sealed record ReportThreadSlot(int Index, Guid ThreadRootId, int Depth);
 /// <summary>The chart series a post counts in.</summary>
 public enum ReportSeries
 {
-    /// <summary>Participant, and controller-as-persona.</summary>
+    /// <summary>Participants' own posts.</summary>
     Participant,
+
+    /// <summary>Posts staff made as a persona (#1115).</summary>
+    Controller,
 
     /// <summary>Scripted inject posts.</summary>
     Scripted,
@@ -129,12 +133,13 @@ public static class ExerciseReportBuilder
         _ => ScriptedSource,
     };
 
-    /// <summary>The chart series of a stored origin (controller-as-persona counts with participants, DF-41 chart).</summary>
+    /// <summary>The chart series of a stored origin (controller-as-persona has its own, #1115).</summary>
     /// <param name="origin">The stored origin.</param>
     /// <returns>The series.</returns>
     public static ReportSeries Series(string? origin) => origin switch
     {
-        ParticipantOrigin or ControllerAsPersonaOrigin => ReportSeries.Participant,
+        ParticipantOrigin => ReportSeries.Participant,
+        ControllerAsPersonaOrigin => ReportSeries.Controller,
         PostExportLabels.EngineOrigin => ReportSeries.Engine,
         PostExportLabels.NoiseOrigin => ReportSeries.Noise,
         _ => ReportSeries.Scripted,
@@ -217,7 +222,7 @@ public static class ExerciseReportBuilder
         var start = BinFloor(posts.Min(post => post.ScenarioTime), minutes);
         var count = (int)(BinIndex(start, posts.Max(post => post.ScenarioTime), minutes) + 1);
 
-        var counts = new int[count, 4];
+        var counts = new int[count, 5];
         foreach (var post in posts)
         {
             counts[BinIndex(start, post.ScenarioTime, minutes), (int)Series(post.Origin)]++;
@@ -229,6 +234,7 @@ public static class ExerciseReportBuilder
             bins[i] = new ReportActivityBin(
                 start + (width * i),
                 counts[i, (int)ReportSeries.Participant],
+                counts[i, (int)ReportSeries.Controller],
                 counts[i, (int)ReportSeries.Scripted],
                 counts[i, (int)ReportSeries.Engine],
                 counts[i, (int)ReportSeries.Noise]);
@@ -271,6 +277,7 @@ public static class ExerciseReportBuilder
             .Select(group => new ReportActivityBin(
                 group.Key,
                 group.Count(post => Series(post.Origin) == ReportSeries.Participant),
+                group.Count(post => Series(post.Origin) == ReportSeries.Controller),
                 group.Count(post => Series(post.Origin) == ReportSeries.Scripted),
                 group.Count(post => Series(post.Origin) == ReportSeries.Engine),
                 group.Count(post => Series(post.Origin) == ReportSeries.Noise))));

@@ -38,8 +38,8 @@ export const WELCOME: Readonly<Record<StaffSurfaceRole, WelcomeContent>> = {
   evaluator: {
     headline: 'Welcome. You watch how the exercise goes.',
     description:
-      'This console shows everything as it happens, and you cannot change anything by mistake. The timeline and the ' +
-      'report have the details.',
-    shortcuts: ['evaluator-dashboard', 'exercise-report'],
+      'The timeline shows everything as it happens. Add a note to anything you want to remember: only evaluators ' +
+      'see notes. You cannot change the exercise by mistake.',
+    shortcuts: ['controller-console', 'exercise-report'],
   },
 }

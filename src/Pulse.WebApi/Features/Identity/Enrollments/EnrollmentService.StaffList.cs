@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Identity.Staff;
 
 /// <content>
 /// Story 20 (#575a): the planner Staff tab's read — the exercise's active staff enrollments (with the lead marker) and
@@ -57,6 +58,7 @@ public sealed partial class EnrollmentService
             .Select(p => new { p.Id, p.DisplayName, p.Email, Disabled = p.DisabledAt != null })
             .ToListAsync(cancellationToken);
         var peopleById = people.ToDictionary(p => p.Id);
+        var invited = (await InvitedPeople.In(_dbContext, exercise.OrganizationId).ToListAsync(cancellationToken)).ToHashSet();
 
         var staff = enrollments
             .Where(e => EnrollmentRoles.IsStaffRole(e.Role) && e.PersonId is { } id && peopleById.ContainsKey(id))
@@ -71,6 +73,7 @@ public sealed partial class EnrollmentService
                     Email = person.Email,
                     Role = e.Role,
                     IsLead = e.IsLead,
+                    Invited = invited.Contains(person.Id),
                 };
             })
             .OrderBy(dto => RoleOrder(dto.Role))

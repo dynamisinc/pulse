@@ -138,6 +138,7 @@ describe('ControllerConsoleRoute -- the StartEx / EndEx control (C6)', () => {
     expect(pill()).toBe('STAGED')
 
     await user.click(screen.getByRole('button', { name: /start exercise/i }))
+    await user.click(await screen.findByTestId('start-exercise-confirm'))
 
     await waitFor(() => expect(pill()).toBe('LIVE'))
   })

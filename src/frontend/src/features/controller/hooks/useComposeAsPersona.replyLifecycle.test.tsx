@@ -238,7 +238,7 @@ describe('M-1 - a stale success from an unmounted composer', () => {
     act(() => h.compose?.publish())
 
     view.rerender(<Route dockOpen active={Y} />)
-    expect(h.reply).toBeNull() // dropped: it was set as persona X
+    expect(h.reply?.postId).toBe('post-A') // kept: a persona change is not a new post (#1111)
     act(() => h.request?.(B))
     expect(h.reply?.postId).toBe('post-B')
 
@@ -430,9 +430,9 @@ describe('M-2 - the "Draft restored" path (a failure that landed off-screen)', (
     act(() => h.compose?.setText('Reply from X.'))
     act(() => h.compose?.publish())
 
-    // The controller picks Y: the route drops the target (it was set as X).
+    // The controller picks Y: the route keeps the target (#1111), the text stays with X.
     view.rerender(<Route dockOpen active={Y} />)
-    expect(h.reply).toBeNull()
+    expect(h.reply?.postId).toBe('post-A')
     expect(h.compose?.text).toBe('')
 
     // X's request fails while Y is on screen -> draft restored for X, reply remembered.
@@ -449,7 +449,7 @@ describe('M-2 - the "Draft restored" path (a failure that landed off-screen)', (
     expect(vi.mocked(publishPost).mock.calls[1]?.[0].authorPersonaId).toBe('persona-x')
   })
 
-  it('Y never inherits X\'s remembered reply', async () => {
+  it('Y keeps the target on screen but never inherits X\'s failed draft', async () => {
     let fail: (error: unknown) => void = () => undefined
     vi.mocked(publishPost).mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
     const view = render(<Route dockOpen active={X} />)
@@ -459,9 +459,13 @@ describe('M-2 - the "Draft restored" path (a failure that landed off-screen)', (
     view.rerender(<Route dockOpen active={Y} />)
     await act(async () => { fail(httpError(429)) })
 
-    expect(h.reply).toBeNull()
+    expect(h.reply?.postId).toBe('post-A')
     expect(h.compose?.text).toBe('')
     expect(h.compose?.replyMismatch).toBeUndefined()
+
+    // Y clears it: X's remembered reply does not bring it back.
+    act(() => h.clear?.())
+    expect(h.reply).toBeNull()
   })
 })
 
@@ -636,7 +640,7 @@ describe('L-NEW-1 - a typed, never-sent reply comes back as a reply (the "GAP" p
     act(() => h.compose?.setText('reply from X'))
 
     view.rerender(<Route dockOpen active={Y} />)
-    expect(h.reply).toBeNull()
+    expect(h.reply?.postId).toBe('post-A')
     expect(h.compose?.text).toBe('')
     expect(h.compose?.replyMismatch).toBeUndefined()
 

@@ -207,7 +207,7 @@ public sealed class MselImportPlannerTests
         row.Candidate!.AssigneeId.Should().BeNull();
         row.Candidate.KeepExistingAssignee.Should().BeTrue("an unmatched name never changes an existing item's assignee");
         row.ToReport("created", null).Message
-            .Should().Be("Responsible Controller 'Pat Nobody' is not a staff member of this exercise; left unassigned.");
+            .Should().Be("Responsible Controller 'Pat Nobody' is not a staff member of this exercise.");
     }
 
     [Fact]

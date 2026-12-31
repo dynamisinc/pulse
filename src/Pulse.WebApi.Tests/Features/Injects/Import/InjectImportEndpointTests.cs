@@ -229,7 +229,7 @@ public sealed class InjectImportEndpointTests
         report.Rows[2].Message.Should().StartWith("unknown Pulse Media file 'missing.png'");
         report.Rows[3].Message.Should().Be("Description is 281 characters after cleaning; a post is at most 280.");
         report.Rows[4].Message.Should().Be("duplicate of row 2");
-        report.Rows[5].Message.Should().Be("Responsible Controller 'Pat Nobody' is not a staff member of this exercise; left unassigned.");
+        report.Rows[5].Message.Should().Be("Responsible Controller 'Pat Nobody' is not a staff member of this exercise.");
 
         var queue = await host.GetQueueAsync();
         queue.Items.Select(item => item.Title).Should().Equal("Good", "Unknown controller");
@@ -324,6 +324,35 @@ public sealed class InjectImportEndpointTests
         (await host.GetQueueAsync()).Items.Select(item => item.Title).Should().Equal(
             ["Boil water notice", "Resident photo", "Day two"],
             "DF-22 (story 16): the re-created minute-5 item goes before the first pending item planned later (minute 20)");
+    }
+
+    [RequiresDockerFact]
+    public async Task AssignTo_GivesNewRowsWithoutAMatchedController_ToTheChosenPerson_AndTheReportNamesThem()
+    {
+        await using var host = await StartAsync();
+        var seeded = await SeedKestrelAsync(host);
+        var file = Kestrel(seeded).Xlsx;
+
+        var stranger = await UploadAsync(host, file, "kestrel.xlsx", XlsxType, $"true&assignTo={Guid.NewGuid()}");
+        stranger.StatusCode.Should().Be(HttpStatusCode.BadRequest, "only this exercise's staff can be given rows");
+        (await InjectTestHost.ReadProblemAsync(stranger)).Detail.Should().Be(InjectImportService.UnknownAssigneeMessage);
+        var typo = await UploadAsync(host, file, "kestrel.xlsx", XlsxType, "true&assignTo=me");
+        typo.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await AssertNothingWrittenAsync(host, seeded.ExerciseId);
+
+        foreach (var dryRun in new[] { "true", "false" })
+        {
+            var response = await UploadAsync(host, file, "kestrel.xlsx", XlsxType, $"{dryRun}&assignTo={seeded.StaffUserId}");
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            using var report = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var created = report.RootElement.GetProperty("rows").EnumerateArray()
+                .Where(row => row.GetProperty("status").GetString() == "created").ToList();
+            created.Should().HaveCount(3);
+            created.Should().OnlyContain(row => row.GetProperty("assignee").GetString() == "Casey Controller");
+        }
+
+        (await host.GetQueueAsync()).Items.Should().HaveCount(3)
+            .And.OnlyContain(item => item.AssigneeId == seeded.StaffUserId.ToString());
     }
 
     [RequiresDockerFact]

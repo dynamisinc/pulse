@@ -45,21 +45,27 @@ export const IMPORT_PATH = '/injects/import'
 /** The multipart part name the server reads. */
 export const IMPORT_FILE_PART = 'file'
 
+export interface InjectImportOptions {
+  readonly dryRun: boolean
+  /** Who new items go to when the file names no controller here; absent = unassigned (#1112). */
+  readonly assignTo?: string
+}
+
 export interface InjectImportService {
   /** `POST /injects/import?dryRun=…` with `file`. A dry run reports and writes nothing. */
-  importFile(file: File, options: { readonly dryRun: boolean }): Promise<InjectImportResultDto>
+  importFile(file: File, options: InjectImportOptions): Promise<InjectImportResultDto>
 }
 
 /** The live implementation. Stateless. */
 export function createLiveInjectImportService(): InjectImportService {
   return {
-    async importFile(file, { dryRun }) {
+    async importFile(file, { dryRun, assignTo }) {
       const form = new FormData()
       form.append(IMPORT_FILE_PART, file)
       let data: unknown
       try {
         const response = await api.post<unknown>(IMPORT_PATH, form, {
-          params: { dryRun },
+          params: { dryRun, ...(assignTo === undefined ? {} : { assignTo }) },
           headers: { 'Content-Type': 'multipart/form-data' },
         })
         data = response.data

@@ -185,7 +185,7 @@ export function ExerciseReportPage() {
             <div className={styles.state} data-testid="report-empty">
               <h2>{report.exercise.name}</h2>
               <p>
-                No posts have been published in this exercise yet, so there is nothing to report.
+                Nothing has been posted since this exercise started, so there is nothing to report.
               </p>
             </div>
           )}

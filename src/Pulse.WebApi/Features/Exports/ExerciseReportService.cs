@@ -230,7 +230,7 @@ public sealed partial class ExerciseReportService
         }
 
         // 2. Every post (noise included, for the metrics); noise text only when noise is a selected source.
-        var posts = await _dbContext.Posts
+        var everyPost = await _dbContext.Posts
             .AsNoTracking()
             .OrderBy(post => post.CreatedScenarioTime)
             .ThenBy(post => post.CreatedWallClock)
@@ -251,21 +251,28 @@ public sealed partial class ExerciseReportService
                 post.BaselineReplyCount,
                 post.PinnedForAllAt,
                 post.EditCount,
-                post.LastEditedScenarioTime))
+                post.LastEditedScenarioTime,
+                post.IsSetupContent))
             .ToListAsync(cancellationToken);
 
         // Posts keep arriving between the count and this read, so the ceiling is checked again on what was read.
-        if (posts.Count > _limits.MaxExercisePosts)
+        if (everyPost.Count > _limits.MaxExercisePosts)
         {
-            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(posts.Count));
+            return ExerciseReportResult.TooManyPosts(TooManyPostsReason(everyPost.Count));
         }
 
         // 3. The window in effect scopes every section (DF-45); the sources narrow only the record (DF-44). The record
         //    is withheld whole (never truncated) above the limit (DF-43).
+        //    Posts made while the exercise was prepared are in none of it (#1115); `everyPost` only names what a listed
+        //    reply answers and which account a lookalike imitates.
         var zone = ExerciseDay.ResolveTimeZone(facts.TimeZone);
+        var now = _timeProvider.GetUtcNow();
+        var conduct = await ReadConductAsync(exerciseId, facts, now, cancellationToken);
+        var posts = everyPost.Where(post => !conduct.IsSetup(post)).ToList();
         var scoped = filter.HasWindow
             ? posts.Where(post => filter.InWindow(post.CreatedScenarioTime, zone)).ToList()
             : posts;
+        var (scenarioStart, scenarioEnd) = HeaderWindow(scoped, conduct, filter.HasWindow);
         var matching = scoped.Where(post => filter.Matches(post.Origin, post.CreatedScenarioTime, zone)).ToList();
         var withheld = matching.Count > _limits.MaxListedPosts;
         List<PostRow> listed = withheld ? [] : matching;
@@ -282,7 +289,7 @@ public sealed partial class ExerciseReportService
         //    sides posted inside the window (story 32). Matching over in-window authors alone would let a shorter
         //    verified prefix stand in for the real account when that account posted only outside the window.
         //    Decided before engagement, so only the paired personas' in-window posts need counts beyond the list.
-        var authorIds = posts.Select(post => post.AuthorPersonaId).ToHashSet();
+        var authorIds = everyPost.Select(post => post.AuthorPersonaId).ToHashSet();
         var windowAuthorIds = scoped.Select(post => post.AuthorPersonaId).ToHashSet();
         // Controller-named pairs (DF-49, story 33) join the handle matches and replace a lookalike's own handle match;
         // they follow the same window rule, and a target that is not an author or no longer verified is skipped.
@@ -312,7 +319,6 @@ public sealed partial class ExerciseReportService
         var bins = ExerciseReportBuilder.BuildBins(scopedFacts, chartBinMinutes);
         var injects = BuildInjects(posts, postFacts, lookups, bins, chartBinMinutes, filter, zone);
         var busiest = ExerciseReportBuilder.BusiestFiveMinutes(scopedFacts);
-        var now = _timeProvider.GetUtcNow();
 
         var report = new ExerciseReportDto
         {
@@ -320,11 +326,11 @@ public sealed partial class ExerciseReportService
             {
                 Name = facts.Name,
                 TimeZone = string.IsNullOrWhiteSpace(facts.TimeZone) ? ExerciseDay.UtcZoneId : facts.TimeZone,
-                ScenarioStart = scoped.Count == 0 ? null : FormatAt(scoped.Min(post => post.CreatedScenarioTime), zone),
-                ScenarioEnd = scoped.Count == 0 ? null : FormatAt(scoped.Max(post => post.CreatedScenarioTime), zone),
-                ConductedDate = scoped.Count == 0
-                    ? null
-                    : TimeZoneInfo.ConvertTime(scoped.Min(post => post.CreatedScenarioTime), zone).ToString(DateFormat, CultureInfo.InvariantCulture),
+                ScenarioStart = scenarioStart is { } start ? FormatAt(start, zone) : null,
+                ScenarioEnd = scenarioEnd is { } end ? FormatAt(end, zone) : null,
+                ConductedDate = (conduct.Started ?? scenarioStart) is { } conducted
+                    ? TimeZoneInfo.ConvertTime(conducted, zone).ToString(DateFormat, CultureInfo.InvariantCulture)
+                    : null,
                 PreparedAt = FormatAt(now, zone),
                 LatestDay = LatestDay(posts, zone),
                 SpansMultipleDays = SpansMultipleDays(
@@ -350,6 +356,7 @@ public sealed partial class ExerciseReportService
                 BySource = new ReportSourceCountsDto
                 {
                     Participant = scoped.Count(post => ExerciseReportBuilder.Series(post.Origin) == ReportSeries.Participant),
+                    Controller = scoped.Count(post => ExerciseReportBuilder.Series(post.Origin) == ReportSeries.Controller),
                     Scripted = scoped.Count(post => ExerciseReportBuilder.Series(post.Origin) == ReportSeries.Scripted),
                     Engine = scoped.Count(post => ExerciseReportBuilder.Series(post.Origin) == ReportSeries.Engine),
                     Noise = scoped.Count(post => ExerciseReportBuilder.Series(post.Origin) == ReportSeries.Noise),
@@ -362,6 +369,7 @@ public sealed partial class ExerciseReportService
                 {
                     Start = FormatAt(bin.Start, zone),
                     Participant = bin.Participant,
+                    Controller = bin.Controller,
                     Scripted = bin.Scripted,
                     Engine = bin.Engine,
                     Noise = bin.Noise,
@@ -374,8 +382,9 @@ public sealed partial class ExerciseReportService
                 ToAccount(pair.Verified.Id, scoped, lookups, engagement),
                 ToAccount(pair.Lookalike.Id, scoped, lookups, engagement),
                 pair.Named)).ToArray(),
-            Posts = BuildPosts(posts, listed, lookups, engagement, media, avatars, urls, zone),
+            Posts = BuildPosts(everyPost, listed, lookups, engagement, media, avatars, urls, zone),
             OmittedNoiseCount = includeNoise ? 0 : scoped.Count(post => ExerciseReportBuilder.IsNoise(post.Origin)),
+            OmittedSetupCount = everyPost.Count - posts.Count,
             PostRecord = new ReportPostRecordDto
             {
                 Matching = matching.Count,
@@ -979,7 +988,8 @@ public sealed partial class ExerciseReportService
         int BaselineReplyCount,
         DateTimeOffset? PinnedForAllAt,
         int EditCount,
-        DateTimeOffset? LastEditedScenarioTime);
+        DateTimeOffset? LastEditedScenarioTime,
+        bool IsSetupContent);
 
     /// <summary>One media item with its asset and effective poster.</summary>
     private sealed record MediaRow(Guid PostId, int Order, string Alt, MediaAsset Asset, MediaAsset? Poster);

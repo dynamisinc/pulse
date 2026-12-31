@@ -8,7 +8,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import {
   resetMockExerciseStatus,
@@ -22,6 +22,10 @@ import {
   setMockHistoryGenerationFailure,
 } from '@/features/controller/services/personaHistoryMock'
 import { deletePersonaHistoryPost, PERSONA_HISTORY_TEXT } from '../services/personaHistoryService'
+import {
+  getExerciseSettings,
+  updateExerciseSettings,
+} from '@/features/planner/services/exerciseSettingsService'
 import { postStore } from '@/features/social/services/postStore'
 import { renderInConsole } from './PersonaCreateHarness.testUtils'
 import { PersonaHistoryDialog } from './PersonaHistoryDialog'
@@ -97,6 +101,26 @@ describe('Add a post', () => {
     // The post exists at the backdated instant (14:30Z = 10:30 EDT).
     expect(postStore.getPosts().find(post => post.text.startsWith('Early hurricane'))?.scenarioTime)
       .toBe('2033-08-20T14:30:00.000Z')
+  })
+
+  it('uses the saved time zone when it is not the one the page loaded with (#1118)', async () => {
+    const saveZone = async (timeZone: string) => {
+      await updateExerciseSettings({
+        ...await getExerciseSettings(), enabledChannels: null, timeZone,
+      })
+    }
+    await saveZone('America/Los_Angeles')
+    onTestFinished(async () => {
+      await saveZone('America/New_York')
+    })
+    await open()
+    await addOne('Posted in the new zone.', '2033-08-20T10:30')
+
+    const list = await screen.findByTestId('history-list')
+    expect(within(list).getByText(/Aug 20, 2033, 10:30 AM \(scenario time\)/)).toBeInTheDocument()
+    // 10:30 PDT, not 10:30 in the page's own America/New_York.
+    expect(postStore.getPosts().find(post => post.text.startsWith('Posted in the new'))?.scenarioTime)
+      .toBe('2033-08-20T17:30:00.000Z')
   })
 
   it('adds to a participant\'s own account only after the tick (#1102)', async () => {

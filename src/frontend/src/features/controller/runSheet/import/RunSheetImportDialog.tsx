@@ -24,6 +24,12 @@
  *   file at any point clears the previous report, so a report never sits against a
  *   different file. `dryRun` is ALWAYS sent (the service guarantees it).
  *
+ * WHO GETS THE ROWS (#1112). "Assign new rows to" starts on the person importing, so imported
+ * rows behave like rows added by hand; it can name someone else or nobody. A Responsible
+ * Controller in the file that matches a name on this exercise still wins, row by row, and the
+ * preview's "Assigned to" column shows the outcome. Changing it after a preview asks for a new
+ * preview, so what was previewed is what is imported.
+ *
  * ONE REQUEST AT A TIME. A synchronous in-flight ref makes a double click upload once; while
  * a request is in flight the picker and the actions are disabled and the dialog cannot be
  * dismissed (Escape and Cancel are ignored), so the controller never wonders whether an
@@ -54,7 +60,9 @@ import {
   CobraLinkButton,
   CobraPrimaryButton,
   CobraSecondaryButton,
+  CobraTextField,
 } from '@/theme/styledComponents'
+import type { InjectAssigneesDto } from '../types'
 import { describeImportFailure } from './importErrors'
 import { getInjectImportService } from './importService'
 import type { InjectImportResultDto } from './importTypes'
@@ -100,12 +108,27 @@ function outcomeSentence(result: InjectImportResultDto): string {
 export interface RunSheetImportDialogProps {
   /** Closes the dialog (Cancel, Escape when idle, or Done). */
   readonly onClose: () => void
+  /** The exercise's staff, for "Assign new rows to". Empty while loading or unavailable. */
+  readonly assignees?: InjectAssigneesDto['assignees']
+  /** The signed-in person's staff id, when known. */
+  readonly me?: string
+  /** Called once an import has created or updated items, so the list can show them. */
+  readonly onImported?: () => void
 }
 
-export function RunSheetImportDialog({ onClose }: RunSheetImportDialogProps) {
+export function RunSheetImportDialog({
+  onClose,
+  assignees = [],
+  me,
+  onImported,
+}: RunSheetImportDialogProps) {
   const titleId = useId()
   const hintId = useId()
   const [file, setFile] = useState<File | null>(null)
+  /** The chosen staff id ('' = leave unassigned); `null` until someone chooses: the importer. */
+  const [chosenAssignee, setChosenAssignee] = useState<string | null>(null)
+  const assignTo =
+    chosenAssignee ?? (assignees.some(person => person.id === me) ? (me ?? '') : '')
   const [clientError, setClientError] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('choose')
@@ -179,9 +202,13 @@ export function RunSheetImportDialog({ onClose }: RunSheetImportDialogProps) {
     setFailure(null)
     setPhase(dryRun ? 'previewing' : 'applying')
     try {
-      const answer = await getInjectImportService().importFile(file, { dryRun })
+      const answer = await getInjectImportService().importFile(file, {
+        dryRun,
+        ...(assignTo === '' ? {} : { assignTo }),
+      })
       setResult(answer)
       setPhase(dryRun ? 'preview' : 'done')
+      if (!answer.dryRun && importableCount(answer) > 0) onImported?.()
     } catch (error) {
       setFailure(describeImportFailure(error, dryRun ? 'preview' : 'import'))
       // A failed preview goes back to choosing; a failed import keeps its preview on screen.
@@ -255,6 +282,36 @@ export function RunSheetImportDialog({ onClose }: RunSheetImportDialogProps) {
             {file ? `${file.name} (${formatFileSize(file.size)})` : 'No file chosen'}
           </Typography>
         </Box>
+
+        <CobraTextField
+          select
+          size="small"
+          label="Assign new rows to"
+          value={assignTo}
+          disabled={busy || phase === 'done'}
+          onChange={event => {
+            setChosenAssignee(event.target.value)
+            // The preview named the old choice: ask for a new one.
+            if (phase === 'preview') {
+              setResult(null)
+              setPhase('choose')
+            }
+          }}
+          helperText="A row whose Responsible Controller is on this exercise goes to that person instead."
+          slotProps={{
+            select: { native: true },
+            inputLabel: { shrink: true },
+            htmlInput: { 'data-testid': 'import-assign-to' },
+          }}
+          sx={{ maxWidth: 420 }}
+        >
+          <option value="">Leave unassigned</option>
+          {assignees.map(person => (
+            <option key={person.id} value={person.id}>
+              {person.displayName}{person.id === me ? ' (me)' : ''}
+            </option>
+          ))}
+        </CobraTextField>
 
         {clientError !== null || failure !== null ? (
           <Box

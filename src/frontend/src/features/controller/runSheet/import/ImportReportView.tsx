@@ -107,6 +107,7 @@ function RowsTable({
             <Box component="th" scope="col" sx={TH_SX}>Title</Box>
             <Box component="th" scope="col" sx={TH_SX}>Persona</Box>
             <Box component="th" scope="col" sx={TH_SX}>Planned</Box>
+            <Box component="th" scope="col" sx={TH_SX}>Assigned to</Box>
             <Box component="th" scope="col" sx={TH_SX}>Status</Box>
             <Box component="th" scope="col" sx={TH_SX}>Message</Box>
           </Box>
@@ -125,6 +126,10 @@ function RowsTable({
               <Box component="td" sx={{ ...CELL_SX, overflowWrap: 'anywhere' }}>{personaText(row)}</Box>
               <Box component="td" sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>
                 {row.plannedMinute === undefined ? '—' : `T+${row.plannedMinute}`}
+              </Box>
+              <Box component="td" sx={{ ...CELL_SX, overflowWrap: 'anywhere' }}>
+                {row.assignee
+                  ?? (row.status === 'failed' || row.status === 'skipped' ? '—' : 'Unassigned')}
               </Box>
               <Box
                 component="td"

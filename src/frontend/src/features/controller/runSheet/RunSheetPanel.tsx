@@ -1036,7 +1036,19 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
           onConfirm={() => fireReserve(confirmFire.id)}
         />
       ) : null}
-      {importOpen ? <RunSheetImportDialog onClose={() => setImportOpen(false)} /> : null}
+      {importOpen ? (
+        <RunSheetImportDialog
+          onClose={() => setImportOpen(false)}
+          assignees={assignees}
+          me={me}
+          onImported={() => {
+            // #1112: a filter must never hide what was just imported.
+            if (filters.scope === 'all' && filters.status === 'all') return
+            setFilters({ scope: 'all', status: 'all' })
+            setNotice('Now showing all items, so you can see the imported rows.')
+          }}
+        />
+      ) : null}
     </Box>
   )
 }

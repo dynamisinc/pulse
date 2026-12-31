@@ -26,6 +26,8 @@ export interface OrgPerson {
   readonly lockedOutUntil: string | null
   /** Whether a Pulse password is set (a yes/no, never the hash; #848 / #849). */
   readonly hasPassword: boolean
+  /** No way to sign in yet: no password, work account or outside sign-in (#1131). */
+  readonly invited?: boolean
   readonly enrollments: readonly OrgPersonEnrollment[]
 }
 

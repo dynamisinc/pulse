@@ -19,8 +19,11 @@ public sealed class ExerciseReportFilter
     /// <summary>The query and wire format of <see cref="From"/> and <see cref="To"/>.</summary>
     public const string TimeFormat = "yyyy-MM-dd HH:mm";
 
-    /// <summary>The wire name of the participant source (participant and controller-as-persona posts).</summary>
+    /// <summary>The wire name of the participant source.</summary>
     public const string ParticipantSource = "participant";
+
+    /// <summary>The wire name of the controller source (posts staff made as a persona, #1115).</summary>
+    public const string ControllerSource = "controller";
 
     /// <summary>The wire name of the scripted source (inject posts).</summary>
     public const string ScriptedSource = "scripted";
@@ -35,6 +38,7 @@ public sealed class ExerciseReportFilter
     private static readonly (string Name, ReportSeries Series)[] Canonical =
     [
         (ParticipantSource, ReportSeries.Participant),
+        (ControllerSource, ReportSeries.Controller),
         (ScriptedSource, ReportSeries.Scripted),
         (EngineSource, ReportSeries.Engine),
         (NoiseSource, ReportSeries.Noise),
@@ -52,7 +56,7 @@ public sealed class ExerciseReportFilter
 
     /// <summary>The default filter: every source but noise (DF-41), no window.</summary>
     public static ExerciseReportFilter Default { get; } =
-        new([ReportSeries.Participant, ReportSeries.Scripted, ReportSeries.Engine], null, null);
+        new([ReportSeries.Participant, ReportSeries.Controller, ReportSeries.Scripted, ReportSeries.Engine], null, null);
 
     /// <summary>The applied sources, in canonical order (<c>participant, scripted, engine, noise</c>).</summary>
     public IReadOnlyList<string> Sources { get; }
@@ -94,7 +98,7 @@ public sealed class ExerciseReportFilter
         HashSet<ReportSeries> series;
         if (sources is null)
         {
-            series = [ReportSeries.Participant, ReportSeries.Scripted, ReportSeries.Engine];
+            series = [ReportSeries.Participant, ReportSeries.Controller, ReportSeries.Scripted, ReportSeries.Engine];
         }
         else
         {
@@ -105,7 +109,7 @@ public sealed class ExerciseReportFilter
                 var match = Canonical.FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase));
                 if (match.Name is null)
                 {
-                    error = $"\"{name}\" is not a report source. Use participant, scripted, engine or noise.";
+                    error = $"\"{name}\" is not a report source. Use participant, controller, scripted, engine or noise.";
                     return false;
                 }
 
@@ -114,7 +118,7 @@ public sealed class ExerciseReportFilter
 
             if (series.Count == 0)
             {
-                error = "Choose at least one source: participant, scripted, engine or noise.";
+                error = "Choose at least one source: participant, controller, scripted, engine or noise.";
                 return false;
             }
         }

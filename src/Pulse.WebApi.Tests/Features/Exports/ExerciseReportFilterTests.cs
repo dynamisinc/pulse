@@ -18,15 +18,15 @@ public sealed class ExerciseReportFilterTests
     {
         Parse(null, null, null, null).Should().BeTrue();
         var filter = Parsed(null, null, null, null);
-        filter.Sources.Should().Equal("participant", "scripted", "engine");
+        filter.Sources.Should().Equal("participant", "controller", "scripted", "engine");
         filter.IncludesNoise.Should().BeFalse();
         filter.From.Should().BeNull();
         filter.To.Should().BeNull();
     }
 
     [Theory]
-    [InlineData(null, true, new[] { "participant", "scripted", "engine", "noise" })]
-    [InlineData(null, false, new[] { "participant", "scripted", "engine" })]
+    [InlineData(null, true, new[] { "participant", "controller", "scripted", "engine", "noise" })]
+    [InlineData(null, false, new[] { "participant", "controller", "scripted", "engine" })]
     [InlineData("engine", true, new[] { "engine", "noise" })]
     [InlineData("noise", false, new[] { "noise" })]
     [InlineData("noise, Participant,participant,,", null, new[] { "participant", "noise" })]
@@ -64,7 +64,7 @@ public sealed class ExerciseReportFilterTests
         // 08:05 CDT = 13:05 UTC.
         var at = new DateTimeOffset(2033, 9, 4, 13, 5, 0, TimeSpan.Zero);
         filter.Matches("participant", at, Chicago).Should().BeTrue("from is inclusive");
-        filter.Matches("controller-as-persona", at, Chicago).Should().BeTrue("participant covers controller-as-persona");
+        filter.Matches("controller-as-persona", at, Chicago).Should().BeFalse("controller-as-persona is its own source (#1115)");
         filter.Matches("participant", at.AddSeconds(-1), Chicago).Should().BeFalse("08:04:59 is before from");
         filter.Matches("participant", at.AddMinutes(5).AddSeconds(59), Chicago).Should().BeTrue("08:10:59 prints as 08:10");
         filter.Matches("participant", at.AddMinutes(6), Chicago).Should().BeFalse("08:11 is after to");
@@ -99,7 +99,7 @@ public sealed class ExerciseReportFilterTests
     [InlineData("engine", "engine")]
     [InlineData("noise", "noise")]
     [InlineData("participant", "participant")]
-    [InlineData("controller-as-persona", "participant")]
+    [InlineData("controller-as-persona", "controller")]
     public void EachOrigin_MatchesItsSource(string origin, string source)
     {
         var filter = Parsed(source, null, null, null);

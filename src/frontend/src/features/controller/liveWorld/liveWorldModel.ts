@@ -65,7 +65,7 @@ import type {
   PostMedia,
   ReplyTarget,
 } from '@/features/social'
-import type { Persona } from '@/features/personas'
+import type { Persona, StaffPersona } from '@/features/personas'
 import { formatDuration } from '@/features/social/components/media/formatDuration'
 import { extractHashtags } from '@/features/social/utils/hashtags'
 
@@ -100,6 +100,8 @@ export interface LiveWorldPost {
    * "UNKNOWN AUTHOR · <short id>" and `authorHandle` a placeholder. Absent otherwise.
    */
   readonly authorUnknown?: true
+  /** Present when the author persona is archived: named as usual, but not in the palette (#1117). */
+  readonly authorArchived?: true
   readonly text: string
   /** Scenario ISO instant (COR-053). */
   readonly scenarioTime: string
@@ -444,7 +446,7 @@ export function unknownAuthorLabel(personaId: string): string {
  */
 export function toLiveWorldPost(
   view: ParticipantPostView,
-  author: Persona | undefined,
+  author: Persona | StaffPersona | undefined,
   pinnedForAll = false,
 ): LiveWorldPost {
   const identity = author !== undefined
@@ -453,6 +455,9 @@ export function toLiveWorldPost(
       authorHandle: bareHandle(author.handle),
       authorDisplayName: author.displayName,
       authorVerified: author.verified,
+      ...('archived' in author && author.archived === true
+        ? { authorArchived: true as const }
+        : {}),
     }
     : {
       authorPersonaId: view.authorPersonaId,

@@ -28,14 +28,14 @@ public sealed class ExerciseReportBuilderTests
 
     [Theory]
     [InlineData("participant", "participant", ReportSeries.Participant)]
-    [InlineData("controller-as-persona", "controller-as-persona", ReportSeries.Participant)]
+    [InlineData("controller-as-persona", "controller-as-persona", ReportSeries.Controller)]
     [InlineData("inject", "scripted", ReportSeries.Scripted)]
     [InlineData("engine", "engine", ReportSeries.Engine)]
     [InlineData("noise", "noise", ReportSeries.Noise)]
     public void Source_MapsOrigin_InjectBecomesScripted(string origin, string source, ReportSeries series)
     {
         ExerciseReportBuilder.Source(origin).Should().Be(source);
-        ExerciseReportBuilder.Series(origin).Should().Be(series, "controller-as-persona charts with participants");
+        ExerciseReportBuilder.Series(origin).Should().Be(series, "a post staff made as a persona is not a participant's (#1115)");
     }
 
     // ---- Bins (AC activity) --------------------------------------------------------------------------------------
@@ -58,7 +58,7 @@ public sealed class ExerciseReportBuilderTests
         bins.Select(bin => bin.Start).Should().Equal(
             [T0, T0.AddMinutes(5), T0.AddMinutes(10), T0.AddMinutes(15)],
             "bins run on 5-minute boundaries from the first post's bin to the last post's, the empty one included");
-        bins[0].Should().BeEquivalentTo(new { Participant = 2, Scripted = 1, Engine = 0, Noise = 0 });
+        bins[0].Should().BeEquivalentTo(new { Participant = 1, Controller = 1, Scripted = 1, Engine = 0, Noise = 0 });
         bins[1].Should().BeEquivalentTo(new { Participant = 0, Scripted = 0, Engine = 1, Noise = 0 });
         bins[2].Total.Should().Be(0);
         bins[3].Noise.Should().Be(2, "noise is always counted in the chart, even when it is left out of the list (DF-41)");

@@ -57,14 +57,20 @@ describe('useReplyTarget - a persona is active', () => {
     expect(view.result.current.replyTo).toEqual(OTHER)
   })
 
-  it('drops the target when a DIFFERENT persona becomes active, for good', () => {
+  it('#1111: keeps the target when a DIFFERENT persona becomes active', () => {
     const view = mount()
     act(() => view.result.current.requestReply(TARGET))
 
     view.rerender({ ...BASE, activePersonaId: 'persona-y' })
-    expect(view.result.current.replyTo).toBeNull()
+    expect(view.result.current.replyTo).toEqual(TARGET)
+  })
 
-    // Not revived when the first persona comes back.
+  it('drops the target when no persona is active any more', () => {
+    const view = mount()
+    act(() => view.result.current.requestReply(TARGET))
+
+    view.rerender({ ...BASE, activePersonaId: null })
+    expect(view.result.current.replyTo).toBeNull()
     view.rerender(BASE)
     expect(view.result.current.replyTo).toBeNull()
   })
@@ -91,7 +97,7 @@ describe('useReplyTarget - a persona is active', () => {
 describe('useReplyTarget - no persona active (the command palette picks)', () => {
   const NONE: UseReplyTargetOptions = { ...BASE, activePersonaId: null }
 
-  it('survives while the palette is open, and binds to the persona picked', () => {
+  it('survives while the palette is open, and through the pick', () => {
     const view = mount({ ...NONE, paletteOpen: false })
     // The route sets the target and opens the palette in the same event.
     view.rerender({ ...NONE, paletteOpen: true })
@@ -102,9 +108,9 @@ describe('useReplyTarget - no persona active (the command palette picks)', () =>
     view.rerender({ ...BASE, activePersonaId: 'persona-x', paletteOpen: false })
     expect(view.result.current.replyTo).toEqual(TARGET)
 
-    // ... and it is now bound to persona-x: another persona drops it.
+    // ... and a second thought about who replies keeps it.
     view.rerender({ ...BASE, activePersonaId: 'persona-y', paletteOpen: false })
-    expect(view.result.current.replyTo).toBeNull()
+    expect(view.result.current.replyTo).toEqual(TARGET)
   })
 
   it('is dropped when the palette closes without a pick', () => {

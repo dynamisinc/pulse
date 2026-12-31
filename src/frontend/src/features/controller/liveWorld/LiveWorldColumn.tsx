@@ -121,8 +121,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useExerciseContext } from '@/core/exerciseContext'
-import type { Persona } from '@/features/personas'
-import { invalidatePersonas, usePersonas } from '@/features/personas/personaService'
+import type { StaffPersona } from '@/features/personas'
+import { invalidatePersonas, useStaffPersonas } from '@/features/personas/personaService'
 import type { ReplyTarget } from '@/features/social'
 import type {
   FeedStreamSource,
@@ -205,7 +205,7 @@ const TRANSPORT_DISPLAY: Readonly<Record<FeedTransportMode, TransportDisplay>> =
 /** A row resolved against the persona directory (`persona` is undefined for an unknown author). */
 interface ResolvedRow {
   readonly entry: LiveWorldEntry
-  readonly persona: Persona | undefined
+  readonly persona: StaffPersona | undefined
 }
 
 /**
@@ -264,9 +264,15 @@ function LiveWorldPanel({
   pinChangeSource = defaultPinChangeSource,
 }: LiveWorldPanelProps) {
   const canControl = useCanControl()
-  const { personas, loading: personasLoading, error: personasError } = usePersonas()
+  // Archived personas are read too: their posts stay in the feed and keep their author (#1117).
+  // The persona filter still offers only the active ones.
+  const {
+    personas,
+    loading: personasLoading,
+    error: personasError,
+  } = useStaffPersonas(true)
   const personaById = useMemo(
-    () => new Map<string, Persona>(personas.map(persona => [persona.id, persona])),
+    () => new Map<string, StaffPersona>(personas.map(persona => [persona.id, persona])),
     [personas],
   )
 
@@ -354,7 +360,7 @@ function LiveWorldPanel({
   }, [feed.rows, feed.pending, filter])
 
   const personaOptions = useMemo(
-    () => [...personas].sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    () => personas.filter(persona => persona.archived !== true).sort((a, b) => a.displayName.localeCompare(b.displayName)),
     [personas],
   )
 

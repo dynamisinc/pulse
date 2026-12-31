@@ -27,6 +27,7 @@ import {
   resetMockExerciseStatus,
   setMockExerciseStatus,
 } from '@/core/exerciseContext/exerciseContextResolver'
+import type { UserEvent } from '@testing-library/user-event'
 import type { SessionRole } from '@/core/auth'
 import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
 import { SessionProvider } from '@/core/auth'
@@ -81,4 +82,10 @@ export async function scopeResolved(): Promise<void> {
 /** The header's state pill TEXT (LIVE, STAGED, ENDEX, ...). */
 export function pillLabel(): string {
   return screen.getByTestId('staff-header-state-pill-label').textContent ?? ''
+}
+
+/** Presses **Start exercise** and then the dialog's **Start now** (#1120). */
+export async function confirmStart(user: UserEvent): Promise<void> {
+  await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+  await user.click(await screen.findByTestId('start-exercise-confirm'))
 }

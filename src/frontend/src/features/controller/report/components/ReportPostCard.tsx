@@ -33,7 +33,7 @@ import styles from './report.module.css'
 
 const SOURCE_SWATCH: Record<ReportPost['source'], string> = {
   participant: styles.pt ?? '',
-  'controller-as-persona': styles.pt ?? '',
+  'controller-as-persona': styles.ctl ?? '',
   scripted: styles.scr ?? '',
   engine: styles.eng ?? '',
   noise: styles.noise ?? '',

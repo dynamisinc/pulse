@@ -174,6 +174,9 @@ export interface PersonaComposerProps {
    * dropped the target when the dock closed). Without it such a draft is blocked with an
    * explanation instead of being restored. */
   onRestoreReply?: (target: ReplyTarget) => void
+  /** Opens the persona picker from the reply banner, to reply as someone else (#1111). The
+   * reply target stays. Without it the button is not offered. */
+  onChangePersona?: () => void
 }
 
 /** Strips a leading '@' so a handle renders with exactly one. */
@@ -260,6 +263,7 @@ export function PersonaComposer({
   replyTo,
   onClearReply,
   onRestoreReply,
+  onChangePersona,
 }: PersonaComposerProps) {
   const { timeZone } = useExerciseContext()
   // Story 17: a planner or controller may post as a persona during build (setup / backdated
@@ -436,6 +440,18 @@ export function PersonaComposer({
             <span className={styles.replyHandle}>@{bareHandle(replyTo.authorHandle)}</span>
             {' '}&mdash; &quot;{replyTo.excerpt}&quot;
           </span>
+          {onChangePersona !== undefined && (
+            <CobraSecondaryButton
+              type="button"
+              size="small"
+              sx={{ paddingLeft: '12px', paddingRight: '12px', flexShrink: 0 }}
+              // As for the clear control: the pending request is this persona's.
+              disabled={locked || compose.awaitingDecision}
+              onClick={onChangePersona}
+            >
+              Change persona
+            </CobraSecondaryButton>
+          )}
           {onClearReply !== undefined && (
             <IconButton
               size="small"

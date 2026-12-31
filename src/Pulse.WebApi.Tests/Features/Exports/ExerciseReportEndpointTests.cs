@@ -211,7 +211,8 @@ public sealed class ExerciseReportEndpointTests
         summary.GetProperty("postsEdited").GetInt32().Should().Be(0, "nothing in this seed was edited");
         summary.GetProperty("postsTakenDown").GetInt32().Should().Be(1);
         var bySource = summary.GetProperty("bySource");
-        bySource.GetProperty("participant").GetInt32().Should().Be(3, "participant + controller-as-persona");
+        bySource.GetProperty("participant").GetInt32().Should().Be(2);
+        bySource.GetProperty("controller").GetInt32().Should().Be(1, "a post staff made as a persona is counted apart (#1115)");
         bySource.GetProperty("scripted").GetInt32().Should().Be(4);
         bySource.GetProperty("engine").GetInt32().Should().Be(1);
         bySource.GetProperty("noise").GetInt32().Should().Be(1);
@@ -225,7 +226,8 @@ public sealed class ExerciseReportEndpointTests
         bins.Should().HaveCount(11);
         bins[0].GetProperty("start").GetString().Should().Be("2033-09-04 08:00");
         bins[2].GetProperty("noise").GetInt32().Should().Be(1, "noise is in the numbers even when out of the list");
-        bins[1].GetProperty("participant").GetInt32().Should().Be(2);
+        bins[1].GetProperty("participant").GetInt32().Should().Be(1);
+        bins[1].GetProperty("controller").GetInt32().Should().Be(1);
         var markers = activity.GetProperty("injectMarkers").EnumerateArray().ToArray();
         markers.Select(m => m.GetProperty("ref").GetString()).Should().Equal(
             ["INJ-007", null], "the ref is the MSEL number only, null without one (story 31)");
@@ -272,7 +274,7 @@ public sealed class ExerciseReportEndpointTests
         record.GetProperty("limit").GetInt32().Should().Be(5_000);
         record.GetProperty("withheld").GetBoolean().Should().BeFalse();
         record.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).Should().Equal(
-            ["participant", "scripted", "engine"], "the default sources leave noise out (DF-41)");
+            ["participant", "controller", "scripted", "engine"], "the default sources leave noise out (DF-41)");
         record.GetProperty("from").ValueKind.Should().Be(JsonValueKind.Null);
         record.GetProperty("to").ValueKind.Should().Be(JsonValueKind.Null);
 
@@ -790,7 +792,7 @@ public sealed class ExerciseReportEndpointTests
     }
 
     [RequiresDockerFact]
-    public async Task SourceFilter_ListsTheChosenSources_ParticipantIncludesControllerAsPersona()
+    public async Task SourceFilter_ListsTheChosenSources_ControllerAsPersonaIsItsOwnSource()
     {
         var exerciseId = await _seed.ExerciseAsync();
         var (token, _) = await _seed.StaffAsync(exerciseId, [(exerciseId, "controller")]);
@@ -818,10 +820,14 @@ public sealed class ExerciseReportEndpointTests
 
         var asParticipant = await ListAsync("?sources=participant");
         asParticipant.Ids.Should().Equal(
-            [participant.ToString(), asPersona.ToString()], "the participant source covers controller-as-persona");
+            [participant.ToString()], "a post staff made as a persona is not a participant's (#1115)");
         asParticipant.Sources.Should().Equal("participant");
         asParticipant.Omitted.Should().Be(1, "noise left out by the source filter");
-        asParticipant.Matching.Should().Be(2);
+        asParticipant.Matching.Should().Be(1);
+
+        var asController = await ListAsync("?sources=controller");
+        asController.Ids.Should().Equal(asPersona.ToString());
+        asController.Sources.Should().Equal("controller");
 
         var scriptedOnly = await ListAsync("?sources=scripted");
         scriptedOnly.Ids.Should().Equal(inject.ToString());
@@ -831,9 +837,9 @@ public sealed class ExerciseReportEndpointTests
         engineAndNoise.Sources.Should().Equal(["engine", "noise"], "canonical order, duplicates folded, case and spaces ignored");
         engineAndNoise.Omitted.Should().Be(0, "noise is selected");
 
-        var all = await ListAsync("?sources=noise,engine,scripted,participant");
+        var all = await ListAsync("?sources=noise,engine,scripted,controller,participant");
         all.Ids.Should().HaveCount(5);
-        all.Sources.Should().Equal("participant", "scripted", "engine", "noise");
+        all.Sources.Should().Equal("participant", "controller", "scripted", "engine", "noise");
     }
 
     [RequiresDockerFact]
@@ -852,7 +858,7 @@ public sealed class ExerciseReportEndpointTests
         {
             using var json = await ReadAsync(alias);
             json.RootElement.GetProperty("postRecord").GetProperty("sources").EnumerateArray().Select(s => s.GetString())
-                .Should().Equal("participant", "scripted", "engine", "noise");
+                .Should().Equal("participant", "controller", "scripted", "engine", "noise");
             json.RootElement.GetProperty("posts").GetArrayLength().Should().Be(3);
         }
 
