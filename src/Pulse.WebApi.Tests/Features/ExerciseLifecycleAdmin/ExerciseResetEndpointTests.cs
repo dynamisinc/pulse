@@ -81,6 +81,7 @@ public sealed class ExerciseResetEndpointTests
         (await db.PostEdits.AnyAsync()).Should().BeFalse();
         (await db.DmConversations.IgnoreQueryFilters().AnyAsync(c => c.ExerciseId == exercise.Id)).Should().BeFalse();
         (await db.ContentItemRevisions.IgnoreQueryFilters().AnyAsync(r => r.ExerciseId == exercise.Id)).Should().BeFalse();
+        (await db.Set<EvaluatorNote>().IgnoreQueryFilters().AnyAsync(n => n.ExerciseId == exercise.Id)).Should().BeFalse();
         (await db.Follows.Select(f => f.IsSetupContent).ToListAsync()).Should().Equal(true);
         (await db.TelemetryEvents.Select(e => e.EventType).ToListAsync())
             .Should().BeEquivalentTo("exercise.reset", "exercise.lifecycle.transitioned");
@@ -320,6 +321,18 @@ public sealed class ExerciseResetEndpointTests
         db.AddRange(
             new PostReaction { Id = Guid.NewGuid(), ExerciseId = id, PostId = opening.Id, PersonaId = rosa.Id, Kind = "like", CreatedScenarioTime = During },
             new PostEdit { Id = Guid.NewGuid(), ExerciseId = id, PostId = opening.Id, EditNumber = 1, PreviousBody = "Hi", ActingHumanId = "x" },
+            new EvaluatorNote
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = id,
+                AuthorStaffUserId = Guid.NewGuid(),
+                Category = EvaluatorNote.DefaultCategory,
+                Body = "Slow to answer",
+                AnchorKind = "moment",
+                AnchorScenarioTime = During,
+                CreatedScenarioTime = During,
+                CreatedWallClock = During,
+            },
             conversation,
             new DmMessage
             {

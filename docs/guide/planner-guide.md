@@ -197,7 +197,7 @@ exercise goes back to **Build** and everything from its run is removed. **It can
 | Participants, their sign-ins and links, the group link and the view-only code | Posts, replies, reactions, follows and direct messages from the run |
 | The staff team, settings, branding and the Cadence connection | Stories written during the run, corrections and alerts |
 | Personas, opening posts and staff media | Pictures participants uploaded, unless something kept still shows them |
-| The run sheet, with every item waiting to be fired again, and prepared stories | The report, the record of what was fired, and AI drafts |
+| The run sheet, with every item waiting to be fired again, and prepared stories | The report, evaluators' notes, the record of what was fired, and AI drafts |
 
 Participants are signed out and sign in again with the same details. Staff stay signed in. An opening post that was taken
 down during the run stays down. A prepared story that was corrected during the run gets its earlier text back. A story
@@ -219,7 +219,7 @@ its run and is not changed, so you can duplicate an exercise in any state.
 | The staff team, including the lead controller | The group link, the view-only code and the Cadence connection |
 | Personas with their pictures, white-noise posts and the AI scenario | Posts, replies, reactions and direct messages from the run |
 | Posts and follows staff made while the exercise was in **Build** | Posts staff wrote after the exercise was staged |
-| The run sheet, with every item waiting to be fired again | The record of what was fired and when |
+| The run sheet, with every item waiting to be fired again | Evaluators' notes, and the record of what was fired and when |
 | News, press and weather that staff prepared before the start, and outlets, zones and the portal | Stories written during the run, corrections and active alerts |
 
 In the new exercise, check these before you stage it:
