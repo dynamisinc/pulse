@@ -170,10 +170,11 @@ not started, and when the warning's hour would be over or have under ten minutes
 warning out, or its alert would barely show). A second run says **ALREADY LOADED** and changes nothing. A storm whose
 items are drafts or retracted (a reset that stopped after step 1, or one unscheduled in the console) is **HELD**: it
 would never go out, so the loader changes nothing, exits 1 and says to reset. A draft an earlier load created but never
-scheduled (it stopped part way) is not held: loading again schedules it, and check 18 says so. With no start given it sends the planned minute, so the
-storm is laid out exactly as printed. If the server
-lays the storm out from another start than the one printed (a storm item deleted in the console after the reset still
-holds its old start), it says so in red and exits 1: run the reset, then load again. Give the timing one of two ways:
+scheduled (it stopped part way) is not held: loading again schedules it, and check 18 says so (if the server still
+cannot schedule it, the loader says NOT SCHEDULED and exits 1: reset). With no start given it sends the planned
+minute, so the storm is laid out exactly as printed. If the server lays the storm out from another start than the one
+printed (a storm item deleted in the console after the reset still holds its old start), it says so in red and exits 1:
+run the reset, then load again. Give the timing one of two ways:
 
 - `-WarningInMinutes N`: the warning publishes N minutes after the load (1 to 1440). The start is then N minutes from
   now, less three hours.

@@ -994,7 +994,7 @@ Describe 'Test-DemoReady.ps1' {
                 $items[2]['status'] = 'draft'; $items[2]['scheduledScenarioTime'] = $null; $items[2]['version'] = 1
                 $result = Get-Result (Invoke-Ready) 18 'Sample storm'
                 $result.status | Should -Be 'WARN'
-                $result.detail | Should -Match 'An earlier load stopped part way: warning was created but never scheduled\. Run Add-SampleStorm\.ps1 again: it schedules it$'
+                $result.detail | Should -Match 'An earlier load stopped part way: warning was created but never scheduled\. Run Add-SampleStorm\.ps1 again: it schedules it \(if it says NOT SCHEDULED, run the reset, then load again\)$'
                 $items[2]['version'] = 4
                 (Get-Result (Invoke-Ready) 18 'Sample storm').detail | Should -Match 'A draft or retracted item never goes out by itself' -Because 'a draft someone unscheduled is held'
             }

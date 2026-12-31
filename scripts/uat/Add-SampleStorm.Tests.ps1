@@ -271,7 +271,7 @@ Describe 'Add-SampleStorm.ps1' {
             )
             $run = Invoke-Storm
             $run.Code | Should -Be 0
-            $run.Text | Should -Match 'UNFINISHED: an earlier load created warning but never scheduled it \(it stopped part way\)\. This run schedules it'
+            $run.Text | Should -Match 'UNFINISHED: an earlier load created warning but never scheduled it \(it stopped part way\)\. Loading schedules it, as the server does when it runs again\.'
             $run.Text | Should -Match 'PART LOADED: forecast and watch are here already'
             $run.Text | Should -Not -Match 'HELD|ALREADY LOADED'
             (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{}' -Because 'the server keeps the storm''s start'
@@ -284,10 +284,57 @@ Describe 'Add-SampleStorm.ps1' {
             $run.Text | Should -Match 'Start: +2027-01-12 07:10 America/Chicago'
             (Get-Call 'POST /api/weather/seed-sample-timeline')[0].Body | Should -BeExactly '{"startScenarioTime":"2027-01-12T13:10:00+00:00"}'
 
+            $run.Text | Should -Not -Match 'PART LOADED' -Because 'nothing carries a start'
+
+            # -WhatIf says it would not happen now.
+            (Invoke-Storm -Extra @{ WarningInMinutes = 20; WhatIf = $true }).Text | Should -Match 'Loading schedules it, as the server does when it runs again \(not under -WhatIf\)\.'
+
             # The same draft at a later version was unscheduled by someone (the reset's step 1): HELD.
             $global:StormFake.Calls.Clear()
             $stranded.version = 3
             (Invoke-Storm).Text | Should -Match 'HELD: the sample storm is here, but warning is not scheduled'
+        }
+
+        Context 'Only unfinished items (nothing carries a start)' {
+            BeforeEach {
+                $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @(
+                    [ordered]@{ id = 'storm-forecast'; channelId = 'weather'; kind = 'forecast'; status = 'draft'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/forecast'; scheduledScenarioTime = $null; version = 1 }
+                )
+            }
+
+            It 'a too-late start is REFUSED, as for a fresh load' {
+                $run = Invoke-Storm -Extra @{ StartScenarioTime = '2027-01-12T05:50:00-06:00' }
+                $run.Code | Should -Be 1
+                $run.Text | Should -Match 'REFUSED, nothing was loaded: with the start 2027-01-12 05:50'
+                Get-Call 'POST /api/weather/seed-sample-timeline' | Should -BeNullOrEmpty
+            }
+
+            It 'the server took another start while creating nothing new: THE TIMES ARE NOT THE PLAN, exit 1' {
+                $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.createdCount = 0
+                $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body.startScenarioTime = '2027-01-12T05:00:00-06:00'
+                $run = Invoke-Storm -Extra @{ WarningInMinutes = 20 }
+                $run.Code | Should -Be 1
+                $run.Text | Should -Match 'THE TIMES ARE NOT THE PLAN'
+            }
+        }
+
+        It 'the server leaves an unfinished warning a draft (its time has passed): NOT SCHEDULED, exit 1, says to reset' {
+            $global:StormFake.Routes['GET /api/content-items?channel=weather&limit=200'].Body = @(
+                (New-StormItem 'forecast' 'published' '2027-01-12T13:10:00Z')
+                (New-StormItem 'watch' 'published' '2027-01-12T15:10:00Z')
+                [ordered]@{ id = 'storm-warning'; channelId = 'weather'; kind = 'weather_product'; status = 'draft'; externalSource = 'pulse-sample'; externalRef = 'scripted-storm/warning'; scheduledScenarioTime = $null; version = 1 }
+            )
+            $answer = $global:StormFake.Routes['POST /api/weather/seed-sample-timeline'].Body
+            $answer.createdCount = 0
+            $answer.items[2].status = 'draft'; $answer.items[2].created = $false
+            $answer.notes = @('The warning is left a draft: its hour has passed.')
+            $run = Invoke-Storm
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match 'Note: The warning is left a draft'
+            $run.Text | Should -Match 'NOT SCHEDULED: the server left warning a draft \(its note above says why\), so it would never go out, and loading again does not change that\. Run the demo reset'
+            $run.Text | Should -Not -Match 'NEXT:'
+            $answer.items[2].status = 'scheduled'
+            (Invoke-Storm).Code | Should -Be 0 -Because 'scheduled this time, it is finished'
         }
 
         It 'look-alikes are not the storm: another source, another reference or another channel, so it loads' {

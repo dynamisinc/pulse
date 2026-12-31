@@ -344,13 +344,6 @@ function Get-StormItems {
     return $found
 }
 
-function Test-StrandedItem {
-    <# A storm draft an earlier run created but never scheduled: no scheduled time, still at the creation version (1). #>
-    param([AllowNull()] [object] $Item)
-    return $Item -is [System.Collections.IDictionary] -and [string] $Item['status'] -eq 'draft' -and
-        $null -eq (ConvertTo-Instant $Item['scheduledScenarioTime']) -and $Item['version'] -is [ValueType] -and [int] $Item['version'] -eq 1
-}
-
 function Get-StormPlan {
     <#
         What the server will lay out from -Start, read against the scenario clock: per step its scenario time, and when
@@ -418,10 +411,10 @@ function Invoke-SampleStorm {
         }
     }
     # A draft an earlier run created but never got to schedule (no scheduled time, still at version 1) is STRANDED: the
-    # server schedules it when it runs again (WeatherSampleSeedService.IsStranded), so this run completes it. Any other
+    # server schedules it when it runs again (Test-SampleStormStranded, Common.ps1), so this run completes it. Any other
     # draft (the reset's step 1 unscheduled it, or someone in the console) or a retracted item never goes out by itself
     # and the server does not schedule it again: that storm is HELD, and only a reset frees it.
-    $stranded = @($existing.Keys | Where-Object { Test-StrandedItem $existing[$_] })
+    $stranded = @($existing.Keys | Where-Object { Test-SampleStormStranded $existing[$_] })
     $held = @($existing.Keys | Where-Object { [string] $existing[$_]['status'] -in 'draft', 'retracted' -and $_ -notin $stranded })
     # Items that carry a start the server keeps (scheduled or published ones have their scheduled time).
     $anchored = @($existing.Keys | Where-Object { $_ -notin $stranded })
@@ -442,7 +435,7 @@ function Invoke-SampleStorm {
     }
     $planStart = if ($null -ne $Start) { [DateTimeOffset] $Start } else { [DateTimeOffset]::new($scenarioNow.Ticks - ($scenarioNow.Ticks % [TimeSpan]::TicksPerMinute), $scenarioNow.Offset) }
     if ($stranded.Count) {
-        Write-Host "UNFINISHED: an earlier load created $($stranded -join ' and ') but never scheduled $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }) (it stopped part way). This run schedules $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }), as the server does when it runs again." -ForegroundColor Yellow
+        Write-Host "UNFINISHED: an earlier load created $($stranded -join ' and ') but never scheduled $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }) (it stopped part way). Loading schedules $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }), as the server does when it runs again$(if ($WhatIf) { ' (not under -WhatIf)' })." -ForegroundColor Yellow
     }
     if ($anchored.Count -gt 0) {
         Write-Host "PART LOADED: $($anchored -join ' and ') $(if ($anchored.Count -eq 1) { 'is' } else { 'are' }) here already, so the server keeps that storm's start and only adds or schedules what is missing; a start you give is not used. For a fresh storm, run the demo reset first." -ForegroundColor Yellow
@@ -485,6 +478,14 @@ function Invoke-SampleStorm {
     # in the console after the reset). Then the times are not the ones printed above.
     if ($anchored.Count -eq 0 -and ($created -gt 0 -or $stranded.Count -gt 0) -and $serverStart -and [math]::Abs(($serverStart - $planStart).TotalMinutes) -ge 1) {
         Write-Host "THE TIMES ARE NOT THE PLAN: the server laid the storm out from $(Format-Instant $serverStart $zone), not $(Format-Instant $planStart $zone). A storm item deleted in the console is still archived and holds that older start. Run the demo reset (it frees it), then this script again." -ForegroundColor Red
+        return 1
+    }
+    # The server leaves an unfinished warning a draft when its time is not after the watch's or its hour has passed
+    # (its note says so): then it will never go out, and loading again does not change that.
+    $answered = @(Get-JsonList $answer.Json['items'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $stillDraft = @($stranded | Where-Object { $step = $_; @($answered | Where-Object { [string] $_['step'] -eq $step -and [string] $_['status'] -eq 'draft' }).Count })
+    if ($stillDraft.Count) {
+        Write-Host "NOT SCHEDULED: the server left $($stillDraft -join ' and ') a draft (its note above says why), so $(if ($stillDraft.Count -eq 1) { 'it' } else { 'they' }) would never go out, and loading again does not change that. Run the demo reset (it archives and frees the storm), then this script again." -ForegroundColor Red
         return 1
     }
     if ($created -eq 0 -and $existing.Count -eq 0) {

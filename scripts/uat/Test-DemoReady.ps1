@@ -1236,8 +1236,7 @@ function Test-SampleStormCore {
         if (-not $item) { $missing.Add($step); "$step missing"; continue }
         $status = Get-PrintableText $item['status'] -Max 20
         # A draft an earlier load created but never scheduled (no scheduled time, version 1) is completed by loading again.
-        $unfinished = $status -eq 'draft' -and -not (ConvertTo-Instant $item['scheduledScenarioTime']) -and $item['version'] -is [ValueType] -and [int] $item['version'] -eq 1
-        if ($unfinished) { $stranded.Add($step) }
+        if (Test-SampleStormStranded $item) { $stranded.Add($step) }
         elseif ($status -in 'draft', 'retracted') { $held.Add("$step $status") }
         $at = ConvertTo-Instant $item['scheduledScenarioTime']
         $published = ConvertTo-Instant $item['publishedScenarioTime']
@@ -1253,7 +1252,7 @@ function Test-SampleStormCore {
     }
     $got = "$expected; got $($parts -join ', ')"
     $warning = @($storm | Where-Object { [string] $_['externalRef'] -ceq $script:SampleStormSteps['warning'] }) | Select-Object -First 1
-    if ($stranded.Count -and -not $held.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. An earlier load stopped part way: $($stranded -join ' and ') $(if ($stranded.Count -eq 1) { 'was' } else { 'were' }) created but never scheduled. Run Add-SampleStorm.ps1 again: it schedules $(if ($stranded.Count -eq 1) { 'it' } else { 'them' })" }
+    if ($stranded.Count -and -not $held.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. An earlier load stopped part way: $($stranded -join ' and ') $(if ($stranded.Count -eq 1) { 'was' } else { 'were' }) created but never scheduled. Run Add-SampleStorm.ps1 again: it schedules $(if ($stranded.Count -eq 1) { 'it' } else { 'them' }) (if it says NOT SCHEDULED, run the reset, then load again)" }
     elseif ($held.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A draft or retracted item never goes out by itself: the reset's step 1 unschedules a storm loaded before it. Run the reset (it archives the storm and frees it), then load it again" }
     elseif ($missing.Count) { Add-ReadyResult 18 'Sample storm' WARN "$got. A step left out does not come back by itself; the load's answer said why (the warning is left out once its hour has passed). Run the reset, then load it again with a start that leaves the whole storm ahead" }
     elseif ($warning -and [string] $warning['status'] -eq 'published') { Add-ReadyResult 18 'Sample storm' WARN "$got. It has played out: the warning is already out, so none of it is still to come in the demo. For a demo that shows it, run the reset (it archives and frees the storm), then load it again" }

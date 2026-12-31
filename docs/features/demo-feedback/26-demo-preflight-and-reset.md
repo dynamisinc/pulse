@@ -192,22 +192,29 @@ channel is on, and runs when the channels cannot be read (403, 500); without `-S
 
 Sample storm (2026-12-31): the ready fake has a loaded storm (forecast published, watch and warning scheduled), so a
 ready exercise passes checks 14, 15 and 18 with it. Check 18: the PASS (pinned, with when each step publishes, and no
-second clock read), a step due now, a due step under a frozen clock, a played-out storm (WARN), no clock reading, none loaded (WARN, exit 0), drafts (WARN, and check 14 still
-passes), a step missing, a look-alike source (`PULSE-SAMPLE`: check 14 FAILs, check 18 finds none), a refused list
-(WARN; check 14 FAILs on the same read), a request that throws and anything else that throws inside the check (WARN,
-one line). The exact identity: another
-reference, another source or the news channel still FAILs checks 14 and 15; the storm's own alert and post pass check
-14 and any other weather alert or post FAILs; nothing is exempt when the weather list is unreadable. Check 15 names
-starter stories and the storm together. `Add-SampleStorm.Tests.ps1` (44): the guards (before any request), the exercise
-check, the unstarted clock, the plan (`-WhatIf`, overdue AT ONCE, the wall-clock time, a frozen clock), the too-late
-start and the ten-minute margin, ALREADY LOADED on the exact identity, PART LOADED (with the times of what is
-there) and HELD (a draft or retracted step), the planned minute sent with no start, the POST body and answer, 409/403/400/500, a start the server took from elsewhere, nothing created, the
-sign-out on every path, and no secret or token in any stream or `$Error` (the script itself, `-Verbose -Debug`). In `Invoke-DemoReset.Tests.ps1`: the storm's NEXT line with and without
-`-SkipNews`, and none on a stopped run or under `-WhatIf`. In `Clear-DemoContent.Tests.ps1` (117): the preview (pinned
-read, `-WhatIf` writes nothing), the retag (pinned, after the weather archive, in the transaction), the manifest key,
-earlier-clear rows alone, `-KeepNews` still frees it, a failing retag rolls back; the restore's source UPDATE (pinned,
-before the weather restore), its guard (pinned, before any write, refuses whole), no weather no statement, an older
-manifest.
+second clock read), a step due now, a due step under a frozen clock, no clock reading, none loaded (WARN, exit 0),
+drafts (WARN, and check 14 still passes), an unfinished load (a version-1 draft never scheduled: WARN, load again; a
+later version is held), a played-out storm (WARN; the watch out and the warning to come still PASS), a step missing, a
+look-alike source (`PULSE-SAMPLE`: check 14 FAILs, check 18 finds none), a refused list (WARN; check 14 FAILs on the
+same read), a request that throws and anything else that throws inside the check (WARN, one line). The exact
+identity: another reference, another source or the news channel still FAILs checks 14 and 15; the storm's own alert
+and post pass check 14 and any other weather alert or post FAILs; nothing is exempt when the weather list is
+unreadable. Check 15 names starter stories and the storm together.
+
+`Add-SampleStorm.Tests.ps1` (47): the guards (before any request), the exercise check, the unstarted clock, the plan
+(`-WhatIf`, overdue AT ONCE, the wall-clock time, a frozen clock), the too-late start and the ten-minute margin (ten
+exactly is allowed), ALREADY LOADED on the exact identity, PART LOADED (with the times of what is there), HELD (a draft
+or retracted step), an unfinished load (scheduled by the POST, not held; with nothing else carrying a start it is a
+fresh plan, the too-late refusal applies and a start the server took elsewhere exits 1) and NOT SCHEDULED (the server
+left it a draft), the planned minute sent with no start, the POST body and answer, 409/403/400/500, a start the server
+took from elsewhere, nothing created, the sign-out on every path, and no secret or token in any stream or `$Error`
+(the script itself, `-Verbose -Debug`). In `Invoke-DemoReset.Tests.ps1`: the storm's NEXT line with and without
+`-SkipNews` (this run's loader command), none on a stopped run or under `-WhatIf`, and the command for a production
+host (`-Production`, `-ExerciseId` or a placeholder, production's app). In `Clear-DemoContent.Tests.ps1` (117): the
+preview (pinned read, `-WhatIf` writes nothing), the retag (pinned, after the weather archive, in the transaction), the
+manifest key, earlier-clear rows alone, `-KeepNews` still frees it, a failing retag rolls back; the restore's source
+UPDATE (pinned, before the weather restore), its guard (pinned, before any write, refuses whole), no weather no
+statement, an older manifest.
 
 Gate-1 folds: M-1 a failure after step 1 sets pause tier `engine` (best effort) and prints the tier in red, or "pause
 the engine from the console"; none after a step 1 failure or under `-WhatIf`. M-2 step 1 polls `/health` then
