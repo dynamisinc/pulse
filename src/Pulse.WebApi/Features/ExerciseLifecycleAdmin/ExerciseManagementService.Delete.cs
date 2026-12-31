@@ -49,6 +49,7 @@ public sealed partial class ExerciseManagementService
         }
 
         Exercise? exercise;
+        List<Guid> sessions;
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             // The caller's own row first (see PersonSessionLock): switching this session into the exercise, or taking the
@@ -104,6 +105,12 @@ public sealed partial class ExerciseManagementService
                 .IgnoreQueryFilters()
                 .CountAsync(asset => asset.ExerciseId == exercise.Id, cancellationToken);
 
+            // Sessions are found by token, before any scope is known, so the exercise is named here.
+            sessions = await _dbContext.Sessions
+                .Where(row => row.ExerciseId == exercise.Id)
+                .Select(row => row.Id)
+                .ToListAsync(cancellationToken);
+
             await ExerciseRowSet.DeleteAllAsync(_dbContext, exercise.Id, cancellationToken);
             await _dbContext.Exercises
                 .InOrganization(caller.OrganizationId)
@@ -138,6 +145,12 @@ public sealed partial class ExerciseManagementService
         // The engine's clock at once; the clean-up stops its loop.
         _clock?.Clear(exercise.Id);
         _deletedExercises?.Wake();
+
+        // Someone may still have it open.
+        if (_connections is not null)
+        {
+            await _connections.RevokeAsync(sessions, CancellationToken.None);
+        }
 
         return ExerciseManagementResult.Deleted();
     }

@@ -21,7 +21,9 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Realtime;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Identity.Enrollments;
 using Pulse.WebApi.Tests.Features.Social.AvatarLibrary;
 using Xunit;
 
@@ -183,6 +185,26 @@ public sealed class ExerciseDeleteEndpointTests
         await SetStateAsync(world.OwnExercise.Id, "build");
         var id = world.OwnExercise.Id;
         await SeedContentAsync(id, world.OwnOrganizationId);
+        var revoker = new RecordingConnectionRevoker();
+        var open = Guid.NewGuid();
+        await using (var write = _fixture.CreateContext())
+        {
+            write.Sessions.Add(new Session
+            {
+                Id = open,
+                ExerciseId = id,
+                TokenHash = Guid.NewGuid().ToString("N"),
+                ActingHumanId = world.CallerStaffUserId.ToString(),
+                PrincipalId = world.CallerStaffUserId.ToString(),
+                StaffUserId = world.CallerStaffUserId,
+                Kind = "staff",
+                Role = "controller",
+                IssuedAt = DateTimeOffset.UtcNow,
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+            });
+            await write.SaveChangesAsync();
+        }
+
         var store = new InMemoryMediaStore { EraseFault = new IOException("storage is down") };
         string Name(Guid exerciseId) => MediaBlobNames.Build(exerciseId, Guid.NewGuid(), "png");
         store.Blobs[Name(id)] = ("image/png", [1]);
@@ -192,6 +214,7 @@ public sealed class ExerciseDeleteEndpointTests
         await using var factory = probe.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IMediaStore>(store);
+            services.AddSingleton<ISessionConnectionRevoker>(revoker);
             // Run by hand below, so the test and the hosted service never race.
             services.RemoveAll<IHostedService>();
         }));
@@ -201,6 +224,8 @@ public sealed class ExerciseDeleteEndpointTests
 
         using var response = await DeleteAsync(client, id, world.OwnExercise.Name);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        revoker.Revoked.Should().Equal([open], "a page still open on it is disconnected");
 
         // Setting up the AI engine leaves a loop and a clock running in build.
         var loops = factory.Services.GetRequiredService<IReactionLoopRegistry>();

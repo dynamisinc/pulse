@@ -9,6 +9,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Row actions on the org exercise list (demo-feedback story 22, DF-35): <b>rename</b>
@@ -60,6 +61,7 @@ public sealed partial class ExerciseManagementService
     private readonly ExerciseLifecycleService _lifecycle;
     private readonly DeletedExerciseSignal? _deletedExercises;
     private readonly IExerciseClockPersistence? _clock;
+    private readonly ISessionConnectionRevoker? _connections;
 
     /// <summary>Creates the service over its persistence context and the server-resolved caller seams.</summary>
     /// <param name="dbContext">The request-scoped unit of work every write goes through.</param>
@@ -70,12 +72,14 @@ public sealed partial class ExerciseManagementService
     /// </param>
     /// <param name="clock">The exercise clock; a deleted exercise's is cleared.</param>
     /// <param name="deletedExercises">Wakes the clean-up of a deleted exercise's files.</param>
+    /// <param name="connections">Closes the live connections of a deleted exercise's sessions.</param>
     public ExerciseManagementService(
         PulseDbContext dbContext,
         StaffCallerContext staffCaller,
         ExerciseLifecycleService lifecycle,
         IExerciseClock? clock = null,
-        DeletedExerciseSignal? deletedExercises = null)
+        DeletedExerciseSignal? deletedExercises = null,
+        ISessionConnectionRevoker? connections = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(staffCaller);
@@ -86,6 +90,7 @@ public sealed partial class ExerciseManagementService
         _lifecycle = lifecycle;
         _clock = clock as IExerciseClockPersistence;
         _deletedExercises = deletedExercises;
+        _connections = connections;
     }
 
     /// <summary>
