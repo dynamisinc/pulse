@@ -1133,7 +1133,7 @@ function Test-Weather {
         $alertAside = if ($stormAlerts.Count) { " (the sample storm's own $($stormAlerts.Count) alert(s) are up on purpose: check 18)" } else { '' }
         $list = ($active | ForEach-Object { "'$(Get-PrintableText $_['message'] -Max 80)' ($(if ($_['sourceChannel']) { Get-PrintableText $_['sourceChannel'] -Max 20 } else { 'raised by hand' }))" }) -join '; '
         if (-not $active.Count) { Add-ReadyResult 14 'Active alerts' PASS "expected no active alert; got none$alertAside" }
-        else { Add-ReadyResult 14 'Active alerts' FAIL "expected no active alert; participants see $list. Clear it in the console; Clear-DemoContent.ps1 also clears those from News and Weather$alertAside" }
+        else { Add-ReadyResult 14 'Active alerts' FAIL "expected no active alert; participants see $list. Clear it in the console; Clear-DemoContent.ps1 also clears those from News and Weather, with their articles and products$alertAside" }
     }
 
     if ($null -eq $Feed) { Add-ReadyResult 14 'Weather posts' FAIL 'expected no post by the weather outlet in the feed; the feed could not be read (GET /api/feed, above)'; return }

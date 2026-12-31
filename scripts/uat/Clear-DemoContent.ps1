@@ -67,7 +67,7 @@
          whatever their status, the same way as the news, and every weather ALERT (ChannelAlerts with
          SourceChannel 'weather'), active or already cleared, except one raised by a product that is kept. Posts
          by the weather outlet's account go with the other posts in 1. Weather zones, outlets and personas are
-         set-up, not content: they are never read or written, and alerts raised by hand
+         set-up, not content: they are never read or written, and alerts raised by hand or by Press
          are left alone. NOTHING in the data tells a prepared weather draft from a test one, so prepared
          drafts are archived too: the preview names every product, and a restore brings them back.
          Three things to know. A run-sheet item that publishes an archived product would fail if fired. SQL
@@ -109,7 +109,7 @@
          default). The restore names each one. The NEWS part of a restore is refused while the exercise holds
          any live news article (one seeded or written since that clear): restoring over them would put two
          copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
-         one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
+         one. The news alerts stay archived with it. The posts, drafts and run-sheet items are restored and committed as always, the script says how
          to restore the news too, and it ends with exit code 2 (not a clean restore).
          -RestoreNewsOverLive restores the news anyway. A starter story the restore un-archives gets its source
          back, so Portal set-up counts it as seeded again; one that was already archived before that clear (by an
@@ -142,7 +142,7 @@
     stops with an error before connecting, and nothing is changed.
 
 .PARAMETER KeepNews
-    Leave the news articles alone: no news statement is run, neither a count nor a write.
+    Leave the news articles and their alerts alone: no news statement is run, neither a count nor a write.
 
 .PARAMETER RestoreNewsOverLive
     With -RestoreManifest: restore the manifest's news articles even though the exercise holds live news
@@ -554,7 +554,8 @@ try {
             }
         }
         if ([int] $manifest.newsAlertsArchived -gt 0) {
-            Write-Host "  Restored $newsAlertsBack of $([int] $manifest.newsAlertsArchived) news alert(s)." -ForegroundColor $(if ($newsAlertsBack -eq [int] $manifest.newsAlertsArchived) { 'Green' } else { 'Yellow' })
+            $alertsStay = if ($KeepNews -or $newsRefused) { ' The rest stay archived with the news.' } else { '' }
+            Write-Host "  Restored $newsAlertsBack of $([int] $manifest.newsAlertsArchived) news alert(s).$alertsStay" -ForegroundColor $(if ($newsAlertsBack -eq [int] $manifest.newsAlertsArchived) { 'Green' } else { 'Yellow' })
         }
         if ([int] $manifest.weatherArchived -gt 0 -or [int] $manifest.weatherAlertsArchived -gt 0) {
             $whole = $weatherBack.Count -eq [int] $manifest.weatherArchived -and $weatherAlertsBack -eq [int] $manifest.weatherAlertsArchived

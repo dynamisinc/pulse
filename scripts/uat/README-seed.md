@@ -51,7 +51,7 @@ It is safe to run twice in a row.
    the channels.
 2. `Reset-DemoState.ps1` (engine loop re-seed, with auto-confirm, so an official post calms the AI crowd;
    `-AutoConfirmResponses:$false` turns it off). It fails if the server did not apply auto-confirm.
-3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles, weather products and alerts,
+3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items, news articles and alerts, weather products and alerts,
    direct messages and evaluator notes archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
 5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)). Then 5b
@@ -108,7 +108,7 @@ Portal's Top Stories are news articles and show only while News is on).
   **Prepared weather drafts go too:** nothing in the data tells them from test ones. `Clear-DemoContent.ps1 -WhatIf`
   lists them by name, and the undo command brings them back. A run-sheet item that publishes an archived product
   would fail if fired. The API's sample storm is archived with the rest and **freed** so it can be loaded again
-  ([below](#the-sample-storm-weather-source-15)). Alerts raised by hand are not cleared; check 14 fails on any alert still active, and names it.
+  ([below](#the-sample-storm-weather-source-15)). Alerts raised by hand or by Press are not cleared; check 14 fails on any alert still active, and names it.
 - **Direct messages (step 3):** every direct message of the exercise sent before the clear is archived
   (`DmMessages.DeletedAt`, nothing deleted). Its conversation and read markers stay; a conversation with no live
   message left is not listed, and comes back with the show's first message in it. `-WhatIf` counts them; the
@@ -578,8 +578,8 @@ The clear archives **every** news article of the demo exercise created before it
 person, whatever its status: one SQL `UPDATE` on `ContentItems`, scoped to the exercise id and `ChannelId = 'news'`,
 inside the same transaction as the posts, setting `DeletedAt` and bumping `Version` as the staff page's Delete does.
 Nothing is deleted. Outlets, and press and portal content, are never touched (weather is archived by its own statements, above). The restore manifest records
-the count, and `-RestoreManifest` puts back exactly the rows of that run. A second `UPDATE` in the same transaction
-frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
+the count, and `-RestoreManifest` puts back exactly the rows of that run. The news alerts go in the same transaction, and so does an `UPDATE`
+that frees the archived Portal starter stories (see "The exercise's set-up" above): every archived one of the exercise,
 including ones archived before this run; the restore puts the source back only on the rows it un-archives.
 
 Good to know:
@@ -603,7 +603,7 @@ Good to know:
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
-  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, starter stories)
+  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the news `SELECT`s (counts, kept, alerts, starter stories)
   and shows them.
 
 ### 4. Check
