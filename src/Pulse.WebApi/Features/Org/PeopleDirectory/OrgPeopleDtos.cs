@@ -71,6 +71,13 @@ public sealed class OrgPersonDto
     public required bool HasPassword { get; init; }
 
     /// <summary>
+    /// Whether they have signed in with a work account and hold no role yet, so an administrator has to act before they can
+    /// open anything.
+    /// </summary>
+    [JsonPropertyName("waitingForAccess")]
+    public required bool WaitingForAccess { get; init; }
+
+    /// <summary>
     /// Whether the person has no way to sign in yet (#1131): no Pulse password, work account or outside sign-in. False for a
     /// disabled person.
     /// </summary>

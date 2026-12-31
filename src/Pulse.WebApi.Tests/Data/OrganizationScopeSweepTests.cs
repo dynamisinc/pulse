@@ -213,7 +213,9 @@ public sealed class OrganizationScopeSweepTests
         // on an address, which is unique across customers; neither returns a row.
         // #581: +1 for DeletedExerciseCleaner, which checks that an exercise its organization deleted is really gone before it
         // removes leftovers. A background service with no tenant; one yes or no by id, and nothing is returned.
-        ["ResolutionRoot"] = 24,
+        // identity-auth-roles/33: +1 for OrgStaffLoginService.AddWaitingAsync, which organization has an administrator in the
+        // email domain that the identity provider proved. Ids only, and the caller is not told which.
+        ["ResolutionRoot"] = 25,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
@@ -450,7 +452,9 @@ public sealed class OrganizationScopeSweepTests
         // enrollment on ANY exercise of their organization (own-only, Contains over InOrganization-bounded exercise ids) (1).
         // Open in Pulse: CadenceSignOnService.FindStaffRoleAsync - the named person's own enrollment in the exercise of the
         // link key or the code, joined to InOrganization-bounded staff (1).
-        ["TenantChecked"] = 22,
+        // identity-auth-roles/33: OrgPeopleService.ReadWaitingIdsAsync, who holds any staff role, only for people read
+        // InOrganization(the caller's organization) (1).
+        ["TenantChecked"] = 23,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own

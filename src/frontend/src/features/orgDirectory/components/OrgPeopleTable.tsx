@@ -23,6 +23,7 @@ import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBan,
+  faClock,
   faEnvelope,
   faKey,
   faPen,
@@ -152,10 +153,20 @@ export function OrgPeopleTable({
                     {p.lockedOutUntil !== null && (
                       <Badge icon={faLock} text="Locked out" testId="badge-locked-out" />
                     )}
+                    {p.waitingForAccess && (
+                      <>
+                        <Badge icon={faClock} text="Waiting for access" testId="badge-waiting" />
+                        <Typography sx={{ fontSize: 12, maxWidth: 260 }}>
+                          Signed in with a work account. Add them to an exercise under Exercise
+                          Settings &gt; Staff, or make them an admin. To keep them out, disable them.
+                        </Typography>
+                      </>
+                    )}
                     {p.invited === true && !p.disabled && (
                       <Badge icon={faEnvelope} text="Invited" testId="badge-invited" />
                     )}
-                    {!isAdmin && !p.disabled && p.invited !== true && p.lockedOutUntil === null && (
+                    {!isAdmin && !p.disabled && !p.waitingForAccess && p.invited !== true
+                      && p.lockedOutUntil === null && (
                       <span style={{ fontSize: 12 }}>Active</span>
                     )}
                   </Stack>

@@ -85,9 +85,9 @@ graph_sign_in() {
   fi
   printf 'Authorization: Bearer %s\n' "$token" > "$WORK/graph"
 }
-graph() { # method path [body-file]   answers in $WORK/answer
+graph() { # method path [body-file] [content-type]   answers in $WORK/answer
   local status
-  status=$(curl -s -m 60 -o "$WORK/answer" -w '%{http_code}' -X "$1" -H "@$WORK/graph" -H 'Content-Type: application/json' \
+  status=$(curl -s -m 60 -o "$WORK/answer" -w '%{http_code}' -X "$1" -H "@$WORK/graph" -H "Content-Type: ${4:-application/json}" \
     ${3:+--data-binary "@$3"} "https://graph.microsoft.com/v1.0/$2")
   [[ "$status" == 2* ]]
 }
@@ -197,6 +197,12 @@ directory with DIRECTORY=... in front of the command. Any directory will do: cus
   # Whether the tenant owns the domain of the address. Without it, sign-in goes by the sign-in name, which is as safe.
   jq -n '{optionalClaims: {idToken: [{name: "email"}, {name: "acct"}, {name: "xms_edov"}]}}' > "$WORK/body"
   graph PATCH "applications/$object" "$WORK/body" || echo "  $name: Microsoft did not accept the optional claim xms_edov. People sign in by their sign-in name instead."
+
+  # The product's own icon, for Microsoft's approval screen. Sign-in works without it.
+  if ! { gh api "repos/dynamisinc/pulse/contents/scripts/icons/${app,,}.png" -H 'Accept: application/vnd.github.raw' > "$WORK/icon" 2>/dev/null \
+    && graph PUT "applications/$object/logo" "$WORK/icon" image/png; }; then
+    echo "  $name: the icon could not be set. Add it at entra.microsoft.com, App registrations, $name, Branding."
+  fi
 
   if [ "$MODE" = renew ] || [ ! -s "$WORK/$app.secret" ]; then
     jq -n --arg end "$(date -u -d '+1 year' +%FT%TZ)" --arg name "$ENVIRONMENT $(date -u +%F)" \

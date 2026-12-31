@@ -56,6 +56,7 @@ non-negotiables (staff vs participant worlds).
 | 28 | Staff console host (`console.<domain>` with `/o/{slug}`: config, DNS, hosting, UAT) — priority, Tier-2 | COR-077, COR-008, COR-009 | Not Started | #836 |
 | 31 | [Staff self-service: edit my own display name](31-edit-my-name.md) — A2 follow-up, Tier-2 | COR-010, COR-018, COR-077 | In Review | #886 |
 | 32 | [Staff sign-in with a work account](32-work-account-sign-in.md), Tier-2 | COR-010, COR-018 | In Review | |
+| 33 | [Waiting for access after a work account sign-in](33-waiting-for-access.md), Tier-2 | COR-010, COR-018 | In Review | |
 
 ## Dependencies
 

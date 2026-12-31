@@ -98,7 +98,7 @@ public sealed class OrgPeopleEndpointTests
 
         var controllerRow = items.Single(i => i.GetProperty("id").GetString() == controller.ToString());
         controllerRow.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["id", "displayName", "email", "orgRole", "disabled", "disabledAt", "lockedOutUntil", "hasPassword", "invited", "enrollments"],
+            ["id", "displayName", "email", "orgRole", "disabled", "disabledAt", "lockedOutUntil", "hasPassword", "invited", "waitingForAccess", "enrollments"],
             "the wire shape is fixed, and carries no credential material");
         controllerRow.GetProperty("email").GetString().Should().Be(controllerEmail);
         controllerRow.GetProperty("hasPassword").GetBoolean().Should().BeTrue("#848/#849: a yes/no for the seeded password, never the hash");

@@ -16,6 +16,7 @@ using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.RateLimits;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
+using Pulse.WebApi.Features.Identity.Sso;
 
 /// <summary>
 /// The staff-identity slice HTTP surface (story 05): <c>POST /api/auth/staff/login</c>,
@@ -231,6 +232,10 @@ public static class StaffAuthEndpoints
         OrgStaffLoginOutcome.ChoiceRequired when result.Choice is { } choice => Results.Ok(choice),
         OrgStaffLoginOutcome.Invalid => Results.BadRequest(result.ValidationError),
         OrgStaffLoginOutcome.Rejected => Results.Unauthorized(),
+        OrgStaffLoginOutcome.Waiting => Results.Problem(
+            detail: "An administrator of your organization has to give you a role in Pulse. They can see that you are waiting.",
+            statusCode: StatusCodes.Status403Forbidden,
+            extensions: new Dictionary<string, object?> { ["code"] = SsoEndpoints.WaitingCode }),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 

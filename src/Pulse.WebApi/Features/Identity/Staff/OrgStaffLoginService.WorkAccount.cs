@@ -1,11 +1,13 @@
 namespace Pulse.WebApi.Features.Identity.Staff;
 
 using System.Linq;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Providers;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.Sso;
 
 /// <summary>Signing in with a work account, which ends in the same session as an email and password.</summary>
@@ -17,11 +19,15 @@ public sealed partial class OrgStaffLoginService
     /// </summary>
     public static readonly TimeSpan MaxWorkAccountSessionLength = TimeSpan.FromHours(12);
 
+    private const string WaitingPayload = "{\"reason\":\"no-grant\",\"method\":\"sso\"}";
+
+    private const string NewcomerPayload = "{\"reason\":\"no-grant\",\"method\":\"sso\",\"added\":true}";
+
     private const string WorkAccountTelemetryPayload = "{\"outcome\":\"success\",\"method\":\"sso\"}";
 
     /// <summary>
-    /// Signs in the staff member a trusted identity provider vouched for. Nobody is created: they must already be staff
-    /// under this address, and what they may do is what they hold here.
+    /// Signs in the staff member a trusted identity provider vouched for. What they may do is what they hold here. Somebody who
+    /// holds nothing yet gets no session: they are listed among their organization's people, waiting for an administrator.
     /// </summary>
     /// <remarks>
     /// The address finds a person only the first time. From then on the provider's permanent id does, and nobody else gets in
@@ -67,6 +73,7 @@ public sealed partial class OrgStaffLoginService
 
         var allowed = new List<(Person Person, StaffUser StaffUser)>();
         var workAccounts = new List<StaffWorkAccount>();
+        var waiting = new List<Person>();
         StaffWorkAccount? CurrentOf(Person person) =>
             accounts.GetValueOrDefault(person.Id) is { } account && account.Email == person.Email ? account : null;
         bool IsTheirs(Person person) => CurrentOf(person) is { } account && IsSame(account, identity.Issuer, identity.Subject);
@@ -79,8 +86,7 @@ public sealed partial class OrgStaffLoginService
                 .InOrganization(person.OrganizationId)
                 .FirstOrDefaultAsync(user => user.Id == person.Id, cancellationToken);
 
-            var refusal = staffUser is null ? "no-grant"
-                : StaffSignInLockout.IsBlocked(person, now) ? "locked"
+            var refusal = StaffSignInLockout.IsBlocked(person, now) ? "locked"
                 : CurrentOf(person) is not null && !IsTheirs(person) ? "other-work-account"
                 : null;
             if (refusal is not null)
@@ -90,15 +96,15 @@ public sealed partial class OrgStaffLoginService
                 continue;
             }
 
-            allowed.Add((person, staffUser!));
-            workAccounts.Add(new StaffWorkAccount
+            workAccounts.Add(AccountOf(person, identity, now));
+            if (staffUser is null)
             {
-                PersonId = person.Id,
-                Issuer = identity.Issuer,
-                Subject = identity.Subject,
-                Email = person.Email!,
-                LinkedAt = now,
-            });
+                waiting.Add(person);
+            }
+            else
+            {
+                allowed.Add((person, staffUser));
+            }
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -113,6 +119,10 @@ public sealed partial class OrgStaffLoginService
 
         switch (allowed)
         {
+            case [] when waiting.Count > 0:
+                return await ConnectWaitingAsync(waiting, workAccounts, now, cancellationToken);
+            case [] when found.Count == 0 && await AddWaitingAsync(identity, email, orgSlug, hostExerciseId, now, cancellationToken):
+                return OrgStaffLoginResult.Waiting();
             case []:
                 LogWorkAccountRefused(identity.Issuer, found.Count);
                 return OrgStaffLoginResult.Rejected();
@@ -128,6 +138,110 @@ public sealed partial class OrgStaffLoginService
                     [.. workAccounts.Where(account => allowed.Any(entry => entry.Person.Id == account.PersonId))],
                     Session.WorkAccountSignInMethod);
         }
+    }
+
+    private static StaffWorkAccount AccountOf(Person person, SsoIdentity identity, DateTimeOffset now) => new()
+    {
+        PersonId = person.Id,
+        Issuer = identity.Issuer,
+        Subject = identity.Subject,
+        Email = person.Email!,
+        LinkedAt = now,
+    };
+
+    /// <summary>Connects people who are in the directory but hold no role, so that an administrator sees that they came.</summary>
+    private async Task<OrgStaffLoginResult> ConnectWaitingAsync(
+        List<Person> waiting, List<StaffWorkAccount> workAccounts, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var isWaiting = false;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        foreach (var personId in PersonSessionLock.InLockOrder([.. waiting.Select(person => person.Id)]))
+        {
+            var person = waiting.Single(row => row.Id == personId);
+            var workAccount = workAccounts.Single(row => row.PersonId == personId);
+            if (await PersonSessionLock.TryLockForMintAsync(
+                    _dbContext, person.Id, person.OrganizationId, person.PasswordHash, person.Email, requireOrgAdmin: false, cancellationToken)
+                && !await HasOtherWorkAccountAsync(workAccount, cancellationToken))
+            {
+                await StageWorkAccountAsync(workAccount, cancellationToken);
+                AddAudit(person.OrganizationId, SignInAuditKind, RefusedOutcome, person.Id, WaitingPayload, now);
+                isWaiting = true;
+            }
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return isWaiting ? OrgStaffLoginResult.Waiting() : OrgStaffLoginResult.Rejected();
+    }
+
+    /// <summary>
+    /// Lists somebody new among the people of their own organization, without any role. That is one with an administrator in
+    /// the same email domain, which the settings list for this customer only. Where there are several, the address must say
+    /// which.
+    /// </summary>
+    /// <returns>Whether they are waiting now.</returns>
+    private async Task<bool> AddWaitingAsync(
+        SsoIdentity identity, string email, string? orgSlug, Guid? hostExerciseId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (email.Length > Person.MaxEmailLength)
+        {
+            return false;
+        }
+
+        var domain = email[email.LastIndexOf('@')..];
+
+        // org-scope-exempt(ResolutionRoot): finding the organization of somebody who is in none yet. Only ids are read, and
+        // nothing about them is told to the caller.
+        var organizations = await _dbContext.People
+            .AsNoTracking()
+            .Where(person => person.OrgRole == Person.OrgAdminRole && person.DisabledAt == null && person.DeletedAt == null
+                && person.Email != null && person.Email.EndsWith(domain))
+            .Select(person => person.OrganizationId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (await FindAddressOrganizationAsync(orgSlug, hostExerciseId, cancellationToken) is { } address)
+        {
+            organizations.RemoveAll(id => id != address);
+        }
+
+        if (organizations is not [var organizationId])
+        {
+            return false;
+        }
+
+        // An administrator deleted them. They come back by invitation, not by themselves.
+        var wasDeleted = await _dbContext.People
+            .InOrganization(organizationId)
+            .AnyAsync(person => person.DeletedAt != null && _dbContext.StaffWorkAccounts.Any(account => account.PersonId == person.Id
+                && account.Issuer == identity.Issuer && account.Subject == identity.Subject), cancellationToken);
+        if (wasDeleted)
+        {
+            return false;
+        }
+
+        var name = identity.DisplayName.Trim();
+        var newcomer = new Person
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Email = email,
+            DisplayName = Person.BoundDisplayName(name.Length > 0 ? name : email),
+            CreatedAt = now,
+        };
+        _dbContext.People.Add(newcomer);
+        _dbContext.StaffWorkAccounts.Add(AccountOf(newcomer, identity, now));
+        AddAudit(organizationId, SignInAuditKind, RefusedOutcome, newcomer.Id, NewcomerPayload, now);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            // Another tab, or an invitation, was first. They are listed either way.
+            _dbContext.ChangeTracker.Clear();
+        }
+
+        return true;
     }
 
     private async Task<Guid?> FindAddressOrganizationAsync(string? orgSlug, Guid? hostExerciseId, CancellationToken cancellationToken) =>

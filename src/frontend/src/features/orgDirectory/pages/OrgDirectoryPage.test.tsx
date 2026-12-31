@@ -52,6 +52,7 @@ const person = (over: Partial<OrgPerson>): OrgPerson => ({
   disabledAt: null,
   lockedOutUntil: null,
   hasPassword: true,
+  waitingForAccess: false,
   enrollments: [],
   ...over,
 })
@@ -110,6 +111,18 @@ describe('role gating', () => {
 })
 
 describe('table', () => {
+  it('says in words who waits for access, and what to do', async () => {
+    vi.mocked(listOrgPeople).mockResolvedValue({
+      items: [person({ id: 'p-new', displayName: 'Nia New', waitingForAccess: true })],
+      page: 1, pageSize: 25, total: 1,
+    })
+    renderPage()
+    const row = within(await screen.findByTestId('org-person-p-new'))
+    expect(row.getByTestId('badge-waiting').textContent).toBe('Waiting for access')
+    expect(row.getByText(/make them an admin/)).toBeTruthy()
+    expect(row.queryByText('Active')).toBeNull()
+  })
+
   it('marks someone who has not accepted the invitation yet (#1131)', async () => {
     vi.mocked(listOrgPeople).mockResolvedValue(page([{ ...PLAIN, invited: true }, ADMIN]))
     renderPage()

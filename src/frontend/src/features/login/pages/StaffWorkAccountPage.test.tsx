@@ -108,6 +108,16 @@ describe('StaffWorkAccountPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
+  it('tells somebody without a role that they are waiting, not that something failed', async () => {
+    mockPost.mockRejectedValue(
+      refusal(403, { detail: 'An administrator has to give you a role.', code: 'waiting-for-access' }))
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Your account is waiting for access' }))
+      .toHaveFocus()
+    expect(screen.getByRole('status')).toHaveTextContent('Sign in again once they have.')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('keeps the ticket for another try when the server cannot be reached', async () => {
     mockPost.mockRejectedValueOnce(new AxiosError('Network Error')).mockResolvedValueOnce(ENVELOPE)
     renderPage()

@@ -284,6 +284,19 @@ says it is invalid. Another org admin must make a new one.
 > password, select **Make admin** again. Where staff can sign in with a work account, signing in that way once is
 > enough, and they need no password.
 
+### People waiting for access
+
+Where staff can sign in with a work account, somebody new from your organization can sign in without
+an invite. They cannot open anything. Pulse tells them that their account is waiting for access, and
+they appear at the top of **People** as **Waiting for access**.
+
+- To let them in, add them to an exercise (see [Staff assignment](#staff-assignment)) or select
+  **Make admin**. They sign in again, and need no password.
+- To keep them out, select **Disable** or **Delete**. Neither lets them come back by signing in. After
+  a delete, invite them if they should return.
+
+They appear here only if an org admin has an email address in the same domain as theirs.
+
 ### Inviting someone already in the directory
 
 Some people are in the directory with **No email**, for example staff who were added before invites

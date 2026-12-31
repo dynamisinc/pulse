@@ -760,11 +760,18 @@ public sealed partial class OrgStaffLoginService
         var enrollment = await MostRecentlyUsedStaffEnrollmentAsync(person.Id, organizationId, preferredExerciseId, cancellationToken);
         if (enrollment is null)
         {
-            // The password was right but there is nothing to sign in to — not a credential failure, so no counter.
-            AddAudit(organizationId, SignInAuditKind, RefusedOutcome, person.Id, "{\"reason\":\"no-grant\"}", now);
+            // The password was right but there is nothing to sign in to — not a credential failure, so no counter. Somebody
+            // whom an identity provider vouched for is told so, and an administrator sees them waiting.
+            var isWorkAccount = signInMethod == Session.WorkAccountSignInMethod;
+            if (workAccount is not null)
+            {
+                await StageWorkAccountAsync(workAccount, cancellationToken);
+            }
+
+            AddAudit(organizationId, SignInAuditKind, RefusedOutcome, person.Id, isWorkAccount ? WaitingPayload : "{\"reason\":\"no-grant\"}", now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return OrgStaffLoginResult.Rejected();
+            return isWorkAccount ? OrgStaffLoginResult.Waiting() : OrgStaffLoginResult.Rejected();
         }
 
         if (workAccount is not null)
@@ -1021,6 +1028,9 @@ public enum OrgStaffLoginOutcome
 
     /// <summary>The uniform refusal — 401, no body.</summary>
     Rejected,
+
+    /// <summary>Their work account is known, but they hold no role yet — 403 that says so.</summary>
+    Waiting,
 }
 
 /// <summary>The result of an org sign-in or org choice.</summary>
@@ -1071,4 +1081,8 @@ public sealed class OrgStaffLoginResult
     /// <summary>The uniform refusal.</summary>
     /// <returns>A rejected result.</returns>
     public static OrgStaffLoginResult Rejected() => new(OrgStaffLoginOutcome.Rejected);
+
+    /// <summary>Somebody with a work account who holds no role yet.</summary>
+    /// <returns>A waiting result.</returns>
+    public static OrgStaffLoginResult Waiting() => new(OrgStaffLoginOutcome.Waiting);
 }
