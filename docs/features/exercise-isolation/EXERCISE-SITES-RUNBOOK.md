@@ -56,6 +56,16 @@ For production, write `production <subscription id>` in place of `uat`.
 
 - `appOwnsCors = true`. Both environments have it. The API keeps allowing its own site when this goes on.
 - The server and site builds include #679.
+- The subscription has the key vault and DNS services turned on. The deployment account cannot do this itself, and production
+  was set up before they were needed. Both must say `Registered`:
+
+  ```bash
+  for s in KeyVault Network; do az provider register --subscription <subscription id> --namespace Microsoft.$s --wait; az provider show --subscription <subscription id> --namespace Microsoft.$s --query "[namespace, registrationState]" -o tsv; done
+  ```
+
+**One restart fewer.** After UAT proved the stages, `serve` can be skipped: run the SQL check first, set `live` straight from
+`prepare` once the certificate is stored, and do step 7 last. Until `https://certificate-check.<domain>` opens, nobody may create
+an exercise there. If it does not open, set `prepare` again.
 
 **SQL check for step 8.** A bare name and a full name that would become the same address take each other offline:
 

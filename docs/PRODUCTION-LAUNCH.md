@@ -40,7 +40,7 @@ straight to GitHub without showing them, deploys nothing, and can be run again. 
 2. **Turn on the Azure services** the servers need. The deployment accounts cannot, because they only have rights on the
    resource groups. Wait until all say `Registered`, usually a few minutes.
    ```powershell
-   $services = 'Web','Sql','Storage','OperationalInsights','Insights','AlertsManagement','Communication','CognitiveServices','ManagedIdentity'
+   $services = 'Web','Sql','Storage','OperationalInsights','Insights','AlertsManagement','Communication','CognitiveServices','ManagedIdentity','KeyVault','Network'
    $services | ForEach-Object { az provider register --namespace "Microsoft.$_" }
    $services | ForEach-Object { "$_ " + (az provider show --namespace "Microsoft.$_" --query registrationState -o tsv) }
    ```
