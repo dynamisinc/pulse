@@ -17,10 +17,11 @@
       - -WhatIf: no write; its only requests are the sign-in, the list of scheduled items it names, and the
         sign-out; each script's own preview (-CheckOnly / -WhatIf), Test-DemoReady not run;
       - the transcript in the log folder; no secret or token in it, in any output stream or in any argument;
-      - the set-up (#945): channels exactly Social, News and Weather with every other setting kept, scheduled items
+      - the set-up (#945): channels exactly Social, News, Weather and Portal with every other setting kept, scheduled items
         unscheduled on every channel (and listed, untouched, by -WhatIf; another exercise's never touched),
         customer personas compared before and after, auto-confirm on by default and passed to the pre-flight as
         -AutoConfirmApplied, a second run in a row, and -ExerciseId refusing another exercise before any write;
+      - the closing NEXT line about Portal's starter stories (seed them again; with -SkipNews, what was kept);
       - .gitignore lists scripts/uat/logs/, and Reset-DemoState -Restart's help says what a restart no longer clears.
 
 .EXAMPLE
@@ -74,7 +75,7 @@ BeforeAll {
             Settings    = [ordered]@{
                 exerciseId = '7e1c2f00-1111-4222-8333-444455556666'; name = 'Kestrel Démo "A"'; worldName = 'Kestrel'; participantName = $null; locale = 'en-US'; timeZone = 'America/Chicago'
                 scheduledStartAt = '2027-01-12T18:00:00.0000000+00:00'; scheduledEndAt = $null
-                channels = @(foreach ($id in 'social', 'portal', 'news', 'press', 'weather') { [ordered]@{ id = $id; label = $id; enabled = ($id -in 'social', 'news', 'weather') } })
+                channels = @(foreach ($id in 'social', 'portal', 'news', 'press', 'weather') { [ordered]@{ id = $id; label = $id; enabled = ($id -in 'social', 'news', 'weather', 'portal') } })
                 brandName = 'Kestrel'; brandPrimary = '#112233'; brandAccent = $null; brandSurface = $null; brandOnSurface = $null
                 outletNames = [ordered]@{ 'metro-desk-9' = 'Metro Desk 9' }
             }
@@ -671,11 +672,12 @@ Describe 'Invoke-DemoReset.ps1' {
             @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/auth/staff/login' } | ForEach-Object { ($_.Body | ConvertFrom-Json).username } | Select-Object -Unique) | Should -Be 'controller1'
             $run.Text | Should -Match '\[PASS\] 1c\. Customer personas noted — 2 made by staff: @SampleAgency, @SampleOutlet'
             $run.Text | Should -Match '\[PASS\] 1d\. Scheduled items unscheduled — none left scheduled on any channel'
-            $run.Text | Should -Match '\[PASS\] 1e\. Channels set — already exactly social, news, weather; nothing written'
+            $run.Text | Should -Match '\[PASS\] 1e\. Channels set — already exactly social, news, weather, portal; nothing written'
             $run.Text | Should -Match '\[PASS\] 5b\. Customer personas unchanged — all 2 unchanged'
         }
 
-        It 'channels <On> become exactly social, news, weather, as the planner, and every other setting is kept' -ForEach @(
+        It 'channels <On> become exactly social, news, weather, portal, as the planner, and every other setting is kept' -ForEach @(
+            @{ On = @('social', 'news', 'weather') }
             @{ On = @('social') }
             @{ On = @('social', 'portal', 'news', 'press', 'weather') }
             @{ On = @('social', 'news', 'press') }
@@ -685,7 +687,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $before = $global:ResetFake.Settings | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable -DateKind String
             $run = Invoke-Reset
             $run.Code | Should -Be 0
-            Get-FakeChannels | Should -Be @('social', 'news', 'weather')
+            Get-FakeChannels | Should -Be @('social', 'portal', 'news', 'weather')
             $puts = @($global:ResetFake.Calls | Where-Object { $_.Method -eq 'PUT' -and $_.Path -eq '/api/staff/exercise-settings' })
             $puts.Count | Should -Be 1
             $puts[0].Headers['Authorization'] | Should -BeExactly "Bearer $($global:ResetFake.PlannerToken)"
@@ -697,15 +699,44 @@ Describe 'Invoke-DemoReset.ps1' {
                 ($sent[$name] | ConvertTo-Json) | Should -BeExactly ($before[$name] | ConvertTo-Json) -Because $name
             }
             $sent['scheduledStartAt'] | Should -BeExactly '2027-01-12T18:00:00.0000000+00:00'
+            @($sent['enabledChannels']) | Should -Be @('social', 'news', 'weather', 'portal')
+            $run.Text | Should -Match '\[PASS\] 1e\. Channels set — social, news, weather, portal \(was '
             $run.Text | Should -Match 'set by planner1; every other setting unchanged'
             # Both sessions are closed.
             @($global:ResetFake.Calls | Where-Object { $_.Path -eq '/api/auth/logout' -and $_.Headers['Authorization'] -ceq "Bearer $($global:ResetFake.PlannerToken)" }).Count | Should -Be 1
         }
 
-        It '-SkipNews leaves News as it is (on: <NewsOn>) and still puts the others right' -ForEach @(@{ NewsOn = $true }, @{ NewsOn = $false }) {
+        It '-SkipNews leaves News as it is (on: <NewsOn>) and still puts the others right, Portal on and Press off' -ForEach @(@{ NewsOn = $true }, @{ NewsOn = $false }) {
             Set-FakeChannels @('social', 'press'; if ($NewsOn) { 'news' })
             (Invoke-Reset -Extra @{ SkipNews = $true }).Code | Should -Be 0
-            Get-FakeChannels | Should -Be @('social'; if ($NewsOn) { 'news' }; 'weather')
+            Get-FakeChannels | Should -Be @('social', 'portal'; if ($NewsOn) { 'news' }; 'weather')
+        }
+
+        It 'a reset that passes ends with the NEXT line: seed Portal''s starter stories again (check 17 warns until then)' {
+            $run = Invoke-Reset
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match '(?s)DEMO RESET DONE.*NEXT: Portal is on, and step 3 archived its starter stories with the rest of the news'
+            $run.Text | Should -Match 'a controller or planner opens Portal set-up and chooses Add starter stories.*Then run Test-DemoReady\.ps1 again, with this run''s -ApiHost.*check 17 warns until they are added'
+            $run.LogText | Should -Match 'NEXT: Portal is on'
+        }
+
+        It '-SkipNews: the NEXT line says the news and the starter stories were kept, scheduled ones are drafts now, and how to get a fresh set' {
+            $run = Invoke-Reset -Extra @{ SkipNews = $true }
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match 'NEXT: Portal is on\. -SkipNews left the news as it was, Portal''s starter stories included, except that step 1 put any scheduled one back to draft'
+            $run.Text | Should -Match 'Portal shows them only while News is on; check 17 above reports them then\. For a fresh set, run the reset without -SkipNews'
+            $run.Text | Should -Not -Match 'step 3 archived its starter stories'
+        }
+
+        It 'no NEXT line when the run stops, or under -WhatIf (nothing was archived)' {
+            $run = Invoke-Reset -Extra @{ WhatIf = $true }
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match 'WHATIF DONE'
+            $run.Text | Should -Not -Match 'NEXT: Portal'
+            $global:ResetFake.Codes['Seed-DemoNews.ps1'] = 1
+            $run = Invoke-Reset
+            $run.Code | Should -Be 1
+            $run.Text | Should -Not -Match 'NEXT: Portal'
         }
 
         It 'a planner who <What> stops the run at 1e, before anything is cleared, and says what to do' -ForEach @(
@@ -933,7 +964,7 @@ Describe 'Invoke-DemoReset.ps1' {
             Get-Writes | Should -BeNullOrEmpty
             $run.Text | Should -Match 'WhatIf: would unschedule every content item still scheduled'
             $run.Text | Should -Match '\[PASS\] 1\. Scheduled items \(preview\) — none scheduled on any channel: step 1 would unschedule nothing'
-            $run.Text | Should -Match 'WhatIf: would then set the channels to exactly Social, News and Weather, as planner1'
+            $run.Text | Should -Match 'WhatIf: would then set the channels to exactly Social, News, Weather and Portal, as planner1'
         }
 
         It '-WhatIf lists a leftover in each channel, with channel, kind, headline and scheduled scenario time, and changes nothing' {
@@ -1071,7 +1102,7 @@ Describe 'Invoke-DemoReset.ps1' {
         }
 
         It 'never passes or logs a secret or a token: not in an argument, the transcript or any output stream (live, fallback and -WhatIf)' {
-            $global:ResetFake.Settings['channels'][1]['enabled'] = $true      # so the planner signs in too
+            $global:ResetFake.Settings['channels'][3]['enabled'] = $true      # Press on, so the planner signs in too
             $runs = @(Invoke-Reset -Extra @{ Verbose = $true })
             $global:ResetFake.ResetStatus = 404
             'running', 'running' | ForEach-Object { $global:ResetFake.AfterRestart.Enqueue($_) }

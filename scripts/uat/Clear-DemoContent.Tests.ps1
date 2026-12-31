@@ -1034,7 +1034,7 @@ Describe 'Clear-DemoContent.ps1: Portal starter stories (#945)' {
             $run = Invoke-Clear
 
             (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).starterStoriesRetagged | Should -Be 4
-            $run.Text | Should -Match 'Freed 4 archived Portal starter stories \(source retagged\): Portal set-up''s Seed starter stories adds a fresh set, timed from the clock when it runs\.'
+            $run.Text | Should -Match 'Freed 4 archived Portal starter stories \(source retagged\): Portal set-up''s Add starter stories adds a fresh set, timed from the clock when it runs\.'
         }
 
         It 'no starter story: no retag statement, the manifest records 0 and the summary says nothing of them' {
