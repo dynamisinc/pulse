@@ -203,6 +203,13 @@ public sealed class StaffEnrollmentDto
     /// <summary>Whether this is the exercise's lead controller.</summary>
     [JsonPropertyName("isLead")]
     public required bool IsLead { get; init; }
+
+    /// <summary>
+    /// Whether the person has no way to sign in yet (#1131): no Pulse password, work account or outside sign-in. False for a
+    /// disabled person.
+    /// </summary>
+    [JsonPropertyName("invited")]
+    public required bool Invited { get; init; }
 }
 
 /// <summary>A person of the organization who may be granted a staff role in the exercise.</summary>

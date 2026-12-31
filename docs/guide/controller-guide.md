@@ -152,8 +152,9 @@ From top to bottom, left to right:
 show the same role in ordinary case, for example "Controller" or "Lead controller". Pulse shows your role here, not
 your name.
 
-**Evaluators** land on this same console, in a read-only form, when they sign in. They see a **View only** chip, and
-every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
+**Evaluators** land on their own **Evaluator Dashboard** when they sign in, and can open this same console from the
+surface launcher in a read-only form. They see a **View only** chip, and every control that changes the exercise is
+absent. They can still export posts and open the **Exercise Report**
 ([section 12](#12-after-the-exercise-export-and-report)). Their one write is a note on the evaluator timeline,
 described next.
 
@@ -202,7 +203,7 @@ Walk this list before every StartEx. It takes about ten minutes.
 |---|---|---|
 | ☐ | The header shows the **right exercise** and the state pill reads **STAGED** | Staff header |
 | ☐ | The personas you need are listed, with the right display names, avatars and verified marks | <kbd>Ctrl</kbd>+<kbd>K</kbd>, then **Edit persona** ([section 11](#11-personas)) |
-| ☐ | The run sheet is loaded and in story order; **Assigned to** is set to **All** so nothing is hidden | Run sheet ([section 5](#5-the-run-sheet)) |
+| ☐ | The run sheet is loaded and in story order; **Assigned to** is set to **All**, so items for other controllers show too | Run sheet ([section 5](#5-the-run-sheet)) |
 | ☐ | If you script in Cadence, the MSEL is imported and the dry run showed no failed rows | Run sheet → **Import from Excel** |
 | ☐ | Media the injects need (photos, videos) is in the library | Composer → **From library** |
 | ☐ | **White noise** is at the level you want for the opening (often **Off** until StartEx) | Steering row |
@@ -249,7 +250,9 @@ Controllers and planners can add starter stories. Evaluators cannot.
 
 1. In the title row, select **Start exercise**. The button is offered only while the exercise is **STAGED**.
    Before that, the title row says that a planner still has to stage it.
-2. The button reads **Starting…** for a moment, then the header state pill changes from **STAGED** to **LIVE**.
+2. A window names the exercise and says what starts. If a scheduled start is set and is still more than ten
+   minutes away, it shows that time. Select **Start now**, or **Cancel** to leave the exercise staged.
+3. The header state pill changes from **STAGED** to **LIVE**.
 
 Start moves the exercise to **Live**. That does three things: the scenario clock runs, ambient chatter can now
 publish ([section 10](#ambient-chatter)), and **Freeze world** now works ([section 9](#9-pausing-and-freezing)).
@@ -267,7 +270,7 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   reset it.
 >
 > **The shared demo exercise** is normally already **LIVE**, so you will usually see no **Start exercise** button.
-> A reset does not change the exercise's state. If the header shows **STAGED**, select **Start exercise** once.
+> A reset does not change the exercise's state. If the header shows **STAGED**, select **Start exercise** and confirm.
 > What you see after a reset:
 >
 > - The scenario clock is already running, because the reset sets up the engine. It starts again from the time of the
@@ -285,8 +288,7 @@ Next to **Start exercise** a short line shows the planner's readiness check, for
 blocking items done" or "Readiness: 2 blocking items open — starting is still allowed". It is information
 only: it never stops you starting. If items are open, ask the planner whether that is intended.
 
-There is no confirmation step: StartEx is meant to be one deliberate press. There is also no "un-start". If you
-start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) while you recover.
+There is no "un-start" once you have confirmed. If you start too early, **Pause** the world ([section 9](#9-pausing-and-freezing)) while you recover.
 
 ### Ending the exercise (EndEx)
 
@@ -417,7 +419,7 @@ reposts that follow. Leave it closed for an ordinary post.
 3. Write and post as usual. The reply lands in the post's thread for participants.
 
 The reply goes out from the persona that is active in the panel. If none is active, the persona search opens first
-so you can choose. To clear the reply and post a new top-level post instead, use the **×** beside the
+so you can choose. To answer as someone else, select **Change persona**: the reply and what you typed are kept. To clear the reply and post a new top-level post instead, use the **×** beside the
 "Replying to" line.
 
 ### If something goes wrong
@@ -546,11 +548,12 @@ social-media rows.
 
 1. In the run sheet, select **Import from Excel**.
 2. Select **Choose file** and pick the `.xlsx` (or `.csv`) file in **MSEL file (.xlsx or .csv)**.
-3. Select **Preview**. Nothing is written yet. The report lists what would be created, updated, unchanged,
-   skipped and failed, failed rows first.
-4. Check the failed rows (for example, an unknown persona) and the skipped rows (phone calls, emails and other
+3. Optional: under **Assign new rows to**, choose who gets the new items that name no controller Pulse knows.
+4. Select **Preview**. Nothing is written yet. The report lists what would be created, updated, unchanged,
+   skipped and failed, failed rows first, and who each item is assigned to.
+5. Check the failed rows (for example, an unknown persona) and the skipped rows (phone calls, emails and other
    non-social injects are skipped on purpose).
-5. Select **Import *N* items**, then **Done**. The new items appear on the run sheet within a few seconds.
+6. Select **Import *N* items**, then **Done**. The run sheet switches to **All** so you can see every new item.
 
 How Pulse reads the MSEL:
 
@@ -562,7 +565,7 @@ How Pulse reads the MSEL:
 | **Description** | The post text (280 characters maximum) |
 | **Title**, **Notes** | The item title and staff notes |
 | **Scenario Day / Scenario Time** | **T+N**, counted from the earliest row (your StartEx row) |
-| **Responsible Controller** | The assignee, if it matches a staff name; otherwise the item arrives unassigned |
+| **Responsible Controller** | The assignee, if it matches a staff name; otherwise whoever you chose under **Assign new rows to** |
 | **Reserve** | "Yes" puts the item in [Reserve](#to-keep-back-pocket-injects-in-reserve), with no planned time |
 
 Pulse also reads optional extra columns for media, alt text and starting engagement; your planner can add them (see
@@ -1152,11 +1155,15 @@ can sort and filter straight away (for example, players' posts only).
 3. Select **Print / Save as PDF** and choose **Save as PDF** in your browser's print dialog.
 4. Select **Back to console** when you are done.
 
+The report covers the exercise from its start to its end. Posts made before the start (opening posts, persona
+history) are set-up: they are left out, and the report says how many there were. They are still in the post export.
+
 The report is marked **EXERCISE** at the top and contains:
 
 - **At a glance**: participants, posts, replies, injects delivered, median time to first response, posts edited and
   posts taken down;
-- **Activity over time**: posts per interval by source (participant, scripted inject, engine, background noise),
+- **Activity over time**: posts per interval by source (participant, controller as persona, scripted inject, engine,
+  background noise),
   with inject markers;
 - **Inject response times**: for each fired inject, the first participant post that replied to it or mentioned
   its author within 30 scenario minutes (the rule is printed under the table);

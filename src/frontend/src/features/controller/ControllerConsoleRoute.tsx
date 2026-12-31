@@ -238,7 +238,7 @@ function ControllerConsoleContent() {
   const { activePersona } = useActivePersona()
   // The command palette's open state IS the "Personas" tool's active state (see
   // `ControllerConsole`); the reply target needs it to know a pick is still pending.
-  const { isActive } = useToolstrip()
+  const { isActive, toggleTool } = useToolstrip()
   const paletteOpen = isActive(PERSONAS_TOOL_ID)
 
   // C5: which live-world rows are taken down. A new predicate identity per removal (and
@@ -253,6 +253,11 @@ function ControllerConsoleContent() {
     activePersonaId: activePersona?.id ?? null,
     paletteOpen,
   })
+
+  // "Change persona" in the reply banner: the same picker as ⌘K (#1111).
+  const changePersona = useCallback(() => {
+    if (!paletteOpen) toggleTool(PERSONAS_TOOL_ID)
+  }, [paletteOpen, toggleTool])
 
   // The ⌘K palette's PERSONAS section renders persona-operation/02's picker.
   // The picker sets the active persona itself (via useActivePersona); `onSelect`
@@ -296,6 +301,7 @@ function ControllerConsoleContent() {
               // A draft remounted after the dock closed comes back WITH its reply: the route
               // dropped the target on close, so the composer asks for it back.
               onRestoreReply={requestReply}
+              onChangePersona={changePersona}
             />
           ),
         }
@@ -307,6 +313,7 @@ function ControllerConsoleContent() {
       replyTo,
       clearReply,
       requestReply,
+      changePersona,
     ],
   )
 

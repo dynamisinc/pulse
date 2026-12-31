@@ -111,7 +111,8 @@ public sealed class ExerciseReportScopeEndpointTests
         summary.GetProperty("busiestWindow").GetProperty("start").GetString().Should().Be("2033-09-04 08:30");
         summary.GetProperty("busiestWindow").GetProperty("posts").GetInt32().Should().Be(1);
         var bySource = summary.GetProperty("bySource");
-        bySource.GetProperty("participant").GetInt32().Should().Be(3);
+        bySource.GetProperty("participant").GetInt32().Should().Be(2);
+        bySource.GetProperty("controller").GetInt32().Should().Be(1);
         bySource.GetProperty("scripted").GetInt32().Should().Be(1);
         bySource.GetProperty("engine").GetInt32().Should().Be(1);
         bySource.GetProperty("noise").GetInt32().Should().Be(1, "noise in the window still counts (DF-41)");
@@ -121,7 +122,7 @@ public sealed class ExerciseReportScopeEndpointTests
         var bins = activity.GetProperty("bins").EnumerateArray().ToArray();
         bins.Should().HaveCount(10, "08:30 .. 09:15");
         bins[0].GetProperty("start").GetString().Should().Be("2033-09-04 08:30");
-        bins.Sum(b => b.GetProperty("participant").GetInt32() + b.GetProperty("scripted").GetInt32()
+        bins.Sum(b => b.GetProperty("participant").GetInt32() + b.GetProperty("controller").GetInt32() + b.GetProperty("scripted").GetInt32()
             + b.GetProperty("engine").GetInt32() + b.GetProperty("noise").GetInt32()).Should().Be(6);
         var marker = activity.GetProperty("injectMarkers").EnumerateArray().Should().ContainSingle().Subject;
         marker.GetProperty("title").GetString().Should().Be("Bridge closure");

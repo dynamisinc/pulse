@@ -791,7 +791,7 @@ list, ask an org admin to invite them first (see [Inviting a new person](#inviti
 |---|---|
 | **Planner** | **Exercise Settings**, including this **Staff** section, staging, and the roster. Also a content-only **Controller Console**, for editing the run sheet and personas. |
 | **Controller** | The **Controller Console**: start and end the exercise, fire injects, post as personas, pause and freeze. |
-| **Evaluator** | A read-only **Controller Console**, which is where evaluators land when they sign in, and the **Exercise Report**. They can also add notes on the live timeline in the **Evaluator Dashboard**, visible to evaluators only. |
+| **Evaluator** | The live timeline in the **Evaluator Dashboard**, which is where evaluators land when they sign in. They can add notes there, visible to evaluators only. They can also open a read-only **Controller Console** and the **Exercise Report**. |
 
 ### Staff
 

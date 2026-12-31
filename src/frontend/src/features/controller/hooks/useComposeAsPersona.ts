@@ -112,7 +112,7 @@
  * off-screen failure. While this composer stays on screen the record FOLLOWS the route's target
  * (the controller choosing "Reply as" on another post is a deliberate retarget), except while a
  * "did it go out?" question is open, which is pinned to the request it is about. The route drops
- * its reply target when the dock closes or the persona changes, so on a fresh mount the hook
+ * its reply target when the dock closes (it keeps it when the persona changes, #1111), so on a fresh mount the hook
  * compares the two:
  *   - route target absent -> it asks the route to put the draft's reply back
  *     (`onRestoreReply`; the "Replying to @x" banner shows again);
@@ -666,7 +666,7 @@ export function useComposeAsPersona(
       setDraftContext(contextByKey.get(key))
     }
     // The draft comes back with the reply it was written for. The route dropped its target
-    // when the dock closed / the persona changed, so ask it to put that target back (a
+    // when the dock closed, so ask it to put that target back (a
     // PASSIVE effect on purpose: the route's own bookkeeping of the active persona is only
     // current by now). If it cannot, `replyMismatch` blocks the send instead.
     const context = contextByKey.get(key)
@@ -985,9 +985,8 @@ export function useComposeAsPersona(
       settleRequest(request, { kind: 'success', post })
       // Drop the route's reply target only if (a) THIS composer is still the one on screen
       // and (b) the target is STILL the one this post answered. An unmounted instance's late
-      // success must not wipe a target the route holds NOW: the route already dropped the
-      // one this post answered when the dock closed or the persona changed, so whatever it
-      // holds was set later (Gate-2 A M-1).
+      // success must not wipe a target the route holds NOW: it was set later, or kept for
+      // the persona the controller changed to (Gate-2 A M-1, #1111).
       if (
         stillOnScreen()
         && sentReplyTo !== undefined

@@ -7,7 +7,7 @@
  * ("03: MSEL import"). Do not add, rename or re-type a field here without the
  * orchestrator amending that section: the live service parses the wire against it.
  *
- *   POST /api/injects/import?dryRun=true|false   (multipart field `file`)
+ *   POST /api/injects/import?dryRun=true|false[&assignTo=<staff id>]   (multipart field `file`)
  *     200 InjectImportResultDto   (the same report for a dry run and a real import)
  *     400 ProblemDetails `detail` (a refused upload; nothing written; also a missing dryRun)
  *     409 ProblemDetails `detail` (the run sheet kept changing under the import)
@@ -25,6 +25,8 @@ export interface InjectImportRowDto {
   title?: string
   personaHandle?: string
   plannedMinute?: number
+  /** Display name of who the item is (or would be) assigned to; absent = nobody (#1112). */
+  assignee?: string
   status: InjectImportRowStatus
   /** Reason for skipped / failed; warnings or what changed for the rest. */
   message?: string
@@ -62,12 +64,14 @@ const optionalString = (value: unknown): boolean =>
 
 function parseRow(value: unknown): InjectImportRowDto | undefined {
   if (!isRecord(value)) return undefined
-  const { rowNumber, injectNumber, title, personaHandle, plannedMinute, status, message } = value
+  const {
+    rowNumber, injectNumber, title, personaHandle, plannedMinute, assignee, status, message,
+  } = value
   if (!isCount(rowNumber)) return undefined
   if (typeof status !== 'string' || !IMPORT_ROW_STATUSES.includes(status as InjectImportRowStatus)) {
     return undefined
   }
-  if (![injectNumber, title, personaHandle, message].every(optionalString)) return undefined
+  if (![injectNumber, title, personaHandle, assignee, message].every(optionalString)) return undefined
   if (plannedMinute !== undefined && plannedMinute !== null && typeof plannedMinute !== 'number') return undefined
 
   const row: InjectImportRowDto = { rowNumber, status: status as InjectImportRowStatus }
@@ -75,6 +79,7 @@ function parseRow(value: unknown): InjectImportRowDto | undefined {
   if (typeof title === 'string') row.title = title
   if (typeof personaHandle === 'string') row.personaHandle = personaHandle
   if (typeof plannedMinute === 'number') row.plannedMinute = plannedMinute
+  if (typeof assignee === 'string') row.assignee = assignee
   if (typeof message === 'string') row.message = message
   return row
 }

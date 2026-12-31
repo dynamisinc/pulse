@@ -49,6 +49,10 @@ public sealed class InjectImportService
     /// <param name="fileName">The uploaded file name (used only to refuse a false workbook claim).</param>
     /// <param name="contentType">The part's content type (likewise).</param>
     /// <param name="dryRun">Whether to report only.</param>
+    /// <param name="assignNewTo">
+    /// Who new items go to when the file names no controller of the exercise (#1112), or <c>null</c> to leave them
+    /// unassigned. Anyone who is not staff of the resolved exercise is refused.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The report, a readable 400 reason, a 409 after repeated lost races, or the fail-closed result.</returns>
     public async Task<InjectResult<InjectImportResultDto>> ImportAsync(
@@ -56,6 +60,7 @@ public sealed class InjectImportService
         string? fileName,
         string? contentType,
         bool dryRun,
+        Guid? assignNewTo = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -72,7 +77,7 @@ public sealed class InjectImportService
             return InjectResult.Invalid<InjectImportResultDto>(read.Error!);
         }
 
-        return await ImportTableAsync(table, scope.Value, dryRun, sent: null, cancellationToken);
+        return await ImportTableAsync(table, scope.Value, dryRun, sent: null, assignNewTo, cancellationToken);
     }
 
     /// <summary>
@@ -95,7 +100,7 @@ public sealed class InjectImportService
         var scope = _exerciseContext.CurrentExerciseId;
         return scope is null || scope.Value == Guid.Empty
             ? InjectResult.ScopeUnresolved<InjectImportResultDto>()
-            : await ImportTableAsync(table, scope.Value, dryRun: false, sent, cancellationToken);
+            : await ImportTableAsync(table, scope.Value, dryRun: false, sent, assignNewTo: null, cancellationToken);
     }
 
     private async Task<InjectResult<InjectImportResultDto>> ImportTableAsync(
@@ -103,6 +108,7 @@ public sealed class InjectImportService
         Guid exerciseId,
         bool dryRun,
         IReadOnlyDictionary<int, SentRowValues>? sent,
+        Guid? assignNewTo,
         CancellationToken cancellationToken)
     {
         var assignees = await _queue.GetAssigneesAsync(cancellationToken);
@@ -111,12 +117,16 @@ public sealed class InjectImportService
             return InjectResult.ScopeUnresolved<InjectImportResultDto>();
         }
 
+        var names = roster.Assignees.ToDictionary(assignee => Guid.Parse(assignee.Id), assignee => assignee.DisplayName);
+        if (assignNewTo is { } chosen && !names.ContainsKey(chosen))
+        {
+            return InjectResult.Invalid<InjectImportResultDto>(UnknownAssigneeMessage);
+        }
+
         var facts = new MselImportFacts(
             await ReadPersonasAsync(exerciseId, cancellationToken),
             await ReadLibraryAsync(exerciseId, cancellationToken),
-            roster.Assignees
-                .Select(assignee => new ImportAssignee(Guid.Parse(assignee.Id), assignee.DisplayName))
-                .ToList());
+            names.Select(name => new ImportAssignee(name.Key, name.Value)).ToList());
 
         var plan = MselImportPlanner.Plan(table, facts);
         if (plan.Error is not null)
@@ -131,8 +141,12 @@ public sealed class InjectImportService
                 plan.SocialRows);
         }
 
-        return await _queue.ImportAsync(plan, dryRun, cancellationToken);
+        return await _queue.ImportAsync(plan, dryRun, new ImportAssignment(assignNewTo, names), cancellationToken);
     }
+
+    /// <summary>The 400 when the chosen assignee is not staff of the exercise.</summary>
+    public const string UnknownAssigneeMessage =
+        "The person chosen for the imported rows is not on this exercise's staff. Choose someone else.";
 
     /// <summary>Reads an upload into a table by its content (see the remarks), or says why it cannot be read.</summary>
     /// <param name="content">The file bytes.</param>

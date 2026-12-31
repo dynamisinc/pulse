@@ -259,10 +259,10 @@ describe('the surface mirrors the server gate: planner yes, controller/evaluator
     expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/exercises')
 
     // The one button goes to the evaluator's OWN default page.
-    await user.click(screen.getByRole('button', { name: 'Go to Controller Console' }))
-    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go to Evaluator Dashboard' }))
+    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/console')
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/evaluate')
     })
     expect(screen.queryByTestId('staff-not-allowed-page')).not.toBeInTheDocument()
   })
@@ -271,9 +271,9 @@ describe('the surface mirrors the server gate: planner yes, controller/evaluator
     primeSession('evaluator')
     renderAt('/staff/nope')
 
-    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/console')
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/evaluate')
     })
     expect(screen.queryByTestId('staff-not-allowed-page')).not.toBeInTheDocument()
   })

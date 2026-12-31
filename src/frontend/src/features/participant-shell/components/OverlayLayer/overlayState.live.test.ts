@@ -35,7 +35,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HubConnectionState } from '@/core/realtime/connection'
 import type { RealtimeConnection, RealtimeEventHandler } from '@/core/realtime/connection'
-import { liveOverlayStateStore } from './overlayState'
+import {
+  CLOCK_FOLLOW_UP_MS,
+  liveOverlayStateStore,
+  OVERLAY_RESYNC_INTERVAL_MS,
+} from './overlayState'
 import type { OverlayState } from './types'
 
 const getMock = vi.fn()
@@ -53,13 +57,14 @@ class FakeConnection implements RealtimeConnection {
   startImpl: () => Promise<void> = () => Promise.resolve()
 
   private readonly pushHandlers = new Set<RealtimeEventHandler>()
+  private readonly clockHandlers = new Set<RealtimeEventHandler>()
   private readonly stateListeners = new Set<(state: HubConnectionState) => void>()
 
   subscribe(eventName: string, handler: RealtimeEventHandler): () => void {
     this.subscribedEvents.push(eventName)
-    if (eventName !== 'OverlayStateChanged') return () => {}
-    this.pushHandlers.add(handler)
-    return () => this.pushHandlers.delete(handler)
+    const handlers = eventName === 'OverlayStateChanged' ? this.pushHandlers : this.clockHandlers
+    handlers.add(handler)
+    return () => handlers.delete(handler)
   }
 
   onStateChange(listener: (state: HubConnectionState) => void): () => void {
@@ -84,6 +89,12 @@ class FakeConnection implements RealtimeConnection {
 
   push(payload: unknown): void {
     for (const handler of this.pushHandlers) handler(payload)
+  }
+
+  pushClock(frozen: boolean): void {
+    const at = '2026-12-31T15:00:00Z'
+    const payload = { started: true, frozen, scenarioTime: at, serverTime: at }
+    for (const handler of this.clockHandlers) handler(payload)
   }
 
   setState(state: HubConnectionState): void {
@@ -157,7 +168,7 @@ describe('liveOverlayStateStore — seeding GET (AC4)', () => {
     liveOverlayStateStore.ensureStarted(connection)
     await flush()
 
-    expect(connection.subscribedEvents).toEqual(['OverlayStateChanged'])
+    expect(connection.subscribedEvents).toEqual(['OverlayStateChanged', 'ScenarioClockChanged'])
     expect(connection.startCallCount).toBe(1)
     // TWO seed GETs, which is what production really does: ensureStarted issues one
     // directly and connection.start()'s Connected transition fires the resync
@@ -516,5 +527,81 @@ describe('liveOverlayStateStore — a tab becoming visible re-GETs (#390)', () =
     await flush()
 
     expect(getMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('liveOverlayStateStore — a freeze reaches the page within 3 seconds (#351)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    liveOverlayStateStore.resetForTests()
+    vi.useRealTimers()
+  })
+
+  async function startRunning(): Promise<void> {
+    liveOverlayStateStore.ensureStarted(connection)
+    await flush()
+    getMock.mockClear()
+  }
+
+  it('re-reads when the clock froze and the holding page did not follow', async () => {
+    await startRunning()
+    resolveGet(wireState({ state: 'pause' }))
+
+    connection.pushClock(true)
+    await vi.advanceTimersByTimeAsync(CLOCK_FOLLOW_UP_MS[0] ?? 0)
+
+    expect(liveOverlayStateStore.getSnapshot().state).toBe('pause')
+    // Once it agrees, the later check asks for nothing.
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(getMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('tries again inside 3 seconds when the server was not ready the first time', async () => {
+    await startRunning()
+
+    connection.pushClock(true)
+    await vi.advanceTimersByTimeAsync(CLOCK_FOLLOW_UP_MS[0] ?? 0)
+    expect(liveOverlayStateStore.getSnapshot().state).toBe('none')
+    resolveGet(wireState({ state: 'pause' }))
+    await vi.advanceTimersByTimeAsync(3_000 - (CLOCK_FOLLOW_UP_MS[0] ?? 0))
+
+    expect(liveOverlayStateStore.getSnapshot().state).toBe('pause')
+  })
+
+  it('clears the holding page the same way when the clock runs again', async () => {
+    resolveGet(wireState({ state: 'pause' }))
+    await startRunning()
+    resolveGet(wireState({ state: 'none' }))
+
+    connection.pushClock(false)
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(liveOverlayStateStore.getSnapshot().state).toBe('none')
+  })
+
+  it('asks for nothing when the overlay push arrived as usual', async () => {
+    await startRunning()
+
+    connection.pushClock(true)
+    connection.push(wireState({ state: 'pause', sequence: 2 }))
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(getMock).not.toHaveBeenCalled()
+  })
+
+  it('re-reads now and then, for a tab that heard neither push, and stops with the session', async () => {
+    await startRunning()
+    resolveGet(wireState({ state: 'pause' }))
+
+    await vi.advanceTimersByTimeAsync(OVERLAY_RESYNC_INTERVAL_MS)
+    expect(liveOverlayStateStore.getSnapshot().state).toBe('pause')
+
+    liveOverlayStateStore.resetForTests()
+    getMock.mockClear()
+    await vi.advanceTimersByTimeAsync(OVERLAY_RESYNC_INTERVAL_MS * 2)
+    expect(getMock).not.toHaveBeenCalled()
   })
 })

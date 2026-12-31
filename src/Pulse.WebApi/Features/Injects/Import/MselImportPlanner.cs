@@ -350,7 +350,8 @@ public static class MselImportPlanner
         }
 
         // Assignee by display name; unknown is a warning, never a failure. Only a MATCHED name says who the item is for:
-        // a blank or unmatched cell leaves a new item unassigned and an existing item with whoever it has (Gate-1 M-2),
+        // a blank or unmatched cell leaves a new item to the importer's choice (#1112) or unassigned, and an existing item
+        // with whoever it has (Gate-1 M-2),
         // so re-importing the same Cadence file never wipes an assignment made in the console.
         Guid? assigneeId = null;
         var keepExistingAssignee = true;
@@ -367,8 +368,8 @@ public static class MselImportPlanner
             else
             {
                 warnings.Add(matches.Count == 0
-                    ? $"Responsible Controller '{controller}' is not a staff member of this exercise; left unassigned."
-                    : $"Responsible Controller '{controller}' matches more than one staff member; left unassigned.");
+                    ? $"Responsible Controller '{controller}' is not a staff member of this exercise."
+                    : $"Responsible Controller '{controller}' matches more than one staff member.");
             }
         }
 
@@ -949,8 +950,9 @@ public sealed class PlannedImportRow
     /// <summary>The report row for this plan with <paramref name="status"/> and the given extra message.</summary>
     /// <param name="status">The status.</param>
     /// <param name="message">A message to put before the warnings, or <c>null</c>.</param>
+    /// <param name="assignee">The display name of who the item is assigned to, or <c>null</c>.</param>
     /// <returns>The report row.</returns>
-    public InjectImportRowDto ToReport(string status, string? message)
+    public InjectImportRowDto ToReport(string status, string? message, string? assignee = null)
     {
         // The reason reads exactly as written ("duplicate of row 3", "already fired; not changed"); only when warnings
         // follow it is it closed with a period so the joined message reads as sentences.
@@ -968,6 +970,7 @@ public sealed class PlannedImportRow
             Title = Title,
             PersonaHandle = PersonaHandle,
             PlannedMinute = PlannedMinute,
+            Assignee = assignee,
             Status = status,
             Message = parts.Count == 0 ? null : string.Join(" ", parts),
         };

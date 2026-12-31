@@ -38,6 +38,9 @@ using Pulse.WebApi.Features.Identity.RoleMatrix;
 /// </remarks>
 public static class InjectImportEndpoints
 {
+    /// <summary>The optional query parameter naming who new rows go to when the file names nobody (#1112).</summary>
+    public const string AssignToParameter = "assignTo";
+
     /// <summary>The import route.</summary>
     public const string ImportRoute = "/api/injects/import";
 
@@ -99,6 +102,18 @@ public static class InjectImportEndpoints
             return Problem(StatusCodes.Status400BadRequest, DryRunMessage);
         }
 
+        // Who new rows go to when the file names nobody (#1112): absent or empty is "leave unassigned"; else one id.
+        Guid? assignNewTo = null;
+        if (request.Query.TryGetValue(AssignToParameter, out var assignValues) && !string.IsNullOrWhiteSpace(assignValues.ToString()))
+        {
+            if (!Guid.TryParse(assignValues.ToString(), out var chosen))
+            {
+                return Problem(StatusCodes.Status400BadRequest, InjectImportService.UnknownAssigneeMessage);
+            }
+
+            assignNewTo = chosen;
+        }
+
         if (!request.HasFormContentType)
         {
             return Problem(StatusCodes.Status400BadRequest, NoFileMessage);
@@ -138,7 +153,7 @@ public static class InjectImportEndpoints
             content = buffer.ToArray();
         }
 
-        var result = await service.ImportAsync(content, file.FileName, file.ContentType, isDryRun, cancellationToken);
+        var result = await service.ImportAsync(content, file.FileName, file.ContentType, isDryRun, assignNewTo, cancellationToken);
         return result.Outcome switch
         {
             InjectOutcome.Ok when result.Value is { } report => Results.Json(report),

@@ -42,7 +42,8 @@ The control is self-contained; it needs the console's providers (`ExerciseContex
   can refuse a stage with `409 { error: 'readiness-blocking', message, blocking[] }`; `lifecycleService` parses it
   (fail closed) into a `LifecycleError` with `kind: 'readiness-blocking'` and `blocking` items, and the hook exposes
   them as `transitionBlocking`. Any other 409 keeps its plain-string handling.
-- Start runs at once. End opens a **type-to-confirm** dialog: the confirm button stays disabled until the
+- Start opens a one-step confirm (`StartExerciseDialog`, #1120): it names the exercise, says what starts, and says
+  when the scheduled start is still well ahead; focus lands on Cancel. End opens a **type-to-confirm** dialog: the confirm button stays disabled until the
   field reads `END` (exact, after trimming). The dialog is a modal MUI `Dialog` (`aria-modal`), so the
   console's Ctrl/Cmd+K is inert while it is open.
 - On success the response replaces the cached lifecycle (the buttons change at once) and the exercise

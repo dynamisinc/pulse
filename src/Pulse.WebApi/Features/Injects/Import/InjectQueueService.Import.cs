@@ -62,14 +62,17 @@ public sealed partial class InjectQueueService
     /// </summary>
     /// <param name="plan">The planned rows (skipped/failed rows pass straight through to the report).</param>
     /// <param name="dryRun">Whether to report only.</param>
+    /// <param name="assignment">Who new items without a matched controller go to, and the names to report.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The report, a 409 after repeated lost races, or the fail-closed result.</returns>
     public async Task<InjectResult<InjectImportResultDto>> ImportAsync(
         MselImportPlan plan,
         bool dryRun,
+        ImportAssignment assignment,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(assignment);
 
         var caller = await ResolveCallerAsync(cancellationToken);
         if (caller is null)
@@ -81,7 +84,7 @@ public sealed partial class InjectQueueService
         {
             try
             {
-                return InjectResult.Ok(await ImportOnceAsync(plan, dryRun, caller, cancellationToken));
+                return InjectResult.Ok(await ImportOnceAsync(plan, dryRun, assignment, caller, cancellationToken));
             }
             catch (Exception ex) when (ex is DbUpdateConcurrencyException
                 || IsUniqueViolation(ex)
@@ -109,6 +112,7 @@ public sealed partial class InjectQueueService
     private async Task<InjectImportResultDto> ImportOnceAsync(
         MselImportPlan plan,
         bool dryRun,
+        ImportAssignment assignment,
         Caller caller,
         CancellationToken cancellationToken)
     {
@@ -143,7 +147,8 @@ public sealed partial class InjectQueueService
 
             if (!byRef.TryGetValue(candidate.ExternalRef, out var item))
             {
-                var request = ImportRequests.ForCreate(candidate);
+                var request = ImportRequests.ForCreate(
+                    candidate with { AssigneeId = candidate.AssigneeId ?? assignment.NewItemsTo });
                 var parse = InjectItemValidator.Parse(request);
                 var error = parse.Error ?? InjectItemValidator.CheckReferences(parse.Draft!, baseFacts);
                 if (error is not null)
@@ -173,11 +178,12 @@ public sealed partial class InjectQueueService
                     createdItems.Add(newItem); // its Order is set by the placement below
                 }
 
-                reports.Add(row.ToReport(InjectImportRowStatuses.Created, null));
+                reports.Add(row.ToReport(
+                    InjectImportRowStatuses.Created, null, assignment.NameOf(parse.Draft!.AssigneeId)));
                 continue;
             }
 
-            reports.Add(PlanUpdate(row, candidate, item, baseFacts, dryRun, caller, time));
+            reports.Add(PlanUpdate(row, candidate, item, baseFacts, dryRun, assignment, caller, time));
         }
 
         var result = InjectImportResultDto.From(dryRun, plan.SocialRows, reports);
@@ -249,6 +255,7 @@ public sealed partial class InjectQueueService
         InjectItem item,
         InjectReferenceFacts baseFacts,
         bool dryRun,
+        ImportAssignment assignment,
         Caller caller,
         InjectEventTime time)
     {
@@ -262,7 +269,7 @@ public sealed partial class InjectQueueService
         var changes = ImportRequests.Differences(item, draft);
         if (changes.Count == 0)
         {
-            return row.ToReport(InjectImportRowStatuses.Unchanged, null);
+            return row.ToReport(InjectImportRowStatuses.Unchanged, null, assignment.NameOf(item.AssigneeId));
         }
 
         if (InjectTransitions.WhyNotEditable(item) is { } notEditable)
@@ -273,7 +280,7 @@ public sealed partial class InjectQueueService
                 InjectStatuses.Skipped => ImportSkippedMessage,
                 _ => notEditable,
             };
-            return row.ToReport(InjectImportRowStatuses.Unchanged, reason);
+            return row.ToReport(InjectImportRowStatuses.Unchanged, reason, assignment.NameOf(item.AssigneeId));
         }
 
         var children = InjectTransitions.LiveChildren(item);
@@ -303,7 +310,8 @@ public sealed partial class InjectQueueService
             }
         }
 
-        return row.ToReport(InjectImportRowStatuses.Updated, "changed: " + string.Join(", ", changes));
+        return row.ToReport(
+            InjectImportRowStatuses.Updated, "changed: " + string.Join(", ", changes), assignment.NameOf(draft.AssigneeId));
     }
 
     /// <summary>

@@ -17,7 +17,7 @@
  *  - the trailing refresh is cancelled if the directory catches up first;
  *  - nothing is hammered while the directory is loading or has failed.
  *
- * `usePersonas`/`invalidatePersonas` are replaced with deterministic fakes (a
+ * `useStaffPersonas`/`invalidatePersonas` are replaced with deterministic fakes (a
  * fixed cast, a call recorder); `resolveFeed` is mocked; the transport is the fake
  * source. `performance.now()` (the throttle's clock) is faked with the timers.
  */
@@ -26,7 +26,7 @@ import { ThemeProvider } from '@mui/material/styles'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { resolveFeed } from '@/features/social/services/feedService'
-import { invalidatePersonas, usePersonas } from '@/features/personas/personaService'
+import { invalidatePersonas, useStaffPersonas } from '@/features/personas/personaService'
 import { SEEDED_PERSONAS } from '@/features/personas/personaService'
 import { ARRIVAL_BATCH_MS } from './useLiveWorldFeed'
 import { LiveWorldColumn, UNKNOWN_AUTHOR_REFRESH_MS } from './LiveWorldColumn'
@@ -39,7 +39,7 @@ vi.mock('@/features/social/services/feedService', async importOriginal => {
 
 vi.mock('@/features/personas/personaService', async importOriginal => {
   const actual = await importOriginal<typeof import('@/features/personas/personaService')>()
-  return { ...actual, usePersonas: vi.fn(), invalidatePersonas: vi.fn() }
+  return { ...actual, useStaffPersonas: vi.fn(), invalidatePersonas: vi.fn() }
 })
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
@@ -55,7 +55,7 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 })
 
 const mockedResolveFeed = vi.mocked(resolveFeed)
-const mockedUsePersonas = vi.mocked(usePersonas)
+const mockedUseStaffPersonas = vi.mocked(useStaffPersonas)
 const mockedInvalidate = vi.mocked(invalidatePersonas)
 
 /** The fixed cast the fake directory knows. */
@@ -64,7 +64,7 @@ let source: FakeSource
 let refreshTimes: number[]
 
 function directory(personas = KNOWN) {
-  mockedUsePersonas.mockReturnValue({ personas, loading: false, error: undefined })
+  mockedUseStaffPersonas.mockReturnValue({ personas, loading: false, error: undefined })
 }
 
 beforeEach(() => {
@@ -196,14 +196,14 @@ describe('unknown author: listed, and the directory refresh is throttled', () =>
   })
 
   it('never refreshes while the directory is loading', async () => {
-    mockedUsePersonas.mockReturnValue({ personas: [], loading: true, error: undefined })
+    mockedUseStaffPersonas.mockReturnValue({ personas: [], loading: true, error: undefined })
     await mountWith([post('p1', { authorPersonaId: 'persona-ghost-1' })])
     await settle(UNKNOWN_AUTHOR_REFRESH_MS * 3)
     expect(mockedInvalidate).not.toHaveBeenCalled()
   })
 
   it('never refreshes behind the persona-directory error (its own Retry owns that)', async () => {
-    mockedUsePersonas.mockReturnValue({
+    mockedUseStaffPersonas.mockReturnValue({
       personas: [],
       loading: false,
       error: new Error('personas down'),

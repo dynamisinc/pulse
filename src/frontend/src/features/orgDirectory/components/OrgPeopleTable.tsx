@@ -152,7 +152,10 @@ export function OrgPeopleTable({
                     {p.lockedOutUntil !== null && (
                       <Badge icon={faLock} text="Locked out" testId="badge-locked-out" />
                     )}
-                    {!isAdmin && !p.disabled && p.lockedOutUntil === null && (
+                    {p.invited === true && !p.disabled && (
+                      <Badge icon={faEnvelope} text="Invited" testId="badge-invited" />
+                    )}
+                    {!isAdmin && !p.disabled && p.invited !== true && p.lockedOutUntil === null && (
                       <span style={{ fontSize: 12 }}>Active</span>
                     )}
                   </Stack>

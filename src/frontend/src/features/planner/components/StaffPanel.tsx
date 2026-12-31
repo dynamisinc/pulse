@@ -37,6 +37,7 @@ import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleNotch,
+  faEnvelope,
   faStar,
   faTriangleExclamation,
   faUserPlus,
@@ -329,6 +330,17 @@ export function StaffPanel() {
                           >
                             <FontAwesomeIcon icon={faStar} aria-hidden />
                             Lead
+                          </Box>
+                        ) : null}
+                        {row.invited === true ? (
+                          <Box
+                            component="span"
+                            data-testid="staff-invited-marker"
+                            title="Has not set a password yet, so cannot sign in"
+                            sx={{ ml: 1, display: 'inline-flex', gap: 0.5, alignItems: 'center' }}
+                          >
+                            <FontAwesomeIcon icon={faEnvelope} aria-hidden />
+                            Invited
                           </Box>
                         ) : null}
                       </Box>

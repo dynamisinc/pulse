@@ -370,7 +370,7 @@ public sealed class StaffAssignmentHttpTests
             staff.Select(e => e.GetProperty("role").GetString()).Should().Equal(
                 ["planner", "planner", "controller", "controller", "evaluator"], "planners first, then controllers, then evaluators");
             staff[0].EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                ["id", "personId", "displayName", "email", "role", "isLead"]);
+                ["id", "personId", "displayName", "email", "role", "isLead", "invited"]);
             staff.Single(e => e.GetProperty("isLead").GetBoolean()).GetProperty("id").GetString()
                 .Should().Be(world.LeadEnrollment.ToString(), "the lead controller is marked");
 

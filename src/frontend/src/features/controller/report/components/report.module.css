@@ -91,6 +91,7 @@
   --img: #c9d3dd;
   --img-ink: #3e4a57;
   --s-pt: #c98a12;
+  --s-ctl: #8a4a86;
   --s-scr: #1d4f7a;
   --s-eng: #2f8a7a;
   --s-noise: #b9c1ca;
@@ -288,6 +289,7 @@
 }
 
 .pt { background: var(--s-pt); }
+.ctl { background: var(--s-ctl); }
 .scr { background: var(--s-scr); }
 .eng { background: var(--s-eng); }
 .noise { background: var(--s-noise); }
@@ -342,6 +344,7 @@
 }
 
 .fillPt { fill: var(--s-pt); }
+.fillCtl { fill: var(--s-ctl); }
 .fillScr { fill: var(--s-scr); }
 .fillEng { fill: var(--s-eng); }
 .fillNoise { fill: var(--s-noise); }

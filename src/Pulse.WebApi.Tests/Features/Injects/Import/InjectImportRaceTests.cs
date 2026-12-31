@@ -33,6 +33,8 @@ using Xunit;
 [Collection(MsSqlCollection.Name)]
 public sealed class InjectImportRaceTests
 {
+    private static readonly ImportAssignment NoChoice = new(null, new Dictionary<Guid, string>());
+
     private readonly MsSqlContainerFixture _fixture;
 
     public InjectImportRaceTests(MsSqlContainerFixture fixture)
@@ -54,7 +56,7 @@ public sealed class InjectImportRaceTests
         var hook = new BeforeImportSave(async () => await CreateAsync(racer, world, "Console P20", 20));
         await using var importer = Build(world, hook);
 
-        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false);
+        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false, NoChoice);
 
         hook.Fired.Should().Be(1, "the competing create landed between the import's reads and its save");
         result.Outcome.Should().Be(InjectOutcome.Ok, result.Message);
@@ -81,7 +83,7 @@ public sealed class InjectImportRaceTests
                 .Outcome.Should().Be(InjectOutcome.Ok));
         await using var importer = Build(world, hook);
 
-        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:20")), dryRun: false);
+        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:20")), dryRun: false, NoChoice);
 
         hook.Fired.Should().Be(1);
         result.Outcome.Should().Be(InjectOutcome.Ok, result.Message);
@@ -107,7 +109,7 @@ public sealed class InjectImportRaceTests
         var hook = new BeforeImportSave(async () => (await racer.Service.FireAsync(p30)).Outcome.Should().Be(InjectOutcome.Ok));
         await using var importer = Build(world, hook);
 
-        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:20")), dryRun: false);
+        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:20")), dryRun: false, NoChoice);
 
         hook.Fired.Should().Be(1);
         result.Outcome.Should().Be(InjectOutcome.Ok, result.Message);
@@ -136,7 +138,7 @@ public sealed class InjectImportRaceTests
         var hook = new BeforeImportSave(async () => (await racer.Service.FireAsync(p30)).Outcome.Should().Be(InjectOutcome.Ok));
         await using var importer = Build(world, hook);
 
-        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false);
+        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false, NoChoice);
 
         hook.Fired.Should().Be(1);
         result.Outcome.Should().Be(InjectOutcome.Ok, result.Message);
@@ -161,7 +163,7 @@ public sealed class InjectImportRaceTests
         var hook = new AfterPlacementRead(async () => await CreateAsync(racer, world, "Console P20", 20));
         await using var importer = Build(world, hook);
 
-        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false);
+        var result = await importer.Service.ImportAsync(Plan(world, ("1", "08:25")), dryRun: false, NoChoice);
 
         hook.Fired.Should().Be(1, "the create landed right after the import read the queue it places into");
         result.Outcome.Should().Be(InjectOutcome.Ok, result.Message);

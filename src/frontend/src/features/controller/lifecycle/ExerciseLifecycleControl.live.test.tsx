@@ -24,7 +24,7 @@ import userEvent from '@testing-library/user-event'
 import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { api } from '@/core/services/api'
-import { pillLabel, renderControl, resetLifecycleMock, scopeResolved } from './lifecycle.testUtils'
+import { confirmStart, pillLabel, renderControl, resetLifecycleMock, scopeResolved } from './lifecycle.testUtils'
 
 vi.mock('@/core/config/mockData', () => ({
   USE_MOCK_DATA: false,
@@ -193,7 +193,7 @@ describe('ExerciseLifecycleControl (live) -- the requests', () => {
     await scopeResolved()
     expect(pillLabel()).toBe('STAGED')
 
-    await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
     await waitFor(() => expect(pillLabel()).toBe('LIVE'))
     expect(postSpy).toHaveBeenCalledTimes(1)
@@ -247,16 +247,16 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     const user = userEvent.setup()
     renderControl({ withHeader: true })
     await scopeResolved()
-    const start = await screen.findByRole('button', { name: /start exercise/i })
+    await screen.findByRole('button', { name: /start exercise/i })
     const readsBefore = lifecycleReads().length
     // Another controller started the exercise AND ended it: our Start is now completed -> live.
     serverState = 'completed'
 
-    await user.click(start)
+    await confirmStart(user)
 
-    const alert = await screen.findByTestId('lifecycle-error')
+    const alert = await screen.findByTestId('start-exercise-error')
     expect(alert).toHaveAttribute('role', 'alert')
-    expect(alert).toHaveTextContent('The exercise state was not changed.')
+    expect(alert).toHaveTextContent('The exercise was not started.')
     expect(alert).toHaveTextContent(
       "'completed' -> 'live' is not an allowed lifecycle transition (allowed from 'completed': archived).",
     )
@@ -272,15 +272,15 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     const user = userEvent.setup()
     renderControl({ withHeader: true })
     await scopeResolved()
-    const start = await screen.findByRole('button', { name: /start exercise/i })
+    await screen.findByRole('button', { name: /start exercise/i })
     // Another controller starts the exercise first: our Start is now a live -> live request (409).
     serverState = 'live'
 
-    await user.click(start)
+    await confirmStart(user)
 
     await waitFor(() => expect(screen.getByTestId('lifecycle-status'))
       .toHaveTextContent('The exercise was already started. The state is now LIVE.'))
-    expect(screen.queryByTestId('lifecycle-error')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('start-exercise-error')).not.toBeInTheDocument()
     await waitFor(() => expect(pillLabel()).toBe('LIVE'))
     expect(await screen.findByRole('button', { name: /end exercise/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /start exercise/i })).not.toBeInTheDocument()
@@ -300,12 +300,14 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     renderControl({ withHeader: true })
     await scopeResolved()
 
-    await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
-    expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent(sentence)
+    expect(await screen.findByTestId('start-exercise-error')).toHaveTextContent(sentence)
     // Nothing changed: the pill and the buttons are as they were.
     expect(pillLabel()).toBe('STAGED')
-    expect(screen.getByRole('button', { name: /start exercise/i })).toBeInTheDocument()
+    await user.click(screen.getByTestId('start-exercise-cancel'))
+    expect(await screen.findByRole('button', { name: /start exercise/i })).toBeInTheDocument()
+    expect(screen.queryByTestId('lifecycle-error')).not.toBeInTheDocument()
   })
 
   it.each([
@@ -322,7 +324,7 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     const readsBefore = lifecycleReads().length
     const scopeBefore = scopeReads().length
 
-    await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
     // It re-read the lifecycle and re-resolved the scope, so the screen tells the truth...
     await waitFor(() => expect(lifecycleReads().length).toBeGreaterThan(readsBefore))
@@ -331,7 +333,7 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     expect(await screen.findByRole('button', { name: /end exercise/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /start exercise/i })).not.toBeInTheDocument()
     // ...and it does NOT also say "the state was not changed" beside a screen that says it was.
-    expect(screen.queryByTestId('lifecycle-error')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('start-exercise-error')).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('lifecycle-status'))
       .toHaveTextContent('The exercise was already started. The state is now LIVE.'))
   })
@@ -418,12 +420,12 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
       postFailure = httpError(status, undefined)
       renderControl({ withHeader: true })
       await scopeResolved()
-      const start = await screen.findByRole('button', { name: /start exercise/i })
+      await screen.findByRole('button', { name: /start exercise/i })
       const readsBefore = lifecycleReads().length
       const scopeBefore = scopeReads().length
 
-      await user.click(start)
-      await screen.findByTestId('lifecycle-error')
+      await confirmStart(user)
+      await screen.findByTestId('start-exercise-error')
       await new Promise(resolve => setTimeout(resolve, 30))
 
       expect(lifecycleReads()).toHaveLength(readsBefore)
@@ -437,14 +439,14 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     postFailure = new AxiosError('Network Error', 'ERR_NETWORK')
     renderControl({ withHeader: true })
     await scopeResolved()
-    const start = await screen.findByRole('button', { name: /start exercise/i })
+    await screen.findByRole('button', { name: /start exercise/i })
     const scopeBefore = scopeReads().length
     // The re-read will fail too.
     getLifecycleFailure = new AxiosError('Network Error', 'ERR_NETWORK')
 
-    await user.click(start)
+    await confirmStart(user)
 
-    expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent('could not be reached')
+    expect(await screen.findByTestId('start-exercise-error')).toHaveTextContent('could not be reached')
     await new Promise(resolve => setTimeout(resolve, 30))
     expect(scopeReads()).toHaveLength(scopeBefore)
     // The console is still standing.
@@ -458,9 +460,9 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     renderControl({ withHeader: true })
     await scopeResolved()
 
-    await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
-    expect(await screen.findByTestId('lifecycle-error')).toHaveTextContent(
+    expect(await screen.findByTestId('start-exercise-error')).toHaveTextContent(
       'The server could not be reached. Check the connection and try again.',
     )
   })
@@ -471,9 +473,9 @@ describe('ExerciseLifecycleControl (live) -- failures are visible text', () => {
     renderControl({ withHeader: true })
     await scopeResolved()
 
-    await user.click(await screen.findByRole('button', { name: /start exercise/i }))
+    await confirmStart(user)
 
-    const alert = await screen.findByTestId('lifecycle-error')
+    const alert = await screen.findByTestId('start-exercise-error')
     expect(alert).toHaveTextContent('The exercise is not in a state that allows that change.')
     expect(alert.textContent).not.toMatch(/<html|stack trace/i)
   })
@@ -555,16 +557,16 @@ describe('ExerciseLifecycleControl (live) -- the server\'s exercise must be the 
       const user = userEvent.setup()
       renderControl({ withHeader: true })
       await scopeResolved()
-      const start = await screen.findByRole('button', { name: /start exercise/i })
+      await screen.findByRole('button', { name: /start exercise/i })
       // The other tab switched the session to another exercise AFTER this tab drew its buttons.
       serverExerciseId = 'ex-other-9999'
       const scopeBefore = scopeReads().length
 
-      await user.click(start)
+      await confirmStart(user)
 
       expect(postSpy).toHaveBeenCalledTimes(1) // the request did go out: it was applied, elsewhere
       // The words are truthful: applied to the session's exercise, not confirmed for this one.
-      const alert = await screen.findByTestId('lifecycle-error')
+      const alert = await screen.findByTestId('start-exercise-error')
       expect(alert).toHaveAttribute('role', 'alert')
       expect(alert).toHaveTextContent('different exercise than the one this console shows')
       expect(alert).toHaveTextContent(NOT_CONFIRMED)
@@ -581,16 +583,16 @@ describe('ExerciseLifecycleControl (live) -- the server\'s exercise must be the 
       const user = userEvent.setup()
       renderControl({ withHeader: true })
       await scopeResolved()
-      const start = await screen.findByRole('button', { name: /start exercise/i })
+      await screen.findByRole('button', { name: /start exercise/i })
       serverExerciseId = 'ex-other-9999'
       let releaseScope: () => void = () => undefined
       scopeGate = new Promise<void>(resolve => { releaseScope = resolve })
 
-      await user.click(start)
+      await confirmStart(user)
 
       // The refresh has not landed, yet nothing is offered for the exercise on screen: the answer
       // is held in the cache and the control is in its existing "different exercise" state.
-      await screen.findByTestId('lifecycle-error')
+      await screen.findByTestId('start-exercise-error')
       expect(screen.queryByRole('button', { name: /start exercise|end exercise/i })).not.toBeInTheDocument()
       expect(screen.getByTestId('lifecycle-load-error'))
         .toHaveTextContent('different exercise than this console shows')
@@ -637,15 +639,15 @@ describe('ExerciseLifecycleControl (live) -- the server\'s exercise must be the 
       const user = userEvent.setup()
       renderControl({ withHeader: true })
       await scopeResolved()
-      const start = await screen.findByRole('button', { name: /start exercise/i })
+      await screen.findByRole('button', { name: /start exercise/i })
       const scopeBefore = scopeReads().length
       postAnswerExerciseId = 'EX-LIVE-0001' // the console's exercise, only the letter case differs
 
-      await user.click(start)
+      await confirmStart(user)
 
       await waitFor(() => expect(screen.getByTestId('lifecycle-status'))
         .toHaveTextContent('Exercise started. The state is now LIVE.'))
-      expect(screen.queryByTestId('lifecycle-error')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('start-exercise-error')).not.toBeInTheDocument()
       await waitFor(() => expect(scopeReads().length).toBeGreaterThan(scopeBefore))
     })
   })
@@ -665,15 +667,15 @@ describe('ExerciseLifecycleControl (live) -- the server\'s exercise must be the 
 })
 
 describe('ExerciseLifecycleControl (live) -- in flight', () => {
-  it('shows Starting…, keeps the button focusable, and ignores a second press (one POST)', async () => {
+  it('shows Starting…, cannot be dismissed, keeps the button focusable, and ignores a second press (one POST)', async () => {
     const user = userEvent.setup()
     let release: () => void = () => undefined
     postGate = new Promise<void>(resolve => { release = resolve })
     renderControl({ withHeader: true })
     await scopeResolved()
 
-    const start = await screen.findByRole('button', { name: /start exercise/i })
-    await user.click(start)
+    await screen.findByRole('button', { name: /start exercise/i })
+    await confirmStart(user)
 
     const pendingButton = await screen.findByRole('button', { name: /starting/i })
     expect(pendingButton).toHaveAttribute('aria-disabled', 'true')

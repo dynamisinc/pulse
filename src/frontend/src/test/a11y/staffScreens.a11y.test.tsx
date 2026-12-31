@@ -19,6 +19,7 @@ import { makeStaffAlert } from '@/features/controller/alerts/staffAlerts.testUti
 import { ControllerConsoleRoute } from '@/features/controller/ControllerConsoleRoute'
 import { StaffDirectMessagesRoute } from '@/features/controller/directMessages'
 import { resetSessionRole, setSessionRole } from '@/features/controller/lifecycle/lifecycle.sessionKit.testUtils'
+import { StartExerciseDialog } from '@/features/controller/lifecycle/StartExerciseDialog'
 import { ExerciseReportPage } from '@/features/controller/report/pages/ExerciseReportPage'
 import { mockReportFor, filtersFromParams } from '@/features/controller/report/services/reportMock'
 import { EvaluatorDashboardRoute } from '@/features/evaluator/EvaluatorDashboardRoute'
@@ -99,6 +100,22 @@ describe('staff screens: no serious or critical axe violation', () => {
     renderStaff(<ControllerConsoleRoute />)
     await screen.findByTestId('controller-console')
     expect(await screen.findByTestId('run-sheet-panel')).toBeInTheDocument()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('the dialog that starts the exercise, before its scheduled time', async () => {
+    renderStaff(
+      <ThemeProvider theme={cobraTheme}>
+        <StartExerciseDialog
+          exerciseName="Coastal Surge"
+          pending={false}
+          error="The exercise could not be started."
+          onConfirm={() => undefined}
+          onCancel={() => undefined}
+        />
+      </ThemeProvider>,
+    )
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 

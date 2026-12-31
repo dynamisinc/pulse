@@ -91,6 +91,8 @@ export interface ReportPost {
 export interface ReportActivityBin {
   start: string
   participant: number
+  /** Posts staff made as a persona (#1115). Absent from an older API. */
+  controller?: number
   scripted: number
   engine: number
   noise: number
@@ -133,7 +135,7 @@ export interface ReportSummary {
   /** Null until editing lands. */
   postsEdited: number | null
   postsTakenDown: number
-  bySource: { participant: number; scripted: number; engine: number; noise: number }
+  bySource: { participant: number; controller?: number; scripted: number; engine: number; noise: number }
 }
 
 export interface ExerciseReport {
@@ -142,7 +144,7 @@ export interface ExerciseReport {
     timeZone: string
     scenarioStart: string | null
     scenarioEnd: string | null
-    /** "yyyy-MM-dd" of scenarioStart. */
+    /** "yyyy-MM-dd": the day the exercise was started (#1115). */
     conductedDate: string | null
     /** "yyyy-MM-dd HH:mm" in the exercise zone. */
     preparedAt: string
@@ -175,12 +177,14 @@ export interface ExerciseReport {
   posts: ReportPost[]
   /** Noise posts left out by the source filter; 0 when `noise` is selected. */
   omittedNoiseCount: number
+  /** Posts made before the exercise started; in no part of the report. Absent from an older API. */
+  omittedSetupCount?: number
   /** Story 30: what the post record matched, and whether it was withheld for size. */
   postRecord: ReportPostRecord
 }
 
-/** The sources the record can be filtered by (`participant` includes controller-as-persona). */
-export type ReportSourceKey = 'participant' | 'scripted' | 'engine' | 'noise'
+/** The sources the record can be filtered by (`controller`: posts staff made as a persona). */
+export type ReportSourceKey = 'participant' | 'controller' | 'scripted' | 'engine' | 'noise'
 
 /** Story 30 (DF-43/DF-44): the post record's filter echo. `withheld` => `posts` is []. */
 export interface ReportPostRecord {

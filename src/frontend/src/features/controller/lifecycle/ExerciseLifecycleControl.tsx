@@ -22,10 +22,10 @@
  * While Start is offered it also shows a one-line, INFORMATIONAL readiness summary
  * (`StagedReadinessSummary`, exercise-build-golive story 04): "all blocking items done" or "N
  * blocking items open - starting is still allowed". It never gates Start (the server does not).
- * Start runs at once, with no confirm: it is the presenter's deliberate first beat. It is NOT
- * undone by EndEx -- EndEx is the final transition, a different act, not an "un-start" -- and
- * there is no way back to staged from this console; the mitigation for a premature start is
- * PAUSE (the world-steering tier control), which holds the world while the presenter recovers.
+ * Start opens a one-step confirm (`StartExerciseDialog`, #1120) that names the exercise and says
+ * what starts: a stray click during set-up must not start the clock for everyone. It is lighter
+ * than End's typed word. EndEx does not undo a start; the mitigation for a premature one is PAUSE
+ * (the world-steering tier control), which holds the world while the presenter recovers.
  * End opens the type-to-confirm dialog (`EndExerciseDialog`), naming the exercise: it cannot be
  * taken back from this console.
  *
@@ -66,7 +66,7 @@
  * controller-only rule is a client-side convention until the server enforces it too.
  *
  * KEYBOARD (NFR-001). Both buttons are native buttons in the tab order. While a request is in
- * flight the Start button stays focusable (`aria-disabled`, reading "Starting...") rather than
+ * flight the dialog's buttons stay focusable (`aria-disabled`, reading "Starting...") rather than
  * `disabled`, so keyboard focus is not dropped mid-request, and a press is ignored. When a
  * success removes the button that held focus (Start disappears once the exercise is live; End
  * once it has ended) focus moves to this control's group, which is programmatically focusable,
@@ -104,6 +104,7 @@ import { touchTargetSx, useCoarsePointer } from '../components/confirm'
 import { useActiveExerciseInternalName } from '@/features/staff/hooks/useActiveExerciseInternalName'
 import { useReadiness } from '@/features/planner/hooks/useReadiness'
 import { EndExerciseDialog } from './EndExerciseDialog'
+import { StartExerciseDialog } from './StartExerciseDialog'
 import { useExerciseLifecycle } from './useExerciseLifecycle'
 import type { LifecycleTarget } from './lifecycleService'
 
@@ -191,6 +192,7 @@ function ExerciseLifecycleControlBody() {
   } = lifecycle
 
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  const [confirmingStart, setConfirmingStart] = useState(false)
   // Unique per mount: the console can mount this control in more than one frame.
   const endLockedReasonId = useId()
   const groupRef = useRef<HTMLDivElement>(null)
@@ -214,9 +216,22 @@ function ExerciseLifecycleControlBody() {
     return () => window.clearTimeout(timer)
   }, [settledCount])
 
-  const start = async () => {
+  const openStartConfirm = () => {
     if (pending !== undefined) return
-    if (await transition('live')) setSettledCount(count => count + 1)
+    clearError()
+    setConfirmingStart(true)
+  }
+
+  const start = async () => {
+    if (await transition('live')) {
+      setConfirmingStart(false)
+      setSettledCount(count => count + 1)
+    }
+  }
+
+  const cancelStart = () => {
+    clearError()
+    setConfirmingStart(false)
   }
 
   const openEndConfirm = () => {
@@ -236,15 +251,16 @@ function ExerciseLifecycleControlBody() {
     setConfirmingEnd(false)
   }
 
-  // A failed End is explained in its dialog; every other error is explained here.
-  const inlineError = confirmingEnd ? undefined : transitionError
+  // A failed Start or End is explained in its dialog; every other error is explained here.
+  const confirming = confirmingStart || confirmingEnd
+  const inlineError = confirming ? undefined : transitionError
   // Nothing to press and nothing to say. A control that has already SETTLED a transition keeps
-  // its group (it holds focus and the live region); and an open End dialog is NEVER torn down
-  // because the buttons behind it went away (the exercise moved on while the controller typed).
+  // its group (it holds focus and the live region); and an open dialog is NEVER torn down
+  // because the buttons behind it went away (the exercise moved on while the controller read or typed).
   const nothingToShow =
     !canStart && !canEnd && !endLocked && loadPhase !== 'error' && settledCount === 0
     && inlineError === undefined
-  if (nothingToShow && !confirmingEnd) {
+  if (nothingToShow && !confirming) {
     // Before staging there is no button yet, so say where it will come from.
     return lifecycle.state === 'build' ? (
       <Typography component="span" data-testid="lifecycle-not-staged" sx={{ fontSize: 12 }}>
@@ -273,12 +289,13 @@ function ExerciseLifecycleControlBody() {
           <CobraPrimaryButton
             size="small"
             startIcon={<FontAwesomeIcon icon={faPlay} aria-hidden="true" />}
-            onClick={() => void start()}
+            onClick={openStartConfirm}
+            aria-haspopup="dialog"
             aria-disabled={pending !== undefined}
             sx={touchSx}
             data-testid="lifecycle-start"
           >
-            {pending === 'live' ? 'Starting…' : 'Start exercise'}
+            Start exercise
           </CobraPrimaryButton>
         )}
 
@@ -368,6 +385,16 @@ function ExerciseLifecycleControlBody() {
           {statusText}
         </Typography>
       </Stack>
+
+      {confirmingStart && (
+        <StartExerciseDialog
+          exerciseName={exerciseName}
+          pending={pending === 'live'}
+          error={transitionError}
+          onConfirm={() => void start()}
+          onCancel={cancelStart}
+        />
+      )}
 
       {confirmingEnd && (
         <EndExerciseDialog

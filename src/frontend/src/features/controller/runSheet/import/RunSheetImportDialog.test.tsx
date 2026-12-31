@@ -167,7 +167,7 @@ describe('Import from Excel — preview', () => {
 
     const table = within(dialog).getByTestId('import-rows')
     const headers = within(table).getAllByRole('columnheader').map(h => h.textContent)
-    expect(headers).toEqual(['Row', 'Inject #', 'Title', 'Persona', 'Planned', 'Status', 'Message'])
+    expect(headers).toEqual(['Row', 'Inject #', 'Title', 'Persona', 'Planned', 'Assigned to', 'Status', 'Message'])
     const bodyRows = within(table).getAllByRole('row').slice(1)
     // Failed first, then the importable rows in file order; no skipped row in the main table.
     expect(bodyRows.map(r => r.getAttribute('data-status'))).toEqual([
@@ -406,7 +406,47 @@ describe('Import from Excel — accessibility', () => {
     await preview(dialog)
     const table = within(dialog).getByTestId('import-rows')
     expect(table.querySelector('caption')?.textContent).toMatch(/failed rows first/)
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(7)
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(8)
     expect(within(table).getAllByRole('rowheader').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Import from Excel — who the rows go to (#1112)', () => {
+  it('offers the importer first, and shows who each row would go to', async () => {
+    const dialog = await openDialog()
+    const select = within(dialog).getByRole('combobox', { name: 'Assign new rows to' })
+    await waitFor(() => expect(select).toHaveDisplayValue('Riley Chen (me)'))
+    pick(dialog, msel())
+    await preview(dialog)
+
+    // Row 5 names nobody: the importer. Row 9 names Jordan Ames, who wins over the choice.
+    expect(within(dialog).getByTestId('import-row-5')).toHaveTextContent('Riley Chen')
+    expect(within(dialog).getByTestId('import-row-9')).toHaveTextContent('Jordan Ames')
+
+    // Another choice needs a new preview, which then says Unassigned.
+    fireEvent.change(select, { target: { value: '' } })
+    expect(within(dialog).queryByTestId('import-report')).toBeNull()
+    await preview(dialog)
+    expect(within(dialog).getByTestId('import-row-5')).toHaveTextContent('Unassigned')
+  })
+
+  it('shows the imported rows even when the list was filtered to Mine, and says so', async () => {
+    const dialog = await openDialog()
+    fireEvent.click(screen.getByRole('button', { name: /: Mine$/, hidden: true }))
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Assign new rows to' }),
+      { target: { value: '' } },
+    )
+    pick(dialog, msel())
+    await preview(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Import \d+ items?$/ }))
+    fireEvent.click(await within(dialog).findByTestId('import-done'))
+
+    expect(await screen.findByTestId('run-sheet-notice'))
+      .toHaveTextContent('Now showing all items, so you can see the imported rows.')
+    await waitFor(
+      () => expect(screen.getAllByTestId('run-sheet-row')).toHaveLength(1 + IMPORTABLE.length),
+      { timeout: 6000 },
+    )
   })
 })

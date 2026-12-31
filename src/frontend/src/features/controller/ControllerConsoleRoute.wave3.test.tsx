@@ -12,7 +12,7 @@
  *  - REPLY FLOW: "Reply as..." on a live-world row opens the composer with "Replying to
  *    @handle"; publishing creates a reply (`createPost` with `parentPostId`: one `reply`
  *    telemetry event, the stored post linked via `inReplyTo`) and the target clears; closing
- *    the dock clears it; picking a DIFFERENT persona clears it.
+ *    the dock clears it; picking a DIFFERENT persona keeps it (#1111).
  *  - ⌘K PATH: with no persona active the console opens the palette, and the target SURVIVES
  *    the pick (the composer opens already replying); a palette dismissed without a pick drops
  *    it, so a later unrelated ⌘K -> persona never opens a stale reply.
@@ -240,7 +240,7 @@ describe('reply flow - a persona is already active', () => {
     expect(banner()).toBeNull()
   })
 
-  it('drops the target when a DIFFERENT persona is picked, and does not revive it', async () => {
+  it('keeps the target when a DIFFERENT persona is picked: the reply goes out as them (#1111)', async () => {
     const { user, rows } = await renderRoute()
     const row = rows[0]
     if (row === undefined) throw new Error('no live-world rows')
@@ -251,13 +251,18 @@ describe('reply flow - a persona is already active', () => {
 
     await pickPersona(user, FULCO)
     await waitFor(() =>
-      expect(within(screen.getByTestId('persona-composer')).getByRole('textbox', { name: /^Post as / }))
+      expect(within(screen.getByTestId('persona-composer')).getByRole('textbox', { name: /^Reply as / }))
         .toBeInTheDocument())
-    expect(banner()).toBeNull()
+    expect(banner()).toBeInTheDocument()
 
-    // Back to the first persona: still nothing.
-    await pickPersona(user, WATER)
-    expect(banner()).toBeNull()
+    const composer = screen.getByTestId('persona-composer')
+    await user.type(within(composer).getByRole('textbox', { name: /^Reply as / }), 'County here.')
+    await user.click(within(composer).getByRole('button', { name: 'Post' }))
+    await waitFor(() => {
+      const reply = postStore.getPosts().find(post => post.text === 'County here.')
+      expect(reply?.authorPersonaId).toBe(FULCO)
+      expect(reply?.parentPostId).toBe(row.dataset.postId)
+    })
   })
 
   it('replaces the target when "Reply as..." is chosen on another row', async () => {

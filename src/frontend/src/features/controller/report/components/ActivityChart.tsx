@@ -42,6 +42,7 @@ const STACK: ReadonlyArray<{ key: SeriesKey; className: string }> = [
   { key: 'noise', className: styles.fillNoise ?? '' },
   { key: 'engine', className: styles.fillEng ?? '' },
   { key: 'scripted', className: styles.fillScr ?? '' },
+  { key: 'controller', className: styles.fillCtl ?? '' },
   { key: 'participant', className: styles.fillPt ?? '' },
 ]
 
@@ -64,7 +65,7 @@ export function ActivityChart({ activity, spansMultipleDays = false }: ActivityC
     return <p className={styles.method}>No activity to chart.</p>
   }
 
-  const totals = bins.map(bin => bin.participant + bin.scripted + bin.engine + bin.noise)
+  const totals = bins.map(bin => bin.participant + (bin.controller ?? 0) + bin.scripted + bin.engine + bin.noise)
   const yMax = niceMax(Math.max(...totals))
   const barWidth = (X1 - X0) / count
   const gap = Math.min(2, barWidth * 0.15)
@@ -116,7 +117,7 @@ export function ActivityChart({ activity, spansMultipleDays = false }: ActivityC
           {bins.map((bin, index) => {
             let y = Y_BASE
             return STACK.map(({ key, className }) => {
-              const height = bin[key] * scale
+              const height = (bin[key] ?? 0) * scale
               if (height <= 0) return null
               y -= height
               return (
@@ -173,6 +174,7 @@ export function ActivityChart({ activity, spansMultipleDays = false }: ActivityC
 
       <div className={styles.legend}>
         <span><i className={`${styles.sw} ${styles.pt}`} />Participant</span>
+        <span><i className={`${styles.sw} ${styles.ctl}`} />Controller as persona</span>
         <span><i className={`${styles.sw} ${styles.scr}`} />Scripted inject</span>
         <span><i className={`${styles.sw} ${styles.eng}`} />Engine</span>
         <span><i className={`${styles.sw} ${styles.noise}`} />Background noise</span>

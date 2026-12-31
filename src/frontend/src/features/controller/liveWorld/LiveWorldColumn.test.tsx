@@ -22,7 +22,7 @@
  *     empty "all quiet"), an exercise switch remounts clean.
  *
  * The shared transport is replaced by a controllable fake source; `resolveFeed`
- * is mocked per test; personas are the REAL seeded mock cast (`usePersonas`).
+ * is mocked per test; personas are the REAL seeded mock cast (`useStaffPersonas`).
  * Real timers: the 150ms arrival batch is awaited with `findBy*`/`waitFor`.
  */
 import { createPortal } from 'react-dom'
@@ -33,7 +33,8 @@ import { ThemeProvider } from '@mui/material/styles'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { resolveFeed } from '@/features/social/services/feedService'
-import { invalidatePersonas, usePersonas } from '@/features/personas/personaService'
+import type { StaffPersona } from '@/features/personas'
+import { invalidatePersonas, useStaffPersonas } from '@/features/personas/personaService'
 import { LiveWorldColumn, type LiveWorldColumnProps } from './LiveWorldColumn'
 import type { LiveWorldPost } from './liveWorldModel'
 import { MAX_ROWS, REPLY_EXCERPT_MAX } from './liveWorldModel'
@@ -67,7 +68,7 @@ vi.mock('@/features/personas/personaService', async importOriginal => {
   const actual = await importOriginal<typeof import('@/features/personas/personaService')>()
   return {
     ...actual,
-    usePersonas: vi.fn(actual.usePersonas),
+    useStaffPersonas: vi.fn(actual.useStaffPersonas),
     invalidatePersonas: vi.fn(actual.invalidatePersonas),
   }
 })
@@ -79,9 +80,9 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 })
 
 const mockedResolveFeed = vi.mocked(resolveFeed)
-const mockedUsePersonas = vi.mocked(usePersonas)
+const mockedUseStaffPersonas = vi.mocked(useStaffPersonas)
 const mockedInvalidatePersonas = vi.mocked(invalidatePersonas)
-const realUsePersonas = mockedUsePersonas.getMockImplementation()
+const realUseStaffPersonas = mockedUseStaffPersonas.getMockImplementation()
 
 let source: FakeSource
 
@@ -92,7 +93,7 @@ beforeEach(() => {
   window.localStorage.clear()
   mockedResolveFeed.mockReset()
   mockedInvalidatePersonas.mockClear()
-  if (realUsePersonas) mockedUsePersonas.mockImplementation(realUsePersonas)
+  if (realUseStaffPersonas) mockedUseStaffPersonas.mockImplementation(realUseStaffPersonas)
 })
 
 afterEach(() => {
@@ -720,7 +721,7 @@ describe('AC4 — filters', () => {
     expect(options).toContain('All posts')
     expect(options).toContain('#waterissues') // seen on two posts
     expect(options).toContain('#boil')
-    expect(options).toContain('Marisol Vega (@mvega_fh)') // from usePersonas()
+    expect(options).toContain('Marisol Vega (@mvega_fh)') // from useStaffPersonas()
     expect(options).not.toContain('#nobodyposted')
   })
 
@@ -736,7 +737,7 @@ describe('AC4 — filters', () => {
     expect(screen.getByTestId('live-world-announcer')).toHaveAttribute('aria-live', 'polite')
   })
 
-  it('filters by persona (the picker is over usePersonas())', async () => {
+  it('filters by persona (the picker is over useStaffPersonas())', async () => {
     await loaded()
     await userEvent.setup().selectOptions(
       screen.getByTestId('live-world-filter'),
@@ -1154,7 +1155,7 @@ describe('AC6 — isolation and scope', () => {
 
   it('shows an inline error with Retry when the persona directory fails — authors read UNKNOWN, no post hidden', async () => {
     mockedResolveFeed.mockResolvedValue(feedFixture())
-    mockedUsePersonas.mockReturnValue({
+    mockedUseStaffPersonas.mockReturnValue({
       personas: [],
       loading: false,
       error: new Error('personas down'),
@@ -1176,12 +1177,42 @@ describe('AC6 — isolation and scope', () => {
     expect(mockedInvalidatePersonas).toHaveBeenCalledTimes(1)
   })
 
+  it('names an archived author, marks the post, and leaves them out of the filter (#1117)', async () => {
+    mockedResolveFeed.mockResolvedValue(feedFixture())
+    const real = realUseStaffPersonas
+    if (real === undefined) throw new Error('no real hook')
+    // Flagged per list, so the personas keep their identity between renders as the hook's do.
+    const flagged = new WeakMap<object, StaffPersona[]>()
+    mockedUseStaffPersonas.mockImplementation(includeArchived => {
+      const result = real(includeArchived)
+      let personas = flagged.get(result.personas)
+      if (personas === undefined) {
+        personas = result.personas.map(persona =>
+          persona.handle.endsWith('mvega_fh') ? { ...persona, archived: true } : persona)
+        flagged.set(result.personas, personas)
+      }
+      return { ...result, personas }
+    })
+    renderColumn()
+    await loadedRows()
+
+    expect(mockedUseStaffPersonas).toHaveBeenCalledWith(true)
+    const row = rowFor('p-reply')
+    expect(within(row).getByTestId('live-world-author')).toHaveTextContent('Marisol Vega')
+    expect(within(row).getByTestId('live-world-archived')).toHaveTextContent('Archived persona')
+    expect(within(row).getByTestId('live-world-reply-as'))
+      .toHaveAccessibleName('Reply as… to Marisol Vega')
+    expect(within(rowFor('p-video')).queryByTestId('live-world-archived')).toBeNull()
+    expect(within(screen.getByTestId('live-world-filter')).queryByRole('option', { name: /Marisol/ }))
+      .toBeNull()
+  })
+
   it('keeps showing posts when a persona REFETCH failed but the cast is already loaded', async () => {
     mockedResolveFeed.mockResolvedValue(feedFixture())
     renderColumn()
     await loadedRows()
-    mockedUsePersonas.mockImplementation(() => ({
-      ...(realUsePersonas ? realUsePersonas() : { personas: [], loading: false, error: undefined }),
+    mockedUseStaffPersonas.mockImplementation(() => ({
+      ...(realUseStaffPersonas ? realUseStaffPersonas() : { personas: [], loading: false, error: undefined }),
       error: new Error('refetch failed'),
     }))
     await act(async () => {

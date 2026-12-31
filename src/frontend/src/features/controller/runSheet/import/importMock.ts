@@ -29,12 +29,12 @@
  */
 
 import { personaIdForHandle } from '@/features/personas/types'
-import { MOCK_ME, injectMock } from '../injectMock'
+import { MOCK_ASSIGNEES, MOCK_ME, injectMock } from '../injectMock'
 import type { InjectService } from '../injectService'
 import type { InjectItemWrite } from '../types'
 import { InjectImportError } from './importErrors'
 import type { InjectImportResultDto, InjectImportRowDto } from './importTypes'
-import type { InjectImportService } from './importService'
+import type { InjectImportOptions, InjectImportService } from './importService'
 
 /** Story 03's refusals, worded as the server words them (`MselTable.cs`, `InjectImportService`). */
 export const MOCK_IMPORT_MESSAGES = {
@@ -105,7 +105,7 @@ export const MOCK_MSEL_ROWS: readonly MockMselRow[] = [
     source: 'FulcoEM',
     plannedMinute: 25,
     text: 'Bottled water distribution opens at 2 PM at Eastside High School and the Fairhaven Library. #WaterIssues',
-    warning: "Responsible Controller 'Pat Doe' is not assigned to this exercise; left unassigned.",
+    warning: "Responsible Controller 'Pat Doe' is not a staff member of this exercise.",
   },
   {
     rowNumber: 9,
@@ -126,18 +126,22 @@ const isSocial = (method: string): boolean => {
 
 const handleOf = (source: string): string => source.trim().replace(/^@/, '')
 
-function writeFor(row: MockMselRow): InjectItemWrite {
+const nameOf = (id: string | null | undefined): string | undefined =>
+  MOCK_ASSIGNEES.find(assignee => assignee.id === id)?.displayName
+
+function writeFor(row: MockMselRow, assignTo: string | undefined): InjectItemWrite {
   return {
     kind: 'post',
     title: row.title,
     plannedMinute: row.plannedMinute,
-    assigneeId: row.assigneeId ?? null,
+    assigneeId: row.assigneeId ?? assignTo ?? null,
     posts: [{ personaId: personaIdForHandle(handleOf(row.source)), text: row.text ?? '' }],
   }
 }
 
 export interface InjectImportMockCall {
   readonly dryRun: boolean
+  readonly assignTo?: string
   readonly fileName: string
   readonly file: File
 }
@@ -177,9 +181,9 @@ export function createInjectImportMock(options: InjectImportMockOptions = {}): I
 
   const importFile = async (
     file: File,
-    { dryRun }: { readonly dryRun: boolean },
+    { dryRun, assignTo }: InjectImportOptions,
   ): Promise<InjectImportResultDto> => {
-    calls = [...calls, { dryRun, fileName: file.name, file }]
+    calls = [...calls, { dryRun, ...(assignTo === undefined ? {} : { assignTo }), fileName: file.name, file }]
     await Promise.resolve()
     if (nextFailure) {
       const failure = nextFailure
@@ -228,15 +232,27 @@ export function createInjectImportMock(options: InjectImportMockOptions = {}): I
             : existing.status === 'skipped'
               ? MOCK_IMPORT_MESSAGES.skippedInRunSheet
               : undefined
-        report.push({ ...base, status: 'unchanged', ...(message ? { message } : {}) })
+        const assignee = nameOf(existing.assigneeId)
+        report.push({
+          ...base,
+          ...(assignee ? { assignee } : {}),
+          status: 'unchanged',
+          ...(message ? { message } : {}),
+        })
         continue
       }
 
       if (!dryRun) {
-        const created = await queue.create(writeFor(row))
+        const created = await queue.create(writeFor(row, assignTo))
         applied = new Map(applied).set(row.injectNumber, { id: created.id, title: created.title })
       }
-      report.push({ ...base, status: 'created', ...(row.warning ? { message: row.warning } : {}) })
+      const assignee = nameOf(row.assigneeId ?? assignTo)
+      report.push({
+        ...base,
+        ...(assignee ? { assignee } : {}),
+        status: 'created',
+        ...(row.warning ? { message: row.warning } : {}),
+      })
     }
 
     const count = (status: InjectImportRowDto['status']): number => report.filter(r => r.status === status).length

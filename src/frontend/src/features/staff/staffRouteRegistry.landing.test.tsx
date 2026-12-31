@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * The REAL registry table, built for a non-mock and a mock build, rendered through the REAL
  * `StaffRouteTree`. In both builds `/staff/evaluate` reaches the dashboard for an evaluator or a
- * controller and refuses a planner, while the evaluator's home stays the console. Only the two
+ * controller and refuses a planner, and it is the evaluator's home page (#1127). Only the two
  * heavy surface roots are stubbed.
  */
 import { render, screen } from '@testing-library/react'
@@ -60,8 +60,8 @@ describe('/staff/evaluate on the real registry', () => {
     expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
   })
 
-  it.each([false, true])('a bare /staff/nope still goes to the console (mock: %s)', async useMock => {
+  it.each([false, true])('an unknown page takes an evaluator to their dashboard (mock: %s)', async useMock => {
     renderAt('evaluator', useMock, '/staff/nope')
-    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
   })
 })
