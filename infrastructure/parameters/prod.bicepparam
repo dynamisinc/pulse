@@ -36,25 +36,26 @@ param appServicePlanSkuTier = 'PremiumV3'
 param sqlDtus = 100
 param sqlBackupStorageRedundancy = 'Geo'
 
-// --- AI generation: OFF until signed for production -------------------------------
-// PROVIDER-GOVERNANCE.md section 8 is signed for uat only. Production is its amendment 3, still unsigned. The signer sets the
-// first three to true together, in one reviewed commit, after signing it. The last two stay false: amendment 3 does not cover them.
-param generationProviderLive = false
-param generationTenantBounded = false
-param generationNoTrainingAttested = false
+// --- AI generation: live, signed for production ------------------------------------
+// PROVIDER-GOVERNANCE.md amendment 3, signed by Tom Bull on 2026-12-30: a controller approves every draft. The first three go
+// together. To turn live AI off, set generationProviderLive to false and deploy. The last two stay false: amendment 3 does not
+// cover them.
+param generationProviderLive = true
+param generationTenantBounded = true
+param generationNoTrainingAttested = true
 param generationAmbientAutonomyAuthorized = false
 param generationTimeoutAutoSendAuthorized = false
-// Turn on in the same commit as generationProviderLive. It needs the PULSE_ALERT_OWNER_EMAIL secret.
-param deployProviderAlerts = false
+// Goes with generationProviderLive. The deployment fails without the PULSE_ALERT_OWNER_EMAIL secret.
+param deployProviderAlerts = true
 param alertOwnerEmail = readEnvironmentVariable('PULSE_ALERT_OWNER_EMAIL', '')
 
 // --- Addresses --------------------------------------------------------------------
 param repositoryUrl = 'https://github.com/dynamisinc/pulse'
 param hostingModel = 'webapi'
 param frontendUrl = 'https://pulse.cobrasoftware.com'
-// Leave empty for the first deployment: the site must exist before DNS can point at it, and a bind without DNS fails the
-// whole deployment. Set to 'pulse.cobrasoftware.com' once the DNS record is in place.
-param staticWebAppCustomDomain = ''
+// Bound since 2026-12-29. In a new environment leave this empty for the first deployment: the site must exist before DNS can
+// point at it, and a bind without DNS fails the whole deployment.
+param staticWebAppCustomDomain = 'pulse.cobrasoftware.com'
 // Each exercise has its own site address (docs/PRODUCTION-LAUNCH.md step 5), so the API itself decides which sites may call it.
 param appOwnsCors = true
 param additionalSiteOrigins = [
