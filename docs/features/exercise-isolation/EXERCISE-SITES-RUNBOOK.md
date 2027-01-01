@@ -1,6 +1,6 @@
 # Runbook: a web address for every exercise, by itself
 
-**Issue:** #679. **Status:** on for UAT since 31 December 2026. Approved for production, at stage `prepare`, to go on with the update of 4 to 5 January 2027.
+**Issue:** #679. **Status:** on for UAT since 31 December 2026. On for production with the update of 5 January 2027.
 **Why this design:** [`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md)
 
 When this is on, an exercise named "Harbor Flood 2027" opens at `https://harbor-flood-2027.<domain>` the moment it is

@@ -103,4 +103,4 @@ param groupLinkEnabled = true
 // #679: an address for every exercise, <name>.pulse.cobrasoftware.com. Approved by the owner on 2026-12-31, after UAT.
 // The stages and their steps: docs/features/exercise-isolation/EXERCISE-SITES-RUNBOOK.md.
 param exerciseBaseDomain = 'pulse.cobrasoftware.com'
-param exerciseSitesStage = 'prepare'
+param exerciseSitesStage = 'live'

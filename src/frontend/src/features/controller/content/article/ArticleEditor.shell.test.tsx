@@ -178,6 +178,9 @@ describe('isReadyToPublish through the shell', () => {
     expect(errors.textContent).toContain(MESSAGES.body)
     expect(screen.queryByTestId('publish-dialog')).toBeNull()
 
+    // The body is read-only while Publish checks the item, and refuses edits until an effect just
+    // after the message turns editing back on.
+    await waitFor(() => expect(editor.isEditable).toBe(true))
     inEditor(() => { editor.commands.setContent('<p>Now there is a story.</p>', { emitUpdate: true }) })
     click('action-publish')
     expect(await screen.findByTestId('publish-dialog')).toBeTruthy()
