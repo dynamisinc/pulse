@@ -181,6 +181,9 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - `lastEditedBy` is the display name of the latest revision's human (else the creator) among the exercise's accounts; a
   staff editor reads as null. `returnNote` is null until story 06. `revisions` lists visible revisions only (edits are not
   visible revisions in the foundation).
+- `savedScenarioTime` (additive, press fault F3, 12/30): the last save in scenario time (latest revision, else creation),
+  read by the wire's "Your drafts". Autosaves within the 60 s wall-clock coalescing window do not move it, so in scenario
+  time it can trail the true last save by longer than 60 s.
 - `AddPress()` replaces `IDocumentUploadAuthorizer` with `PressDocumentUploadAuthorizer`, and guards the rate-limit policy
   against a second `AddPress()`.
 

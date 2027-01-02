@@ -376,6 +376,7 @@ public sealed partial class ReleaseAuthorService
                 && await ToAuthorAsync(
                     await _projector.ToStaffAsync(item, cancellationToken),
                     approvals.GetValueOrDefault(id) ?? ReleaseApprovalState.None,
+                    item.CreatedScenarioTime,
                     cancellationToken) is { } dto)
             {
                 releases.Add(dto);
@@ -400,7 +401,7 @@ public sealed partial class ReleaseAuthorService
 
         var release = await ResolveReleaseAsync(humanId, id, cancellationToken);
         if (release is null
-            || await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken) is not { } dto)
+            || await AuthorOfAsync(release.Item, cancellationToken) is not { } dto)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
         }
@@ -614,7 +615,7 @@ public sealed partial class ReleaseAuthorService
         // bumps the version, so the funnel's version check still refuses it.
         if (release.State is not (PressVocabulary.StateDraft or PressVocabulary.StateReturned))
         {
-            var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+            var current = await AuthorOfAsync(release.Item, cancellationToken);
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(
                 current, [release.State == PressVocabulary.StatePendingApproval ? PendingApprovalMessage : EditDraftOnlyMessage]);
         }
@@ -759,7 +760,7 @@ public sealed partial class ReleaseAuthorService
 
         if (release.State is not (PressVocabulary.StateDraft or PressVocabulary.StateReturned))
         {
-            var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+            var current = await AuthorOfAsync(release.Item, cancellationToken);
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(
                 current, [release.State == PressVocabulary.StatePendingApproval ? PendingApprovalMessage : DeleteDraftOnlyMessage]);
         }
@@ -808,7 +809,7 @@ public sealed partial class ReleaseAuthorService
             .AsNoTracking()
             .Where(AuthorVisible)
             .FirstOrDefaultAsync(candidate => candidate.Id == id && candidate.ExerciseId == exerciseId, cancellationToken);
-        return row is null ? null : await ToAuthorAsync(await _projector.ToStaffAsync(row, cancellationToken), cancellationToken);
+        return row is null ? null : await AuthorOfAsync(row, cancellationToken);
     }
 
     /// <summary>
@@ -825,13 +826,32 @@ public sealed partial class ReleaseAuthorService
             ? await ToAuthorAsync(
                 staff,
                 (await _approvals.ReadAsync([itemId], cancellationToken)).GetValueOrDefault(itemId) ?? ReleaseApprovalState.None,
+                createdScenarioTime: null,
                 cancellationToken)
             : null;
     }
 
-    /// <summary>The author view with the release's approval state already read (a list reads them in one query).</summary>
+    /// <summary>
+    /// The author view of a release row this service already loaded: its creation time comes from the row, so the saved time
+    /// of a never-edited draft costs no extra read.
+    /// </summary>
+    private async Task<ReleaseAuthorDto?> AuthorOfAsync(ContentItem item, CancellationToken cancellationToken) =>
+        await ToAuthorAsync(
+            await _projector.ToStaffAsync(item, cancellationToken),
+            (await _approvals.ReadAsync([item.Id], cancellationToken)).GetValueOrDefault(item.Id) ?? ReleaseApprovalState.None,
+            item.CreatedScenarioTime,
+            cancellationToken);
+
+    /// <summary>
+    /// The author view with the release's approval state already read (a list reads them in one query). A caller holding the
+    /// row passes its <paramref name="createdScenarioTime"/> (the list does, so a list of never-edited drafts is not N+1); a
+    /// caller with only the funnel's staff view passes null and the creation time is read when there is no revision.
+    /// </summary>
     private async Task<ReleaseAuthorDto?> ToAuthorAsync(
-        ChannelContentStaffDto staff, ReleaseApprovalState approval, CancellationToken cancellationToken)
+        ChannelContentStaffDto staff,
+        ReleaseApprovalState approval,
+        DateTimeOffset? createdScenarioTime,
+        CancellationToken cancellationToken)
     {
         var payload = ReleasePayloadReader.Read(staff.Payload, fromStore: true, []);
         if (payload is null || !Guid.TryParse(staff.Id, out var itemId))
@@ -840,7 +860,7 @@ public sealed partial class ReleaseAuthorService
         }
 
         var state = StateOf(staff.Status, staff.Version, approval);
-        var editors = await EditorsAsync(itemId, staff.ActingHumanId, cancellationToken);
+        var editors = await EditorsAsync(itemId, staff.ActingHumanId, createdScenarioTime, cancellationToken);
         return new ReleaseAuthorDto
         {
             Id = staff.Id,
@@ -852,6 +872,7 @@ public sealed partial class ReleaseAuthorService
             Media = staff.Media,
             ScheduledScenarioTime = state == PressVocabulary.StateScheduled ? staff.ScheduledScenarioTime : null,
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
+            SavedScenarioTime = editors.SavedScenarioTime,
             LastEditedBy = editors.LastEditedBy,
             ReturnNote = state == PressVocabulary.StateReturned ? approval.ReturnNote : null,
             Permalink = staff.Permalink,
@@ -1103,18 +1124,30 @@ public sealed partial class ReleaseAuthorService
     /// <summary>
     /// Who edited the release, as display names among the exercise's participant accounts (XC-002, never an id): the last
     /// editor (the latest revision's human, else the creator; Q-E5-4) and the reviser of each VISIBLE revision, by number
-    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry.
+    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry. Also when
+    /// the release was last saved (press fault F3): the latest revision's scenario time, else the item's creation (a draft
+    /// that was never edited has no revision). <paramref name="createdScenarioTime"/> is the row's creation time when the caller
+    /// holds the row; only a caller without it (a single release from the funnel's staff view) reads it, and only when there
+    /// is no revision.
     /// </summary>
-    private async Task<ReleaseEditors> EditorsAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
+    private async Task<ReleaseEditors> EditorsAsync(
+        Guid itemId, string? creatorHumanId, DateTimeOffset? createdScenarioTime, CancellationToken cancellationToken)
     {
         // One read of the item's history (every kind): the latest revision's human and the visible revisions are derived from
-        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1).
+        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1). The
+        // list passes each row's creation time, so a never-edited draft adds nothing (F3 review W-001).
         var history = await _dbContext.ContentItemRevisions
             .AsNoTracking()
             .Where(revision => revision.ContentItemId == itemId)
-            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible })
+            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible, revision.ScenarioTime })
             .ToListAsync(cancellationToken);
-        var latestHumanId = history.MaxBy(revision => revision.Number)?.ActingHumanId ?? creatorHumanId;
+        var latest = history.MaxBy(revision => revision.Number);
+        var latestHumanId = latest?.ActingHumanId ?? creatorHumanId;
+        var savedAt = latest?.ScenarioTime ?? createdScenarioTime ?? await _dbContext.ContentItems
+            .AsNoTracking()
+            .Where(item => item.Id == itemId)
+            .Select(item => (DateTimeOffset?)item.CreatedScenarioTime)
+            .FirstOrDefaultAsync(cancellationToken);
         var visible = history.Where(revision => revision.Visible).ToList();
 
         var names = await DisplayNamesAsync(visible.Select(revision => revision.ActingHumanId).Append(latestHumanId), cancellationToken);
@@ -1130,7 +1163,7 @@ public sealed partial class ReleaseAuthorService
         var lastEditedBy = latestHumanId is not null && names.TryGetValue(latestHumanId, out var latestName)
             ? new ReleaseLastEditedByDto { DisplayName = latestName }
             : null;
-        return new ReleaseEditors(lastEditedBy, revisedBy);
+        return new ReleaseEditors(lastEditedBy, revisedBy, savedAt is { } saved ? ContentProjector.Iso(saved) : null);
     }
 
     /// <summary>
@@ -1304,7 +1337,8 @@ public sealed partial class ReleaseAuthorService
     private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
 
     /// <summary>The release's last editor and the reviser of each visible revision (by number), as display names.</summary>
-    private sealed record ReleaseEditors(ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy);
+    private sealed record ReleaseEditors(
+        ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy, string? SavedScenarioTime);
 }
 
 /// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>

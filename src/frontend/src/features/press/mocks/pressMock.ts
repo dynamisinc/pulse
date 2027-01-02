@@ -252,6 +252,7 @@ function applyWrite(
     payload: { ...base.payload, orgPersonaId, inputPath, contact, dateline, document },
     media: [...(document ? [documentMedia(document)] : []), ...images],
     updatedScenarioTime: scenarioNow().toISOString(),
+    savedScenarioTime: scenarioNow().toISOString(),
     lastEditedBy: { displayName: 'Dana Whitfield' },
     version: base.version + 1,
   }
@@ -278,6 +279,8 @@ function createDraft(body: Candidate): [number, unknown] {
     media: [],
     scheduledScenarioTime: null,
     updatedScenarioTime: null,
+    // Like the server: a new draft's saved time is its creation (scenario time).
+    savedScenarioTime: scenarioNow().toISOString(),
     lastEditedBy: null,
     returnNote: null,
     permalink: null,

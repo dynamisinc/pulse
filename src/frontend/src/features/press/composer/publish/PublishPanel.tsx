@@ -53,7 +53,7 @@ import {
 import { requestedTimingText } from '../../approval/approvalText'
 import { returnedReleasesKey, useReleaseAudit } from '../../approval/useApprovals'
 import type { ReleaseAuthorDto } from '../../contract'
-import { fetchRelease, pressReleaseKey } from '../../data'
+import { fetchRelease, pressReleaseKey, settleDraft } from '../../data'
 import type { ComposerSlotContext } from '../sheet'
 import { describeChanges, isEditableState } from '../sheet/draftModel'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
@@ -387,6 +387,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
 
   const adopt = (next: ReleaseAuthorDto) => {
     queryClient.setQueryData(pressReleaseKey(exerciseId, next.id), next)
+    // F3: submitted, released or scheduled is no longer a draft; a cancelled embargo is again.
+    settleDraft(queryClient, exerciseId, next)
     adoptRelease(next)
   }
 

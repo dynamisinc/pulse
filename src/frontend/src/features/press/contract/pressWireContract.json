@@ -71,7 +71,7 @@
     "ReleaseReturnNoteDto": ["text", "byDisplayName", "scenarioTime"],
     "ReleaseAuthorDto": [
       "id", "orgPersonaId", "state", "headline", "bodyHtml", "payload", "media", "scheduledScenarioTime",
-      "updatedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions"
+      "updatedScenarioTime", "savedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions"
     ],
     "ReleaseWriteRequest": [
       "orgPersonaId", "headline", "bodyHtml", "contact", "dateline", "documentMediaId", "imageMediaIds", "images", "version"

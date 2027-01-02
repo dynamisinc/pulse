@@ -7,6 +7,7 @@
 import { describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError } from 'axios'
+import type { QueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import * as tokenStore from '@/core/auth/tokenStore'
@@ -74,6 +75,19 @@ const verbCalls = (post: MockInstance<typeof api.post>) =>
   post.mock.calls
     .filter(call => /\/(publish|schedule|unschedule)$/.test(call[0]))
     .map(call => ({ url: call[0], body: call[1] as Record<string, unknown> }))
+
+/** F3: seeds the wire's drafts cache with the saved draft on the sheet (and another); its id. */
+function seedDrafts(client: QueryClient): string {
+  const [saved] = client.getQueryCache().findAll({ queryKey: ['press', 'ex-1', 'release'] })
+    .map(query => query.state.data as ReleaseAuthorDto | undefined)
+    .filter((release): release is ReleaseAuthorDto => release !== undefined)
+  if (saved === undefined) throw new Error('no saved draft')
+  client.setQueryData(['press', 'ex-1', 'drafts'], [saved, { ...saved, id: 'other-draft' }])
+  return saved.id
+}
+
+const draftIds = (client: QueryClient) =>
+  client.getQueryData<readonly ReleaseAuthorDto[]>(['press', 'ex-1', 'drafts'])?.map(r => r.id) ?? []
 
 async function typeHeadline(text = 'Shelters open tonight') {
   await userEvent.type(headline(), text)
@@ -352,6 +366,19 @@ describe('the one confirm gate (D4-002)', () => {
     expect(screen.getByTestId('composer-live').textContent).toContain('Released to the wire.')
   })
 
+  it('F3: drops the released draft from the cached "Your drafts" and reads it again', async () => {
+    const { client } = mount()
+    await typeHeadline()
+    await openConfirm()
+    const id = seedDrafts(client)
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(draftIds(client)).not.toContain(id)
+    expect(draftIds(client)).toContain('other-draft')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'drafts'] })
+  })
+
   it('builds the default post from the saved headline, not the one at click time', async () => {
     const post = vi.spyOn(api, 'post')
     const real = api.put.bind(api)
@@ -595,6 +622,16 @@ describe('approval-aware', () => {
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
     await screen.findByRole('heading', { name: 'Pending approval' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'returned'] })
+  })
+
+  it('F3: drops the submitted release from the cached "Your drafts"', async () => {
+    const { client } = mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    const id = seedDrafts(client)
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(draftIds(client)).not.toContain(id)
   })
 
   it('states the social post and its text from the record after a reload', async () => {

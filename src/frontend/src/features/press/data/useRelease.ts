@@ -20,6 +20,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ReleaseAuthorDto } from '../contract'
+import { dropDraft, settleDraft } from './draftCache'
 import { createRelease, deleteRelease, fetchRelease, updateRelease } from './pressApi'
 import { PressApiError } from './pressErrors'
 import { pressReleaseKey } from './pressKeys'
@@ -50,6 +51,8 @@ export function useSaveRelease() {
     mutationFn: ({ id, body }) => (id === null ? createRelease(body) : updateRelease(id, body)),
     onSuccess: saved => {
       queryClient.setQueryData(pressReleaseKey(exerciseId, saved.id), saved)
+      // F3: a new draft, or a returned release saved back into a draft, belongs in "Your drafts".
+      settleDraft(queryClient, exerciseId, saved)
     },
   })
 }
@@ -61,6 +64,7 @@ export function useDeleteRelease() {
     mutationFn: id => deleteRelease(id),
     onSuccess: (_void, id) => {
       queryClient.removeQueries({ queryKey: pressReleaseKey(exerciseId, id) })
+      dropDraft(queryClient, exerciseId, id)
     },
   })
 }

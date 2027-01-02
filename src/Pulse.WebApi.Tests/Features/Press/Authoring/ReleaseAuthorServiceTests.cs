@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
@@ -404,6 +405,97 @@ public sealed class ReleaseAuthorServiceTests
         (await service.ListAsync(Outsider, null, null)).Outcome.Should().Be(ReleaseAuthorOutcome.Forbidden);
     }
 
+    /// <summary>
+    /// Press fault F3: the wire's "Your drafts" section reads <c>?state=draft</c>. A never-submitted draft is listed for every
+    /// PIO of its org (the author and an org-mate) and for no one else: another org's PIO (even naming the org), an ordinary
+    /// participant and a human with no grant. (Another exercise: <see cref="Visibility_FromAnotherExercise_TheReleaseDoesNotExist"/>
+    /// and the isolation conformance; a staff session: the authorization conformance matrix.)
+    /// </summary>
+    [Fact]
+    public async Task List_ANeverSubmittedDraft_IsListedForItsOrgsPios_AndForNoOneElse()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var otherOrg = await world.Press.AddOrgAsync(world.ExerciseId, "Red Cross", "redcross", pio: false);
+        await world.Press.AddAuthorAsync(world.ExerciseId, otherOrg, "human-redcross");
+        await world.Press.AddAuthorAsync(world.ExerciseId, personaId: null, "human-citizen", role: EnrollmentRoles.Participant);
+        var draft = await world.CreateAsync(request: Write(world.Org, headline: "Never submitted"));
+        world.Press.Funnel.Time.Advance(TimeSpan.FromMinutes(1));
+        var mates = await world.CreateAsync(OrgMate, Write(world.Org, headline: "The org-mate's draft"));
+        var theirs = await world.CreateAsync("human-redcross", Write(otherOrg, headline: "Red Cross draft"));
+
+        using var scope = world.Press.InA();
+        var service = Service(scope);
+        async Task<string[]> Drafts(string human, string? org = null) =>
+            (await service.ListAsync(human, org, PressVocabulary.StateDraft)).Value!.Select(r => r.Id).ToArray();
+
+        (await Drafts(Author)).Should().Equal([mates.Id, draft.Id], "the author sees the org's drafts, newest first");
+        (await Drafts(OrgMate)).Should().Equal([mates.Id, draft.Id], "an org-mate PIO sees the author's draft too");
+        (await Drafts("human-redcross")).Should().Equal([theirs.Id], "another org's PIO sees only their own org's draft");
+        (await Drafts("human-redcross", world.Org.ToString())).Should().BeEmpty("naming another org lists nothing");
+        (await service.GetAsync("human-redcross", Guid.Parse(draft.Id))).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        foreach (var human in new[] { "human-citizen", Outsider })
+        {
+            (await service.ListAsync(human, null, PressVocabulary.StateDraft)).Outcome
+                .Should().Be(ReleaseAuthorOutcome.Forbidden, $"{human} may release as no org");
+            (await service.GetAsync(human, Guid.Parse(draft.Id))).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        }
+    }
+
+    /// <summary>
+    /// Press fault F3: a draft has no <c>updatedScenarioTime</c> (only a visible revise stamps it), so the author view carries
+    /// <c>savedScenarioTime</c>: the creation time for a never-edited draft, then the latest revision's scenario time. The
+    /// exercise clock is STARTED, so scenario time (2033) is not the wall clock (2026): a wall-clock regression fails here.
+    /// Every way in is checked: the create answer (staff view only), the list and the read (the row's own creation time).
+    /// </summary>
+    [Fact]
+    public async Task TheAuthorDto_OfADraft_CarriesItsLastSavedScenarioTime_NeverTheWallClock()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var created = await world.CreateAsync(request: Write(world.Org, headline: "Never submitted"));
+        var id = Guid.Parse(created.Id);
+        string createdAt, createdWall;
+        using (var scope = world.Press.InA())
+        {
+            var row = await scope.Db.ContentItems.SingleAsync(i => i.Id == id);
+            (createdAt, createdWall) = (ContentProjector.Iso(row.CreatedScenarioTime), ContentProjector.Iso(row.CreatedWallClock));
+            (await scope.Db.ContentItemRevisions.CountAsync(r => r.ContentItemId == id)).Should().Be(0, "a never-edited draft");
+        }
+
+        createdAt.Should().NotBe(createdWall, "the clock is running, so scenario time is not the wall clock");
+        created.UpdatedScenarioTime.Should().BeNull("a draft has no participant-visible update");
+        created.SavedScenarioTime.Should().Be(createdAt, "a never-edited draft was last saved when it was created")
+            .And.NotBe(createdWall);
+        using (var scope = world.Press.InA())
+        {
+            var service = Service(scope);
+            (await service.ListAsync(Author, null, PressVocabulary.StateDraft)).Value!.Single().SavedScenarioTime
+                .Should().Be(createdAt, "the list uses each row's own creation time");
+            (await service.GetAsync(Author, id)).Value!.SavedScenarioTime.Should().Be(createdAt, "and so does the read");
+        }
+
+        world.Press.Funnel.Time.Advance(TimeSpan.FromMinutes(5));
+        var edited = (await world.UpdateAsync(OrgMate, created.Id, Write(world.Org, headline: "Edited", version: created.Version))).Value!;
+        string revisedAt, revisedWall;
+        using (var scope = world.Press.InA())
+        {
+            var latest = await scope.Db.ContentItemRevisions
+                .Where(r => r.ContentItemId == id).OrderByDescending(r => r.Number).FirstAsync();
+            (revisedAt, revisedWall) = (ContentProjector.Iso(latest.ScenarioTime), ContentProjector.Iso(latest.WallClock));
+        }
+
+        revisedAt.Should().NotBe(revisedWall);
+        edited.SavedScenarioTime.Should().Be(revisedAt, "an edit moves the last-saved time to the latest revision")
+            .And.NotBe(createdAt).And.NotBe(revisedWall);
+        edited.UpdatedScenarioTime.Should().BeNull();
+        using (var scope = world.Press.InA())
+        {
+            var service = Service(scope);
+            (await service.ListAsync(Author, null, PressVocabulary.StateDraft)).Value!.Single().SavedScenarioTime.Should().Be(revisedAt);
+            (await service.GetAsync(Author, id)).Value!.SavedScenarioTime.Should().Be(revisedAt);
+        }
+    }
+
     [Fact]
     public async Task List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies()
     {
@@ -539,7 +631,7 @@ public sealed class ReleaseAuthorServiceTests
         tree.AsObject().Select(p => p.Key).Should().BeEquivalentTo(
         [
             "id", "orgPersonaId", "state", "headline", "bodyHtml", "payload", "media", "scheduledScenarioTime",
-            "updatedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions",
+            "updatedScenarioTime", "savedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions",
         ]);
     }
 

@@ -7,6 +7,7 @@
  *
  *   ['press', exerciseId, 'orgs']
  *   ['press', exerciseId, 'release', releaseId]
+ *   ['press', exerciseId, 'drafts']               the wire's "Your drafts" (F3)
  *
  * World: participant (data only).
  */
@@ -17,3 +18,6 @@ export const pressOrgsKey = (exerciseId: string) => [...pressRootKey(exerciseId)
 
 export const pressReleaseKey = (exerciseId: string, releaseId: string) =>
   [...pressRootKey(exerciseId), 'release', releaseId] as const
+
+export const pressDraftsKey = (exerciseId: string) =>
+  [...pressRootKey(exerciseId), 'drafts'] as const

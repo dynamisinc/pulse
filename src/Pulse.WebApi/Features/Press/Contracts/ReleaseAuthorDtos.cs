@@ -127,6 +127,17 @@ public sealed record ReleaseAuthorDto
     [JsonPropertyName("updatedScenarioTime")]
     public string? UpdatedScenarioTime { get; init; }
 
+    /// <summary>
+    /// When the release was last saved, in scenario time (press fault F3: the wire's "Your drafts" rows): the scenario time of
+    /// its latest revision, else its creation. The funnel folds a person's autosaves within its coalescing window (60 s of
+    /// wall clock) into one revision without moving that revision's time, so during a burst of saves this is the FIRST save in
+    /// the window, not the last: it can trail the true last save by up to 60 s of wall clock, which can be longer in scenario
+    /// time. Unlike <see cref="UpdatedScenarioTime"/>, a draft has one. Null only when it cannot be read. Additive: older
+    /// readers ignore it.
+    /// </summary>
+    [JsonPropertyName("savedScenarioTime")]
+    public string? SavedScenarioTime { get; init; }
+
     /// <summary>Who last edited the draft, or null.</summary>
     [JsonPropertyName("lastEditedBy")]
     public ReleaseLastEditedByDto? LastEditedBy { get; init; }
