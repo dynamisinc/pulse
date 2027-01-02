@@ -119,10 +119,13 @@ export function routePublishMock(
       || (verb === 'publish' && release.state === 'scheduled')
   if (!legal || body.version !== release.version) return conflict(release)
 
+  // Like the server: a schedule or a publish clears a refused schedule's notice (an
+  // unschedule only follows a schedule, so it never meets one).
   const next: ReleaseAuthorDto = {
     ...release,
     version: release.version + 1,
     updatedScenarioTime: scenarioNow().toISOString(),
+    scheduleRefused: null,
   }
   const answer = (
     status: number,
@@ -152,7 +155,8 @@ export function routePublishMock(
   if (org?.approvalRequired && !standingApprovalCovers(release, requested)) {
     // A hold is not a write: the server's gate returns before it bumps the version.
     const approvalId = holdForApproval(release, requested)
-    return answer(202, { ...release, state: 'pending_approval' }, { approvalId })
+    // A request after the refusal is the author's next attempt: the notice goes (as on the server).
+    return answer(202, { ...release, state: 'pending_approval', scheduleRefused: null }, { approvalId })
   }
   const asked = typeof body.crossPost === 'object' && body.crossPost !== null
   if (verb === 'schedule') {

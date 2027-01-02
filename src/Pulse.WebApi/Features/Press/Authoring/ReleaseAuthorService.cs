@@ -854,6 +854,9 @@ public sealed partial class ReleaseAuthorService
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
             LastEditedBy = editors.LastEditedBy,
             ReturnNote = state == PressVocabulary.StateReturned ? approval.ReturnNote : null,
+
+            // XC-002: staff.LastError is read for its due time only; the reason is never copied.
+            ScheduleRefused = await ScheduleRefusedAsync(itemId, state, staff.LastError, cancellationToken),
             Permalink = staff.Permalink,
             Version = staff.Version,
             Revisions = staff.Revisions.Select(revision => new ReleaseRevisionDto

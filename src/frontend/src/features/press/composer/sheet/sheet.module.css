@@ -58,6 +58,32 @@
   margin-bottom: 12px;
 }
 
+/* ---- a refused scheduled publish (the returned banner's pattern) ---- */
+
+.refused {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 2px solid var(--pulse-skin-breaking, #a4161a);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #22303c);
+  overflow-wrap: anywhere;
+}
+
+.refusedTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.refusedText {
+  margin: 0;
+}
+
 /* ---- the top row: Releasing as + autosave status ---- */
 
 .topRow {

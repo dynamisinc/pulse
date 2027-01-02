@@ -6,7 +6,8 @@
  * decisions (`ReviewActions`): approve (one confirm) or return with a REQUIRED note (one
  * confirm). The same view whoever the approver is, a controller playing the role included
  * (C-1): it renders from the DTO alone and branches on no role. No inline PDF: the attachment
- * is its name and size.
+ * is a download link (name and size) to its signed URL, or its name and size alone when the URL
+ * is missing or unsafe.
  *
  * The body reaches the DOM only through `SanitizedBody` (NFR-004).
  *
@@ -16,7 +17,7 @@
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
@@ -25,6 +26,9 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
 import { usePressRegion } from '../shared/usePressRegion'
 import { formatBytes } from '../composer/sheet/draftModel'
+import type { ContentMediaDto } from '@/features/channels/contract'
+import type { ReleaseDocumentDto } from '../contract'
+import { safeDocumentHref } from '../release/documentHref'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
 import {
@@ -234,14 +238,7 @@ function Loaded({ detail, decided, onDecided, announce }: LoadedProps) {
         <h2 className={styles.headline}>{release.headline}</h2>
         {release.bodyHtml === '' ? null : <SanitizedBody bodyHtml={release.bodyHtml} />}
         {images.map(media => <ContentMedia key={media.id} media={media} />)}
-        {document === null
-          ? null
-          : (
-            <p className={styles.attachment} data-testid="review-attachment">
-              <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
-              <span>{`Attachment: ${document.fileName} (${formatBytes(document.sizeBytes)})`}</span>
-            </p>
-          )}
+        {document === null ? null : <ReviewAttachment document={document} media={release.media} />}
         {contact === null
           ? null
           : (
@@ -262,5 +259,42 @@ function Loaded({ detail, decided, onDecided, announce }: LoadedProps) {
       />
       <WireRecord entries={audit} />
     </>
+  )
+}
+
+/**
+ * The release's PDF on the review paper: a link to its signed URL (the release page's safe-URL
+ * rule), named by its own visible text (WCAG 2.5.3), or the plain name and size when there is no
+ * safe URL. Opens in a new tab, so the review keeps its place.
+ */
+function ReviewAttachment({ document: file, media }: {
+  readonly document: ReleaseDocumentDto
+  readonly media: readonly ContentMediaDto[]
+}) {
+  const newTabId = useId()
+  const href = safeDocumentHref(file, media)
+  const size = formatBytes(file.sizeBytes)
+  return (
+    <p className={styles.attachment} data-testid="review-attachment">
+      <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+      {href === undefined
+        ? <span>{`Attachment: ${file.fileName} (${size})`}</span>
+        : (
+          <>
+            <a
+              className={styles.link}
+              href={href}
+              download={file.fileName}
+              // `download` is ignored cross-origin (signed URLs): never replace the review's tab.
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={newTabId}
+            >
+              {`Download PDF: ${file.fileName} (${size})`}
+            </a>
+            <span id={newTabId} className={styles.srOnly}>(opens in a new tab)</span>
+          </>
+        )}
+    </p>
   )
 }

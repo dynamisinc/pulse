@@ -126,6 +126,17 @@ export const RELEASE_RETURN_NOTE_KEYS = wireKeys<ReleaseReturnNoteDto>()([
 ])
 
 /**
+ * The author's notice that a scheduled publish was refused and the release went
+ * back to draft. Only the scenario time it was due: the reason is staff-only
+ * (XC-002) and never sent.
+ */
+export interface ReleaseScheduleRefusedDto {
+  /** Scenario time the release was scheduled for, ISO-8601 with offset. */
+  readonly dueScenarioTime: string
+}
+export const RELEASE_SCHEDULE_REFUSED_KEYS = wireKeys<ReleaseScheduleRefusedDto>()(['dueScenarioTime'])
+
+/**
  * One visible revision (`update` / `correction`) in the author view (story 11):
  * FC-3's `ContentRevisionDto` plus who revised it, as a display name. `revisedBy`
  * is null when the reviser has no participant account (a staff member or
@@ -183,6 +194,12 @@ export interface ReleaseAuthorDto {
   readonly updatedScenarioTime: string | null
   readonly lastEditedBy: ReleaseLastEditedByDto | null
   readonly returnNote: ReleaseReturnNoteDto | null
+  /**
+   * Set while a `draft` is one whose scheduled publish was refused and nothing has
+   * happened to it since (no new schedule, publish or approval request); else null.
+   * Optional: an older server omits it.
+   */
+  readonly scheduleRefused?: ReleaseScheduleRefusedDto | null
   /** Host-relative `/press/{org-slug}/{slug}`, or null before the slug exists. */
   readonly permalink: string | null
   /** The optimistic-concurrency version a PUT echoes back (stale = 409). */
@@ -192,7 +209,7 @@ export interface ReleaseAuthorDto {
 }
 export const RELEASE_AUTHOR_KEYS = wireKeys<ReleaseAuthorDto>()([
   'id', 'orgPersonaId', 'state', 'headline', 'bodyHtml', 'payload', 'media', 'scheduledScenarioTime',
-  'updatedScenarioTime', 'lastEditedBy', 'returnNote', 'permalink', 'version', 'revisions',
+  'updatedScenarioTime', 'lastEditedBy', 'returnNote', 'scheduleRefused', 'permalink', 'version', 'revisions',
 ])
 
 /**
@@ -255,6 +272,7 @@ export const PRESS_WIRE_SHAPE_KEYS = {
   ReleaseLetterheadDto: RELEASE_LETTERHEAD_KEYS,
   ReleaseLastEditedByDto: RELEASE_LAST_EDITED_BY_KEYS,
   ReleaseReturnNoteDto: RELEASE_RETURN_NOTE_KEYS,
+  ReleaseScheduleRefusedDto: RELEASE_SCHEDULE_REFUSED_KEYS,
   ReleaseAuthorDto: RELEASE_AUTHOR_KEYS,
   ReleaseWriteRequest: RELEASE_WRITE_KEYS,
   ReleaseImageWriteDto: RELEASE_IMAGE_WRITE_KEYS,

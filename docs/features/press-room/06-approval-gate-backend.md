@@ -121,6 +121,15 @@ Linked tests (`tests/` = `src/Pulse.WebApi.Tests/`; Approval = `Features/Press/A
   `.AStaffConsoleEditPastTheApprovalMark_AsTheStaffUserTheirPersonIs_CountsAsWriting`,
   `.AStaffConsoleEditAtTheApprovalMark_ThatAnEditCouldHaveFoldedInto_CountsAsWriting`, SG-D
   `.AnApproveOrAReturn_NamingNoRequestOfThisRelease_Is400_AndWritesNothing`.
+- **Story 10 follow-ups (2026-12-30).** Refused schedule: `Features/Press/Publishing/ReleaseScheduleRefusedTests.*` (due time
+  and never the reason, kept through an edit, cleared by reschedule/publish, never-refused drafts, cross-org/outsider/exercise,
+  no telemetry read without a trail, the parser), `Approval/ReleaseScheduleRefusedApprovalTests.*` (retired by a submit, not hidden
+  by the earlier approval, fails closed), `Conformance/PressScheduleRefusedConformanceTests.ARefusedEmbargo_ReadsBackToItsAuthor_WithTheDueTimeOnly_AndRetiresOnTheNextAttempt`
+  and its SQL twin in `PressConformanceSqlTests`; the wire key in `PressContractParityTests` and
+  `ReleaseAuthorServiceTests.TheAuthorDto_OnTheWire_CarriesNoStaffField_InAnyState`. Approver PDF access:
+  `Approval/PressApprovalReviewAccessTests.AnApproverRoutedForAnotherOrg_GetsTheOne404_ForThisOrgsReview`,
+  `Conformance/PressApprovalDocumentConformanceTests.APendingReleasesPdf_IsSignedForItsRoutedApprover_AndNamedToNoOneElse` and its
+  SQL twin.
 
 ## Implementation notes (backend, 2026-12-22)
 
@@ -352,10 +361,13 @@ Rules:
 - `ReleaseOrgDto.approvalRequired` is the effective per-org setting.
 - When the org stops requiring approval while a release is `pending_approval`, the request lapses: the release reads `draft` again
   and publishes normally; the audit shows a `closed` row with no actor.
-- **Not yet built (story 10 gap 4):** telling the author that a scheduled release was refused at publish time. The natural home is a
-  participant-safe `refusedAtPublish` flag on `ReleaseAuthorDto`, but that DTO is the frozen story 04 golden
-  (`pressWireContract.json`, read by the frontend parity suite too); it needs the golden, `types.ts` and the parity samples updated
-  together. Until then the author view of a refused scheduled release reads `draft`.
+- **Refused scheduled publish (story 10 gap 4, built 2026-12-30):** `ReleaseAuthorDto.scheduleRefused` is
+  `ReleaseScheduleRefusedDto { dueScenarioTime }` or null (golden, `types.ts`, guards and parity samples updated together). The
+  release still reads `draft`. It is set only while the release is a draft, the funnel's `LastError` is its refusal message (read
+  for the due time only; the reason never leaves the server), and no approval-trail row is newer than the `content_schedule_failed`
+  event. A reschedule or publish clears `LastError`; a submit for approval adds a trail row. Plain edits keep it. With a trail
+  but no refusal event, it fails closed. No schema, funnel or role change. Still open: no marker on the draft list or wire;
+  the telemetry read has no event-type index (a filtered index would be a schema change), and it runs only when a trail exists.
 
 ### Staff routes (staff session assigned to the exercise; not channel-gated)
 
