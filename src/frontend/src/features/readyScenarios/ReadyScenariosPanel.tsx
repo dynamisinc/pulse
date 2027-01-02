@@ -19,6 +19,7 @@ import {
   faDownload,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
+import { invalidatePersonas } from '@/features/personas/personaService'
 import { StaffConfirmDialog } from '@/features/planner/components/StaffConfirmDialog'
 import { CobraPrimaryButton } from '@/theme/styledComponents'
 import {
@@ -142,6 +143,8 @@ function ScenarioChooser({ list }: { readonly list: ReadyScenarioList }) {
     // A load changes settings, personas, stories, readiness and the AI scenario. The settings form
     // saves the whole block, so it must not keep the values from before the load.
     onSettled: async () => {
+      // The persona lists are not React Query reads, so they need their own signal.
+      invalidatePersonas()
       await queryClient.invalidateQueries()
       setAsking(null)
     },

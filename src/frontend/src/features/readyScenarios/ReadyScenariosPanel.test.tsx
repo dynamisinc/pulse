@@ -1,5 +1,5 @@
 /** exercise-build-golive story 13: a planner loads a ready-made scenario. */
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
@@ -7,6 +7,7 @@ import { AxiosError, type AxiosResponse } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { api } from '@/core/services/api'
+import { useStaffPersonas } from '@/features/personas'
 import { seriousAxeViolations } from '@/test/axe'
 import { ReadyScenariosPanel } from './ReadyScenariosPanel'
 import type { ReadyScenario, ReadyScenarioList, ReadyScenarioLoaded } from './readyScenarioService'
@@ -91,6 +92,20 @@ describe('ReadyScenariosPanel', () => {
     ).toHaveFocus())
     expect(screen.queryByRole('button', { name: 'Load scenario: Operation Red Signal' })).not.toBeInTheDocument()
     expect(screen.getByText('Breaking headline')).toBeInTheDocument()
+  })
+
+  it('makes the persona lists already on the page read again', async () => {
+    post.mockResolvedValue({ data: LOADED })
+    renderPanel()
+    const list = renderHook(() => useStaffPersonas())
+    await waitFor(() => expect(list.result.current.loading).toBe(false))
+    const personaReads = () => get.mock.calls.filter(([url]) => url.includes('personas')).length
+    const before = personaReads()
+    expect(before).toBeGreaterThan(0)
+
+    await confirmLoad()
+
+    await waitFor(() => expect(personaReads()).toBeGreaterThan(before))
   })
 
   it('says so when a repeat added nothing and an own AI scenario was kept', async () => {
