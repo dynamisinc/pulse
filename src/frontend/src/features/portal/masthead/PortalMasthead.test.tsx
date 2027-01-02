@@ -4,7 +4,7 @@
  * slots, and the a11y shape (one banner, one h1, axe clean).
  */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import axe from 'axe-core'
+import { axeViolations } from '@/test/axe'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
@@ -202,8 +202,7 @@ describe('PortalMasthead: a11y (AC6)', () => {
       </Frame>,
     )
     expect(screen.getByRole('banner')).toBe(screen.getByTestId('portal-masthead'))
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any' })).toEqual([])
   })
 
   it('is a banner landmark with a single h1', () => {
@@ -218,14 +217,12 @@ describe('PortalMasthead: a11y (AC6)', () => {
       alertsEntry: <button type="button">Alerts</button>,
       hero: <div>hero</div>,
     })
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any' })).toEqual([])
   })
 
   it('axe reports no structural violations without a logo or tagline', async () => {
     const { container } = mount({ masthead: { name: 'Local Today', tagline: null, logo: null } })
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any' })).toEqual([])
   })
 })
 

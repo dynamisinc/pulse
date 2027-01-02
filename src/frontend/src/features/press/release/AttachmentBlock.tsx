@@ -36,6 +36,9 @@ export function AttachmentBlock({ document: file, media }: AttachmentBlockProps)
         <span className={styles.attachmentAction}>
           {href === undefined ? 'PDF not available' : 'Download PDF'}
         </span>
+        {/* Both spans are blocks, so the space is not drawn. It keeps "PDF" and the file name
+            apart as words, so the visible text is in the link's name (WCAG 2.5.3). */}
+        {' '}
         <span className={styles.attachmentName}>{`${file.fileName} \u00b7 ${size}`}</span>
       </span>
     </>

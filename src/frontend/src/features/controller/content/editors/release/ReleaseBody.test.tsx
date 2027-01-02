@@ -11,6 +11,7 @@ import type { Editor } from '@tiptap/react'
 import { BodyEditor, type BodyProfile } from '../../article/BodyEditor'
 import { installProseMirrorPolyfills } from '../../article/articleTestSetup'
 import { releaseExtensions } from './releaseBodySchema'
+import { seriousAxeViolations } from '@/test/axe'
 
 installProseMirrorPolyfills()
 
@@ -63,6 +64,21 @@ describe('release body toolbar', () => {
     act(() => { (live as Editor | null)?.commands.insertContent('<p>x</p>') })
     expect(onHtmlChange).toHaveBeenCalled()
     expect(onHtmlChange.mock.calls.at(-1)?.[0]).toContain('<table')
+  })
+})
+
+describe('accessibility', () => {
+  it('is axe clean with every table tool showing (visible text is in each name, WCAG 2.5.3)', async () => {
+    const allTableTools: BodyProfile = {
+      ...RELEASE,
+      tools: ['bold', 'h2', 'table', 'addRow', 'addColumn', 'deleteRow', 'deleteColumn', 'deleteTable'],
+    }
+    const { container } = render(
+      <BodyEditor profile={allTableTools} html="" readOnly={false} onHtmlChange={() => undefined} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Insert table' }))
+    expect(await screen.findByRole('button', { name: 'Delete column' })).toBeTruthy()
+    expect(await seriousAxeViolations(container)).toEqual([])
   })
 })
 

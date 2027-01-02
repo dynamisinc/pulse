@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { test, expect, type Page } from '@playwright/test'
 import type { AxeResults } from 'axe-core'
 import { expectNoHorizontalScroll, seedChannels, signInAs, type MockRole } from './kit'
+import { SOCIAL_LABEL_IN_NAME } from '../src/test/a11y/acceptedAxeFindings'
 
 const AXE_PATH = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 
@@ -149,18 +150,36 @@ const SCREENS: readonly Screen[] = [
 /** Accepted violations: `"<screen name>: <axe rule id>"` to the issue that tracks it. */
 const BASELINE: Readonly<Record<string, string>> = {}
 
+/**
+ * Elements a person reviewed and accepted for one rule (audit section 4). Narrower than BASELINE:
+ * the rule still runs on the rest of the screen. The per-PR gate uses the same list.
+ */
+const ACCEPTED_ELEMENTS = SOCIAL_LABEL_IN_NAME.map(({ rule, selector }) => ({ rule, selector }))
+
 async function seriousViolations(page: Page): Promise<string[]> {
   await page.addScriptTag({ path: AXE_PATH })
-  const results = await page.evaluate(() =>
-    (window as unknown as { axe: { run: (o: object) => Promise<AxeResults> } }).axe.run({
+  const violations = await page.evaluate(async accepted => {
+    const results = await (window as unknown as {
+      axe: { run: (o: object) => Promise<AxeResults> }
+    }).axe.run({
       runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
-      // Experimental in axe, and reviewed by hand (audit section 4): it fires on names that hold
-      // more than the visible count, such as "Like, 1 thousand (1,000)".
-      rules: { 'label-content-name-mismatch': { enabled: false } },
-    }))
-  return results.violations
-    .filter(v => v.impact === 'serious' || v.impact === 'critical')
-    .map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)
+      elementRef: true,
+      // WCAG 2.5.3 Label in Name. On (it is in wcag21a); it was turned off here, which let a
+      // toolbar button showing "H4" be named "Minor heading" (F5).
+      rules: { 'label-content-name-mismatch': { enabled: true } },
+    })
+    return results.violations
+      .filter(v => v.impact === 'serious' || v.impact === 'critical')
+      .map(v => ({
+        id: v.id,
+        targets: v.nodes
+          .filter(n => !accepted.some(a =>
+            a.rule === v.id && (n.element as Element | undefined)?.matches(a.selector)))
+          .map(n => n.target.join(' ')),
+      }))
+      .filter(v => v.targets.length > 0)
+  }, ACCEPTED_ELEMENTS)
+  return violations.map(v => `${v.id}: ${v.targets.slice(0, 3).join(' | ')}`)
 }
 
 for (const [label, viewport] of [

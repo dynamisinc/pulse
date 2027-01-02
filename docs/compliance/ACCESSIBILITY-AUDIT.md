@@ -67,9 +67,30 @@ Automated rules find only part of the possible WCAG failures. A pass is not conf
 
 Accepted after review:
 
-- `label-content-name-mismatch` (an experimental axe rule) on Like and Reply counts, the
-  notifications badge, and the review buttons ("Approve (A)"). The name holds the visible word.
+- `label-content-name-mismatch` (WCAG 2.5.3 Label in Name) on the Like, Reply and Repost counts
+  of 1,000 and up ("1.4K", named "Like, 1.4 thousand (1,450)") and on the Notifications and
+  Messages unread badges. The name holds the visible word. The review buttons ("Approve (A)")
+  pass: axe ignores the bracketed key.
 - Portal social posts are shortened to two lines. Each links to the full post.
+
+How the automated gates treat these (changed with F5, the press toolbar fix):
+
+- Every axe test in Vitest, and the nightly browser run, now runs `label-content-name-mismatch`.
+  The Vitest tests all go through `src/frontend/src/test/axe.ts`. One of them names its own rule
+  list (the news outlet home's landmark check), which overrides the helper's settings, so it lists
+  this rule too. Before F5 the Vitest runs never did: in jsdom the rule needs a canvas, it threw, and axe skipped
+  it without failing. The nightly run had it turned off.
+- The accepted elements above are excused one by one, by selector, in
+  `src/frontend/src/test/a11y/acceptedAxeFindings.ts`. Both gates read that list. The rule still
+  runs on everything else on those screens.
+- A Vitest axe test now fails when axe cannot run a rule. The one exception is
+  `aria-hidden-focus`, which needs `document.elementFromPoint`; jsdom has none. The nightly
+  Playwright run checks it, but only on the screens it lists. Screens and states that only Vitest
+  renders (dialogs, press screens, editor states, and others) are not checked for it anywhere.
+- The nightly change has not run yet. The first nightly after the merge may find Label in Name
+  failures that jsdom cannot see.
+
+These are automated checks. Passing them does not show conformance.
 
 Still open, minor or moderate:
 

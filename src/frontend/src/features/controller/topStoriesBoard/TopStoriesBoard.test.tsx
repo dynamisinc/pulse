@@ -4,7 +4,7 @@
 import { screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
-import axe from 'axe-core'
+import { axeViolations } from '@/test/axe'
 import { FakeConnection, manualFrames } from '@/features/channels/data/dataTestUtils'
 import { api } from '@/core/services/api'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
@@ -562,8 +562,7 @@ describe('roles and accessibility', () => {
 
   it('has no axe violations', async () => {
     const { container } = await mount()
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations).toEqual([])
+    expect(await axeViolations(container, { impact: 'any' })).toEqual([])
   })
 })
 
@@ -584,8 +583,7 @@ describe('TopStoriesBoard: the Portal channel', () => {
     expect(notice).toHaveTextContent('Pin order only matters on the portal.')
     expect(notice).not.toHaveTextContent('show once Portal is on')
     expect(screen.getByRole('list', { name: 'Pinned stories' })).toBeInTheDocument()
-    const results = await axe.run(screen.getByTestId('top-stories-board'), { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations).toEqual([])
+    expect(await axeViolations(screen.getByTestId('top-stories-board'), { impact: 'any' })).toEqual([])
   })
 
   it('says pins change nothing participants see when News is off too', async () => {

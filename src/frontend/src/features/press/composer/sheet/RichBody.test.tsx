@@ -147,4 +147,12 @@ describe('the toolbar', () => {
     const { container } = mount('<h2>H</h2><p>Body</p>')
     expect(await seriousAxeViolations(container)).toEqual([])
   })
+
+  it('has no serious axe findings with the table tools showing (visible text is in each name)', async () => {
+    const { container } = mount()
+    await userEvent.click(screen.getByTestId('release-body-editable'))
+    await userEvent.click(screen.getByRole('button', { name: 'Insert table' }))
+    expect(await screen.findByRole('button', { name: 'Delete table' })).toBeTruthy()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
 })

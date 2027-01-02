@@ -22,6 +22,7 @@ import { ParticipantSignInPage } from '@/features/login/pages/ParticipantSignInP
 import { renderChannel } from '@/features/social/layout/renderChannel.testUtils'
 import { postStore } from '@/features/social/services/postStore'
 import { seriousAxeViolations } from '../axe'
+import { SOCIAL_LABEL_IN_NAME } from './acceptedAxeFindings'
 
 // Whole-screen renders plus axe are slow on a loaded box.
 vi.setConfig({ testTimeout: 60_000 })
@@ -81,7 +82,7 @@ describe('participant screens: no serious or critical axe violation', () => {
     if (composer === undefined) throw new Error('no composer on Home')
     await user.click(composer)
     await user.keyboard('Is the water safe in Zone 3?')
-    expect(await seriousAxeViolations(document.body)).toEqual([])
+    expect(await seriousAxeViolations(document.body, SOCIAL_LABEL_IN_NAME)).toEqual([])
   })
 
   it.each([
@@ -92,6 +93,6 @@ describe('participant screens: no serious or critical axe violation', () => {
     renderChannel({ entries: [path] })
     const main = await screen.findByTestId('social-main')
     await waitFor(() => expect(within(main).getAllByText(content).length).toBeGreaterThan(0))
-    expect(await seriousAxeViolations(document.body)).toEqual([])
+    expect(await seriousAxeViolations(document.body, SOCIAL_LABEL_IN_NAME)).toEqual([])
   })
 })

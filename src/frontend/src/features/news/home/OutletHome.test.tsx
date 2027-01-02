@@ -8,7 +8,6 @@
  * the tabloid key and under another key), because National Wire and The Scoop token files are
  * not built yet (news 12, 13). Swap the fakes for the real skins when those land.
  */
-import axe from 'axe-core'
 import { useState } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -29,6 +28,7 @@ import {
   resetExerciseClock,
   seriousAxeViolations,
 } from '@/features/channels/primitives/primitivesTestUtils'
+import { axeViolations } from '@/test/axe'
 import { tokens as NEWSLINE7_TOKENS, NEWSLINE7_SKIN_KEY } from '../skins/newsline7'
 import { tokens as LEDGER_TOKENS, COURIER_LEDGER_SKIN_KEY } from '../skins/courier-ledger'
 import { LeadStory, OutletHome, StoryRow, type OutletHomeProps } from '.'
@@ -628,7 +628,8 @@ describe('keyboard order, landmarks and CSS floors (M-5, M-6)', () => {
     const items = Array.from({ length: 9 }, (_, i) =>
       story(i + 1, { category: i % 2 ? 'Local' : null, hero: i === 8 ? VIDEO : null, featured: i === 8 }))
     const { container } = renderHome({ items, clutterSlot: <p>chips</p> }, { tokens, key })
-    const results = await axe.run(container, {
+    expect(await axeViolations(container, {
+      impact: 'any',
       runOnly: {
         type: 'rule',
         values: [
@@ -638,10 +639,11 @@ describe('keyboard order, landmarks and CSS floors (M-5, M-6)', () => {
           'landmark-unique',
           'heading-order',
           'page-has-heading-one',
+          // A rule list replaces the helper's rule settings, so Label in Name is named here.
+          'label-content-name-mismatch',
         ],
       },
-    })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    })).toEqual([])
   })
 
   it('CSS: 44px coarse-pointer targets and the 1024px / 340px rail breakpoint', () => {

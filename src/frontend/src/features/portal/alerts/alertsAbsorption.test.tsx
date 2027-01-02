@@ -8,7 +8,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HubConnectionState } from '@microsoft/signalr'
 import { QueryClientProvider } from '@tanstack/react-query'
-import axe from 'axe-core'
+import { axeViolations } from '@/test/axe'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
@@ -258,8 +258,7 @@ describe('one bar, one world state (story 13)', () => {
   it('axe reports no violations with alerts active (contrast is computed separately)', async () => {
     const { container } = mount()
     await waitFor(() => expect(entry()).toHaveTextContent('Alerts (2)'))
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+    expect(await axeViolations(container, { impact: 'any' })).toEqual([])
   })
 })
 
