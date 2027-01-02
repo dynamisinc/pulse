@@ -530,11 +530,11 @@ test.describe('roles at 1180x820', () => {
     await expectNoHorizontalScroll(page)
   })
 
-  test('the evaluator lands on the read-only console, not the mock dashboard', async ({ page }) => {
+  test('the evaluator lands on the Evaluator Dashboard (#1127)', async ({ page }) => {
     await signInAs(page, 'evaluator')
     await page.goto('/staff')
-    await expect(page).toHaveURL(/\/staff\/console$/)
-    await expect(page.getByTestId('console-view-only-chip')).toBeVisible()
+    await expect(page).toHaveURL(/\/staff\/evaluate$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Evaluator dashboard' })).toBeVisible()
   })
 
   // Story 17 admits planners to the console for content work (WR-002 chip); conduct stays

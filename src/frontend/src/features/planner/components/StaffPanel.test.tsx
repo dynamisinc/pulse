@@ -22,6 +22,7 @@ import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.te
 import { StaffPanel } from './StaffPanel'
 import * as service from '../services/staffAssignmentService'
 import { endSession } from '@/core/auth/endSession'
+import { READINESS_QUERY_KEY } from '../hooks/useReadiness'
 import type { StaffRoster } from '../types/staff'
 
 vi.mock('@/core/auth/session', async importOriginal => ({
@@ -150,6 +151,16 @@ describe('StaffPanel', () => {
     await waitFor(() => expect(svc.grantStaffRole).toHaveBeenCalledWith('ex-1', 'p9', 'evaluator'))
     await waitFor(() => expect(svc.getStaffRoster).toHaveBeenCalledTimes(2))
     expect(status).toHaveTextContent('Newt Newcomer added as Evaluator.')
+  })
+
+  it('makes the readiness checklist read again after a staff change', async () => {
+    svc.grantStaffRole.mockResolvedValue()
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    renderPanel()
+    await screen.findByTestId('staff-row-e2')
+    await userEvent.selectOptions(screen.getByLabelText('Person'), 'p9')
+    await userEvent.click(screen.getByRole('button', { name: 'Add staff' }))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: READINESS_QUERY_KEY }))
   })
 
   it('confirms a role change (the person is signed out), then refetches and announces', async () => {

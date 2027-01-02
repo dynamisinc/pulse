@@ -15,6 +15,7 @@ import {
   StaffAssignmentError,
 } from '../services/staffAssignmentService'
 import type { StaffRole, StaffRoster } from '../types/staff'
+import { READINESS_QUERY_KEY } from './useReadiness'
 
 export const staffRosterKey = (exerciseId: string) => ['staff', 'enrollments', exerciseId] as const
 
@@ -29,7 +30,11 @@ export function useStaffRoster(exerciseId: string) {
 /** The four write operations, each refetching the list on success. */
 export function useStaffMutations(exerciseId: string) {
   const queryClient = useQueryClient()
-  const refresh = () => queryClient.invalidateQueries({ queryKey: staffRosterKey(exerciseId) })
+  const refresh = () => {
+    // Readiness checks for staff too, and stays mounted beside this section.
+    void queryClient.invalidateQueries({ queryKey: READINESS_QUERY_KEY })
+    return queryClient.invalidateQueries({ queryKey: staffRosterKey(exerciseId) })
+  }
   const opts = { onSuccess: refresh }
   return {
     refresh,
